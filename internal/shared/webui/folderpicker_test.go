@@ -185,7 +185,7 @@ func TestFolderPickerTemplate(t *testing.T) {
 		want, wantNot []string
 	}{
 		{"the app's routes", "webui/folder_picker", base,
-			[]string{`hx-get="/r/suggest?kind=k&amp;gallery=my&#43;art"`, `hx-get="/r/level?kind=k&amp;gallery=my&#43;art&amp;path="`, `[browse]`},
+			[]string{`hx-get="/r/suggest?kind=k&amp;gallery=my&#43;art"`, `hx-get="/r/level?kind=k&amp;gallery=my&#43;art&amp;path="`, `class="folder-picker-panel"`},
 			[]string{`hx-trigger="change`}},
 
 		{"the tree swaps into itself", "webui/folder_picker", base,
@@ -193,7 +193,7 @@ func TestFolderPickerTemplate(t *testing.T) {
 		{"redrawn when its gallery changes", "webui/folder_picker", withGallery,
 			[]string{`hx-get="/r?kind=k"`, `hx-trigger="change[target.id=='g-select'] from:body"`, `hx-include="#g-select, #f-input"`}, nil},
 		{"a text box with the reason when not listed", "webui/folder_picker", unlisted,
-			[]string{`(folders unavailable; unknown gallery)`}, []string{`[browse]`, `/r/suggest`}},
+			[]string{`(folders unavailable; unknown gallery)`}, []string{`folder-picker-panel`, `/r/suggest`}},
 		{"a value it does not hold yet", "webui/folder_picker", missing.WithValue("new"),
 			[]string{`value="new"`, `Not there yet.`}, nil},
 		{"rows on the app's route, counts abbreviated", "webui/folder_picker_rows",
