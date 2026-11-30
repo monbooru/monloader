@@ -556,7 +556,7 @@ func TestFolderPickerFragment(t *testing.T) {
 		want, wantNot []string
 	}{
 		{"a site's gallery", "kind=site&gallery=second",
-			[]string{`/settings/folder-picker/level?kind=site&amp;gallery=second&amp;path=`, `[browse]`, `[+ new folder]`}, nil},
+			[]string{`/settings/folder-picker/level?kind=site&amp;gallery=second&amp;path=`, `class="folder-picker-panel"`, `[+ new folder]`}, nil},
 		{"a site without one takes the default gallery", "kind=site&gallery=",
 			[]string{`level?kind=site&amp;gallery=main&amp;path=`}, nil},
 		{"the default folder follows the default gallery picked", "kind=default&default_gallery=",
@@ -568,7 +568,7 @@ func TestFolderPickerFragment(t *testing.T) {
 		{"no tree is drawn until browsed", "kind=site&gallery=second",
 			nil, []string{`data-folder-pick="second"`}},
 		{"a gallery monbooru does not have says so", "kind=site&gallery=ghost&folder=kept",
-			[]string{`value="kept"`, "(folders unavailable; unknown gallery: ghost)"}, []string{"monbooru unreachable", "[browse]"}},
+			[]string{`value="kept"`, "(folders unavailable; unknown gallery: ghost)"}, []string{"monbooru unreachable", "folder-picker-panel"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -742,7 +742,7 @@ func TestFolderPickerWithMonbooruDownIsATextBox(t *testing.T) {
 		setSite(c, "danbooru", func(s *config.Site) { s.Folder = "kept" })
 	})
 	_, body := get(t, ts, "/settings/sites/danbooru/dialog")
-	wantInBody(t, body, []string{`id="sd-folder-input" name="folder" value="kept"`, "(folders unavailable; monbooru unreachable)"}, []string{"[browse]", "folder-picker/suggest"})
+	wantInBody(t, body, []string{`id="sd-folder-input" name="folder" value="kept"`, "(folders unavailable; monbooru unreachable)"}, []string{"folder-picker-panel", "folder-picker/suggest"})
 }
 
 func TestQueuePaginates(t *testing.T) {
