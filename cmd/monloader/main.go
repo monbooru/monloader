@@ -165,6 +165,7 @@ func main() {
 
 	bootCtx, bootCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	catalog := gdl.ProbeCatalog(bootCtx, runner, cfg, managedRoot)
+	mapper.UseExtractorHosts(catalog.ExampleHosts)
 	bootCancel()
 	switch {
 	case catalog.Version() == "":

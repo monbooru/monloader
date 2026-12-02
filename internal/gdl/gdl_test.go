@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1275,5 +1276,20 @@ func TestHandoffArgsStopOnePastTheWindow(t *testing.T) {
 		if got := handoffArgs(rng); !reflect.DeepEqual(got, want) {
 			t.Errorf("handoffArgs(%q) = %v, want %v", rng, got, want)
 		}
+	}
+}
+
+func TestCatalogExampleHosts(t *testing.T) {
+	c := NewCatalog("1.32.21", "1.32.21", false, []Extractor{
+		{Category: "kemono", Example: "https://kemono.cr/SERVICE/user/12345"},
+		{Category: "kemono", Example: "https://kemono.cr/discord/server/1"},
+		{Category: "other", Example: "https://kemono.cr/x"},
+		{Category: "newgrounds", Example: "https://WWW.Newgrounds.com/art/view/a/b"},
+		{Category: "", Example: "https://booru.example/posts/1"},
+		{Category: "broken", Example: "not a url"},
+	}, nil)
+	want := map[string]string{"kemono.cr": "kemono", "newgrounds.com": "newgrounds"}
+	if got := c.ExampleHosts(); !maps.Equal(got, want) {
+		t.Errorf("ExampleHosts = %v, want %v", got, want)
 	}
 }

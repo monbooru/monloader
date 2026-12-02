@@ -51,6 +51,7 @@ type Mapper struct {
 	// A typo in the file is only knowable once monbooru has answered, since
 	// a custom category is as good a target or rule as a built-in one.
 	overridesChecked sync.Once
+	extractorHosts   func() map[string]string
 }
 
 type profileSet struct {
@@ -331,14 +332,26 @@ func (m *Mapper) Folder(categories ...string) string {
 	return cfg.Downloader.DefaultFolder
 }
 
+func (m *Mapper) UseExtractorHosts(hosts func() map[string]string) { m.extractorHosts = hosts }
+
 func (m *Mapper) HostSite(host string) string {
 	v := m.view()
 	host = normalizeHost(host)
 	if category, ok := v.hostSite[host]; ok {
 		return category
 	}
+	if category := walkHost(v.aliasSite, host); category != "" {
+		return category
+	}
+	if m.extractorHosts != nil {
+		return walkHost(m.extractorHosts(), host)
+	}
+	return ""
+}
+
+func walkHost(idx map[string]string, host string) string {
 	for cand := host; cand != ""; cand = parentDomain(cand) {
-		if category, ok := v.aliasSite[cand]; ok {
+		if category, ok := idx[cand]; ok {
 			return category
 		}
 	}

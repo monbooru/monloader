@@ -202,16 +202,29 @@ func hostIndex(profiles map[string]Profile) map[string]string {
 	return idx
 }
 
-// Kept apart from hostIndex: an alias is a file host, not a post-URL
-// shape, so it labels a site but is never rebuilt into a post URL.
+// Kept apart from hostIndex: a claimed host labels a site but is never
+// rebuilt into a post URL.
 func aliasIndex(profiles map[string]Profile) map[string]string {
 	idx := map[string]string{}
 	for category, p := range profiles {
-		for _, h := range p.Hosts {
-			idx[normalizeHost(h)] = category
+		for _, h := range append(profileHosts(p), p.Example) {
+			if h = urlHost(h); h != "" {
+				idx[normalizeHost(h)] = category
+			}
 		}
 	}
 	return idx
+}
+
+func urlHost(s string) string {
+	if !strings.Contains(s, "://") {
+		return s
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
 }
 
 func normalizeHost(host string) string {

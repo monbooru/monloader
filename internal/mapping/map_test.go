@@ -1455,7 +1455,7 @@ func TestSourceLabelSitesAndHosts(t *testing.T) {
 		"img.website.example":    "webexample",
 		"x.img.website.example":  "webexample",
 		"cdn.donmai.us":          "Danbooru",
-		"other.website.example":  "other.website.example",
+		"other.website.example":  "webexample",
 		"wiki.example":           "example wiki",
 		"files.wiki.example":     "example wiki",
 		"unknown.example":        "unknown.example",
@@ -1490,6 +1490,34 @@ func TestSiteOfURL(t *testing.T) {
 		if got := m.SiteOfURL(raw); got != want {
 			t.Errorf("SiteOfURL(%q) = %q, want %q", raw, got, want)
 		}
+	}
+}
+
+func TestHostSiteClaims(t *testing.T) {
+	m := newMapperDir(t, config.Default(), t.TempDir())
+	m.UseExtractorHosts(func() map[string]string {
+		return map[string]string{"kemono.cr": "kemono", "fantia.jp": "not-fantia"}
+	})
+	for host, want := range map[string]string{
+		"danbooru.donmai.us":  "danbooru",
+		"safebooru.donmai.us": "danbooru",
+		"www.newgrounds.com":  "newgrounds",
+		"fantia.jp":           "fantia",
+		"e-hentai.org":        "exhentai",
+		"mangadex.org":        "mangadex",
+		"img3.gelbooru.com":   "gelbooru",
+		"static1.e621.net":    "e621",
+		"kemono.cr":           "kemono",
+		"n1.kemono.cr":        "kemono",
+		"unknown.example":     "",
+	} {
+		if got := m.HostSite(host); got != want {
+			t.Errorf("HostSite(%q) = %q, want %q", host, got, want)
+		}
+	}
+	m.UseExtractorHosts(nil)
+	if got := m.HostSite("kemono.cr"); got != "" {
+		t.Errorf("HostSite without the catalog = %q, want none", got)
 	}
 }
 
