@@ -661,11 +661,13 @@ func (h *Handler) endpoints() []endpoint {
 			Summary: "Where a send lands by default", OperationID: "defaults",
 			Description: "The default gallery and folder, and each site's own. A send's gallery and folder options win, " +
 				"then the site's, then these defaults; an empty one leaves the choice to monbooru.",
+			Params: []param{{Name: "url", In: "query", Description: "A page or file URL: the answer then names the site whose settings a send of it takes"}},
 			Responses: []response{
 				{Status: "200", Description: "The settings as saved", Props: []prop{
 					{Name: "gallery", Type: "string", Description: "The default gallery; empty for monbooru's active gallery"},
 					{Name: "folder", Type: "string", Description: "The default folder; empty for monbooru's folder for received files"},
 					{Name: "sites", Type: "array", Items: &prop{Ref: "SiteDefault"}, Description: "Sites setting a gallery or folder of their own, by name; the others take the defaults"},
+					{Name: "site", Type: "string", Description: "Only with url: the site a host-claim names for it, the one a bare file sent from it takes; empty when none does"},
 				}},
 			},
 			Handler: h.defaults,

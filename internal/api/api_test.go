@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"slices"
 	"strconv"
@@ -412,6 +413,23 @@ func TestDefaults(t *testing.T) {
 				t.Errorf("sites = %s, want %s", sites, tc.wantSites)
 			}
 		})
+	}
+}
+
+func TestDefaultsNameTheSiteOfAURL(t *testing.T) {
+	cfg := testCfg("")
+	cfg.Monbooru.APIURL = ""
+	srv := serveCfg(t, cfg)
+	for raw, want := range map[string]any{
+		"": nil,
+		"https://www.newgrounds.com/art/view/a/b": "newgrounds",
+		"https://cdn.donmai.us/original/x.png":    "danbooru",
+		"https://unknown.example/a.png":           "",
+	} {
+		_, out := doJSON(t, "GET", srv.URL+"/api/v1/defaults?url="+url.QueryEscape(raw), "", "")
+		if out["site"] != want {
+			t.Errorf("defaults?url=%q site = %v, want %v", raw, out["site"], want)
+		}
 	}
 }
 
