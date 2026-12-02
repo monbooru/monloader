@@ -9,7 +9,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"runtime"
 	"slices"
 	"strconv"
@@ -22,6 +21,7 @@ import (
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monloader/internal/shared/desktop"
 )
 
 func (s *Server) settingsScreen(w http.ResponseWriter, r *http.Request) {
@@ -168,27 +168,11 @@ type memStats struct {
 	Goroutines int
 }
 
-func readRSS() int64 {
-	data, err := os.ReadFile("/proc/self/status")
-	if err != nil {
-		return 0
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if rest, ok := strings.CutPrefix(line, "VmRSS:"); ok {
-			if fields := strings.Fields(rest); len(fields) > 0 {
-				kb, _ := strconv.ParseInt(fields[0], 10, 64)
-				return kb * 1024
-			}
-		}
-	}
-	return 0
-}
-
 func (s *Server) gatherStats() statsData {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 	st := statsData{
-		Mem:        memStats{RSS: readRSS(), Sys: int64(ms.Sys), HeapAlloc: int64(ms.HeapAlloc), Goroutines: runtime.NumGoroutine()},
+		Mem:        memStats{RSS: int64(desktop.ProcStatus("self", "VmRSS")), Sys: int64(ms.Sys), HeapAlloc: int64(ms.HeapAlloc), Goroutines: runtime.NumGoroutine()},
 		GDLVersion: s.catalog.Version(),
 		Extractors: len(s.catalog.Extractors()),
 		Queue:      s.queueCounts(),
