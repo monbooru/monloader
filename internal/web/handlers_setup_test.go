@@ -230,9 +230,7 @@ func TestFooterLightLeavesAPausedLinkUnprobed(t *testing.T) {
 	mb := pairingPeer(t, &answer)
 	srv := setupServer(t)
 	srv.setupPost(httptest.NewRecorder(), localRequest("POST", "/setup", "api_url="+url.QueryEscape(mb.URL)+"&reach=local&pair=on"))
-	if err := srv.cfg.Update(func(c *config.Config) error { c.Monbooru.Paused = true; return nil }); err != nil {
-		t.Fatal(err)
-	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.Paused = true })
 	srv.monbooruStatus(httptest.NewRecorder(), httptest.NewRequest("GET", "/internal/monbooru-status", nil))
 	if srv.hasPairedToken(contract.AppMonbooru) {
 		t.Error("a paused link should not be asked about the attempt")

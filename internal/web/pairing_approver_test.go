@@ -120,8 +120,7 @@ func TestPairingTableNamesTheGrantNotTheAsk(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newWebServer(t, "http://mb", "")
 			h := srv.Handler()
-			rr := httptest.NewRecorder()
-			h.ServeHTTP(rr, httptest.NewRequest("POST", "/api/v1/pair/request",
+			rr := record(h.ServeHTTP, httptest.NewRequest("POST", "/api/v1/pair/request",
 				strings.NewReader(`{"app":"monsender","requested_scopes":`+tc.requested+`}`)))
 			if rr.Code != http.StatusOK {
 				t.Fatalf("pair request status = %d: %s", rr.Code, rr.Body)

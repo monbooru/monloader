@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -412,8 +411,7 @@ func TestSavePTRSaysAPathChangeUnderARunningSyncWaits(t *testing.T) {
 	srv, ts := serveEngine(t, eng)
 	eng.address = srv.cfg.Current().PTR.Address
 
-	resp := postForm(t, ts, srv, "/settings/ptr", url.Values{"data_path": {t.TempDir()}, "enabled": {"1"}})
-	defer resp.Body.Close()
+	resp := postClosed(t, ts, srv, "/settings/ptr", url.Values{"data_path": {t.TempDir()}, "enabled": {"1"}})
 	if eng.DataPath() != "/old/ptr" {
 		t.Errorf("engine data path = %q, want the index it has open", eng.DataPath())
 	}
@@ -421,8 +419,7 @@ func TestSavePTRSaysAPathChangeUnderARunningSyncWaits(t *testing.T) {
 		t.Errorf("the flash should say the new path waits for a restart, got %s", loc)
 	}
 
-	both := postForm(t, ts, srv, "/settings/ptr", url.Values{"data_path": {t.TempDir()}, "address": {"https://other.example"}, "enabled": {"1"}})
-	defer both.Body.Close()
+	both := postClosed(t, ts, srv, "/settings/ptr", url.Values{"data_path": {t.TempDir()}, "address": {"https://other.example"}, "enabled": {"1"}})
 	if loc := both.Header.Get("Location"); !strings.Contains(loc, "data+path+and+address+apply+after+a+restart") {
 		t.Errorf("two waiting values should read in the plural, got %s", loc)
 	}
@@ -865,10 +862,7 @@ func TestPTRContribSendGatedOnWeb(t *testing.T) {
 		rawKnown: map[string]bool{strings.Repeat("cc", 32) + "|a tag": true}}
 	srv, ts := serveEngine(t, eng)
 	post := func(path string) string {
-		resp := postForm(t, ts, srv, path, url.Values{})
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		return string(body)
+		return readBody(t, postForm(t, ts, srv, path, url.Values{}))
 	}
 	rescindPath := "/ptr/contrib/log/" + strconv.FormatInt(logID, 10) + "/rescind"
 
@@ -910,10 +904,7 @@ func TestPTRContribLogRescindWebRefusals(t *testing.T) {
 	}
 	srv, ts := serveEngine(t, eng)
 	rescind := func(id int64) string {
-		resp := postForm(t, ts, srv, "/ptr/contrib/log/"+strconv.FormatInt(id, 10)+"/rescind", url.Values{})
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		return string(body)
+		return readBody(t, postForm(t, ts, srv, "/ptr/contrib/log/"+strconv.FormatInt(id, 10)+"/rescind", url.Values{}))
 	}
 
 	if got := rescind(9999); !strings.Contains(got, "no ledger row with that id") {
@@ -1011,8 +1002,7 @@ func TestRevealsAreNotCached(t *testing.T) {
 			t.Errorf("%s = %d, Cache-Control %q", path, resp.StatusCode, got)
 		}
 	}
-	resp := postForm(t, ts, srv, "/internal/ptr-reveal-key", url.Values{})
-	_ = resp.Body.Close()
+	resp := postClosed(t, ts, srv, "/internal/ptr-reveal-key", url.Values{})
 	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
 		t.Errorf("the key's reveal: Cache-Control %q", got)
 	}

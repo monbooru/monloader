@@ -56,9 +56,7 @@ func fastOffer(t *testing.T) {
 func unpairedServer(t *testing.T, monbooruURL string) *Server {
 	t.Helper()
 	srv := newWebServer(t, monbooruURL, "")
-	if err := srv.cfg.Update(func(c *config.Config) error { c.Monbooru.APIToken = ""; return nil }); err != nil {
-		t.Fatal(err)
-	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.APIToken = "" })
 	return srv
 }
 
@@ -166,9 +164,7 @@ func TestOfferAtStartOffersNothingWithATokenOrNoAddress(t *testing.T) {
 	runOffer(t, withToken, nil)
 
 	off := unpairedServer(t, mb.URL)
-	if err := off.cfg.Update(func(c *config.Config) error { c.Monbooru.APIURL = ""; return nil }); err != nil {
-		t.Fatal(err)
-	}
+	mustUpdate(t, off, func(c *config.Config) { c.Monbooru.APIURL = "" })
 	runOffer(t, off, nil)
 	if f.offers.Load() != 0 {
 		t.Errorf("offers = %d, want none", f.offers.Load())

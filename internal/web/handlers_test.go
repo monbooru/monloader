@@ -452,11 +452,9 @@ func TestTraceUsesThePushWordsForAPostWithNoFile(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
 	srv.runner = &traceRunner{err: &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: gdl.NoFileMsg}}
-	resp := postForm(t, ts, srv, "/settings/rules/trace", url.Values{"url": {"https://danbooru.donmai.us/posts/5008"}})
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(b), "offers no file") {
-		t.Errorf("trace = %q", truncate(string(b)))
+	body := readBody(t, postForm(t, ts, srv, "/settings/rules/trace", url.Values{"url": {"https://danbooru.donmai.us/posts/5008"}}))
+	if !strings.Contains(body, "offers no file") {
+		t.Errorf("trace = %q", truncate(body))
 	}
 }
 
@@ -464,11 +462,9 @@ func TestTraceSaysNoneForASiteThatListsNoRating(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
 	srv.runner = &traceRunner{meta: map[string]any{"category": "hitomi", "gallery_id": float64(1), "tags": []any{"x"}}}
-	resp := postForm(t, ts, srv, "/settings/rules/trace", url.Values{"url": {"https://hitomi.la/g/1"}})
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(b), `rating:</span> <span class="status-dim">none</span>`) {
-		t.Errorf("trace = %q", truncate(string(b)))
+	body := readBody(t, postForm(t, ts, srv, "/settings/rules/trace", url.Values{"url": {"https://hitomi.la/g/1"}}))
+	if !strings.Contains(body, `rating:</span> <span class="status-dim">none</span>`) {
+		t.Errorf("trace = %q", truncate(body))
 	}
 }
 
@@ -476,10 +472,7 @@ func TestTraceSaysThePushWouldFailOnFlatTags(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
 	srv.runner = &traceRunner{meta: map[string]any{"category": "safebooru", "id": float64(199), "rating": "s", "tags": "gel_artist199 smile"}}
-	resp := postForm(t, ts, srv, "/settings/rules/trace", url.Values{"url": {"https://safebooru.org/index.php?page=post&s=view&id=199"}})
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	body := string(b)
+	body := readBody(t, postForm(t, ts, srv, "/settings/rules/trace", url.Values{"url": {"https://safebooru.org/index.php?page=post&s=view&id=199"}}))
 	if strings.Contains(body, "Would download") || !strings.Contains(body, "flash-err") || !strings.Contains(body, "Sending fails") {
 		t.Errorf("trace = %q", truncate(body))
 	}
@@ -501,10 +494,7 @@ func TestTracePost(t *testing.T) {
 
 	trace := func(form url.Values) string {
 		t.Helper()
-		resp := postForm(t, ts, srv, "/settings/rules/trace", form)
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return string(b)
+		return readBody(t, postForm(t, ts, srv, "/settings/rules/trace", form))
 	}
 
 	body := trace(url.Values{"url": {" https://danbooru.donmai.us/posts/7 "}})
@@ -1311,12 +1301,11 @@ func TestContinueOnUncappedJobReportsRefusal(t *testing.T) {
 	id := finishJob(t, srv, "http://x")
 
 	resp := postForm(t, ts, srv, "/queue/"+itoa(id)+"/continue", url.Values{})
-	defer resp.Body.Close()
 	if got := resp.Header.Get("HX-Retarget"); got != "#add-flash" {
 		t.Errorf("HX-Retarget = %q, want #add-flash", got)
 	}
-	body, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(body), "no more posts to fetch") {
+	body := readBody(t, resp)
+	if !strings.Contains(body, "no more posts to fetch") {
 		t.Errorf("body = %q, want the refusal", body)
 	}
 	if _, total := srv.queue.List(queue.ListOptions{}); total != 1 {
@@ -1822,9 +1811,7 @@ func TestLoginBacksOffAfterAFailure(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		return resp, string(body)
+		return resp, readBody(t, resp)
 	}
 	if resp, _ := login("wrong"); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("wrong password status = %d, want 401", resp.StatusCode)
@@ -1913,8 +1900,7 @@ func TestAddBarQueuesAPastedList(t *testing.T) {
 
 func TestAddBarListWithNothingRefusedGoesToTheQueue(t *testing.T) {
 	srv, ts := serveWeb(t, "")
-	resp := postForm(t, ts, srv, "/", url.Values{"url": {"https://a.example/1 https://a.example/2"}})
-	resp.Body.Close()
+	resp := postClosed(t, ts, srv, "/", url.Values{"url": {"https://a.example/1 https://a.example/2"}})
 	if loc := resp.Header.Get("HX-Redirect"); loc != "/queue" {
 		t.Errorf("HX-Redirect = %q, want /queue", loc)
 	}
@@ -2409,8 +2395,7 @@ func TestSaveSiteTagRuleStar(t *testing.T) {
 		t.Error("a refused save wrote the mapping profile")
 	}
 
-	resp := postForm(t, ts, srv, "/settings/sites/newgrounds", form("*_(VA)", "artist:*"))
-	resp.Body.Close()
+	resp := postClosed(t, ts, srv, "/settings/sites/newgrounds", form("*_(VA)", "artist:*"))
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("a rule with one * answered %d, want it saved", resp.StatusCode)
 	}
@@ -2944,10 +2929,7 @@ func TestHostileDataRendersInert(t *testing.T) {
 			return body
 		}},
 		{"trace", func() string {
-			resp := postForm(t, traceTS, traceSrv, "/settings/rules/trace", url.Values{"url": {"https://example.com/posts/1"}})
-			defer resp.Body.Close()
-			b, _ := io.ReadAll(resp.Body)
-			return string(b)
+			return readBody(t, postForm(t, traceTS, traceSrv, "/settings/rules/trace", url.Values{"url": {"https://example.com/posts/1"}}))
 		}},
 		{"contributions", func() string { _, body := get(t, contribTS, "/internal/ptr-contrib"); return body }},
 	} {

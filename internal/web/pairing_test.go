@@ -166,9 +166,7 @@ func TestAChangedMonbooruLinkForgetsItsCachedStatus(t *testing.T) {
 	srv.statusMu.Lock()
 	srv.monbooruConn = connUnpaired
 	srv.statusMu.Unlock()
-	if err := srv.cfg.Update(func(c *config.Config) error { c.Monbooru.APIToken = "fresh"; return nil }); err != nil {
-		t.Fatal(err)
-	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.APIToken = "fresh" })
 	if status, _ := srv.monbooruStatusSeed(); status != connChecking {
 		t.Errorf("a new token: status %q, want %q", status, connChecking)
 	}
@@ -176,9 +174,7 @@ func TestAChangedMonbooruLinkForgetsItsCachedStatus(t *testing.T) {
 	srv.statusMu.Lock()
 	srv.monbooruConn = webui.ConnOK
 	srv.statusMu.Unlock()
-	if err := srv.cfg.Update(func(c *config.Config) error { c.Downloader.Concurrency = 2; return nil }); err != nil {
-		t.Fatal(err)
-	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Downloader.Concurrency = 2 })
 	if status, _ := srv.monbooruStatusSeed(); status != webui.ConnOK {
 		t.Errorf("an unrelated save: status %q, want it kept", status)
 	}
