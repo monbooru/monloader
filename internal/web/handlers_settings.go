@@ -56,13 +56,9 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 	data["Defaults"] = config.Default()
 	data["MonbooruAPIHint"] = s.monbooruAPIHint()
 
-	s.fillGalleryFields(r, data)
+	gallery := s.fillGalleryFields(r, data)
 	data["DefaultFolderPicker"] = folderPickerKinds["default"]
 	if data["Galleries"] != nil {
-		gallery := s.cfg.Current().Monbooru.DefaultGallery
-		if r.Form.Has("default_gallery") {
-			gallery = strings.TrimSpace(r.FormValue("default_gallery"))
-		}
 		data["DefaultFolderPicker"] = s.folderPicker(r, "default", gallery)
 	}
 	data["TagCategories"] = s.tagCategoryRows(r, data["Galleries"] != nil)
@@ -108,24 +104,20 @@ func (s *Server) galleries(r *http.Request) ([]monbooru.Gallery, bool) {
 	return galleries, err == nil
 }
 
-func (s *Server) fillGalleryFields(r *http.Request, data map[string]any) {
-	galleries, ok := s.galleries(r)
-	if !ok {
-		return
-	}
+func (s *Server) fillGalleryFields(r *http.Request, data map[string]any) string {
 	gallery := s.cfg.Current().Monbooru.DefaultGallery
 	if r.Form.Has("default_gallery") {
 		gallery = strings.TrimSpace(r.FormValue("default_gallery"))
 	}
-	data["Galleries"] = galleries
-	data["GalleryMissing"] = galleryMissing(gallery, galleries)
-	data["GalleryWarn"] = defaultGalleryWarning(gallery, galleries)
+	if galleries, ok := s.galleries(r); ok {
+		data["Galleries"] = galleries
+		data["GalleryMissing"] = galleryMissing(gallery, galleries)
+		data["GalleryWarn"] = defaultGalleryWarning(gallery, galleries)
+	}
+	return gallery
 }
 
 func defaultGalleryWarning(name string, galleries []monbooru.Gallery) string {
-	if name == "" {
-		return ""
-	}
 	if galleryMissing(name, galleries) {
 		return "Gallery \"" + name + "\" is not in monbooru - images will be refused until it exists."
 	}
