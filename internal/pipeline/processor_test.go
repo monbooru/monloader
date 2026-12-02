@@ -1695,45 +1695,31 @@ func TestPipelineMangaGalleryFoldsItsTitleIntoTheFilename(t *testing.T) {
 	}
 }
 
-func TestOrderedPagesFallsBackToNoOrdinal(t *testing.T) {
-	pages := []gdl.Downloaded{
-		{Path: "/w/10.jpg", Meta: map[string]any{"no": float64(10)}},
-		{Path: "/w/2.jpg", Meta: map[string]any{"no": float64(2)}},
-		{Path: "/w/1.jpg", Meta: map[string]any{"no": float64(1)}},
-	}
-	got := orderedPages(pages)
-	want := []string{"/w/1.jpg", "/w/2.jpg", "/w/10.jpg"}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("orderedPages = %v, want %v", got, want)
+func TestOrderedPages(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		pages []gdl.Downloaded
+		want  []string
+	}{
+		{"by no", []gdl.Downloaded{
+			{Path: "/w/10.jpg", Meta: map[string]any{"no": float64(10)}},
+			{Path: "/w/2.jpg", Meta: map[string]any{"no": float64(2)}},
+			{Path: "/w/1.jpg", Meta: map[string]any{"no": float64(1)}},
+		}, []string{"/w/1.jpg", "/w/2.jpg", "/w/10.jpg"}},
+		{"by a chapter's page", []gdl.Downloaded{
+			{Path: "/w/c001_1000.jpg", Meta: map[string]any{"page": float64(1000)}},
+			{Path: "/w/c001_999.jpg", Meta: map[string]any{"page": float64(999)}},
+			{Path: "/w/c001_001.jpg", Meta: map[string]any{"page": float64(1)}},
+		}, []string{"/w/c001_001.jpg", "/w/c001_999.jpg", "/w/c001_1000.jpg"}},
+		{"in the order they landed, with no ordinal", []gdl.Downloaded{
+			{Path: "/w/p2.jpg", Meta: map[string]any{}},
+			{Path: "/w/p10.jpg", Meta: map[string]any{}},
+			{Path: "/w/p1.jpg", Meta: map[string]any{}},
+		}, []string{"/w/p2.jpg", "/w/p10.jpg", "/w/p1.jpg"}},
+	} {
+		if got := orderedPages(c.pages); !slices.Equal(got, c.want) {
+			t.Errorf("%s: orderedPages = %v, want %v", c.name, got, c.want)
 		}
-	}
-}
-
-func TestOrderedPagesFallsBackToChapterPage(t *testing.T) {
-	pages := []gdl.Downloaded{
-		{Path: "/w/c001_1000.jpg", Meta: map[string]any{"page": float64(1000)}},
-		{Path: "/w/c001_999.jpg", Meta: map[string]any{"page": float64(999)}},
-		{Path: "/w/c001_001.jpg", Meta: map[string]any{"page": float64(1)}},
-	}
-	got := orderedPages(pages)
-	want := []string{"/w/c001_001.jpg", "/w/c001_999.jpg", "/w/c001_1000.jpg"}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("orderedPages = %v, want %v", got, want)
-		}
-	}
-}
-
-func TestOrderedPagesKeepStreamOrderWithNoOrdinal(t *testing.T) {
-	pages := []gdl.Downloaded{
-		{Path: "/w/p2.jpg", Meta: map[string]any{}},
-		{Path: "/w/p10.jpg", Meta: map[string]any{}},
-		{Path: "/w/p1.jpg", Meta: map[string]any{}},
-	}
-	want := []string{"/w/p2.jpg", "/w/p10.jpg", "/w/p1.jpg"}
-	if got := orderedPages(pages); !slices.Equal(got, want) {
-		t.Errorf("orderedPages = %v, want the order they landed in", got)
 	}
 }
 
