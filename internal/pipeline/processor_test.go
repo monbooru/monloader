@@ -2429,29 +2429,11 @@ func TestAnEarlyFetchReportCarriesTheBareMessage(t *testing.T) {
 }
 
 func TestAPushWarnsOfACategoryMonbooruDoesNotList(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "danbooru.json"), []byte(`{"family":"danbooru","auth":"none",
-		"post_url_template":"https://danbooru.donmai.us/posts/{id}","category_overrides":{"artist":"gone_cat"}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/health":
-		case "/api/v1/galleries":
-			_, _ = w.Write([]byte(`[{"name":"default"}]`))
-		case "/api/v1/categories":
-			_, _ = w.Write([]byte(`[{"name":"other_cat"}]`))
-		default:
-			createdHandler(w, r)
-		}
-	}))
-	defer srv.Close()
-	cfg := config.Default()
-	cfg.Monbooru.APIURL, cfg.Monbooru.APIToken = srv.URL, "tok"
 	item := danbooruPost("1")
 	item.Meta["tags_artist"] = []any{"someone"}
 	fake := &fakeRunner{resolved: []gdl.Item{item}, writeIdx: []int{0}}
-	q := startQueue(t, fake, cfg, dir, sitestate.New())
+	q := profileEnv(t, "danbooru", `{"family":"danbooru","auth":"none",
+		"post_url_template":"https://danbooru.donmai.us/posts/{id}","category_overrides":{"artist":"gone_cat"}}`, fake, createdHandler)
 
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts/1", queue.Options{}))
 	if len(job.Items) != 1 || job.Items[0].Outcome != outcome.Created || len(job.Items[0].TagWarnings) != 1 || !strings.Contains(job.Items[0].TagWarnings[0], "gone_cat") {
@@ -2461,8 +2443,12 @@ func TestAPushWarnsOfACategoryMonbooruDoesNotList(t *testing.T) {
 
 func goneCatEnv(t *testing.T, site, kind string, fake gdl.Runner, handler http.HandlerFunc) *queue.Queue {
 	t.Helper()
+	return profileEnv(t, site, fmt.Sprintf(`{"family":"generic","kind":%q,"auth":"none","category_overrides":{"artist":"gone_cat"}}`, kind), fake, handler)
+}
+
+func profileEnv(t *testing.T, site, profile string, fake gdl.Runner, handler http.HandlerFunc) *queue.Queue {
+	t.Helper()
 	dir := t.TempDir()
-	profile := fmt.Sprintf(`{"family":"generic","kind":%q,"auth":"none","category_overrides":{"artist":"gone_cat"}}`, kind)
 	if err := os.WriteFile(filepath.Join(dir, site+".json"), []byte(profile), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2480,8 +2466,7 @@ func goneCatEnv(t *testing.T, site, kind string, fake gdl.Runner, handler http.H
 	t.Cleanup(srv.Close)
 	cfg := config.Default()
 	cfg.Monbooru.APIURL, cfg.Monbooru.APIToken = srv.URL, "tok"
-	q := startQueue(t, fake, cfg, dir, sitestate.New())
-	return q
+	return startQueue(t, fake, cfg, dir, sitestate.New())
 }
 
 func goneCatPost(site string, num int) gdl.Item {
@@ -2527,25 +2512,7 @@ func TestAReplaceKeepsItsTagWarnings(t *testing.T) {
 
 func withheldEnv(t *testing.T, site, kind string, fake gdl.Runner, handler http.HandlerFunc) *queue.Queue {
 	t.Helper()
-	dir := t.TempDir()
-	profile := fmt.Sprintf(`{"family":"generic","kind":%q,"auth":"none","tag_rules":{"dropped_tag":""}}`, kind)
-	if err := os.WriteFile(filepath.Join(dir, site+".json"), []byte(profile), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/health":
-		case "/api/v1/galleries":
-			_, _ = w.Write([]byte(`[]`))
-		default:
-			handler(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	cfg := config.Default()
-	cfg.Monbooru.APIURL, cfg.Monbooru.APIToken = srv.URL, "tok"
-	q := startQueue(t, fake, cfg, dir, sitestate.New())
-	return q
+	return profileEnv(t, site, fmt.Sprintf(`{"family":"generic","kind":%q,"auth":"none","tag_rules":{"dropped_tag":""}}`, kind), fake, handler)
 }
 
 func wantWithheld(t *testing.T, raw string) {
