@@ -416,20 +416,7 @@
   <section class="settings-section" id="stats">
     {{template "webui/settings_section_header" dict "Title" "Stats"}}
     <div class="stats-cols">
-      <div class="settings-sub">
-        <h4>Process memory</h4>
-        <table class="stats-table">
-          <tbody>
-            {{if .Stats.Mem.RSS}}
-            <tr><th>In use (RSS)</th><td>{{humanBytes .Stats.Mem.RSS}}</td></tr>
-            {{else}}
-            <tr><th>Go runtime (reserved)</th><td>{{humanBytes .Stats.Mem.Sys}}</td></tr>
-            {{end}}
-            <tr><th class="stats-d1">Go heap (live objects)</th><td>{{humanBytes .Stats.Mem.HeapAlloc}}</td></tr>
-            <tr><th>Goroutines</th><td>{{.Stats.Mem.Goroutines}}</td></tr>
-          </tbody>
-        </table>
-      </div>
+      {{template "webui/memory_table" .Stats.Mem}}
       {{template "gallerydl_stats" dict "Version" .Stats.GDLVersion "Extractors" .Stats.Extractors}}
       <div class="settings-sub">
         <h4>Queue</h4>

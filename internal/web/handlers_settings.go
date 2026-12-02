@@ -9,7 +9,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -153,26 +152,15 @@ func (s *Server) renderDefaultGalleryOOB(w http.ResponseWriter, r *http.Request)
 }
 
 type statsData struct {
-	Mem        memStats
+	Mem        desktop.Memory
 	GDLVersion string
 	Extractors int
 	Queue      queueStats
 }
 
-// RSS drops after a job frees its buffers; Sys never shrinks and is only
-// the fallback where RSS is unavailable.
-type memStats struct {
-	RSS        int64
-	Sys        int64
-	HeapAlloc  int64
-	Goroutines int
-}
-
 func (s *Server) gatherStats() statsData {
-	var ms runtime.MemStats
-	runtime.ReadMemStats(&ms)
 	st := statsData{
-		Mem:        memStats{RSS: int64(desktop.ProcStatus("self", "VmRSS")), Sys: int64(ms.Sys), HeapAlloc: int64(ms.HeapAlloc), Goroutines: runtime.NumGoroutine()},
+		Mem:        desktop.ReadMemory(),
 		GDLVersion: s.catalog.Version(),
 		Extractors: len(s.catalog.Extractors()),
 		Queue:      s.queueCounts(),

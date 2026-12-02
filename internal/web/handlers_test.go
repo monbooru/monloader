@@ -1695,18 +1695,6 @@ func TestClearQueueButton(t *testing.T) {
 	}
 }
 
-func TestStatsRSS(t *testing.T) {
-	srv := stubbedServer(t, "")
-	st := srv.gatherStats()
-	if st.Mem.RSS == 0 {
-		t.Skip("RSS unavailable (non-Linux)")
-	}
-
-	if st.Mem.RSS < st.Mem.HeapAlloc {
-		t.Errorf("RSS %d should be >= live heap %d", st.Mem.RSS, st.Mem.HeapAlloc)
-	}
-}
-
 func TestLoginFlow(t *testing.T) {
 	srv, ts := serveWeb(t, "secret")
 
