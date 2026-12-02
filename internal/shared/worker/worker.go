@@ -42,6 +42,10 @@ const (
 	FormatRGB8 = "rgb8"
 	FormatPNG  = "png"
 
+	SchemeWD14Numeric   = "wd14_numeric"
+	SchemeSingleGeneral = "single_general"
+	SchemeNameString    = "name_string"
+
 	// HeaderToken carries the worker's token when a gateway in front of
 	// it keeps Authorization for its own key.
 	HeaderToken = "X-Monworker-Token"
