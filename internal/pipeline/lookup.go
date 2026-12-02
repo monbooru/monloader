@@ -3,7 +3,6 @@ package pipeline
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -68,12 +67,7 @@ func (p *Processor) lookupAll(ctx context.Context, job, snap *queue.Job) error {
 		}
 		// A chain that cannot start is one more trail entry, not an error
 		// eclipsing the PTR's answer.
-		var ce *outcome.CodedError
-		if errors.As(err, &ce) {
-			chainTrail = []string{ce.Msg}
-		} else {
-			chainTrail = []string{err.Error()}
-		}
+		chainTrail = []string{bareMessage(err)}
 	}
 	trail = append(trail, chainTrail...)
 	if !ptrHit && meta == nil && hit == nil {
