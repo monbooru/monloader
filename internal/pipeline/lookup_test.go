@@ -1115,3 +1115,38 @@ func TestHashImportFullMissFailsJob(t *testing.T) {
 		t.Errorf("subject = %q, want the md5 form (no url was ever resolved)", job.Subject())
 	}
 }
+
+func TestLookupRecordsWhatWasSentAndHeld(t *testing.T) {
+	fake := &fakeRunner{fetchByURL: map[string]fetchResp{danURL: {meta: gelbooruLookupPost("999")}}}
+	_, handler := captureReply(map[string]any{"merge": map[string]any{"tags_added": 1, "rejected_tags": []string{"tag_999"}}})
+	q := lookupEnv(t, fake, handler, []config.Site{{Name: "danbooru", LookupOrder: 1}})
+
+	job := waitJob(t, q, q.EnqueueLookup(42, "art", queue.BackendBooru, testMD5, "", false, false))
+	wantOneEnriched(t, job)
+	it := job.Items[0]
+	if it.TagsSent == 0 || !reflect.DeepEqual(it.Held, []string{"tag_999 (rejected by the gallery)"}) {
+		t.Errorf("item sent %d held %v, want the enriched count and the gallery's rejection", it.TagsSent, it.Held)
+	}
+}
+
+func TestLookupAllRecordsBothBackendsSent(t *testing.T) {
+	fake := &fakeRunner{fetchByURL: map[string]fetchResp{danURL: {meta: gelbooruLookupPost("321")}}}
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		rejected := []string{"tag_321"}
+		if strings.Contains(string(b), `"source":"ptr"`) {
+			rejected = []string{"blue_sky"}
+		}
+		reply(w, http.StatusOK, map[string]any{"merge": map[string]any{"tags_added": 1, "rejected_tags": rejected}})
+	}
+	ptrSvc := &stubPTR{enabled: true, found: true, tags: []string{"blue_sky"}}
+	q := lookupEnvPTR(t, fake, handler, []config.Site{{Name: "danbooru", LookupOrder: 1}}, ptrSvc)
+
+	job := waitJob(t, q, q.EnqueueLookup(7, "", queue.BackendAll, testMD5, strings.Repeat("ab", 32), false, false))
+	wantOneEnriched(t, job)
+	it := job.Items[0]
+	want := []string{"blue_sky (rejected by the gallery)", "tag_321 (rejected by the gallery)"}
+	if it.TagsSent < 2 || !reflect.DeepEqual(it.Held, want) {
+		t.Errorf("item sent %d held %v, want both enriches counted and %v", it.TagsSent, it.Held, want)
+	}
+}

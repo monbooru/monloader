@@ -108,6 +108,7 @@ func (p *Processor) processReplace(ctx context.Context, job, snap *queue.Job) er
 		it.SHA256 = pushRes.SHA256
 		it.MergeNote = pushRes.MergeNote
 		it.TagWarnings = slices.Concat(pf.UnknownTargets, pushRes.TagWarnings)
+		it.TagsSent, it.Held = len(meta.Tags), heldTags(meta.WithheldTags, pushRes.RejectedTags)
 	})
 	return nil
 }

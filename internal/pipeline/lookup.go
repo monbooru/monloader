@@ -85,7 +85,7 @@ func (p *Processor) lookupAll(ctx context.Context, job, snap *queue.Job) error {
 	// both outcomes fold into its note.
 	ptrApplied := false
 	var ptrNote string
-	var warnings []string
+	var warnings, ptrRejected []string
 	if ptrHit {
 		res, enrichErr := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, monbooru.EnrichPayload{
 			PostFields: ptrFields,
@@ -101,29 +101,39 @@ func (p *Processor) lookupAll(ctx context.Context, job, snap *queue.Job) error {
 			ptrApplied = true
 			ptrNote = res.MergeNote
 			warnings = res.TagWarnings
+			ptrRejected = res.RejectedTags
 		}
 	}
 
+	var ptrSent monbooru.PostFields
+	if ptrApplied {
+		ptrSent = ptrFields
+	}
+	ptrOnly := &monbooru.Result{MonbooruID: snap.ImageID, MergeNote: ptrNote, TagWarnings: warnings, RejectedTags: ptrRejected}
 	if meta == nil && hit == nil {
 		// Only the PTR matched: its tags landed but no source URL did, so
 		// the trail still reports the misses.
-		p.markEnriched(job, snap, &monbooru.Result{MonbooruID: snap.ImageID, MergeNote: ptrNote, TagWarnings: warnings}, "", monbooru.PostFields{})
+		p.markEnriched(job, snap, ptrOnly, "", ptrSent)
 		p.reportPTRTrail(ctx, snap, chainTrail)
 		return nil
 	}
 
-	res, url, site, onlineErr := p.enrichAllOnline(ctx, job, snap, meta, hit)
+	res, sent, url, site, onlineErr := p.enrichAllOnline(ctx, job, snap, meta, hit)
 	switch {
 	case onlineErr == nil:
 		note := composeLookupNote(ptrApplied, ptrNote, ptrMiss, site, res.MergeNote)
 		p.markEnriched(job, snap, &monbooru.Result{
 			MonbooruID: snap.ImageID, MergeNote: note,
-			TagWarnings: append(warnings, res.TagWarnings...),
-		}, url, monbooru.PostFields{})
+			TagWarnings:  append(warnings, res.TagWarnings...),
+			RejectedTags: unionTags(ptrRejected, res.RejectedTags),
+		}, url, monbooru.PostFields{
+			Tags:         unionTags(ptrSent.Tags, sent.Tags),
+			WithheldTags: unionTags(ptrSent.WithheldTags, sent.WithheldTags),
+		})
 	case ptrApplied:
 		// The PTR tags did land, so a PTR-led trail replaces the "no tags
 		// applied" monbooru recorded for the online failure.
-		p.markEnriched(job, snap, &monbooru.Result{MonbooruID: snap.ImageID, MergeNote: ptrNote, TagWarnings: warnings}, "", monbooru.PostFields{})
+		p.markEnriched(job, snap, ptrOnly, "", ptrSent)
 		p.reportPTRTrail(ctx, snap, append(chainTrail, site+": "+errorCode(onlineErr)))
 	default:
 		p.failOnline(ctx, job, snap, onlineErr)
@@ -169,36 +179,36 @@ func ptrBlacklistedReason(note string) string {
 }
 
 // The caller settles the item, folding in the PTR outcome.
-func (p *Processor) enrichAllOnline(ctx context.Context, job, snap *queue.Job, meta map[string]any, hit *simHit) (*monbooru.Result, string, string, error) {
+func (p *Processor) enrichAllOnline(ctx context.Context, job, snap *queue.Job, meta map[string]any, hit *simHit) (*monbooru.Result, monbooru.PostFields, string, string, error) {
 	if meta != nil {
 		var sim float64
 		if hit != nil {
 			job.UpdateItem(0, func(it *queue.Item) { it.PostID = hit.note })
 			sim = hit.score
 		}
-		site := kwdict.String(meta, "category")
-		job.SetSite(site)
-		labelEnrichPost(job, meta)
 		url := p.mapper.PostURL(meta)
-		if err := p.flattenedErr(meta); err != nil {
-			return nil, url, site, err
-		}
-		payload, warnings := p.mapEnrichPayload(meta, url, claimedMD5(meta, snap.MD5, sim), sim)
-		res, err := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, payload)
-		if err != nil {
-			return nil, url, site, err
-		}
-		res.TagWarnings = slices.Concat(warnings, res.TagWarnings)
-		return res, url, site, nil
+		res, sent, err := p.enrichPost(ctx, job, snap, meta, url, claimedMD5(meta, snap.MD5, sim), sim)
+		return res, sent, url, kwdict.String(meta, "category"), err
 	}
 	job.SetSite(hit.site)
 	job.UpdateItem(0, func(it *queue.Item) { it.PostID = hit.note + ", source only" })
+	sent := monbooru.PostFields{Source: p.mapper.SourceLabel(hit.site), URL: hit.url}
 	res, err := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, monbooru.EnrichPayload{
-		PostFields: monbooru.PostFields{Source: p.mapper.SourceLabel(hit.site), URL: hit.url},
+		PostFields: sent,
 		Verify:     false,
 		Similarity: hit.score,
 	})
-	return res, hit.url, hit.site, err
+	return res, sent, hit.url, hit.site, err
+}
+
+func unionTags(a, b []string) []string {
+	out := slices.Clone(a)
+	for _, t := range b {
+		if !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // A skipped PTR and one that held nothing must not read alike: monbooru's
@@ -235,12 +245,12 @@ func (p *Processor) lookupBooru(ctx context.Context, job, snap *queue.Job) error
 		p.failEnrichFetch(ctx, job, snap, missError(trail))
 		return nil
 	}
-	res, url, _, err := p.enrichAllOnline(ctx, job, snap, meta, hit)
+	res, sent, url, _, err := p.enrichAllOnline(ctx, job, snap, meta, hit)
 	if err != nil {
 		p.failOnline(ctx, job, snap, err)
 		return nil
 	}
-	p.markEnriched(job, snap, res, url, monbooru.PostFields{})
+	p.markEnriched(job, snap, res, url, sent)
 	return nil
 }
 

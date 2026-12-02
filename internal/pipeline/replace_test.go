@@ -204,3 +204,15 @@ func TestPipelineReplaceUnusableFileFailsWithItsReason(t *testing.T) {
 		}
 	}
 }
+
+func TestPipelineReplaceRecordsWhatWasSentAndHeld(t *testing.T) {
+	fake := &fakeRunner{resolved: []gdl.Item{danbooruPost("500")}, writeIdx: []int{0}}
+	cap := &replaceCapture{}
+	q := testEnv(t, fake, replaceStub(t, cap, http.StatusOK, map[string]any{"replaced": true, "merge": map[string]any{"rejected_tags": []string{"watermark"}}}))
+
+	job := waitJob(t, q, q.EnqueueReplace(42, "art", "https://danbooru.donmai.us/posts/500"))
+	it := job.Items[0]
+	if it.TagsSent == 0 || !slices.Equal(it.Held, []string{"watermark (rejected by the gallery)"}) {
+		t.Errorf("item sent %d held %v, want the pushed count and the gallery's rejection", it.TagsSent, it.Held)
+	}
+}

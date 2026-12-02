@@ -247,22 +247,12 @@ func (p *Processor) processMetadata(ctx context.Context, job *queue.Job, snap *q
 		p.failEnrichFetch(ctx, job, snap, err)
 		return nil
 	}
-	job.SetSite(kwdict.String(meta, "category"))
-	labelEnrichPost(job, meta)
-	if err := p.flattenedErr(meta); err != nil {
-		p.failEnrichFetch(ctx, job, snap, err)
-		return nil
-	}
-	payload, warnings := p.mapEnrichPayload(meta, snap.URL, kwdict.String(meta, "md5"), 0)
-	res, err := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, payload)
+	res, sent, err := p.enrichPost(ctx, job, snap, meta, snap.URL, kwdict.String(meta, "md5"), 0)
 	if err != nil {
-		if ctx.Err() == nil {
-			failItem(job, 0, errorCode(err), err.Error())
-		}
+		p.failOnline(ctx, job, snap, err)
 		return nil
 	}
-	res.TagWarnings = slices.Concat(warnings, res.TagWarnings)
-	p.markEnriched(job, snap, res, snap.URL, payload.PostFields)
+	p.markEnriched(job, snap, res, snap.URL, sent)
 	return nil
 }
 
@@ -319,14 +309,25 @@ func (p *Processor) failOnline(ctx context.Context, job, snap *queue.Job, err er
 
 // A nonzero sim marks the origin similarity-matched; 0 is an exact match
 // or a refetch.
-func (p *Processor) mapEnrichPayload(meta map[string]any, url, md5 string, sim float64) (monbooru.EnrichPayload, []string) {
+func (p *Processor) enrichPost(ctx context.Context, job, snap *queue.Job, meta map[string]any, url, md5 string, sim float64) (*monbooru.Result, monbooru.PostFields, error) {
+	job.SetSite(kwdict.String(meta, "category"))
+	labelEnrichPost(job, meta)
+	if err := p.flattenedErr(meta); err != nil {
+		return nil, monbooru.PostFields{}, err
+	}
 	pf := p.mapper.Map(meta)
-	return monbooru.EnrichPayload{
-		PostFields: postFieldsFrom(pf, url, kwdict.ID(meta)),
+	sent := postFieldsFrom(pf, url, kwdict.ID(meta))
+	res, err := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, monbooru.EnrichPayload{
+		PostFields: sent,
 		SourceMD5:  md5,
 		Verify:     true,
 		Similarity: sim,
-	}, pf.UnknownTargets
+	})
+	if err != nil {
+		return nil, sent, err
+	}
+	res.TagWarnings = slices.Concat(pf.UnknownTargets, res.TagWarnings)
+	return res, sent, nil
 }
 
 func (p *Processor) markEnriched(job, snap *queue.Job, res *monbooru.Result, url string, sent monbooru.PostFields) {
