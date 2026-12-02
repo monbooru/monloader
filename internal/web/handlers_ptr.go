@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -163,33 +162,12 @@ func (s *Server) savePTR(w http.ResponseWriter, r *http.Request) {
 		s.refuseSave(w, r, "Data path required.")
 		return
 	}
-	// An absent field keeps its stored value; a posted one that does not
-	// parse, blank included, is refused by name.
-	var bad []string
-	var edits []func(*config.Config)
-	if r.Form.Has("address") {
-		if v := strings.TrimSpace(r.FormValue("address")); config.IsHTTPURL(v) {
-			edits = append(edits, func(c *config.Config) { c.PTR.Address = v })
-		} else {
-			bad = append(bad, "address must be an http(s) URL")
-		}
-	}
-	if r.Form.Has("fetch_sleep") {
-		if f, err := strconv.ParseFloat(strings.TrimSpace(r.FormValue("fetch_sleep")), 64); err == nil && f >= 0 && !math.IsInf(f, 0) {
-			edits = append(edits, func(c *config.Config) { c.PTR.FetchSleep = f })
-		} else {
-			bad = append(bad, "delay between updates must be a number of 0 or more")
-		}
-	}
-	if r.Form.Has("min_free_gb") {
-		if n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("min_free_gb"))); err == nil && n >= 0 {
-			edits = append(edits, func(c *config.Config) { c.PTR.MinFreeGB = n })
-		} else {
-			bad = append(bad, "free space needed must be a whole number of 0 or more")
-		}
-	}
-	if len(bad) > 0 {
-		s.refuseSave(w, r, strings.Join(bad, "; ")+" - nothing was saved.")
+	f := formEdits{r: r}
+	f.text("address", "address must be an http(s) URL", config.IsHTTPURL, func(c *config.Config, v string) { c.PTR.Address = v })
+	f.seconds("fetch_sleep", "delay between updates", func(c *config.Config, v float64) { c.PTR.FetchSleep = v })
+	f.int("min_free_gb", "free space needed", 0, func(c *config.Config, n int) { c.PTR.MinFreeGB = n })
+	if len(f.bad) > 0 {
+		s.refuseSave(w, r, strings.Join(f.bad, "; ")+" - nothing was saved.")
 		return
 	}
 	// A running sync is not repointed, so the engine never checks the new
@@ -206,9 +184,7 @@ func (s *Server) savePTR(w http.ResponseWriter, r *http.Request) {
 		if v := strings.TrimSpace(r.FormValue("access_key")); v != "" {
 			c.PTR.AccessKey = v
 		}
-		for _, edit := range edits {
-			edit(c)
-		}
+		f.apply(c)
 		return nil
 	})
 	if err != nil {

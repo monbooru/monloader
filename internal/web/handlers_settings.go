@@ -293,62 +293,69 @@ func (s *Server) testMonbooru(w http.ResponseWriter, r *http.Request) {
 	flashFragment(w, "ok", "monbooru reachable - save to keep these settings.")
 }
 
-func (s *Server) saveDownloader(w http.ResponseWriter, r *http.Request) {
-	// An absent field keeps its stored value; a posted one that does not
-	// parse, blank included, is refused by name.
-	var bad []string
-	var edits []func(*config.Config)
-	num := func(name, label string, floor int, set func(*config.Config, int)) {
-		if !r.Form.Has(name) {
-			return
-		}
-		n, err := strconv.Atoi(strings.TrimSpace(r.FormValue(name)))
-		if err != nil || n < floor {
-			bad = append(bad, fmt.Sprintf("%s must be a whole number of %d or more", label, floor))
-			return
-		}
-		edits = append(edits, func(c *config.Config) { set(c, n) })
+// An absent field keeps its stored value; a posted one that does not
+// parse, blank included, is refused by name.
+type formEdits struct {
+	r     *http.Request
+	bad   []string
+	edits []func(*config.Config)
+}
+
+func (f *formEdits) text(name, refusal string, valid func(string) bool, set func(*config.Config, string)) {
+	if !f.r.Form.Has(name) {
+		return
 	}
-	num("concurrency", "parallel downloads", 1, func(c *config.Config, n int) { c.Downloader.Concurrency = n })
-	num("max_items_per_job", "max posts per search", 1, func(c *config.Config, n int) { c.Downloader.MaxItemsPerJob = n })
+	if v := strings.TrimSpace(f.r.FormValue(name)); valid(v) {
+		f.edits = append(f.edits, func(c *config.Config) { set(c, v) })
+	} else {
+		f.bad = append(f.bad, refusal)
+	}
+}
+
+func (f *formEdits) int(name, label string, floor int, set func(*config.Config, int)) {
+	f.text(name, fmt.Sprintf("%s must be a whole number of %d or more", label, floor), func(v string) bool {
+		n, err := strconv.Atoi(v)
+		return err == nil && n >= floor
+	}, func(c *config.Config, v string) { n, _ := strconv.Atoi(v); set(c, n) })
+}
+
+func (f *formEdits) seconds(name, label string, set func(*config.Config, float64)) {
+	f.text(name, label+" must be a number of 0 or more", func(v string) bool {
+		n, err := strconv.ParseFloat(v, 64)
+		return err == nil && n >= 0 && !math.IsInf(n, 0)
+	}, func(c *config.Config, v string) { n, _ := strconv.ParseFloat(v, 64); set(c, n) })
+}
+
+func (f *formEdits) apply(c *config.Config) {
+	for _, edit := range f.edits {
+		edit(c)
+	}
+}
+
+func (s *Server) saveDownloader(w http.ResponseWriter, r *http.Request) {
+	f := formEdits{r: r}
+	f.int("concurrency", "parallel downloads", 1, func(c *config.Config, n int) { c.Downloader.Concurrency = n })
+	f.int("max_items_per_job", "max posts per search", 1, func(c *config.Config, n int) { c.Downloader.MaxItemsPerJob = n })
 	// Zero is valid here: keep history until the ring evicts it.
-	num("history_retention_days", "clear finished jobs after (days)", 0, func(c *config.Config, n int) { c.Downloader.HistoryRetentionDays = n })
-	num("success_retention_days", "clear succeeded jobs after (days)", 0, func(c *config.Config, n int) { c.Downloader.SuccessRetentionDays = n })
+	f.int("history_retention_days", "clear finished jobs after (days)", 0, func(c *config.Config, n int) { c.Downloader.HistoryRetentionDays = n })
+	f.int("success_retention_days", "clear succeeded jobs after (days)", 0, func(c *config.Config, n int) { c.Downloader.SuccessRetentionDays = n })
 	// monbooru refuses an absolute folder or a .. segment, which would
 	// fail every push.
-	if r.Form.Has("default_folder") {
-		folder := strings.TrimSpace(r.FormValue("default_folder"))
-		if config.IsRelativeFolder(folder) {
-			edits = append(edits, func(c *config.Config) { c.Downloader.DefaultFolder = folder })
-		} else {
-			bad = append(bad, "default folder must be a relative path with no .. segment")
-		}
-	}
-	if r.Form.Has("sleep_request") {
-		if f, ferr := strconv.ParseFloat(strings.TrimSpace(r.FormValue("sleep_request")), 64); ferr == nil && f >= 0 && !math.IsInf(f, 0) {
-			edits = append(edits, func(c *config.Config) { c.GalleryDL.SleepRequest = f })
-		} else {
-			bad = append(bad, "delay between requests must be a number of 0 or more")
-		}
-	}
-	apply := func(c *config.Config) {
-		for _, edit := range edits {
-			edit(c)
-		}
-	}
+	f.text("default_folder", "default folder must be a relative path with no .. segment", config.IsRelativeFolder, func(c *config.Config, v string) { c.Downloader.DefaultFolder = v })
+	f.seconds("sleep_request", "delay between requests", func(c *config.Config, v float64) { c.GalleryDL.SleepRequest = v })
 	// The sweeps run independently, so a succeeded window past the
 	// history one would never take effect.
 	next := s.cfg.Current().Clone()
-	apply(next)
+	f.apply(next)
 	if d := next.Downloader; d.HistoryRetentionDays > 0 && d.SuccessRetentionDays > d.HistoryRetentionDays {
-		bad = append(bad, "clear succeeded jobs after must not be longer than clear finished jobs after")
+		f.bad = append(f.bad, "clear succeeded jobs after must not be longer than clear finished jobs after")
 	}
-	if len(bad) > 0 {
-		s.refuseSave(w, r, strings.Join(bad, "; ")+" - nothing was saved.")
+	if len(f.bad) > 0 {
+		s.refuseSave(w, r, strings.Join(f.bad, "; ")+" - nothing was saved.")
 		return
 	}
 	err := s.cfg.Update(func(c *config.Config) error {
-		apply(c)
+		f.apply(c)
 		return nil
 	})
 	s.finishSave(w, r, err)
