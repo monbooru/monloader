@@ -224,7 +224,7 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 		s.renderAuthTokensOOB(w)
 		return
 	}
-	s.clearPairAttempt()
+	s.setPairAttempt(nil)
 	logx.Infof("pairing: removed monbooru pairing")
 	if err := s.notifyMonbooruTeardown(peerToken); err != nil {
 		logx.Errorf("pairing: could not notify monbooru of teardown: %v", err)

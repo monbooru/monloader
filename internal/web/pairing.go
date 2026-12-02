@@ -33,12 +33,6 @@ func (s *Server) getPairAttempt() *outboundPair {
 	return s.pairAttempt
 }
 
-func (s *Server) clearPairAttempt() {
-	s.pairMu.Lock()
-	s.pairAttempt = nil
-	s.pairMu.Unlock()
-}
-
 // Compare-and-clear, so two concurrent polls cannot both commit one approval.
 func (s *Server) takePairAttempt(att *outboundPair) bool {
 	s.pairMu.Lock()
@@ -177,7 +171,7 @@ func (s *Server) claimMonbooruOutcome(ctx context.Context, att *outboundPair) (s
 // Nothing is committed on either side yet; monbooru's pending request
 // ages out on its own.
 func (s *Server) monbooruPairCancel(w http.ResponseWriter, r *http.Request) {
-	s.clearPairAttempt()
+	s.setPairAttempt(nil)
 	logx.Infof("pairing: canceled the pending monbooru attempt")
 	s.render(w, "monbooru_pair", s.monbooruPairData(r, ""))
 }
@@ -189,7 +183,7 @@ func (s *Server) monbooruPairRemove(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "monbooru_pair", s.monbooruPairData(r, "Could not save: "+err.Error()))
 		return
 	}
-	s.clearPairAttempt()
+	s.setPairAttempt(nil)
 	msg := ""
 	if err := s.notifyMonbooruTeardown(peerToken); err != nil {
 		logx.Errorf("pairing: could not notify monbooru of teardown: %v", err)
