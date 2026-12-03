@@ -534,13 +534,18 @@ func TestEngineAppliesManyBlobEntry(t *testing.T) {
 	}
 }
 
-func TestATransientFailureKeepsTheBlobsFetched(t *testing.T) {
-	fr := newFixtureRepo(t)
-	defsBlob := buildDefinitions(t, map[uint64]string{1: h32("aa")}, map[uint64]string{10: "blue_eyes"})
-	first := fr.addUpdate(defsBlob)
-	last := fr.addUpdate(newContent().mappingAdd(10, 1).build(t))
+func oneFailingBlobRepo(t *testing.T) (fr *fixtureRepo, first, last string) {
+	t.Helper()
+	fr = newFixtureRepo(t)
+	first = fr.addUpdate(buildDefinitions(t, map[uint64]string{1: h32("aa")}, map[uint64]string{10: "blue_eyes"}))
+	last = fr.addUpdate(newContent().mappingAdd(10, 1).build(t))
 	fr.failBlob = map[string]int{last: 1}
 	fr.setEntries(4102444800, []updateEntry{{Index: 0, Hashes: []string{first, last}, Begin: 1, End: 2}})
+	return fr, first, last
+}
+
+func TestATransientFailureKeepsTheBlobsFetched(t *testing.T) {
+	fr, first, last := oneFailingBlobRepo(t)
 
 	e := startedEngine(t, fr, t.TempDir())
 
@@ -559,12 +564,7 @@ func TestATransientFailureKeepsTheBlobsFetched(t *testing.T) {
 }
 
 func TestAPauseDropsTheBlobsKeptForARetry(t *testing.T) {
-	fr := newFixtureRepo(t)
-	defsBlob := buildDefinitions(t, map[uint64]string{1: h32("aa")}, map[uint64]string{10: "blue_eyes"})
-	first := fr.addUpdate(defsBlob)
-	last := fr.addUpdate(newContent().mappingAdd(10, 1).build(t))
-	fr.failBlob = map[string]int{last: 1}
-	fr.setEntries(4102444800, []updateEntry{{Index: 0, Hashes: []string{first, last}, Begin: 1, End: 2}})
+	fr, first, _ := oneFailingBlobRepo(t)
 
 	e := newTestEngine(t, fr, t.TempDir())
 	e.retryBackoff = time.Hour
@@ -586,12 +586,7 @@ func TestAPauseDropsTheBlobsKeptForARetry(t *testing.T) {
 }
 
 func TestADisableDropsTheBlobsKeptForARetry(t *testing.T) {
-	fr := newFixtureRepo(t)
-	defsBlob := buildDefinitions(t, map[uint64]string{1: h32("aa")}, map[uint64]string{10: "blue_eyes"})
-	first := fr.addUpdate(defsBlob)
-	last := fr.addUpdate(newContent().mappingAdd(10, 1).build(t))
-	fr.failBlob = map[string]int{last: 1}
-	fr.setEntries(4102444800, []updateEntry{{Index: 0, Hashes: []string{first, last}, Begin: 1, End: 2}})
+	fr, _, _ := oneFailingBlobRepo(t)
 
 	e := newTestEngine(t, fr, t.TempDir())
 	e.retryBackoff = time.Hour
@@ -694,21 +689,6 @@ func TestEngineEnableConcurrent(t *testing.T) {
 	}
 }
 
-func TestEngineLowDiskRefused(t *testing.T) {
-	fr := seededRepo(t)
-
-	e := NewEngine(config.PTRConfig{
-		Enabled: true, DataPath: t.TempDir(), Address: fr.URL, MinFreeGB: 1 << 20,
-	})
-	e.baseCtx = context.Background()
-	if err := e.Enable(); err == nil {
-		t.Fatal("Enable should refuse below the free-space floor")
-	}
-	if e.Enabled() {
-		t.Error("engine should not be enabled after a refused Enable")
-	}
-}
-
 func TestEngineStartDoesNotWaitForTheIndexToOpen(t *testing.T) {
 	fr := seededRepo(t)
 	e := newTestEngine(t, fr, t.TempDir())
@@ -767,6 +747,9 @@ func TestEngineALoweredFloorAppliesWithNoRestart(t *testing.T) {
 	e.baseCtx = context.Background()
 	if err := e.Enable(); err == nil {
 		t.Fatal("Enable should refuse below the free-space floor")
+	}
+	if e.Enabled() {
+		t.Error("engine should not be enabled after a refused Enable")
 	}
 	e.SetMinFreeGB(0)
 	if err := e.Enable(); err != nil {
