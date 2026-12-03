@@ -151,17 +151,21 @@ func TestValidateProfileOnTagRuleTargets(t *testing.T) {
 func TestCheckTagRulesStar(t *testing.T) {
 	withCustomCategories(t, "va")
 	for rule, want := range map[[2]string]string{
-		{"*_(va)", "va:*"}:             "",
-		{"artist:*_(va)", "va:*"}:      "",
-		{"*_(va)", "voice_actor"}:      "",
-		{"*_(cosplay)", ""}:            "",
-		{"soandso_(va)", "va:soandso"}: "",
-		{"*", "va:*"}:                  "matches every tag",
-		{"artist:*", "va:*"}:           "matches every tag",
-		{"*_*", "x"}:                   "more than one *",
-		{"*_(va)", "*:*"}:              "more than one *",
-		{"smile", "smiling_*"}:         "none in the tag",
-		{"* (va)", "va:*"}:             "not a normalized tag name",
+		{"*_(va)", "va:*"}:              "",
+		{"artist:*_(va)", "va:*"}:       "",
+		{"*_(va)", "voice_actor"}:       "",
+		{"*_(cosplay)", ""}:             "",
+		{"soandso_(va)", "va:soandso"}:  "",
+		{"*", "va:*"}:                   "matches every tag",
+		{"artist:*", "va:*"}:            "matches every tag",
+		{"*_*", "x"}:                    "more than one *",
+		{"*_(va)", "*:*"}:               "more than one *",
+		{"smile", "smiling_*"}:          "none in the tag",
+		{"* (va)", "va:*"}:              "not a normalized tag name",
+		{"nsfw", "rating:explicit"}:     "turns a tag into a rating",
+		{"*_(nsfw)", "rating:*"}:        "turns a tag into a rating",
+		{"rating:e", "rating:explicit"}: "",
+		{"rating:e", ""}:                "",
 	} {
 		err := CheckTagRules(map[string]string{rule[0]: rule[1]})
 		switch {
