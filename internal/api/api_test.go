@@ -659,10 +659,7 @@ func TestEnqueueWaitResolvesOutcomes(t *testing.T) {
 		{"http://danbooru/posts/fail", "failed", "failed", 0, outcome.ErrCodeMonbooruRejected},
 	}
 	for _, c := range cases {
-		resp, body := doJSON(t, "POST", srv.URL+"/api/v1/queue?wait=5", "", `{"url":"`+c.url+`"}`)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("%s: status = %d, want 200 (resolved)", c.url, resp.StatusCode)
-		}
+		body := wantJSON(t, "POST", srv.URL+"/api/v1/queue?wait=5", `{"url":"`+c.url+`"}`, http.StatusOK)
 		if body["status"] != c.wantStatus {
 			t.Errorf("%s: job status = %v, want %s", c.url, body["status"], c.wantStatus)
 		}
@@ -1128,10 +1125,7 @@ func TestSiteProbeRecordsReachedOnlyForAKnownSite(t *testing.T) {
 
 func TestImageJobsNormalizeTheirURL(t *testing.T) {
 	srv := newTestServer(t, "")
-	resp, body := doJSON(t, "POST", srv.URL+"/api/v1/metadata", "", `{"image_id":1,"url":" Https://Danbooru.donmai.us/posts/1 "}`)
-	if resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("status = %d, want 202 (%v)", resp.StatusCode, body)
-	}
+	body := wantJSON(t, "POST", srv.URL+"/api/v1/metadata", `{"image_id":1,"url":" Https://Danbooru.donmai.us/posts/1 "}`, http.StatusAccepted)
 	_, job := doJSON(t, "GET", srv.URL+"/api/v1/queue/"+strconv.FormatInt(int64(body["job_id"].(float64)), 10), "", "")
 	if job["url"] != "https://danbooru.donmai.us/posts/1" {
 		t.Errorf("stored url = %v, want it trimmed with a lower-case scheme and host", job["url"])
@@ -1387,11 +1381,8 @@ func itoa(n int64) string {
 func TestLookupEnqueues(t *testing.T) {
 	srv := newTestServer(t, "")
 	md5 := "0123456789ABCDEF0123456789abcdef"
-	resp, body := doJSON(t, "POST", srv.URL+"/api/v1/lookup", "",
-		`{"image_id":42,"backend":"booru","md5":"`+md5+`","gallery":"art"}`)
-	if resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("status = %d, want 202: %v", resp.StatusCode, body)
-	}
+	body := wantJSON(t, "POST", srv.URL+"/api/v1/lookup",
+		`{"image_id":42,"backend":"booru","md5":"`+md5+`","gallery":"art"}`, http.StatusAccepted)
 	id, ok := body["job_id"].(float64)
 	if !ok {
 		t.Fatalf("expected job_id, got %v", body)
@@ -1402,17 +1393,10 @@ func TestLookupEnqueues(t *testing.T) {
 		t.Errorf("job = %v, want a booru lookup keyed on the md5", job)
 	}
 
-	resp, body = doJSON(t, "POST", srv.URL+"/api/v1/lookup", "",
-		`{"image_id":42,"backend":"all","md5":"`+md5+`","sha256":"`+strings.Repeat("a", 64)+`"}`)
-	if resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("all backend status = %d, want 202: %v", resp.StatusCode, body)
-	}
+	wantJSON(t, "POST", srv.URL+"/api/v1/lookup",
+		`{"image_id":42,"backend":"all","md5":"`+md5+`","sha256":"`+strings.Repeat("a", 64)+`"}`, http.StatusAccepted)
 
-	resp, body = doJSON(t, "POST", srv.URL+"/api/v1/lookup", "",
-		`{"image_id":42,"backend":"all","md5":"`+md5+`"}`)
-	if resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("all backend md5-only status = %d, want 202: %v", resp.StatusCode, body)
-	}
+	wantJSON(t, "POST", srv.URL+"/api/v1/lookup", `{"image_id":42,"backend":"all","md5":"`+md5+`"}`, http.StatusAccepted)
 }
 
 func TestLookupBudgetRefusesOnlyBudgeted(t *testing.T) {
@@ -1490,11 +1474,7 @@ func TestLookupValidation(t *testing.T) {
 
 func TestEnqueueMD5FormImports(t *testing.T) {
 	srv := newTestServer(t, "")
-	resp, body := doJSON(t, "POST", srv.URL+"/api/v1/queue", "",
-		`{"url":"md5:0123456789abcdef0123456789abcdef","options":{"gallery":"art"}}`)
-	if resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("status = %d, want 202: %v", resp.StatusCode, body)
-	}
+	body := wantJSON(t, "POST", srv.URL+"/api/v1/queue", `{"url":"md5:0123456789abcdef0123456789abcdef","options":{"gallery":"art"}}`, http.StatusAccepted)
 	id := int64(body["job_id"].(float64))
 	_, job := doJSON(t, "GET", srv.URL+"/api/v1/queue/"+strconv.FormatInt(id, 10), "", "")
 	if job["kind"] != "hash_import" || job["md5"] != "0123456789abcdef0123456789abcdef" || job["gallery"] != "art" {
@@ -1502,11 +1482,7 @@ func TestEnqueueMD5FormImports(t *testing.T) {
 	}
 	wantCode(t, "POST", srv.URL+"/api/v1/queue", `{"url":"md5:xyz"}`, http.StatusBadRequest, "")
 	wantCode(t, "POST", srv.URL+"/api/v1/queue", `{"url":"0123456789abcdef0123456789abcdef"}`, http.StatusBadRequest, "")
-	resp, body = doJSON(t, "POST", srv.URL+"/api/v1/queue", "",
-		`{"url":"  MD5:0123456789ABCDEF0123456789ABCDEF  "}`)
-	if resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("padded uppercase md5 = %d, want 202: %v", resp.StatusCode, body)
-	}
+	body = wantJSON(t, "POST", srv.URL+"/api/v1/queue", `{"url":"  MD5:0123456789ABCDEF0123456789ABCDEF  "}`, http.StatusAccepted)
 	id = int64(body["job_id"].(float64))
 	_, job = doJSON(t, "GET", srv.URL+"/api/v1/queue/"+strconv.FormatInt(id, 10), "", "")
 	if job["md5"] != "0123456789abcdef0123456789abcdef" {
@@ -1516,11 +1492,7 @@ func TestEnqueueMD5FormImports(t *testing.T) {
 
 func TestEnqueueTrimsAPaddedURL(t *testing.T) {
 	srv := newTestServer(t, "")
-	resp, body := doJSON(t, "POST", srv.URL+"/api/v1/queue", "",
-		`{"url":"  https://danbooru.donmai.us/posts/135\n"}`)
-	if resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("status = %d, want 202: %v", resp.StatusCode, body)
-	}
+	body := wantJSON(t, "POST", srv.URL+"/api/v1/queue", `{"url":"  https://danbooru.donmai.us/posts/135\n"}`, http.StatusAccepted)
 	id := int64(body["job_id"].(float64))
 	_, job := doJSON(t, "GET", srv.URL+"/api/v1/queue/"+strconv.FormatInt(id, 10), "", "")
 	if job["url"] != "https://danbooru.donmai.us/posts/135" {

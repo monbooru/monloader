@@ -377,11 +377,8 @@ func TestPTRLookupBatch(t *testing.T) {
 		hit: {"blue eyes", "creator:some artist"},
 	}, status: ptr.Status{Progress: ptr.Progress{UpdateIndex: 4812}}})
 
-	resp, body := doJSON(t, "POST", srv.URL+"/api/v1/ptr/lookup", "",
-		`{"gallery":"g","scheduled":true,"images":[{"image_id":7,"sha256":"`+hit+`"},{"image_id":8,"sha256":"`+miss+`"}]}`)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %v", resp.StatusCode, body)
-	}
+	body := wantJSON(t, "POST", srv.URL+"/api/v1/ptr/lookup",
+		`{"gallery":"g","scheduled":true,"images":[{"image_id":7,"sha256":"`+hit+`"},{"image_id":8,"sha256":"`+miss+`"}]}`, http.StatusOK)
 	if body["index"] != float64(4812) {
 		t.Errorf("index = %v, want the store cursor 4812", body["index"])
 	}
@@ -1321,10 +1318,7 @@ func TestPTRContribPairPreview(t *testing.T) {
 	}
 	for _, tc := range cases {
 		body := `{"kind":"` + tc.kind + `","a":"` + tc.a + `","b":"` + tc.b + `"}`
-		resp, out := doJSON(t, "POST", srv.URL+"/api/v1/ptr/contrib/pair-preview", "", body)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("%s %s/%s = %d", tc.kind, tc.a, tc.b, resp.StatusCode)
-		}
+		out := wantJSON(t, "POST", srv.URL+"/api/v1/ptr/contrib/pair-preview", body, http.StatusOK)
 		if out["direction"] != tc.wantDir {
 			t.Errorf("%s %s/%s direction = %v, want %s", tc.kind, tc.a, tc.b, out["direction"], tc.wantDir)
 		}
