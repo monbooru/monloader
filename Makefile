@@ -1,12 +1,9 @@
-.PHONY: build build-tray lint test test-live coverage
+.PHONY: build lint test test-live coverage
 
 LDFLAGS := -ldflags="$(shell . ./packaging/release-env.sh && echo "$$LDFLAGS")"
 
 build:
 	go build $(LDFLAGS) ./cmd/monloader
-
-build-tray:
-	go build -tags tray $(LDFLAGS) ./cmd/monloader
 
 lint:
 	golangci-lint run
