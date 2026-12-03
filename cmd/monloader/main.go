@@ -284,7 +284,9 @@ func main() {
 	q.Stop()
 	_ = drainHTTP(httpSrv, shutdownDrain)
 	q.Close()
-	ptrEngine.Disable()
+	if !stopPTR(ptrEngine.Disable, ptrStopWait) {
+		logx.Warnf("ptr: not stopped after %s, exiting without it", ptrStopWait)
+	}
 	restartOnExit = srv.RestartRequested()
 }
 
@@ -296,6 +298,22 @@ func drainHTTP(srv *http.Server, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	return srv.Shutdown(ctx)
+}
+
+const ptrStopWait = 5 * time.Second
+
+func stopPTR(disable func(), timeout time.Duration) bool {
+	stopped := make(chan struct{})
+	go func() {
+		disable()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
 }
 
 var workMount = "/work"
