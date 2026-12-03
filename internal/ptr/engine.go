@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/monbooru/monloader/internal/config"
@@ -20,6 +21,7 @@ type State string
 
 const (
 	StateDisabled State = "disabled"
+	StateOpening  State = "opening"
 	StateSyncing  State = "syncing"
 	StateReady    State = contract.PTRReady
 	StatePaused   State = contract.PTRPaused
@@ -70,6 +72,7 @@ type Engine struct {
 	// Serializes enable, disable and delete end to end. Their slow parts run
 	// off mu, so without it two enables both pass the store == nil guard.
 	lifecycleMu sync.Mutex
+	opening     atomic.Bool
 
 	// Without it two concurrent creations both pass the no-key check and
 	// mint two accounts.
@@ -125,9 +128,11 @@ func (e *Engine) Start(ctx context.Context) {
 	if !e.cfg.Enabled {
 		return
 	}
+	e.opening.Store(true)
 	e.lifecycleMu.Lock()
 	go func() {
 		defer e.lifecycleMu.Unlock()
+		defer e.opening.Store(false)
 		if err := e.enableLocked(); err != nil {
 			logx.Warnf("ptr: could not start sync: %v", err)
 			e.setState(StateError, err.Error())
@@ -349,6 +354,9 @@ func (e *Engine) Status() Status {
 	}
 	if e.store != nil {
 		st.DiskBytes = indexDiskBytes(e.cfg.DataPath)
+	}
+	if e.store == nil && e.opening.Load() {
+		st.State = StateOpening
 	}
 	if e.state == StateSyncing {
 		if secs := e.passFetchDur.Seconds(); secs > 0 {

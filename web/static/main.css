@@ -356,7 +356,7 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 
 .ptr-shell { padding: 8px 0 32px; }
 .ptr-state { font-size: 14px; }
-.ptr-state-syncing { color: var(--link); }
+.ptr-state-syncing, .ptr-state-opening { color: var(--link); }
 .ptr-state-ready { color: var(--success); }
 .ptr-state-paused { color: var(--warning); }
 .ptr-state-error { color: var(--error); }

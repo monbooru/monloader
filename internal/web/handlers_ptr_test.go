@@ -150,6 +150,29 @@ func TestPTRScreenDisablesEnableBelowTheFloor(t *testing.T) {
 	}
 }
 
+func TestPTRScreenOpeningPollsAndOffersNothing(t *testing.T) {
+	dir := t.TempDir()
+	_, ts := serveEngine(t, &stubEngine{status: ptr.Status{State: ptr.StateOpening}, dataPath: dir})
+	store, err := ptr.OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Close()
+
+	_, body := get(t, ts, "/ptr")
+	if !strings.Contains(body, `hx-get="/internal/ptr-status" hx-trigger="every 2s"`) {
+		t.Errorf("an opening index should poll, got %q", truncate(body))
+	}
+	for _, offer := range []string{"Resume PTR sync", "Enable PTR sync", "PTR is off", ">Pause</button>", "/internal/ptr-account"} {
+		if strings.Contains(body, offer) {
+			t.Errorf("an opening index should not show %q, got %q", offer, truncate(body))
+		}
+	}
+	if !strings.Contains(body, "Opening the index") {
+		t.Errorf("an opening index should say so, got %q", truncate(body))
+	}
+}
+
 func TestPTRScreenDisabledWithIndexReadsAsResume(t *testing.T) {
 	dir := t.TempDir()
 	eng := &stubEngine{status: ptr.Status{State: ptr.StateDisabled}, dataPath: dir}

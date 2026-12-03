@@ -711,6 +711,21 @@ func TestEngineStartDoesNotWaitForTheIndexToOpen(t *testing.T) {
 	waitState(t, e, StateReady)
 }
 
+func TestEngineReadsOpeningUntilTheIndexIsOpen(t *testing.T) {
+	fr := seededRepo(t)
+	e := newTestEngine(t, fr, t.TempDir())
+	t.Cleanup(e.Disable)
+
+	e.lifecycleMu.Lock()
+	go e.Start(context.Background())
+	waitState(t, e, StateOpening)
+	if e.Enabled() {
+		t.Error("an index still opening should not read enabled")
+	}
+	e.lifecycleMu.Unlock()
+	waitState(t, e, StateReady)
+}
+
 func TestEngineLowDiskRefusesAnEmptyIndexFile(t *testing.T) {
 	fr := seededRepo(t)
 	dir := t.TempDir()

@@ -968,7 +968,7 @@ var apiSchemas = []apiSchema{
 	}},
 	{Name: "PTRStatus", Props: []prop{
 		{Name: "enabled", Type: "boolean"},
-		{Name: "state", Type: "string", Description: "disabled, syncing, ready, paused, error"},
+		{Name: "state", Type: "string", Description: "disabled, opening, syncing, ready, paused, error"},
 		{Name: "progress", Type: "object", Props: []prop{
 			{Name: "update_index", Type: "integer", Description: "the update index being applied"},
 			{Name: "update_count", Type: "integer", Description: "total updates the server publishes"},
