@@ -134,43 +134,11 @@ jobs:
           pip install --no-cache-dir "gallery-dl==${GDL_VERSION}"
           gallery-dl --version
 
-      - name: Test
-        run: go test -race -timeout 30m ./...
-
-  coverage:
-    name: Coverage floor
-    needs: target
-    if: needs.target.outputs.sha != ''
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ needs.target.outputs.sha }}
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
-        with:
-          go-version-file: go.mod
-          cache: false
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.13"
-
-      - name: Install the pinned gallery-dl
+      - name: Test, and the coverage floor (>= 80%, excluding cmd/)
         run: |
-          . packaging/pins.env
-          pip install --no-cache-dir "gallery-dl==${GDL_VERSION}"
-
-      - name: Coverage floor (>= 80%, excluding cmd/)
-        run: |
-          go test -coverprofile=coverage.out $(go list ./... | grep -v '/cmd/')
-          pct=$(go tool cover -func=coverage.out | awk '/^total:/ {print substr($3, 1, length($3)-1)}')
+          go test -race -timeout 30m -coverprofile=coverage.out ./...
+          grep -v '/cmd/' coverage.out > coverage.lib.out
+          pct=$(go tool cover -func=coverage.lib.out | awk '/^total:/ {print substr($3, 1, length($3)-1)}')
           echo "total coverage: ${pct}%"
           if awk "BEGIN {exit !(${pct} < 80)}"; then
             echo "::error::coverage ${pct}% is below the 80% floor"
@@ -205,7 +173,7 @@ jobs:
 
   test:
     name: Status on the commit
-    needs: [target, race, coverage, tray]
+    needs: [target, race, tray]
     if: always() && needs.target.result == 'success' && needs.target.outputs.sha != ''
     runs-on: ubuntu-latest
     permissions:
