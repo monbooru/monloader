@@ -1,7 +1,9 @@
 package api
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -77,21 +79,12 @@ func (h *Handler) rulesSites() ([]string, map[string]bool) {
 		names[n] = true
 	}
 	delete(names, config.SitePTR)
-	sites := slices.Sorted(func(yield func(string) bool) {
-		for n := range names {
-			if !yield(n) {
-				return
-			}
-		}
-	})
+	sites := slices.Sorted(maps.Keys(names))
 	return append(sites, config.SitePTR), builtin
 }
 
 func (h *Handler) rulesFor(sites []string, builtin map[string]bool, category, name string) contract.TagRules {
-	category = strings.TrimSpace(category)
-	if category == "" {
-		category = "general"
-	}
+	category = cmp.Or(strings.TrimSpace(category), "general")
 	rules := h.mapper.TagRules(category, name, sites)
 	for i, s := range rules.Sites {
 		rules.Sites[i].Kind = contract.KindLookup
