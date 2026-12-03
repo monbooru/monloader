@@ -666,10 +666,7 @@ func TestPushImageUnreachable(t *testing.T) {
 	url := srv.URL
 	srv.Close()
 	_, err := testClient(url, "tok").PushImageFile(context.Background(), tempFile(t, []byte("x")), PushMeta{}, "")
-	e, ok := err.(*outcome.CodedError)
-	if !ok || e.Code != outcome.ErrCodeMonbooruUnreachable {
-		t.Errorf("got %v, want monbooru_unreachable", err)
-	}
+	wantCode(t, err, outcome.ErrCodeMonbooruUnreachable)
 }
 
 func TestPushImageCanceled(t *testing.T) {
@@ -680,10 +677,7 @@ func TestPushImageCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err := testClient(srv.URL, "tok").PushImageFile(ctx, tempFile(t, []byte("x")), PushMeta{Filename: "x.jpg"}, "g")
-	e, ok := err.(*outcome.CodedError)
-	if !ok || e.Code != outcome.ErrCodeCanceled {
-		t.Errorf("got %v, want canceled", err)
-	}
+	wantCode(t, err, outcome.ErrCodeCanceled)
 }
 
 func TestPushImageTruncatedSuccessBodyFails(t *testing.T) {
@@ -697,10 +691,7 @@ func TestPushImageTruncatedSuccessBodyFails(t *testing.T) {
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 
 	_, err := testClient(srv.URL, "tok").PushImageFile(context.Background(), tempFile(t, []byte("x")), PushMeta{Filename: "x.jpg"}, "g")
-	e, ok := err.(*outcome.CodedError)
-	if !ok || e.Code != outcome.ErrCodeMonbooruRejected {
-		t.Errorf("got %v, want monbooru_rejected", err)
-	}
+	wantCode(t, err, outcome.ErrCodeMonbooruRejected)
 }
 
 func TestPushImageSuccessWithNoIDFails(t *testing.T) {
@@ -759,10 +750,7 @@ func TestAPushMonbooruNeverAnswersFails(t *testing.T) {
 	c := testClient(srv.URL, "tok")
 	c.upload.Transport.(*http.Transport).ResponseHeaderTimeout = 50 * time.Millisecond
 	_, err := c.PushImageFile(context.Background(), tempFile(t, []byte("x")), PushMeta{Filename: "x.jpg"}, "g")
-	e, ok := err.(*outcome.CodedError)
-	if !ok || e.Code != outcome.ErrCodeMonbooruUnreachable {
-		t.Errorf("got %v, want monbooru_unreachable", err)
-	}
+	wantCode(t, err, outcome.ErrCodeMonbooruUnreachable)
 }
 
 func TestListGalleries(t *testing.T) {
