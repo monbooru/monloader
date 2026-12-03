@@ -931,9 +931,12 @@ func TestEveryEndpointIsGatedAsDeclared(t *testing.T) {
 	srv, _ := serveCfgTracked(t, cfg, &stubPTR{enabled: true})
 
 	h := &Handler{}
-	var noAuth []string
+	var noAuth, readPosts []string
 	for _, e := range h.endpoints() {
 		url := srv.URL + strings.ReplaceAll(strings.ReplaceAll(e.Path, "{id}", "1"), "{name}", "danbooru")
+		if e.ReadScope {
+			readPosts = append(readPosts, e.Method+" "+e.Path)
+		}
 		if e.NoAuth {
 			noAuth = append(noAuth, e.Method+" "+e.Path)
 			resp, _ := doJSON(t, e.Method, url, "not-a-token", "")
@@ -978,6 +981,11 @@ func TestEveryEndpointIsGatedAsDeclared(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(noAuth, want) {
 		t.Errorf("ungated endpoints = %v, want %v", noAuth, want)
+	}
+	slices.Sort(readPosts)
+	wantRead := []string{"POST /api/v1/ptr/contrib/pair-preview", "POST /api/v1/ptr/contrib/preview", "POST /api/v1/rules"}
+	if !slices.Equal(readPosts, wantRead) {
+		t.Errorf("POSTs a read token may call = %v, want %v", readPosts, wantRead)
 	}
 }
 

@@ -700,7 +700,7 @@ func (h *Handler) endpoints() []endpoint {
 			Handler: h.tagRules,
 		},
 		{
-			Method: "POST", Path: "/api/v1/rules",
+			Method: "POST", Path: "/api/v1/rules", ReadScope: true,
 			Summary: "What each site does with several tags", OperationID: "tagRulesBatch",
 			Description: "The GET answer for each name given, in order, read against one list of sites.",
 			Request: &reqBody{Props: []prop{
