@@ -394,6 +394,11 @@ func waitJob(t *testing.T, q *queue.Queue, id int64) *queue.Job {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	job, err := q.Wait(ctx, id)
+	if errors.Is(err, queue.ErrNotFound) {
+		if j := ranJob(q, id); j != nil {
+			return j.Snapshot()
+		}
+	}
 	if err != nil {
 		t.Fatalf("waiting for job %d: %v", id, err)
 	}

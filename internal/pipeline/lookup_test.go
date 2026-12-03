@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
@@ -86,10 +87,38 @@ func storeEnv(t *testing.T, fake gdl.Runner, handler http.HandlerFunc, cfg *conf
 	if st != nil {
 		proc.UseBooks(st)
 	}
-	q := queue.New(proc, 1, 100)
+	rec := &ranJobs{Processor: proc, jobs: map[int64]*queue.Job{}}
+	q := queue.New(rec, 1, 100)
+	ran.Store(q, rec)
 	q.Start()
-	t.Cleanup(func() { q.Close(); srv.Close() })
+	t.Cleanup(func() { q.Close(); srv.Close(); ran.Delete(q) })
 	return q
+}
+
+type ranJobs struct {
+	*Processor
+	mu   sync.Mutex
+	jobs map[int64]*queue.Job
+}
+
+func (r *ranJobs) Process(ctx context.Context, job *queue.Job) error {
+	r.mu.Lock()
+	r.jobs[job.ID] = job
+	r.mu.Unlock()
+	return r.Processor.Process(ctx, job)
+}
+
+var ran sync.Map
+
+func ranJob(q *queue.Queue, id int64) *queue.Job {
+	v, ok := ran.Load(q)
+	if !ok {
+		return nil
+	}
+	r := v.(*ranJobs)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.jobs[id]
 }
 
 type captured struct{ path, body string }
