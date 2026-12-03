@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -106,21 +104,12 @@ func installNightly(ctx context.Context, root, tag string, asset standaloneAsset
 	if len(want) != 64 {
 		return "", "", fmt.Errorf("the %s nightly has no checksummed %s", tag, asset.Remote)
 	}
-	if err := os.MkdirAll(root, 0o755); err != nil {
+	path, err = downloadVerified(ctx, nightlyDownloadBase+tag+"/"+asset.Remote, root, asset.Local, ReleaseLabel(tag), want, report)
+	if err != nil {
 		return "", "", err
-	}
-	dst := filepath.Join(root, asset.Local)
-	report("downloading gallery-dl "+ReleaseLabel(tag), 20)
-	if err := downloadVerified(ctx, nightlyDownloadBase+tag+"/"+asset.Remote, dst, want, report); err != nil {
-		return "", "", err
-	}
-	if runtime.GOOS != "windows" {
-		if err := os.Chmod(dst, 0o755); err != nil {
-			return "", "", err
-		}
 	}
 	if m := nightlyCommitRE.FindStringSubmatch(rel.Body); m != nil {
 		sitesURL = "https://codeberg.org/mikf/gallery-dl/raw/commit/" + m[1] + "/docs/supportedsites.md"
 	}
-	return dst, sitesURL, nil
+	return path, sitesURL, nil
 }
