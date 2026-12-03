@@ -71,6 +71,7 @@ type Server struct {
 
 	pairMu      sync.Mutex
 	pairAttempt *outboundPair
+	offerDone   atomic.Bool
 	pairs       *pairing.Store[pairing.Request, *pairing.Request]
 
 	queue     *queue.Queue

@@ -66,6 +66,7 @@ func pairSelfURL(cfg *config.Config) string {
 }
 
 func (s *Server) monbooruPairConnect(w http.ResponseWriter, r *http.Request) {
+	s.offerDone.Store(true)
 	if err := s.startMonbooruPairing(r.Context()); err != nil {
 		s.render(w, "monbooru_pair", s.monbooruPairData(r, err.Error()))
 		return
@@ -154,10 +155,12 @@ func (s *Server) claimMonbooruOutcome(ctx context.Context, att *outboundPair) (s
 			s.setPairAttempt(att) // restore so a later poll retries
 			return "Could not save: " + err.Error(), pairWaiting
 		}
+		s.offerDone.Store(true)
 		logx.Infof("pairing: connected to monbooru")
 		return "", pairCommitted
 	case string(pairing.Denied):
 		s.takePairAttempt(att)
+		s.offerDone.Store(true)
 		logx.Infof("pairing: monbooru denied the request")
 		return "Request denied in monbooru.", pairDenied
 	case "not_found":
@@ -171,6 +174,7 @@ func (s *Server) claimMonbooruOutcome(ctx context.Context, att *outboundPair) (s
 // Nothing is committed on either side yet; monbooru's pending request
 // ages out on its own.
 func (s *Server) monbooruPairCancel(w http.ResponseWriter, r *http.Request) {
+	s.offerDone.Store(true)
 	s.setPairAttempt(nil)
 	logx.Infof("pairing: canceled the pending monbooru attempt")
 	s.render(w, "monbooru_pair", s.monbooruPairData(r, ""))

@@ -23,7 +23,7 @@ var (
 // it waits on a card.
 func (s *Server) OfferAtStart(ctx context.Context) {
 	wait := offerRetryMin
-	for s.offerWanted() {
+	for s.offerWanted() && !s.offerDone.Load() {
 		if err := s.startMonbooruPairing(ctx); err != nil {
 			logx.Debugf("pairing: monbooru not reached yet: %v", err)
 			if !sleepCtx(ctx, wait) {
@@ -54,10 +54,8 @@ func (s *Server) waitOnOffer(ctx context.Context, att *outboundPair) bool {
 		if !sleepCtx(ctx, offerPollEvery) {
 			return false
 		}
-		// Cancelled, collected by the footer light's poll, or replaced by
-		// a click on Connect.
 		if s.getPairAttempt() != att {
-			return false
+			return !s.offerDone.Load()
 		}
 		if time.Now().After(renewAt) {
 			return true

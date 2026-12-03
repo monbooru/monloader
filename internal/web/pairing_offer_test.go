@@ -170,3 +170,63 @@ func TestOfferAtStartOffersNothingWithATokenOrNoAddress(t *testing.T) {
 		t.Errorf("offers = %d, want none", f.offers.Load())
 	}
 }
+
+func TestOfferAtStartStopsForACancelDuringItsBackoff(t *testing.T) {
+	fastOffer(t)
+	offerRetryMin = 200 * time.Millisecond
+	f, mb := newFakeMonbooru(t, 1, `{"status":"pending"}`)
+	srv := unpairedServer(t, mb.URL)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan struct{})
+	go func() { srv.OfferAtStart(ctx); close(done) }()
+	for f.offers.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	srv.monbooruPairConnect(httptest.NewRecorder(), httptest.NewRequest("POST", "/settings/monbooru/pair", nil))
+	srv.monbooruPairCancel(httptest.NewRecorder(), httptest.NewRequest("POST", "/settings/monbooru/pair/cancel", nil))
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the offer kept going after a click and a cancel")
+	}
+	if f.offers.Load() != 2 || srv.getPairAttempt() != nil {
+		t.Errorf("offers = %d, attempt = %v; want the failed one and the click's, nothing after the cancel", f.offers.Load(), srv.getPairAttempt())
+	}
+}
+
+func TestOfferAtStartRenewsWhenAnotherPollerSawTheRequestGone(t *testing.T) {
+	fastOffer(t)
+	offerPollEvery = 50 * time.Millisecond
+	f, mb := newFakeMonbooru(t, 0, "not_found")
+	srv := unpairedServer(t, mb.URL)
+	runOffer(t, srv, func() bool {
+		if att := srv.getPairAttempt(); att != nil && f.offers.Load() == 1 {
+			srv.claimMonbooruOutcome(context.Background(), att)
+		}
+		return f.offers.Load() >= 2
+	})
+}
+
+func TestOfferAtStartStopsWhenAnotherPollerSawADenial(t *testing.T) {
+	fastOffer(t)
+	offerPollEvery = 50 * time.Millisecond
+	f, mb := newFakeMonbooru(t, 0, `{"status":"denied"}`)
+	srv := unpairedServer(t, mb.URL)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan struct{})
+	go func() { srv.OfferAtStart(ctx); close(done) }()
+	for srv.getPairAttempt() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	srv.claimMonbooruOutcome(context.Background(), srv.getPairAttempt())
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the offer kept going after a denial seen by another poller")
+	}
+	if f.offers.Load() != 1 {
+		t.Errorf("offers = %d, want no new one after the denial", f.offers.Load())
+	}
+}
