@@ -742,6 +742,23 @@ func TestEngineLowDiskRefusesAnEmptyIndexFile(t *testing.T) {
 	}
 }
 
+func TestEngineLowDiskSaysTheBuiltBytesCount(t *testing.T) {
+	fr := seededRepo(t)
+	dir := t.TempDir()
+	s := openStoreAt(t, dir)
+	s.Close()
+	e := NewEngine(config.PTRConfig{Enabled: true, DataPath: dir, Address: fr.URL, MinFreeGB: 1 << 20})
+	e.baseCtx = context.Background()
+	err := e.Enable()
+	if err == nil {
+		e.Disable()
+		t.Fatal("Enable should refuse a half-built index below the floor")
+	}
+	if !strings.Contains(err.Error(), "already built") {
+		t.Errorf("refusal = %q, want the built bytes named beside the free space", err)
+	}
+}
+
 func TestEngineLowDiskLetsACompleteIndexOpen(t *testing.T) {
 	fr := seededRepo(t)
 	dir := t.TempDir()

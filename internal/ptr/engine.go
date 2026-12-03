@@ -228,11 +228,16 @@ func (e *Engine) checkFreeSpace() error {
 		return fmt.Errorf("checking free space on %s: %w", e.cfg.DataPath, err)
 	}
 	// What is already built counts, or a resume could never pass the floor it started under.
-	if free+uint64(indexDiskBytes(e.cfg.DataPath)) < uint64(floor)*gib {
-		return fmt.Errorf("only %.1f GiB free on %s, below the %d GiB floor for the initial sync",
-			float64(free)/gib, e.cfg.DataPath, floor)
+	built := uint64(indexDiskBytes(e.cfg.DataPath))
+	switch {
+	case free+built >= uint64(floor)*gib:
+		return nil
+	case built > 0:
+		return fmt.Errorf("only %.1f GiB free on %s plus %.1f GiB already built, below the %d GiB floor for the initial sync",
+			float64(free)/gib, e.cfg.DataPath, float64(built)/gib, floor)
 	}
-	return nil
+	return fmt.Errorf("only %.1f GiB free on %s, below the %d GiB floor for the initial sync",
+		float64(free)/gib, e.cfg.DataPath, floor)
 }
 
 func (e *Engine) Disable() {
