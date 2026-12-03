@@ -1,4 +1,4 @@
-//go:build !windows && !(linux && tray)
+//go:build !windows
 
 package desktop
 
