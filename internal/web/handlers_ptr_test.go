@@ -359,6 +359,22 @@ func TestPTREnablePersistsAndDeleteClears(t *testing.T) {
 	}
 }
 
+func TestSavePTRUntickWhileTheIndexIsNotOpen(t *testing.T) {
+	eng := &stubEngine{status: ptr.Status{State: ptr.StateError}}
+	srv, ts := serveEngine(t, eng)
+	if err := srv.cfg.Update(func(c *config.Config) error { c.PTR.Enabled = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	postForm(t, ts, srv, "/settings/ptr", url.Values{"data_path": {t.TempDir()}}).Body.Close()
+	if srv.cfg.Current().PTR.Enabled {
+		t.Error("an untick should persist off when the boot open failed")
+	}
+	if strings.Join(eng.calls, ",") != "disable" {
+		t.Errorf("calls = %v, want disable, so an open still running stops", eng.calls)
+	}
+}
+
 func TestSavePTRToggleStartsAndStopsSync(t *testing.T) {
 	eng := &stubEngine{status: ptr.Status{State: ptr.StateDisabled}}
 	srv, ts := serveEngine(t, eng)

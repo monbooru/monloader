@@ -106,11 +106,12 @@ func (s *Server) ptrEnable(w http.ResponseWriter, r *http.Request) {
 
 // A persist failure is only logged: the engine did change.
 func (s *Server) applyPTREnabled(on bool) error {
-	if on == s.ptr.Enabled() {
+	saved := s.cfg.Current().PTR
+	if on == s.ptr.Enabled() && on == saved.Enabled {
 		return nil
 	}
 	// Turning the sync on asks for it to run, so a held pause goes.
-	resume := on && s.cfg.Current().PTR.Paused
+	resume := on && saved.Paused
 	if on {
 		if resume {
 			s.ptr.Resume()
