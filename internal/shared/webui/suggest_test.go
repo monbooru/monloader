@@ -7,23 +7,9 @@ import (
 )
 
 func TestSuggestTemplates(t *testing.T) {
-	tmpl := template.Must(template.New("").Funcs(Funcs("")).ParseFS(Templates, "suggest_list.html", "tags_input.html"))
-	render := func(name string, data any) string {
-		t.Helper()
-		var b strings.Builder
-		if err := tmpl.ExecuteTemplate(&b, name, data); err != nil {
-			t.Fatal(err)
-		}
-		return b.String()
-	}
 	input := map[string]any{"Route": "/r/suggest", "Name": "tags", "InputID": "t-in", "SuggestID": "t-dd", "ValsKey": "q"}
 	filled := map[string]any{"Route": "/r/suggest", "Name": "tags", "InputID": "t-in", "SuggestID": "t-dd", "ValsKey": "q", "Value": `user_a "wip"`}
-	cases := []struct {
-		name          string
-		tmpl          string
-		data          any
-		want, wantNot []string
-	}{
+	runTemplateCases(t, []string{"suggest_list.html", "tags_input.html"}, []templateCase{
 		{"a tag row picks into the field", "webui/suggest_list",
 			TagSuggestList([]SuggestItem{{Name: "artist:user_a", Color: "#AA0000", UsageCount: 12, ShowCount: true}}),
 			[]string{`data-tag-name="artist:user_a"`, `onclick="applyTagSuggest(this)"`, `style="color:var(--cat-aa0000,#AA0000)"`, `<span class="suggest-count">12</span>`},
@@ -36,10 +22,25 @@ func TestSuggestTemplates(t *testing.T) {
 			[]string{`hx-get="/r/suggest"`, `data-multi-tags="1"`, `hx-target="#t-dd"`, `q: wordAtCaret(document.getElementById("t-in")).word`, `<div id="t-dd" class="suggest-dropdown tag-suggest-dropdown">`},
 			[]string{`value=`, `required`}},
 		{"it can open holding tags", "webui/tags_input", filled, []string{`value="user_a &#34;wip&#34;"`}, nil},
-	}
+	})
+}
+
+type templateCase struct {
+	name          string
+	tmpl          string
+	data          any
+	want, wantNot []string
+}
+
+func runTemplateCases(t *testing.T, files []string, cases []templateCase) {
+	tmpl := template.Must(template.New("").Funcs(Funcs("")).ParseFS(Templates, files...))
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			out := render(c.tmpl, c.data)
+			var b strings.Builder
+			if err := tmpl.ExecuteTemplate(&b, c.tmpl, c.data); err != nil {
+				t.Fatal(err)
+			}
+			out := b.String()
 			for _, w := range c.want {
 				if !strings.Contains(out, w) {
 					t.Errorf("missing %q in:\n%s", w, out)

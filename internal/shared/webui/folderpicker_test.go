@@ -3,7 +3,6 @@ package webui
 import (
 	"errors"
 	"fmt"
-	"html/template"
 	"slices"
 	"strings"
 	"testing"
@@ -161,15 +160,6 @@ func TestFolderPickerWithValue(t *testing.T) {
 }
 
 func TestFolderPickerTemplate(t *testing.T) {
-	tmpl := template.Must(template.New("").Funcs(Funcs("")).ParseFS(Templates, "folder_picker.html"))
-	render := func(name string, data any) string {
-		t.Helper()
-		var b strings.Builder
-		if err := tmpl.ExecuteTemplate(&b, name, data); err != nil {
-			t.Fatal(err)
-		}
-		return b.String()
-	}
 	base := FolderPicker{Route: "/r", Kind: "k", ID: "f", Name: "folder", Label: "Folder", Blank: "(blank)", Gallery: "my art", Listed: true}
 
 	withGallery := base
@@ -178,12 +168,7 @@ func TestFolderPickerTemplate(t *testing.T) {
 	unlisted.Listed, unlisted.Unavailable = false, "unknown gallery"
 	missing := base
 	missing.NewHint, missing.Held = "Not there yet.", func(string) bool { return false }
-	cases := []struct {
-		name          string
-		tmpl          string
-		data          any
-		want, wantNot []string
-	}{
+	runTemplateCases(t, []string{"folder_picker.html"}, []templateCase{
 		{"the app's routes", "webui/folder_picker", base,
 			[]string{`hx-get="/r/suggest?kind=k&amp;gallery=my&#43;art"`, `hx-get="/r/level?kind=k&amp;gallery=my&#43;art&amp;path="`, `class="folder-picker-panel"`},
 			[]string{`hx-trigger="change`}},
@@ -201,20 +186,5 @@ func TestFolderPickerTemplate(t *testing.T) {
 			[]string{`data-folder-pick="art"`, `>4.3k<`, `hx-get="/r/level?kind=k&amp;gallery=g&amp;path=art"`, `hx-target="this"`, `page=2`, `title="3 more folders"`}, nil},
 		{"suggestions", "webui/folder_picker_suggest", []FolderRow{{Path: "art/sky", Images: 12}},
 			[]string{`data-folder-suggest="art/sky"`, `>art/sky/<`, `>12<`}, nil},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			out := render(tc.tmpl, tc.data)
-			for _, w := range tc.want {
-				if !strings.Contains(out, w) {
-					t.Errorf("missing %s in\n%s", w, out)
-				}
-			}
-			for _, w := range tc.wantNot {
-				if strings.Contains(out, w) {
-					t.Errorf("unexpected %s in\n%s", w, out)
-				}
-			}
-		})
-	}
+	})
 }
