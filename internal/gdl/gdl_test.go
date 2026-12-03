@@ -305,6 +305,23 @@ func TestPositionRange(t *testing.T) {
 	}
 }
 
+func localTool(t *testing.T) (*Tool, *config.Config) {
+	t.Helper()
+	bin, err := exec.LookPath("gallery-dl")
+	if err != nil {
+		t.Skip("gallery-dl not installed")
+	}
+	cfg := config.Default()
+	cfg.GalleryDL.BinaryPath = bin
+	cfg.GalleryDL.ConfigPath = filepath.Join(t.TempDir(), "gallery-dl.json")
+	cfg.GalleryDL.ArchivePath = filepath.Join(t.TempDir(), "archive.sqlite")
+	cfg.GalleryDL.SleepRequest = 0
+	if err := WriteManagedConfig(cfg, SiteLists{}); err != nil {
+		t.Fatal(err)
+	}
+	return New(config.NewProvider(cfg), SiteLists{}), cfg
+}
+
 func stubGDL(t *testing.T, dir, script string) (string, *config.Config) {
 	t.Helper()
 	stub := filepath.Join(dir, "gallery-dl")
@@ -385,10 +402,7 @@ func TestManagedConfigWritesASidecarForASkip(t *testing.T) {
 }
 
 func TestAPersonalGalleryDLConfigStaysUnread(t *testing.T) {
-	bin, err := exec.LookPath("gallery-dl")
-	if err != nil {
-		t.Skip("gallery-dl not installed")
-	}
+	tool, _ := localTool(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
@@ -404,15 +418,7 @@ func TestAPersonalGalleryDLConfigStaysUnread(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("bytes")) }))
 	defer srv.Close()
 
-	cfg := config.Default()
-	cfg.GalleryDL.BinaryPath = bin
-	cfg.GalleryDL.ConfigPath = filepath.Join(t.TempDir(), "gallery-dl.json")
-	cfg.GalleryDL.ArchivePath = filepath.Join(t.TempDir(), "archive.sqlite")
-	cfg.GalleryDL.SleepRequest = 0
-	if err := WriteManagedConfig(cfg, SiteLists{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := New(config.NewProvider(cfg), SiteLists{}).Download(context.Background(), srv.URL+"/a.png", "", t.TempDir(), ArchiveRead, nil, false); err != nil {
+	if _, err := tool.Download(context.Background(), srv.URL+"/a.png", "", t.TempDir(), ArchiveRead, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(personal); err == nil {
@@ -496,10 +502,7 @@ func TestARefreshKeepsTheExtractorsOnlyWhileABinaryAnswers(t *testing.T) {
 }
 
 func TestDownloadKeepsTwoFilesOfOneName(t *testing.T) {
-	bin, err := exec.LookPath("gallery-dl")
-	if err != nil {
-		t.Skip("gallery-dl not installed")
-	}
+	tool, _ := localTool(t)
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -509,15 +512,7 @@ func TestDownloadKeepsTwoFilesOfOneName(t *testing.T) {
 	mux.HandleFunc("/a/image.png", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("first file")) })
 	mux.HandleFunc("/b/image.png", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("the second file")) })
 
-	cfg := config.Default()
-	cfg.GalleryDL.BinaryPath = bin
-	cfg.GalleryDL.ConfigPath = filepath.Join(t.TempDir(), "gallery-dl.json")
-	cfg.GalleryDL.ArchivePath = filepath.Join(t.TempDir(), "archive.sqlite")
-	cfg.GalleryDL.SleepRequest = 0
-	if err := WriteManagedConfig(cfg, SiteLists{}); err != nil {
-		t.Fatal(err)
-	}
-	dls, err := New(config.NewProvider(cfg), SiteLists{}).Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), ArchiveRead, nil, false)
+	dls, err := tool.Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), ArchiveRead, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -540,10 +535,7 @@ func TestDownloadKeepsTwoFilesOfOneName(t *testing.T) {
 }
 
 func TestCatchUpStopsAfterARunOfArchivedPosts(t *testing.T) {
-	bin, err := exec.LookPath("gallery-dl")
-	if err != nil {
-		t.Skip("gallery-dl not installed")
-	}
+	tool, cfg := localTool(t)
 	const known = 200
 	var newFetched atomic.Bool
 	mux := http.NewServeMux()
@@ -565,15 +557,6 @@ func TestCatchUpStopsAfterARunOfArchivedPosts(t *testing.T) {
 		_, _ = w.Write([]byte("new"))
 	})
 
-	cfg := config.Default()
-	cfg.GalleryDL.BinaryPath = bin
-	cfg.GalleryDL.ConfigPath = filepath.Join(t.TempDir(), "gallery-dl.json")
-	cfg.GalleryDL.ArchivePath = filepath.Join(t.TempDir(), "archive.sqlite")
-	cfg.GalleryDL.SleepRequest = 0
-	if err := WriteManagedConfig(cfg, SiteLists{}); err != nil {
-		t.Fatal(err)
-	}
-	tool := New(config.NewProvider(cfg), SiteLists{})
 	if _, err := tool.Download(context.Background(), "r:"+srv.URL+"/seed", "", t.TempDir(), ArchiveRead, nil, false); err != nil {
 		t.Fatal(err)
 	}
@@ -608,10 +591,7 @@ func TestCatchUpStopsAfterARunOfArchivedPosts(t *testing.T) {
 }
 
 func TestCatchUpReportsAFileThatFailedBeforeTheStop(t *testing.T) {
-	bin, err := exec.LookPath("gallery-dl")
-	if err != nil {
-		t.Skip("gallery-dl not installed")
-	}
+	tool, _ := localTool(t)
 	const known = 200
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
@@ -629,15 +609,6 @@ func TestCatchUpReportsAFileThatFailedBeforeTheStop(t *testing.T) {
 	mux.HandleFunc("/known/", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(r.URL.Path)) })
 	mux.HandleFunc("/broken.png", http.NotFound)
 
-	cfg := config.Default()
-	cfg.GalleryDL.BinaryPath = bin
-	cfg.GalleryDL.ConfigPath = filepath.Join(t.TempDir(), "gallery-dl.json")
-	cfg.GalleryDL.ArchivePath = filepath.Join(t.TempDir(), "archive.sqlite")
-	cfg.GalleryDL.SleepRequest = 0
-	if err := WriteManagedConfig(cfg, SiteLists{}); err != nil {
-		t.Fatal(err)
-	}
-	tool := New(config.NewProvider(cfg), SiteLists{})
 	if _, err := tool.Download(context.Background(), "r:"+srv.URL+"/seed", "", t.TempDir(), ArchiveRead, nil, false); err != nil {
 		t.Fatal(err)
 	}
@@ -728,10 +699,7 @@ func TestReportDownloadsCountsARunOfSkips(t *testing.T) {
 }
 
 func TestCatchUpKeepsTwoFilesOfOneName(t *testing.T) {
-	bin, err := exec.LookPath("gallery-dl")
-	if err != nil {
-		t.Skip("gallery-dl not installed")
-	}
+	tool, _ := localTool(t)
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -741,15 +709,7 @@ func TestCatchUpKeepsTwoFilesOfOneName(t *testing.T) {
 	mux.HandleFunc("/a/image.png", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("first file")) })
 	mux.HandleFunc("/b/image.png", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("the second file")) })
 
-	cfg := config.Default()
-	cfg.GalleryDL.BinaryPath = bin
-	cfg.GalleryDL.ConfigPath = filepath.Join(t.TempDir(), "gallery-dl.json")
-	cfg.GalleryDL.ArchivePath = filepath.Join(t.TempDir(), "archive.sqlite")
-	cfg.GalleryDL.SleepRequest = 0
-	if err := WriteManagedConfig(cfg, SiteLists{}); err != nil {
-		t.Fatal(err)
-	}
-	dls, err := New(config.NewProvider(cfg), SiteLists{}).Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), ArchiveCatchUp, nil, false)
+	dls, err := tool.Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), ArchiveCatchUp, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -965,24 +925,13 @@ func TestWriteManagedConfig(t *testing.T) {
 }
 
 func TestManagedConfigKeepsTheLoginCacheBesideIt(t *testing.T) {
-	bin, err := exec.LookPath("gallery-dl")
-	if err != nil {
-		t.Skip("gallery-dl not installed")
-	}
+	tool, cfg := localTool(t)
 	xdg := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", xdg)
-	dir := t.TempDir()
-	cfg := config.Default()
-	cfg.GalleryDL.BinaryPath = bin
-	cfg.GalleryDL.ConfigPath = filepath.Join(dir, "gallery-dl.json")
-	if err := WriteManagedConfig(cfg, SiteLists{}); err != nil {
-		t.Fatal(err)
-	}
-	tool := New(config.NewProvider(cfg), SiteLists{})
 	if _, err := tool.run(context.Background(), append(tool.configArgs(), "--cache-clear", "ALL")...); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "gallery-dl-cache.sqlite3")); err != nil {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(cfg.GalleryDL.ConfigPath), "gallery-dl-cache.sqlite3")); err != nil {
 		t.Errorf("no cache beside the managed config: %v", err)
 	}
 	if entries, _ := os.ReadDir(xdg); len(entries) != 0 {
@@ -991,10 +940,7 @@ func TestManagedConfigKeepsTheLoginCacheBesideIt(t *testing.T) {
 }
 
 func TestDownloadReadsANonASCIIPathWhateverThePipeEncoding(t *testing.T) {
-	bin, err := exec.LookPath("gallery-dl")
-	if err != nil {
-		t.Skip("gallery-dl not installed")
-	}
+	tool, _ := localTool(t)
 	t.Setenv("PYTHONIOENCODING", "cp1252")
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
@@ -1004,15 +950,6 @@ func TestDownloadReadsANonASCIIPathWhateverThePipeEncoding(t *testing.T) {
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("bytes")) })
 
-	cfg := config.Default()
-	cfg.GalleryDL.BinaryPath = bin
-	cfg.GalleryDL.ConfigPath = filepath.Join(t.TempDir(), "gallery-dl.json")
-	cfg.GalleryDL.ArchivePath = filepath.Join(t.TempDir(), "archive.sqlite")
-	cfg.GalleryDL.SleepRequest = 0
-	if err := WriteManagedConfig(cfg, SiteLists{}); err != nil {
-		t.Fatal(err)
-	}
-	tool := New(config.NewProvider(cfg), SiteLists{})
 	dls, err := tool.Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), ArchiveRead, nil, false)
 	if err != nil {
 		t.Fatal(err)
