@@ -249,3 +249,43 @@ func TestOutputTail(t *testing.T) {
 		t.Errorf("truncation split a rune: %q", long)
 	}
 }
+
+func TestAnInstallOfTheOtherKindReplacesTheOneFileBuild(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the published one-file build this exercises is linux/amd64")
+	}
+	if hostPython() == "" {
+		t.Skip("the venv path needs python3 on PATH")
+	}
+	stubRelease(t, "1.32.9", false)
+	dir := t.TempDir()
+	root := ManagedRoot(dir)
+	if err := InstallManaged(context.Background(), dir, "1.32.9", nil); err != nil {
+		t.Fatalf("one-file install: %v", err)
+	}
+	venv := filepath.Join(root, "venv")
+	if err := os.MkdirAll(filepath.Dir(venvExe(venv, "pip")), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(venvExe(venv, "python3"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pip := "#!/bin/sh\nprintf '#!/bin/sh\\necho 1.31.0\\n' > " + venvExe(venv, "gallery-dl") + "\nchmod +x " + venvExe(venv, "gallery-dl") + "\n"
+	if err := os.WriteFile(venvExe(venv, "pip"), []byte(pip), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := InstallManaged(context.Background(), dir, "1.31.0", nil); err != nil {
+		t.Fatalf("venv install: %v", err)
+	}
+	if got := BinaryVersion(context.Background(), ManagedBinary(root)); got != "1.31.0" {
+		t.Errorf("running %q, want the release just installed", got)
+	}
+
+	stubRelease(t, "1.32.9", false)
+	if err := InstallManaged(context.Background(), dir, "1.32.9", nil); err != nil {
+		t.Fatalf("second one-file install: %v", err)
+	}
+	if _, err := os.Stat(venv); !os.IsNotExist(err) {
+		t.Errorf("the venv stayed beside the one-file build: %v", err)
+	}
+}
