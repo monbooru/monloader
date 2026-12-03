@@ -42,16 +42,17 @@ func testClient(url, token string) *Client {
 	return New(config.NewProvider(cfg))
 }
 
-func TestDropCategoriesTravelAsWithheldOnEveryWrite(t *testing.T) {
-	var got []string
+func TestWithheldTravelOnEveryWrite(t *testing.T) {
+	var gotCats, gotTags []string
 	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/enrich") {
 			var body EnrichPayload
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			got = body.WithheldCategories
+			gotCats, gotTags = body.WithheldCategories, body.WithheldTags
 		} else {
 			_ = r.ParseMultipartForm(1 << 20)
-			_ = json.Unmarshal([]byte(r.FormValue(contract.FieldWithheldCategories)), &got)
+			_ = json.Unmarshal([]byte(r.FormValue(contract.FieldWithheldCategories)), &gotCats)
+			_ = json.Unmarshal([]byte(r.FormValue(contract.FieldWithheldTags)), &gotTags)
 		}
 		_, _ = w.Write([]byte(`{"id":1,"sha256":"x"}`))
 	}))
@@ -59,44 +60,8 @@ func TestDropCategoriesTravelAsWithheldOnEveryWrite(t *testing.T) {
 	cfg.Monbooru.APIURL = srv.URL
 	cfg.Tags.DropCategories = []string{"general", "meta"}
 	c := New(config.NewProvider(cfg))
-	path := tempFile(t, []byte("bytes"))
-	for name, write := range map[string]func() error{
-		"push": func() error {
-			_, err := c.PushImageFile(context.Background(), path, PushMeta{Filename: "a.jpg"}, "")
-			return err
-		},
-		"replace": func() error {
-			_, err := c.ReplaceImageFile(context.Background(), 1, path, PushMeta{Filename: "a.jpg"}, "")
-			return err
-		},
-		"enrich": func() error { _, err := c.EnrichImage(context.Background(), 1, "", EnrichPayload{}); return err },
-	} {
-		got = nil
-		if err := write(); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if !slices.Equal(got, cfg.Tags.DropCategories) {
-			t.Errorf("%s sent withheld %v, want %v", name, got, cfg.Tags.DropCategories)
-		}
-	}
-}
-
-func TestWithheldTagsTravelOnEveryWrite(t *testing.T) {
-	var got []string
-	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/enrich") {
-			var body EnrichPayload
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			got = body.WithheldTags
-		} else {
-			_ = r.ParseMultipartForm(1 << 20)
-			_ = json.Unmarshal([]byte(r.FormValue(contract.FieldWithheldTags)), &got)
-		}
-		_, _ = w.Write([]byte(`{"id":1,"sha256":"x"}`))
-	}))
-	c := testClient(srv.URL, "")
-	want := []string{"artist:x", "meta:highres"}
-	meta := PushMeta{Filename: "a.jpg", PostFields: PostFields{WithheldTags: want}}
+	tags := []string{"artist:x", "meta:highres"}
+	meta := PushMeta{Filename: "a.jpg", PostFields: PostFields{WithheldTags: tags}}
 	path := tempFile(t, []byte("bytes"))
 	for name, write := range map[string]func() error{
 		"push": func() error {
@@ -112,12 +77,12 @@ func TestWithheldTagsTravelOnEveryWrite(t *testing.T) {
 			return err
 		},
 	} {
-		got = nil
+		gotCats, gotTags = nil, nil
 		if err := write(); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%s sent withheld tags %v, want %v", name, got, want)
+		if !slices.Equal(gotCats, cfg.Tags.DropCategories) || !slices.Equal(gotTags, tags) {
+			t.Errorf("%s sent withheld %v and %v, want %v and %v", name, gotCats, gotTags, cfg.Tags.DropCategories, tags)
 		}
 	}
 }
