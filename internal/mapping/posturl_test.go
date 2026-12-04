@@ -1,6 +1,9 @@
 package mapping
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestPostURL(t *testing.T) {
 	m := newMapper(t, nil)
@@ -21,6 +24,10 @@ func TestPostURL(t *testing.T) {
 		{"the furaffinity submission page", map[string]any{"category": "furaffinity", "id": float64(21835115)}, "https://www.furaffinity.net/view/21835115/"},
 		{"the booruvar post page", map[string]any{"category": "booruvar", "id": float64(1487)}, "https://booru.borvar.art/posts/1487"},
 		{"the leftybooru post page", map[string]any{"category": "leftybooru", "id": float64(100)}, "https://lefty.pictures/post/view/100"},
+		{"the tweet, from an account's timeline", map[string]any{
+			"category": "twitter", "subcategory": "media", "tweet_id": json.Number("604341487988576256"),
+			"author": map[string]any{"name": "supernaturepics"}, "user": map[string]any{"name": "someone_else"},
+		}, "https://x.com/supernaturepics/status/604341487988576256"},
 		{"empty for an unmapped source", map[string]any{"category": "wackybooru", "id": "7"}, ""},
 		{"the artstation permalink", map[string]any{
 			"category": "artstation", "id": float64(22018269), "hash_id": "WXeQmG",

@@ -1505,6 +1505,8 @@ func TestHostSiteClaims(t *testing.T) {
 		"fantia.jp":           "fantia",
 		"e-hentai.org":        "exhentai",
 		"exhentai.org":        "exhentai",
+		"twitter.com":         "twitter",
+		"pbs.twimg.com":       "twitter",
 		"aibooru.download":    "aibooru",
 		"e621.anthro.fr":      "e621",
 		"mangadex.org":        "mangadex",

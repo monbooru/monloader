@@ -1,0 +1,9 @@
+{
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "https://x.com/{author[name]}/status/{tweet_id}",
+  "auth": "cookies",
+  "example": "https://x.com/supernaturepics/status/604341487988576256",
+  "hosts": ["twitter.com", "twimg.com"],
+  "options": {"keywords": {"source": ""}}
+}

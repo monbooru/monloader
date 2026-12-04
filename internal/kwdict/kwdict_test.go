@@ -34,6 +34,7 @@ func TestID(t *testing.T) {
 		{"nested file id", map[string]any{"file": map[string]any{"id": float64(9)}}, "9"},
 		{"post id", map[string]any{"post_id": "3mz4"}, "3mz4"},
 		{"id over post id", map[string]any{"id": float64(7), "post_id": "3mz4"}, "7"},
+		{"tweet id", map[string]any{"tweet_id": json.Number("604341487988576256")}, "604341487988576256"},
 		{"none", map[string]any{"file": "not an object"}, ""},
 		{"json number", map[string]any{"id": json.Number("735284192837419123")}, "735284192837419123"},
 	} {
