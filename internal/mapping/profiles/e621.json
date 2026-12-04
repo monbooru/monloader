@@ -4,5 +4,6 @@
   "post_url_template": "https://e621.net/posts/{id}",
   "md5_search_template": "https://e621.net/posts?tags=md5:{md5}",
   "auth": "api_optional",
-  "example": "https://e621.net/posts/6451436"
+  "example": "https://e621.net/posts/6451436",
+  "hosts": ["e621.anthro.fr"]
 }
