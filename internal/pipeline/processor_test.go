@@ -2305,6 +2305,43 @@ func TestMetadataRefetchOfAListingWithNoMD5Fails(t *testing.T) {
 	}
 }
 
+func TestMetadataRefetchNeedsThePostsOwnURL(t *testing.T) {
+	file := func(num int) gdl.Item {
+		return gdl.Item{Category: "bluesky", ID: "3mz4cvlf7z22v", Num: num, Meta: map[string]any{
+			"category": "bluesky", "post_id": "3mz4cvlf7z22v", "num": json.Number(strconv.Itoa(num)),
+			"author": map[string]any{"handle": "bsky.app"},
+		}}
+	}
+	two := []gdl.Item{file(1), file(2)}
+	for _, tc := range []struct {
+		name, url string
+		resolved  []gdl.Item
+		enriched  bool
+	}{
+		{"an account whose newest post has two files", "https://bsky.app/profile/bsky.app/media", two, false},
+		{"the post's own link", "https://bsky.app/profile/bsky.app/post/3mz4cvlf7z22v", two, true},
+		{"the post's link spelled another way", "https://bsky.app/profile/did:plc:z72i7/post/3mz4cvlf7z22v?ref=1", two, true},
+		{"another url of a single file", "https://bsky.app/short", two[:1], true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeRunner{fetchMeta: file(1).Meta, resolved: tc.resolved}
+			enriched := false
+			q := testEnv(t, fake, func(w http.ResponseWriter, r *http.Request) {
+				enriched = enriched || strings.HasSuffix(r.URL.Path, "/enrich")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte("{}"))
+			})
+			job := waitJob(t, q, q.EnqueueMetadata(42, "art", tc.url))
+			if enriched != tc.enriched {
+				t.Errorf("enriched = %v, want %v", enriched, tc.enriched)
+			}
+			if !tc.enriched && (len(job.Items) != 1 || job.Items[0].ErrorCode != outcome.ErrCodeUnsupportedURL) {
+				t.Errorf("items = %+v, want unsupported_url", job.Items)
+			}
+		})
+	}
+}
+
 func TestMetadataRefetchOfOnePostWithSeveralFilesEnriches(t *testing.T) {
 	fake := &fakeRunner{fetchMeta: genericPost("1", 1).Meta, resolved: []gdl.Item{genericPost("1", 1), genericPost("1", 2)}}
 	q := testEnv(t, fake, enrichedHandler)

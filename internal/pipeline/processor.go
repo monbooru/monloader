@@ -256,20 +256,32 @@ func (p *Processor) processMetadata(ctx context.Context, job *queue.Job, snap *q
 	return nil
 }
 
-// A stored url with no post link of its own can be the search it came from, and
+// A stored url that is not the post's own can be the search it came from, and
 // with no md5 monbooru cannot tell the first post's tags from the image's.
 func (p *Processor) manyPostsErr(ctx context.Context, url string, meta map[string]any) error {
-	if kwdict.String(meta, "md5") != "" || p.mapper.PostURL(meta) != "" || p.mapper.KindOf(kwdict.String(meta, "category")) == mapping.KindManga {
+	own := p.mapper.PostURL(meta)
+	if kwdict.String(meta, "md5") != "" || namesPost(url, own) || p.mapper.KindOf(kwdict.String(meta, "category")) == mapping.KindManga {
 		return nil
 	}
 	res, err := p.runner.Resolve(ctx, url, "1-2", false)
 	if err != nil {
 		return err
 	}
-	if len(res.Items) > 1 && (res.Items[0].ID == "" || res.Items[0].ID != res.Items[1].ID) {
+	// A listing whose first post has two files shows one id here.
+	if len(res.Items) > 1 && (own != "" || res.Items[0].ID == "" || res.Items[0].ID != res.Items[1].ID) {
 		return &outcome.CodedError{Code: outcome.ErrCodeUnsupportedURL, Msg: "the url names more than one post"}
 	}
 	return nil
+}
+
+// A stored url can spell the post's link another way (twitter.com, a query), so
+// only the link's last part, the post's id or slug, has to be in it.
+func namesPost(url, own string) bool {
+	parts := func(s string) []string {
+		return strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune("/?&=#", r) })
+	}
+	post := parts(own)
+	return len(post) > 0 && slices.Contains(parts(url), post[len(post)-1])
 }
 
 // Best-effort: the sha256 only makes the row's link a /i/<sha256>
