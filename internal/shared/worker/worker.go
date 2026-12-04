@@ -26,7 +26,6 @@ const (
 	PathTag     = "/v1/tag"
 )
 
-// PathLabels is a model's labels, in output order.
 func PathLabels(model string) string { return PathModels + "/" + model + "/labels" }
 
 const (
@@ -51,11 +50,9 @@ const (
 	HeaderToken = "X-Monworker-Token"
 )
 
-// ScoreFloor is the lowest score a worker sends: aggregation counts
-// nothing under it.
+// Aggregation counts nothing under it.
 const ScoreFloor = 0.001
 
-// A call carries at most MaxFrames frames of at most MaxSize pixels a side.
 const (
 	MaxFrames = 64
 	MaxSize   = 2048
@@ -66,7 +63,6 @@ const (
 	PartFrames  = "frames"
 )
 
-// Info is what a worker says of itself.
 type Info struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
@@ -75,76 +71,62 @@ type Info struct {
 	Providers []string `json:"providers"`
 	Threads   int      `json:"threads"`
 	Slots     int      `json:"slots"`
-	// ModelsDir is the folder the worker reads, where a model is installed.
 	ModelsDir string   `json:"models_dir,omitempty"`
 	Tasks     []string `json:"tasks"`
-	// Formats are the frame formats a call may use; none listed is
-	// FormatRGB8 alone.
+	// None listed is FormatRGB8 alone.
 	Formats []string `json:"formats,omitempty"`
-	// Loaded names the models with a live session.
-	Loaded []string `json:"loaded"`
-	Busy   bool     `json:"busy"`
+	Loaded  []string `json:"loaded"`
+	Busy    bool     `json:"busy"`
 }
 
-// Model is one folder of the worker's models directory.
 type Model struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	// Digest covers the weights, the label file and the resolved profile:
 	// two workers hold the same model when name and digest match.
-	Digest    string `json:"digest,omitempty"`
-	ModelFile string `json:"model_file,omitempty"`
-	LabelFile string `json:"label_file,omitempty"`
-	Input     Input  `json:"input"`
-	Labels    int    `json:"labels"`
-	// LabelsETag changes whenever PathLabels would answer differently.
+	Digest     string `json:"digest,omitempty"`
+	ModelFile  string `json:"model_file,omitempty"`
+	LabelFile  string `json:"label_file,omitempty"`
+	Input      Input  `json:"input"`
+	Labels     int    `json:"labels"`
 	LabelsETag string `json:"labels_etag,omitempty"`
-	// Profile is the resolved profile; Sidecar names the axes the
-	// folder's own tagger.json sets.
+	// Sidecar names the axes the folder's own tagger.json sets.
 	Profile json.RawMessage `json:"profile,omitempty"`
 	Sidecar []string        `json:"sidecar,omitempty"`
 	Ready   bool            `json:"ready"`
 	Reason  string          `json:"reason,omitempty"`
 }
 
-// Input is the frame a model takes: Size x Size, a smaller picture
-// centred on Fill.
+// A smaller picture is centred on Fill.
 type Input struct {
 	Size int      `json:"size"`
 	Fill [3]uint8 `json:"fill"`
 }
 
 type Labels struct {
-	Model string `json:"model"`
-	ETag  string `json:"etag"`
-	// CategoryScheme and CategoryMap are the profile's, for the caller's
-	// routing.
+	Model          string            `json:"model"`
+	ETag           string            `json:"etag"`
 	CategoryScheme string            `json:"category_scheme"`
 	CategoryMap    map[string]string `json:"category_map,omitempty"`
 	Labels         []Label           `json:"labels"`
-	// Mappings are the model's stock mappings, dispatch_default.json.
-	Mappings []Mapping `json:"mappings,omitempty"`
+	Mappings       []Mapping         `json:"mappings,omitempty"`
 }
 
-// Label is one output channel: the name as the label file has it, "" for
-// a channel it leaves out, and the category the model gives it, by name
-// or by WD14 number.
+// Name is "" for a channel the label file leaves out; Category is a name
+// or a WD14 number.
 type Label struct {
 	Name       string `json:"name"`
 	Category   string `json:"category,omitempty"`
 	CategoryID int    `json:"category_id,omitempty"`
 }
 
-// Mapping routes Source into Category, renamed to Name when set; an empty
-// Category drops the label.
+// An empty Category drops the label.
 type Mapping struct {
 	Source   string `json:"source"`
 	Category string `json:"category"`
 	Name     string `json:"name,omitempty"`
 }
 
-// CatalogEntry is a model the worker knows how to fetch; it never fetches
-// one itself.
 type CatalogEntry struct {
 	Name              string             `json:"name"`
 	Description       string             `json:"description"`
@@ -153,8 +135,7 @@ type CatalogEntry struct {
 	DefaultThreshold  float64            `json:"default_threshold,omitempty"`
 	DefaultThresholds map[string]float64 `json:"default_thresholds,omitempty"`
 	DefaultTopK       map[string]int     `json:"default_top_k,omitempty"`
-	// Command fetches the missing files into the models directory, run
-	// there on the worker's machine; empty when nothing is missing.
+	// The operator runs it in the models directory; empty when nothing is missing.
 	Command string `json:"command,omitempty"`
 }
 
@@ -186,9 +167,8 @@ type ModelScores struct {
 	Frames []FrameScores `json:"frames"`
 }
 
-// FrameScores holds a frame's scores at or above ScoreFloor: I the label
-// indexes in ascending order, S their scores. A frame the model refused
-// carries Err.
+// I holds the label indexes in ascending order, S their scores. A frame
+// the model refused carries Err.
 type FrameScores struct {
 	I   []int32   `json:"i"`
 	S   []float32 `json:"s"`
@@ -207,7 +187,6 @@ func Sparse(dense []float32) FrameScores {
 	return out
 }
 
-// Error is a worker's refusal.
 type Error struct {
 	Error string `json:"error"`
 	Code  string `json:"code,omitempty"`
@@ -220,7 +199,6 @@ const (
 	CodeNotReady     = "not_ready"
 )
 
-// frameBytes is the size of count frames of the spec once they are RGB8;
 // 0 when the spec is not one a call may carry.
 func (f FrameSpec) frameBytes() int {
 	if f.Format != FormatRGB8 && f.Format != FormatPNG || f.Size < 1 || f.Size > MaxSize || f.Count < 1 || f.Count > MaxFrames {
@@ -288,8 +266,6 @@ func decodePNG(r io.Reader, dst []byte, size int) error {
 	return nil
 }
 
-// BearerToken is the worker's token a call carries: HeaderToken when a
-// gateway took Authorization, else the bearer.
 func BearerToken(r *http.Request) string {
 	if tok := strings.TrimSpace(r.Header.Get(HeaderToken)); tok != "" {
 		return tok
@@ -330,8 +306,7 @@ func WriteTag(w io.Writer, req TagRequest, frames [][]byte) (string, error) {
 	return mw.FormDataContentType(), mw.Close()
 }
 
-// ReadTag reads a tag call's body, refusing frames that do not match the
-// request's spec; the frames it returns are RGB8 whatever they came as.
+// The frames it returns are RGB8 whatever they came as.
 func ReadTag(r *http.Request) (TagRequest, [][]byte, error) {
 	var req TagRequest
 	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))

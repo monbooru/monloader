@@ -206,8 +206,7 @@ type PostFields struct {
 	Original                  string    `json:"original,omitempty"`
 	ParentURL                 string    `json:"parent_url,omitempty"`
 	Notes                     []NoteBox `json:"notes,omitempty"`
-	// What the post says about the file it serves, which monbooru checks
-	// against the local file.
+	// What the post says about the file it serves.
 	PostWidth  int    `json:"post_width,omitempty"`
 	PostHeight int    `json:"post_height,omitempty"`
 	PostSize   int64  `json:"post_size,omitempty"`
@@ -228,13 +227,10 @@ type TagRulesRequest struct {
 	Names []TagName `json:"names"`
 }
 
-// TagRule is what one site does to a tag of that name when it arrives from
-// there.
 type TagRule struct {
-	Site   string `json:"site"`
-	Rule   string `json:"rule"`
-	Target string `json:"target,omitempty"`
-	// The rule that does it, as written, and its list.
+	Site          string `json:"site"`
+	Rule          string `json:"rule"`
+	Target        string `json:"target,omitempty"`
 	RuleKey       string `json:"rule_key,omitempty"`
 	RuleList      string `json:"rule_list,omitempty"`
 	Blacklist     string `json:"blacklist,omitempty"`

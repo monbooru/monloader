@@ -15,8 +15,7 @@ type Dir struct {
 	Path string
 }
 
-// ListDirs answers path's subdirectories, dot folders left out, sorted
-// case-insensitively and cut to the first limit; truncated says one was cut.
+// Dot folders are left out, and the first limit are kept.
 func ListDirs(path string, limit int) (dirs []Dir, truncated bool, err error) {
 	entries, err := os.ReadDir(path)
 	for _, e := range entries {

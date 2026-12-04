@@ -48,9 +48,8 @@ func PathInt64(w http.ResponseWriter, r *http.Request, name string) (int64, bool
 	return v, true
 }
 
-// PageParams reads a 1-based page and a limit capped at max, each falling
-// back to its default when absent or not positive. The page stops where
-// (page-1)*limit would wrap negative and serve the first page.
+// The page stops where (page-1)*limit would wrap negative and serve the
+// first page.
 func PageParams(page, limit string, def, max int) (int, int) {
 	p, l := 1, def
 	if n, err := strconv.Atoi(page); err == nil && n > 0 {
