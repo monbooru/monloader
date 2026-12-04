@@ -1,0 +1,7 @@
+{
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "https://www.weasyl.com/submission/{submitid}",
+  "auth": "api_optional",
+  "example": "https://www.weasyl.com/submission/2622914"
+}

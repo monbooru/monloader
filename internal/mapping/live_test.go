@@ -64,6 +64,20 @@ func hasCategoryTags(meta map[string]any) bool {
 	return false
 }
 
+func TestLiveMappingListingLinksThePost(t *testing.T) {
+	for _, tc := range []struct{ name, url, prefix string }{
+		{"deviantart", "https://www.deviantart.com/koveck/gallery", "https://www.deviantart.com/koveck/art/"},
+		{"weasyl", "https://www.weasyl.com/submissions/tanidareal", "https://www.weasyl.com/submission/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mapper, meta := liveDownloadOne(t, tc.url)
+			if u := mapper.PostURL(meta); !strings.HasPrefix(u, tc.prefix) {
+				t.Errorf("url = %q, want a link under %s", u, tc.prefix)
+			}
+		})
+	}
+}
+
 func TestLiveMappingFamilies(t *testing.T) {
 	cases := []struct {
 		name, url  string

@@ -28,6 +28,10 @@ func TestPostURL(t *testing.T) {
 			"category": "twitter", "subcategory": "media", "tweet_id": json.Number("604341487988576256"),
 			"author": map[string]any{"name": "supernaturepics"}, "user": map[string]any{"name": "someone_else"},
 		}, "https://x.com/supernaturepics/status/604341487988576256"},
+		{"the weasyl submission", map[string]any{
+			"category": "weasyl", "subcategory": "submissions", "submitid": json.Number("2622914"),
+			"link": "https://www.weasyl.com/submission/2622914/plane-wash",
+		}, "https://www.weasyl.com/submission/2622914"},
 		{"empty for an unmapped source", map[string]any{"category": "wackybooru", "id": "7"}, ""},
 		{"the artstation permalink", map[string]any{
 			"category": "artstation", "id": float64(22018269), "hash_id": "WXeQmG",

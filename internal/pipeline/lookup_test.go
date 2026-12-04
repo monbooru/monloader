@@ -974,7 +974,7 @@ func TestLookupChainRecordsStrongExtraAsSource(t *testing.T) {
 			{Site: "danbooru", URL: "https://danbooru.donmai.us/posts/1", Similarity: 41.2},
 		}, Extras: []similarity.Candidate{
 			{Site: "anidb.net", URL: "https://anidb.net/anime/9", Similarity: 82.5},
-			{Site: "deviantart.com", URL: "https://www.deviantart.com/artist/art/piece-8", Similarity: 96.1},
+			{Site: "artsite.example", URL: "https://www.artsite.example/artist/art/piece-8", Similarity: 96.1},
 		}},
 	}}
 	cfg := simChainCfg()
@@ -983,11 +983,11 @@ func TestLookupChainRecordsStrongExtraAsSource(t *testing.T) {
 
 	job := waitJob(t, q, q.EnqueueLookup(6, "", queue.BackendBooru, testMD5, "", false, false))
 	wantOneEnriched(t, job)
-	if job.Items[0].PostID != "deviantart.com 96%, source only" || job.Site != "deviantart.com" {
+	if job.Items[0].PostID != "artsite.example 96%, source only" || job.Site != "artsite.example" {
 		t.Errorf("label = %q site = %q, want the best extra recorded", job.Items[0].PostID, job.Site)
 	}
-	if !strings.Contains(enrichBody, `"source":"deviantart.com"`) ||
-		!strings.Contains(enrichBody, `"url":"https://www.deviantart.com/artist/art/piece-8"`) ||
+	if !strings.Contains(enrichBody, `"source":"artsite.example"`) ||
+		!strings.Contains(enrichBody, `"url":"https://www.artsite.example/artist/art/piece-8"`) ||
 		!strings.Contains(enrichBody, `"similarity":96.1`) {
 		t.Errorf("enrich body = %s, want the extra's host, url, and score", enrichBody)
 	}
@@ -1009,7 +1009,7 @@ func TestLookupChainRecordsSourceWhenNoCandidateFetchable(t *testing.T) {
 			{Site: "gelbooru", URL: gelPost, Similarity: 91},
 		}, Extras: []similarity.Candidate{
 
-			{Site: "deviantart.com", URL: "https://www.deviantart.com/artist/art/piece-8", Similarity: 99},
+			{Site: "artsite.example", URL: "https://www.artsite.example/artist/art/piece-8", Similarity: 99},
 		}},
 	}}
 	q := lookupEnvCfg(t, fake, handler, cfg, nil, sim)
