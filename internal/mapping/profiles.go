@@ -207,13 +207,21 @@ func hostIndex(profiles map[string]Profile) map[string]string {
 func aliasIndex(profiles map[string]Profile) map[string]string {
 	idx := map[string]string{}
 	for category, p := range profiles {
-		for _, h := range append(profileHosts(p), p.Example) {
-			if h = urlHost(h); h != "" {
-				idx[normalizeHost(h)] = category
-			}
+		for _, h := range claimedHosts(p) {
+			idx[h] = category
 		}
 	}
 	return idx
+}
+
+func claimedHosts(p Profile) []string {
+	var out []string
+	for _, h := range append(profileHosts(p), p.Example) {
+		if h = normalizeHost(urlHost(h)); h != "" && !slices.Contains(out, h) {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 func urlHost(s string) string {

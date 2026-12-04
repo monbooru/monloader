@@ -171,6 +171,7 @@ func serveFull(t *testing.T, cfg *config.Config, ptrService PTRService, proc que
 
 		{Category: "", Subcategory: "artist", Example: "https://danbooru.donmai.us/artists/12345"},
 		{Category: "gelbooru", Subcategory: "post", Example: "https://example.com/index.php?id=1"},
+		{Category: "e621", Subcategory: "frontend", Example: "https://e621.cc/?tags=TAG"},
 		{Category: "weirdsite", Subcategory: "post", Example: "https://weird.example/1"},
 	}
 	siteState := sitestate.New()
@@ -1078,6 +1079,13 @@ func TestListSites(t *testing.T) {
 	hosts, _ := danbooru["hosts"].([]any)
 	if !slices.Contains(hosts, any("donmai.us")) {
 		t.Errorf("danbooru hosts = %v, want donmai.us among the aliases", hosts)
+	}
+	for _, s := range sites {
+		if e := s.(map[string]any); e["category"] == "e621" {
+			if hosts, _ := e["hosts"].([]any); !slices.Contains(hosts, any("e621.net")) {
+				t.Errorf("e621 hosts = %v, want e621.net: gallery-dl names only the e621.cc frontend", hosts)
+			}
+		}
 	}
 	for _, s := range sites {
 		if e := s.(map[string]any); e["category"] == "" {

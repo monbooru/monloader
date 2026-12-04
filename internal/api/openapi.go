@@ -921,7 +921,7 @@ var apiSchemas = []apiSchema{
 		{Name: "subcategory", Type: "string"},
 		{Name: "name", Type: "string", Description: "Display name from gallery-dl's supported-sites data"},
 		{Name: "example", Type: "string"},
-		{Name: "hosts", Type: "array", Items: &prop{Type: "string"}, Description: "The curated profile's host aliases (file CDNs, mirror instances); a registrable domain covers its subdomains"},
+		{Name: "hosts", Type: "array", Items: &prop{Type: "string"}, Description: "The hosts the site's profile claims: of its post URL, of its example and its extra hosts (file CDNs, mirror instances); a host covers its subdomains"},
 		{Name: "kind", Type: "string", Description: "booru, manga, other"},
 		{Name: "curated", Type: "boolean", Description: "Has a mapping profile (shipped or user)"},
 		{Name: "configured", Type: "boolean", Description: "Carries user-set site data or a custom profile (the settings tables' visibility rule)"},
