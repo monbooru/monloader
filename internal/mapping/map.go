@@ -222,15 +222,17 @@ func (m *Mapper) LearnCustomCategories(names []string, complete bool) {
 
 func (m *Mapper) reload() {
 	profiles := maps.Clone(m.builtin)
+	user := loadUserProfiles(m.userDir)
+	maps.DeleteFunc(user, func(category string, p Profile) bool {
+		b, ok := m.builtin[category]
+		return ok && reflect.DeepEqual(p, b)
+	})
 	custom := map[string]bool{}
-	for category, p := range loadUserProfiles(m.userDir) {
-		if b, ok := m.builtin[category]; ok && reflect.DeepEqual(p, b) {
-			continue
-		}
+	for category, p := range user {
 		profiles[category] = p
 		custom[category] = true
 	}
-	m.ps.Store(&profileSet{profiles: profiles, hostSite: hostIndex(profiles), aliasSite: aliasIndex(profiles), custom: custom})
+	m.ps.Store(&profileSet{profiles: profiles, hostSite: hostIndex(profiles), aliasSite: aliasIndex(m.builtin, user), custom: custom})
 }
 
 type LookupSource struct {

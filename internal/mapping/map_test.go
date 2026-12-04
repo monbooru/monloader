@@ -1526,6 +1526,24 @@ func TestHostSiteClaims(t *testing.T) {
 	}
 }
 
+func TestUserProfileKeepsShippedHosts(t *testing.T) {
+	dir := t.TempDir()
+	writeProfile(t, dir, "pixiv.json", `{"family":"generic","kind":"other","auth":"oauth","tag_rules":{"smile":"smiling"}}`)
+	writeProfile(t, dir, "mirror.json", `{"family":"generic","auth":"none","hosts":["twimg.com"]}`)
+	m := newMapperDir(t, nil, dir)
+	m.UseExtractorHosts(func() map[string]string { return map[string]string{"pixiv.net": "fanbox"} })
+	for host, want := range map[string]string{
+		"pixiv.net":     "pixiv",
+		"www.pixiv.net": "pixiv",
+		"twimg.com":     "mirror",
+		"x.com":         "twitter",
+	} {
+		if got := m.SourceLabel(host); got != want {
+			t.Errorf("SourceLabel(%q) = %q, want %q", host, got, want)
+		}
+	}
+}
+
 func TestSourceLabelConfigWinsOverProfileHosts(t *testing.T) {
 	cfg := config.Default()
 	cfg.HostLabels = []config.HostLabel{{Host: "mirror.example", Label: "the mirror"}}

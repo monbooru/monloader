@@ -204,11 +204,13 @@ func hostIndex(profiles map[string]Profile) map[string]string {
 
 // Kept apart from hostIndex: a claimed host labels a site but is never
 // rebuilt into a post URL.
-func aliasIndex(profiles map[string]Profile) map[string]string {
+func aliasIndex(shipped, user map[string]Profile) map[string]string {
 	idx := map[string]string{}
-	for category, p := range profiles {
-		for _, h := range claimedHosts(p) {
-			idx[h] = category
+	for _, profiles := range []map[string]Profile{shipped, user} {
+		for category, p := range profiles {
+			for _, h := range claimedHosts(p) {
+				idx[h] = category
+			}
 		}
 	}
 	return idx
