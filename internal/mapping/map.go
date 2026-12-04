@@ -6,7 +6,6 @@ import (
 	"html"
 	"maps"
 	"net/url"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -223,10 +222,7 @@ func (m *Mapper) LearnCustomCategories(names []string, complete bool) {
 func (m *Mapper) reload() {
 	profiles := maps.Clone(m.builtin)
 	user := loadUserProfiles(m.userDir)
-	maps.DeleteFunc(user, func(category string, p Profile) bool {
-		b, ok := m.builtin[category]
-		return ok && reflect.DeepEqual(p, b)
-	})
+	maps.DeleteFunc(user, m.shippedApplies)
 	custom := map[string]bool{}
 	for category, p := range user {
 		profiles[category] = p

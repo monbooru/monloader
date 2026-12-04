@@ -51,6 +51,32 @@ func TestUserProfileOverridesBuiltin(t *testing.T) {
 	}
 }
 
+func TestBlankUserProfileYieldsToShipped(t *testing.T) {
+	dir := t.TempDir()
+	blank := `{"family":"generic","kind":"other","post_url_template":"","auth":"cookies"}`
+	for _, site := range []string{"pixiv", "twitter", "unshipped"} {
+		writeProfile(t, dir, site+".json", blank)
+	}
+	writeProfile(t, dir, "weasyl.json", `{"family":"generic","kind":"other","auth":"none","default_rating":"explicit"}`)
+	m := newMapperDir(t, nil, dir)
+	for _, site := range []string{"pixiv", "twitter"} {
+		shipped, _ := m.BuiltinProfile(site)
+		if p, _ := m.Lookup(site); p.PostURL == "" || p.PostURL != shipped.PostURL || m.CustomProfile(site) {
+			t.Errorf("%s = %+v, custom %v, want the shipped profile", site, p, m.CustomProfile(site))
+		}
+	}
+	if !m.CustomProfile("unshipped") || !m.CustomProfile("weasyl") {
+		t.Error("a blank file with no shipped profile and one that sets a rating both stay custom")
+	}
+
+	if err := m.SaveUserProfile("pixiv", Profile{Family: FamilyGeneric, Kind: KindOther, Auth: AuthOAuth}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pixiv.json")); !os.IsNotExist(err) {
+		t.Errorf("stat = %v, want a blank save to leave no file", err)
+	}
+}
+
 func TestUserProfileBadFilesSkipped(t *testing.T) {
 	dir := t.TempDir()
 	writeProfile(t, dir, "gelbooru.json", `{not json`)
