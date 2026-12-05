@@ -98,7 +98,7 @@
           "Hint" (printf "Applies after a restart (default %v)" .Defaults.Downloader.Concurrency))}}
         {{template "field" (dict "ID" "dl-sleep" "Label" "Delay between requests (s)" "Name" "sleep_request"
           "Value" (draft .Draft "sleep_request" .Cfg.GalleryDL.SleepRequest)
-          "Hint" (printf "(default %v)" .Defaults.GalleryDL.SleepRequest))}}
+          "Hint" (printf "Default %v" .Defaults.GalleryDL.SleepRequest))}}
         {{template "field" (dict "ID" "dl-max-items" "Label" "Max posts per search" "Name" "max_items_per_job"
           "Value" (draft .Draft "max_items_per_job" .Cfg.Downloader.MaxItemsPerJob)
           "Hint" (printf "A pool or a manga gallery always comes whole (default %v)" .Defaults.Downloader.MaxItemsPerJob))}}
@@ -345,13 +345,13 @@
         </div>
         {{template "field" (dict "ID" "ptr-address" "Label" "Address" "Name" "address"
           "Value" (draft .Draft "address" .Cfg.PTR.Address)
-          "Hint" (printf "Repository to sync from. Same restart rule (default %v)" .Defaults.PTR.Address))}}
+          "Hint" (printf "Repository to sync from. A running sync picks up a change after a restart (default %v)" .Defaults.PTR.Address))}}
         {{template "field" (dict "ID" "ptr-access-key" "Label" "Access key" "Name" "access_key" "Type" "password" "Value" ""
-          "Placeholder" (or (and .Cfg.PTR.AccessKey "(set - leave blank to keep)") "(unset - uses the public read-only key)")
+          "Placeholder" (or (and .Cfg.PTR.AccessKey "(set - leave blank to keep)") "(unset - public read-only key)")
           "Hint" "Key of a private repository or of your contribution account")}}
         {{template "field" (dict "ID" "ptr-fetch-sleep" "Label" "Delay between updates (s)" "Name" "fetch_sleep"
           "Value" (draft .Draft "fetch_sleep" .Cfg.PTR.FetchSleep)
-          "Hint" (printf "(default %v)" .Defaults.PTR.FetchSleep))}}
+          "Hint" (printf "Default %v" .Defaults.PTR.FetchSleep))}}
         {{template "field" (dict "ID" "ptr-min-free" "Label" "Free space needed (GiB)" "Name" "min_free_gb"
           "Value" (draft .Draft "min_free_gb" .Cfg.PTR.MinFreeGB)
           "Hint" (printf "The first sync won't start below this (default %v)" .Defaults.PTR.MinFreeGB))}}
@@ -365,7 +365,7 @@
         </div>
       </div>
     </form>
-    <form method="POST" id="ptr-delete-form" action="/settings/ptr/delete" hx-confirm="Delete the PTR index and turn off the lookup? Pending and historical contributions go with it; re-enabling re-syncs from scratch." data-confirm-ok="Delete" data-confirm-danger>
+    <form method="POST" id="ptr-delete-form" action="/settings/ptr/delete" hx-confirm="Delete the PTR index and turn off the lookup?" data-confirm-ok="Delete" data-confirm-danger="Pending and past contributions go with it. Enabling it again syncs from scratch.">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     </form>
     {{if .Cfg.PTR.AccessKey}}
