@@ -50,7 +50,7 @@ func TestQueueColoursEveryLandedOutcomeAsSuccess(t *testing.T) {
 	}
 	var success string
 	for _, line := range strings.Split(string(b), "\n") {
-		if strings.Contains(line, ".st-succeeded,") {
+		if strings.Contains(line, "color: var(--success)") && strings.Contains(line, ".o-") {
 			success = line
 		}
 	}
