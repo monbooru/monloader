@@ -185,11 +185,8 @@
 .add-bar { margin-bottom: 14px; }
 #add-flash { overflow-wrap: anywhere; }
 
-.st-queued, .st-running { color: var(--link); }
-.st-succeeded, .o-created, .o-enriched, .o-matched, .o-replaced { color: var(--success); }
-.st-partial, .st-interrupted { color: var(--warning); }
-.st-failed, .o-failed { color: var(--error); }
-.st-canceled { color: var(--fg-dim); }
+.o-created, .o-enriched, .o-matched, .o-replaced { color: var(--success); }
+.o-failed { color: var(--error); }
 .st-kaomoji { display: block; white-space: nowrap; }
 .st-succeeded > .st-kaomoji::before { content: "\2E1C(\FF61\2C3  \1D55  \2C2  )\2E1D"; }
 .st-running > .st-kaomoji::before { content: "\A242(\2F5\2C3  \15DC  \2C2\2F5)"; }
