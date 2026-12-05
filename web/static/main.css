@@ -296,7 +296,7 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .chain-table th:nth-child(6), .chain-table td:nth-child(6) { width: 180px; }
 .chain-table .actions button { white-space: nowrap; }
 
-.lookup-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
+.lookup-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; margin-top: 12px; }
 .lookup-fields input[type=number] { width: 7ch; }
 .lookup-budget-left { color: var(--success); white-space: nowrap; }
 .lookup-budget-left.spent { color: var(--warning); }
