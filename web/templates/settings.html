@@ -296,8 +296,8 @@
           </div>
         </div>
         <div class="dialog-actions">
-          <button type="button" onclick="document.getElementById('chain-dialog').close()">Cancel</button>
           <button type="submit">Save chain</button>
+          <button type="button" onclick="document.getElementById('chain-dialog').close()">Cancel</button>
         </div>
       </form>
     </dialog>
@@ -310,9 +310,9 @@
           <input id="saucenao-key" type="password" name="api_key" autocomplete="off" placeholder="{{if .LookupPanel.SaucenaoKeySet}}(set - leave blank to keep){{else}}(unset){{end}}"></div>
         <p class="field-hint">From saucenao.com account settings; the service is skipped until one is set. Queries upload the image's thumbnail to saucenao.com.</p>
         <div class="dialog-actions">
-          {{if .LookupPanel.SaucenaoKeySet}}<button type="submit" form="saucenao-clear-form" class="btn-danger">Clear key</button>{{end}}
-          <button type="button" onclick="document.getElementById('saucenao-dialog').close()">Cancel</button>
+          {{if .LookupPanel.SaucenaoKeySet}}<button type="submit" form="saucenao-clear-form" class="btn-reset-profile">Clear key</button>{{end}}
           <button type="submit">Save key</button>
+          <button type="button" onclick="document.getElementById('saucenao-dialog').close()">Cancel</button>
         </div>
       </form>
       {{if .LookupPanel.SaucenaoKeySet}}<form method="POST" id="saucenao-clear-form" action="/settings/lookup/clear-key" hx-confirm="Clear the SauceNAO API key?" data-confirm-ok="Clear key" data-confirm-danger="SauceNAO is skipped until a new one is set.">
