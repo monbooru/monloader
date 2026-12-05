@@ -224,7 +224,7 @@ func TestPTRScreenShowsSyncState(t *testing.T) {
 	_, ts := serveEngine(t, eng)
 
 	_, body := get(t, ts, "/ptr")
-	if !strings.Contains(body, "ptr-state-syncing") || !strings.Contains(body, "ptr-bar-fill") {
+	if !strings.Contains(body, "ptr-state-syncing") || !strings.Contains(body, "meter-fill") {
 		t.Errorf("syncing page should show the progress bar, got %q", truncate(body))
 	}
 	if !strings.Contains(body, `hx-get="/internal/ptr-status"`) {

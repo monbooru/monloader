@@ -56,7 +56,7 @@
   <p class="field-hint">The initial sync downloads the full tag history and takes days (weeks on an HDD).<br>You can download a <a href="{{docPage "guides/ptr.html#starting-from-a-snapshot"}}" target="_blank" rel="noopener">pre-synced snapshot</a> to skip most of that download.</p>
   <p>Update {{.Status.Progress.UpdateIndex}}{{if .Status.Progress.UpdateCount}} of {{.Status.Progress.UpdateCount}}{{end}} &middot; {{humanBytes .Status.Progress.DownloadedBytes}} downloaded{{if .Status.Progress.DownloadRate}} &middot; {{humanBytes .Status.Progress.DownloadRate}}/s{{end}}{{if .Status.Progress.ProcessRate}} &middot; {{.Status.Progress.ProcessRate}} rows/s{{end}}{{if .Status.Progress.LastAppliedAt}} &middot; last applied {{humanAgo .Status.Progress.LastAppliedAt}}{{end}}</p>
   <div class="ptr-progress">
-    <div class="ptr-bar"><div class="ptr-bar-fill" style="width:{{.Percent}}%"></div></div>
+    <div class="meter"><div class="meter-fill" style="width:{{.Percent}}%"></div></div>
     {{template "postbtn" dict "Action" "/ptr/pause" "CSRF" .CSRFToken "Label" "Pause"}}
   </div>
   {{else if eq .Status.State "paused"}}

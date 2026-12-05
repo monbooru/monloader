@@ -259,7 +259,7 @@
   .gdl-raw textarea { flex: 1; min-height: 60px; }
 }
 .gdl-progress { display: flex; align-items: center; gap: 10px; margin: 6px 0 2px; }
-.gdl-bar { flex: 1; }
+.gdl-progress .meter { flex: 1; }
 .gdl-pct { color: var(--fg-dim); font-variant-numeric: tabular-nums; }
 
 .hint-warn { display: block; color: var(--warning); font-size: 12px; }
@@ -359,10 +359,8 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .ptr-state-ready { color: var(--success); }
 .ptr-state-paused { color: var(--warning); }
 .ptr-state-error { color: var(--error); }
-.gdl-bar, .ptr-bar { height: 8px; background: var(--bg-input); border: 1px solid var(--border); }
-.gdl-bar-fill, .ptr-bar-fill { height: 100%; background: var(--accent); }
 .ptr-progress { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
-.ptr-progress .ptr-bar { flex: 1; }
+.ptr-progress .meter { flex: 1; }
 .ptr-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0; }
 .ptr-line > p { min-width: 0; overflow-wrap: anywhere; }
 .ptr-activity { margin: 4px 0 14px; }

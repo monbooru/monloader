@@ -8,7 +8,7 @@
   {{if .Running}}
   <p style="margin-top:10px">Installing <strong>{{.Version}}</strong></p>
   <div class="gdl-progress">
-    <div class="gdl-bar"><div class="gdl-bar-fill" style="width:{{.Percent}}%"></div></div>
+    <div class="meter"><div class="meter-fill" style="width:{{.Percent}}%"></div></div>
     <span class="gdl-pct">{{.Percent}}%</span>
   </div>
   <span class="field-hint">{{.Step}}</span>
