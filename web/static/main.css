@@ -104,10 +104,6 @@
   .queue-table .queue-url { overflow-wrap: anywhere; }
   .queue-table tr.job-row > td:nth-child(7) { grid-column: 2; grid-row: 1 / span 4; }
   .queue-table tr:not(.job-row) > td { display: block; padding: 0 0 8px; }
-  .job-items { display: block; }
-  .item-row { display: flex; flex-wrap: wrap; gap: 0 10px; padding: 3px 0; }
-  .item-row > * { min-width: 0; }
-  .item-subj { overflow: visible; }
 }
 
 .watch-table { table-layout: fixed; min-width: 576px; }
@@ -179,6 +175,12 @@
 .item-debug:hover { color: var(--link); }
 .job-items > .more-items { grid-column: 1 / -1; margin-left: 0; border-left: none; padding-left: 0; }
 .more-items > .job-items { padding: 4px 0 0; }
+@media (max-width: 600px) {
+  .job-items { display: block; }
+  .item-row { display: flex; flex-wrap: wrap; gap: 0 10px; padding: 3px 0; }
+  .item-row > * { min-width: 0; }
+  .item-subj { overflow: visible; }
+}
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .add-bar { margin-bottom: 14px; }
 #add-flash { overflow-wrap: anywhere; }
