@@ -484,6 +484,7 @@ a.btn-sm:hover { text-decoration: none; }
 }
 #confirm-dialog-msg { white-space: pre-wrap; }
 .confirm-dialog-danger { color: var(--error); font-size: 12px; margin-top: 4px; }
+.confirm-dialog-danger.confirm-dialog-note { color: var(--fg-dim); }
 .confirm-dialog-danger:empty { display: none; }
 .dialog-tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
 .dialog-tab {

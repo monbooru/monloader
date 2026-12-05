@@ -410,12 +410,16 @@ function confirmOpen() {
 }
 
 // alt is an optional {label, run} third choice beside OK and Cancel.
-function showConfirm(message, onOk, danger, okLabel, alt, focusCancel) {
+function showConfirm(message, onOk, danger, okLabel, alt, focusCancel, note) {
   var dlg = document.getElementById('confirm-dialog');
   if (!dlg) { if (window.confirm(message)) onOk(); return; }
   document.getElementById('confirm-dialog-msg').textContent = message || '';
-  document.getElementById('confirm-dialog-danger').textContent = danger || '';
+  var plain = note !== undefined;
+  var line = document.getElementById('confirm-dialog-danger');
+  line.textContent = danger || note || '';
+  line.classList.toggle('confirm-dialog-note', plain);
   var okBtn = document.getElementById('confirm-dialog-ok');
+  okBtn.classList.toggle('btn-danger', !plain);
   var cancelBtn = document.getElementById('confirm-dialog-cancel');
   var altBtn = document.getElementById('confirm-dialog-alt');
   okBtn.textContent = okLabel || 'OK';
@@ -453,7 +457,7 @@ document.body.addEventListener('htmx:confirm', function(e) {
     }};
   }
   var focusCancel = !!(elt && elt.hasAttribute && elt.hasAttribute('data-confirm-danger'));
-  showConfirm(e.detail.question, function() { e.detail.issueRequest(true); }, ds.confirmDanger, ds.confirmOk, alt, focusCancel);
+  showConfirm(e.detail.question, function() { e.detail.issueRequest(true); }, ds.confirmDanger, ds.confirmOk, alt, focusCancel, ds.confirmNote);
 });
 
 // htmx:confirm only fires for htmx requests, so hx-confirm on a plain form is
@@ -465,7 +469,7 @@ document.body.addEventListener('submit', function(e) {
   if (htmxVerbs.some(function(v) { return form.hasAttribute(v); })) return;
   e.preventDefault();
   var ds = form.dataset;
-  showConfirm(form.getAttribute('hx-confirm'), function() { form.submit(); }, ds.confirmDanger, ds.confirmOk, null, form.hasAttribute('data-confirm-danger'));
+  showConfirm(form.getAttribute('hx-confirm'), function() { form.submit(); }, ds.confirmDanger, ds.confirmOk, null, form.hasAttribute('data-confirm-danger'), ds.confirmNote);
 });
 
 function closeDialogFromSaveEvent(e) {
