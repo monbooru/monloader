@@ -335,6 +335,26 @@ function openShortcutSheet() {
   return true;
 }
 
+// An open dialog keeps the page's keys off; ? still closes the sheet.
+function keyInDialog(e) {
+  if (!document.querySelector('dialog[open]')) return false;
+  var dlg = document.getElementById('shortcuts-help');
+  if (e.key === '?' && dlg && dlg.open) {
+    e.preventDefault();
+    dlg.close();
+  }
+  return true;
+}
+
+function toggleShortcutSheet(e) {
+  var dlg = document.getElementById('shortcuts-help');
+  if (!dlg) return false;
+  e.preventDefault();
+  if (dlg.open) dlg.close();
+  else openShortcutSheet();
+  return true;
+}
+
 document.addEventListener('click', function(e) {
   if (!e.target.closest || !e.target.closest('#shortcuts-all')) return;
   var dlg = document.getElementById('shortcuts-help');
@@ -397,6 +417,17 @@ document.body.addEventListener('htmx:sendError', function(e) {
     if (slot) slot.querySelectorAll('.flash-ok').forEach(function(f) { f.remove(); });
   });
   showUnansweredNotice();
+});
+
+// htmx swaps no error status, so a refused action would say nothing. A
+// handler that shows the refusal itself cancels the event.
+document.body.addEventListener('htmx:responseError', function(e) {
+  const xhr = e.detail.xhr;
+  const trigger = e.detail.elt && e.detail.elt.getAttribute && e.detail.elt.getAttribute('hx-trigger');
+  if (e.defaultPrevented || !xhr || xhr.status === 401 || xhr.status === 403 || (trigger && trigger.indexOf('every') !== -1)) return;
+  const plain = (xhr.getResponseHeader('Content-Type') || '').indexOf('text/plain') === 0;
+  const el = showPageNotice((plain && xhr.responseText.trim()) || 'The server refused that (' + xhr.status + ').');
+  if (el) el.dataset.session = '1';
 });
 
 function showUnansweredNotice() {

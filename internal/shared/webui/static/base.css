@@ -368,10 +368,10 @@ dialog .dlg-title {
 .dlg-x::before { content: "[x]"; }
 .dlg-x:hover { color: var(--fg); }
 @media (pointer: coarse) { .dlg-x { top: 5px; padding: 2px 0; } }
-dialog:has(.dialog-actions .btn-danger:not([hidden])) { border: 1px solid var(--danger); }
-dialog:has(.dialog-actions .btn-danger:not([hidden])) .dlg-title { background: var(--danger); border-top-color: var(--danger); color: var(--on-danger); }
-dialog:has(.dialog-actions .btn-danger:not([hidden])) .dlg-title .dlg-x,
-dialog:has(.dialog-actions .btn-danger:not([hidden])) .dlg-title-sub { color: inherit; }
+dialog:has(.dialog-actions .btn-danger:not([hidden], .btn-side)) { border: 1px solid var(--danger); }
+dialog:has(.dialog-actions .btn-danger:not([hidden], .btn-side)) .dlg-title { background: var(--danger); border-top-color: var(--danger); color: var(--on-danger); }
+dialog:has(.dialog-actions .btn-danger:not([hidden], .btn-side)) .dlg-title .dlg-x,
+dialog:has(.dialog-actions .btn-danger:not([hidden], .btn-side)) .dlg-title-sub { color: inherit; }
 .copy-flash {
   display: inline-block;
   margin-left: 6px;
@@ -516,6 +516,13 @@ a.btn-sm:hover { text-decoration: none; }
 .status-badge.status-off { color: var(--fg-dim); }
 .status-badge.status-enabled { color: var(--success); border-color: var(--success); }
 .status-badge.status-warn { color: var(--warning); border-color: var(--warning); }
+.st-queued, .st-running { color: var(--link); }
+.st-succeeded { color: var(--success); }
+.st-partial, .st-interrupted { color: var(--warning); }
+.st-failed { color: var(--error); }
+.st-canceled { color: var(--fg-dim); }
+.meter { height: 8px; background: var(--bg-input); border: 1px solid var(--border); }
+.meter-fill { width: 0; height: 100%; background: var(--accent); }
 .degraded-banner {
   background: var(--bg-input);
   border-bottom: 2px solid var(--warning);

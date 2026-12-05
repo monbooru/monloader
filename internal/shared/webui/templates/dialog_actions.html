@@ -1,0 +1,7 @@
+{{define "webui/dialog_actions" -}}
+<div class="dialog-actions">
+  {{with .Side}}<button type="submit" form="{{.Form}}" class="btn-danger btn-side"{{with .Title}} title="{{.}}"{{end}}>{{.Label}}</button>{{end}}
+  <button type="submit"{{with .Class}} class="{{.}}"{{end}}>{{.Submit}}</button>
+  <button type="button" onclick="document.getElementById('{{.ID}}').close()">Cancel</button>
+</div>
+{{- end}}

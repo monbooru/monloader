@@ -1,0 +1,30 @@
+{{define "webui/pairing_requests"}}<div class="pairing-pending">
+  <p class="pairing-pending-msg">{{if eq (len .Rows) 1}}{{(index .Rows 0).App}} wants to pair.{{else}}{{len .Rows}} apps want to pair.{{end}}</p>
+  <div class="table-scroll">
+  <table class="data-table stack-table">
+    <thead><tr><th>App</th><th>Source</th><th>Scopes</th>{{with .Extra}}<th>{{.}}</th>{{end}}<th>Expires</th><th class="cell-action">Approve</th><th class="cell-action">Deny</th></tr></thead>
+    <tbody>
+      {{range .Rows}}
+      <tr>
+        <td class="stack-head"><strong>{{.App}}</strong>{{with .Version}} <span class="field-hint">{{.}}</span>{{end}}
+          {{if .Repair}}<span class="status-badge status-warn">re-pair</span>{{end}}</td>
+        <td data-label="Source">{{.Source}}</td>
+        <td data-label="Scopes">{{range $i, $s := .Scopes}}{{if $i}} {{end}}{{$s}}{{end}}</td>
+        {{if $.Extra}}<td data-label="{{$.Extra}}">{{.Cell}}</td>{{end}}
+        <td data-label="Expires">{{minutesLeft .ExpiresAt}}</td>
+        <td class="cell-action">
+          <form hx-post="{{$.Route}}/{{.ID}}/approve" hx-target="#{{$.Target}}" hx-swap="outerHTML" style="display:inline">
+            <button type="submit" class="btn-sm btn-success">Approve</button>
+          </form>
+        </td>
+        <td class="cell-action">
+          <form hx-post="{{$.Route}}/{{.ID}}/deny" hx-target="#{{$.Target}}" hx-swap="outerHTML" style="display:inline">
+            <button type="submit" class="btn-sm">Deny</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+</div>{{end}}
