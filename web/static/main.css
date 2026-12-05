@@ -108,9 +108,9 @@
 
 .watch-table { table-layout: fixed; min-width: 576px; }
 .watch-table td { overflow: hidden; }
-.watch-table th:nth-child(1) { width: 156px; }
+.watch-table th:nth-child(1) { width: 132px; }
 .watch-table th:nth-child(3) { width: 116px; }
-.watch-table th:nth-child(4) { width: 124px; }
+.watch-table th:nth-child(4) { width: 148px; }
 .watch-table th:nth-child(5) { width: 124px; }
 .watch-table th:nth-child(6) { width: 96px; }
 .watch-table th:nth-child(7) { width: 168px; }
