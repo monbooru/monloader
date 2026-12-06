@@ -391,13 +391,13 @@ func (p *failingChecks) Process(_ context.Context, j *Job) error {
 	}
 	p.force = append(p.force, s.Force)
 	p.mu.Unlock()
+	if code == "" {
+		archivedItems(j, 1, 0)
+		return nil
+	}
 	j.SetItems(make([]Item, 1))
 	j.UpdateItem(0, func(it *Item) {
-		if code == "" {
-			it.Status, it.Outcome = ItemDone, outcome.Created
-		} else {
-			it.Status, it.Outcome, it.ErrorCode = ItemFailed, outcome.Failed, code
-		}
+		it.Status, it.Outcome, it.ErrorCode = ItemFailed, outcome.Failed, code
 	})
 	return nil
 }
@@ -922,17 +922,18 @@ func (p *outageWindows) Process(_ context.Context, j *Job) error {
 		return &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: "the site is down"}
 	}
 	n := min(2, max(p.total-s.Offset, 0))
-	j.SetItems(make([]Item, n))
-	for i := range n {
-		j.UpdateItem(i, func(it *Item) {
-			if p.known {
-				it.Status, it.Outcome = ItemSkipped, outcome.SkippedArchive
-			} else if code == "" {
-				it.Status, it.Outcome = ItemDone, outcome.Created
-			} else {
+	switch {
+	case p.known:
+		archivedItems(j, 0, n)
+	case code == "":
+		archivedItems(j, n, 0)
+	default:
+		j.SetItems(make([]Item, n))
+		for i := range n {
+			j.UpdateItem(i, func(it *Item) {
 				it.Status, it.Outcome, it.ErrorCode = ItemFailed, outcome.Failed, code
-			}
-		})
+			})
+		}
 	}
 	if n == 2 {
 		j.SetCapped(2)

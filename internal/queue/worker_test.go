@@ -661,10 +661,7 @@ func (p *windowedSearch) Process(_ context.Context, j *Job) error {
 	p.offsets = append(p.offsets, s.Offset)
 	p.mu.Unlock()
 	n := min(s.MaxItems, max(p.total-s.Offset, 0))
-	j.SetItems(make([]Item, n))
-	for i := range n {
-		j.UpdateItem(i, func(it *Item) { it.Status = ItemDone; it.Outcome = outcome.Created })
-	}
+	archivedItems(j, n, 0)
 	if n == s.MaxItems {
 		j.SetCapped(n)
 	}

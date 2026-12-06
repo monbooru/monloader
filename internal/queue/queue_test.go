@@ -445,6 +445,8 @@ func TestListSweepsSucceededPastSuccessRetention(t *testing.T) {
 	parkFinished(q, 2, old, func(j *Job) { j.Fail(outcome.ErrCodeDownloadFailed, "boom", old) })
 	parkFinished(q, 3, old, func(j *Job) {
 		j.SetItems([]Item{{PostID: "a"}, {PostID: "b"}})
+		j.UpdateItem(0, func(it *Item) { it.Status = ItemDownloaded })
+		j.UpdateItem(0, func(it *Item) { it.Status = ItemUploaded })
 		j.UpdateItem(0, func(it *Item) { it.Status = ItemDone; it.Outcome = outcome.Created })
 		j.UpdateItem(1, func(it *Item) { it.Status = ItemFailed; it.Outcome = outcome.Failed })
 		j.Finalize(old)

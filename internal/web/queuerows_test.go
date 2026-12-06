@@ -68,6 +68,8 @@ func (itemsProc) Process(_ context.Context, job *queue.Job) error {
 		it.Outcome = outcome.Enriched
 		it.MonbooruID = 9
 	})
+	job.UpdateItem(3, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
+	job.UpdateItem(3, func(it *queue.Item) { it.Status = queue.ItemUploaded })
 	job.UpdateItem(3, func(it *queue.Item) {
 		it.Status = queue.ItemDone
 		it.Outcome = outcome.Enriched
