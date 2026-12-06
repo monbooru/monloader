@@ -343,8 +343,6 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .maprow { display: flex; gap: 8px; align-items: center; }
 .maprow input, .maprow select { max-width: 240px; }
 .maprow .field-hint { white-space: nowrap; }
-.btn-reset-profile { color: var(--on-danger); background: var(--danger); }
-.btn-reset-profile:hover { background: color-mix(in srgb, var(--danger) 82%, var(--fg)); }
 .maprow-del { color: var(--fg-dim); }
 .maprow:has(.hint-warn) { flex-wrap: wrap; }
 .maprow:has(.hint-warn) input { flex: 1 1 0; width: 0; min-width: 0; }

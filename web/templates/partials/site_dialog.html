@@ -200,11 +200,8 @@
 
   {{end}}
 
-  <div class="dialog-actions">
-    {{if and .Custom (not .PTR)}}<button type="submit" form="sd-reset-form" class="btn-reset-profile" title="Delete the user profile file; the shipped or generic mapping applies again">Reset profile</button>{{end}}
-    <button type="submit">Save site</button>
-    <button type="button" onclick="document.getElementById('site-edit-dialog').close()">Cancel</button>
-  </div>
+  {{$side := ""}}{{if and .Custom (not .PTR)}}{{$side = dict "Form" "sd-reset-form" "Label" "Reset profile" "Title" "Delete the user profile file; the shipped or generic mapping applies again"}}{{end}}
+  {{template "webui/dialog_actions" dict "ID" "site-edit-dialog" "Submit" "Save site" "Side" $side}}
 </form>
 {{if .HasPassword}}
 <form method="POST" id="sd-clear-password" action="/settings/sites/{{.Category}}/clear/password"

@@ -295,10 +295,7 @@
             <ul id="chain-off" data-reorder data-reorder-group="chain">{{template "chain_rows" .LookupPanel.DialogOff}}</ul>
           </div>
         </div>
-        <div class="dialog-actions">
-          <button type="submit">Save chain</button>
-          <button type="button" onclick="document.getElementById('chain-dialog').close()">Cancel</button>
-        </div>
+        {{template "webui/dialog_actions" dict "ID" "chain-dialog" "Submit" "Save chain"}}
       </form>
     </dialog>
 
@@ -309,11 +306,8 @@
         <div class="field"><label for="saucenao-key">API key</label>
           <input id="saucenao-key" type="password" name="api_key" autocomplete="off" placeholder="{{if .LookupPanel.SaucenaoKeySet}}(set - leave blank to keep){{else}}(unset){{end}}"></div>
         <p class="field-hint">From saucenao.com account settings; the service is skipped until one is set. Queries upload the image's thumbnail to saucenao.com.</p>
-        <div class="dialog-actions">
-          {{if .LookupPanel.SaucenaoKeySet}}<button type="submit" form="saucenao-clear-form" class="btn-reset-profile">Clear key</button>{{end}}
-          <button type="submit">Save key</button>
-          <button type="button" onclick="document.getElementById('saucenao-dialog').close()">Cancel</button>
-        </div>
+        {{$side := ""}}{{if .LookupPanel.SaucenaoKeySet}}{{$side = dict "Form" "saucenao-clear-form" "Label" "Clear key"}}{{end}}
+        {{template "webui/dialog_actions" dict "ID" "saucenao-dialog" "Submit" "Save key" "Side" $side}}
       </form>
       {{if .LookupPanel.SaucenaoKeySet}}<form method="POST" id="saucenao-clear-form" action="/settings/lookup/clear-key" hx-confirm="Clear the SauceNAO API key?" data-confirm-ok="Clear key" data-confirm-danger="SauceNAO is skipped until a new one is set.">
         <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
