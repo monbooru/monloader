@@ -74,7 +74,7 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 	data["OtherSites"] = s.siteRows(other, csrf)
 	data["LookupPanel"] = s.lookupPanel(csrf)
 	data["GDLPanel"] = s.gdlPanel(csrf)
-	data["Themes"] = s.themeCluster()
+	data["Themes"] = s.themes.Cluster()
 	data["ThemesDir"] = s.themesDir()
 	ptrStatus := s.ptr.Status()
 	data["PTRDiskBytes"] = ptrStatus.DiskBytes

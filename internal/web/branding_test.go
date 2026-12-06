@@ -105,7 +105,7 @@ func TestListThemesLogsARepeatedNoteOnce(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
 	for range 3 {
-		srv.listThemes()
+		srv.themes.List()
 	}
 	if n := strings.Count(buf.String(), "WARN"); n != 1 {
 		t.Errorf("three listings logged %d warning(s), want one:\n%s", n, buf.String())
@@ -139,7 +139,7 @@ func TestBuiltinLightThemeIsSeededAndServed(t *testing.T) {
 		t.Errorf("built-in light: /theme.css = %d, want the sheet with the monloader block", code)
 	}
 	_, landing := get(t, ts, "/")
-	for _, want := range []string{`href="/static/light/favicon.png"`, `src="/static/light/mascot-sparkle.png"`} {
+	for _, want := range []string{`href="/static/light/favicon.png?v=` + assetVersion + `"`, `src="/static/light/mascot-sparkle.png"`} {
 		if !strings.Contains(landing, want) {
 			t.Errorf("light landing page missing %q", want)
 		}
@@ -195,7 +195,7 @@ func TestThemeMascotServesOnlyTheFoldersOwnDrawings(t *testing.T) {
 func TestBrandingDefaults(t *testing.T) {
 	_, ts := serveProc(t, noopProc{})
 	_, landing := get(t, ts, "/")
-	for _, want := range []string{`href="/static/favicon.png"`, `src="/static/mascot-sparkle.png"`, `<h1>mon<span class="wordmark-accent">loader</span></h1>`, `<title>Monloader</title>`} {
+	for _, want := range []string{`href="/static/favicon.png?v=` + assetVersion + `"`, `src="/static/mascot-sparkle.png"`, `<h1>mon<span class="wordmark-accent">loader</span></h1>`, `<title>Monloader</title>`} {
 		if !strings.Contains(landing, want) {
 			t.Errorf("default landing page missing %q", want)
 		}

@@ -112,16 +112,16 @@ func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, d setupData
 			d.FoundVersion = inst.Version
 		}
 	}
-	theme := s.activeTheme()
+	theme := s.themes.Active()
 	d.Title = s.titleName() + " setup"
-	d.BooruFavicon = themeFaviconURL(theme)
+	d.BooruFavicon = s.themes.FaviconURL(theme)
 	d.Theme = theme.Path != ""
-	d.ColorScheme = themeScheme(theme)
+	d.ColorScheme = s.themes.Scheme(theme)
 	face := "sleep"
 	if d.Found {
 		face = "sparkle"
 	}
-	d.Mascot = themeMascots(theme)[face]
+	d.Mascot = s.themes.Mascots(theme)[face]
 	s.render(w, "setup", d)
 }
 

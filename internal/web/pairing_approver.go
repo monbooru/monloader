@@ -164,7 +164,7 @@ func (s *Server) extPairData(r *http.Request) map[string]any {
 func (s *Server) senderOffer(r *http.Request) map[string]any {
 	paired := slices.ContainsFunc(s.cfg.Current().Auth.Tokens, func(t apitoken.Token) bool { return t.Paired == "monsender" })
 	return map[string]any{
-		"Mascot":  themeMascots(s.activeTheme())["sparkle"],
+		"Mascot":  s.themes.Mascots(s.themes.Active())["sparkle"],
 		"Firefox": strings.Contains(r.UserAgent(), "Firefox/"),
 		"Paired":  paired,
 	}

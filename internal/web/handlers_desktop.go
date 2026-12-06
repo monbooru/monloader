@@ -162,9 +162,9 @@ func (s *Server) stopWithPage(w http.ResponseWriter, r *http.Request, verb strin
 			page["Hint"] = fmt.Sprintf("%s running or waiting. Stopping canceled %s; retry from the queue next time you start it.", were, them)
 		}
 	}
-	theme := s.activeTheme()
-	page["Title"], page["BooruFavicon"], page["Theme"] = page["Heading"], themeFaviconURL(theme), theme.Path != ""
-	page["ColorScheme"] = themeScheme(theme)
+	theme := s.themes.Active()
+	page["Title"], page["BooruFavicon"], page["Theme"] = page["Heading"], s.themes.FaviconURL(theme), theme.Path != ""
+	page["ColorScheme"] = s.themes.Scheme(theme)
 	s.render(w, "webui/message_page", page)
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()

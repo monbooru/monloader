@@ -236,7 +236,7 @@ func (s *Server) fillHead(g *jobGroup) {
 
 func (s *Server) fillQueue(r *http.Request, data map[string]any) {
 	expanded := strings.Split(r.FormValue("more"), ",")
-	data["Mascot"] = themeMascots(s.activeTheme())
+	data["Mascot"] = s.themes.Mascots(s.themes.Active())
 	jobs, _ := s.queue.List(queue.ListOptions{OmitItems: true})
 	groups := groupJobs(jobs)
 	page, totalPages := pageWindow(r, len(groups))

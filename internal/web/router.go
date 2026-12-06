@@ -100,7 +100,7 @@ type Server struct {
 
 	desktop        bool
 	desktopApp     string
-	themeWarn      themeWarnings
+	themes         *webui.Themes
 	logDir         string
 	tagSuggestWarn suggestWarning
 	// Closed so a UI stop takes the same shutdown path as SIGTERM.
@@ -159,6 +159,7 @@ func NewServer(cfg *config.Provider, configPath, stateDir, workRoot string, q *q
 		logDir:     dk.LogDir,
 		quit:       make(chan struct{}),
 	}
+	s.themes = s.newThemes()
 	s.seedThemesDir()
 	cfg.OnSave(s.applySaved)
 	return s, nil
@@ -169,14 +170,14 @@ func (s *Server) Handler() http.Handler {
 
 	mux.Handle("GET /static/", http.StripPrefix("/static/", webui.StaticHandler(s.staticFS, assetVersion)))
 	mux.Handle("GET /static/shared/", http.StripPrefix("/static/shared/", webui.StaticHandler(webui.Static, assetVersion)))
-	mux.HandleFunc("GET /theme.css", s.serveThemeCSS)
-	mux.HandleFunc("GET /theme.logo", s.serveThemeLogo)
-	mux.HandleFunc("GET /theme.favicon", s.serveThemeFavicon)
-	mux.HandleFunc("GET /theme.mascot/{face}", s.serveThemeMascot)
+	mux.HandleFunc("GET /theme.css", s.themes.ServeCSS)
+	mux.HandleFunc("GET /theme.logo", s.themes.ServeLogo)
+	mux.HandleFunc("GET /theme.favicon", s.themes.ServeFavicon)
+	mux.HandleFunc("GET /theme.mascot/{face}", s.themes.ServeMascot)
 	mux.HandleFunc("POST /settings/theme", s.settingsThemePost)
 	// Browsers request /favicon.ico whatever the page links.
 	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, themeFaviconURL(s.activeTheme()), http.StatusFound)
+		http.Redirect(w, r, s.themes.FaviconURL(s.themes.Active()), http.StatusFound)
 	})
 
 	mux.HandleFunc("GET /{$}", s.addScreen)
@@ -462,7 +463,7 @@ func isNoisyPath(r *http.Request) bool {
 
 func (s *Server) base(r *http.Request, nav, title string) map[string]any {
 	conn, connVer := s.monbooruStatusSeed()
-	theme := s.activeTheme()
+	theme := s.themes.Active()
 	return map[string]any{
 		"Title":              title,
 		"ActiveNav":          nav,
@@ -474,11 +475,11 @@ func (s *Server) base(r *http.Request, nav, title string) map[string]any {
 		"RepoURL":            RepoURL,
 		"DocURL":             DocURL,
 		"Theme":              theme.Path != "",
-		"ColorScheme":        themeScheme(theme),
+		"ColorScheme":        s.themes.Scheme(theme),
 		"BooruName":          s.booruName(),
-		"BooruLogo":          themeLogoURL(theme),
-		"BooruFavicon":       themeFaviconURL(theme),
-		"Mascot":             themeMascots(theme),
+		"BooruLogo":          s.themes.LogoURL(theme),
+		"BooruFavicon":       s.themes.FaviconURL(theme),
+		"Mascot":             s.themes.Mascots(theme),
 		"LandingFace":        landingFace(conn),
 		"MonbooruLight":      s.monbooruLight(conn, connVer),
 		"Paused":             s.queue.Paused(),
