@@ -2365,6 +2365,37 @@ func TestSaveSiteRefusalWritesNothing(t *testing.T) {
 	}
 }
 
+func TestSiteDialogCarriesTheOlderPostsTag(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	shipped := func(older string) url.Values {
+		return url.Values{
+			"family": {"gelbooru_v02"}, "kind": {"booru"}, "auth": {"api_required"},
+			"post_url_template":   {"https://gelbooru.com/index.php?page=post&s=view&id={id}"},
+			"md5_search_template": {"https://gelbooru.com/index.php?page=post&s=list&tags=md5:{md5}"},
+			"example":             {"https://gelbooru.com/index.php?page=post&s=view&id=14215005"},
+			"older_tag":           {older},
+		}
+	}
+
+	if _, body := get(t, ts, "/settings/sites/gelbooru/dialog"); !strings.Contains(body, `name="older_tag" value="id:&lt;{id}"`) {
+		t.Fatalf("the dialog should show the shipped tag, got %q", truncate(body))
+	}
+	postForm(t, ts, srv, "/settings/sites/gelbooru", shipped("id:<{id}")).Body.Close()
+	if srv.mapper.CustomProfile("gelbooru") {
+		t.Error("saving the dialog as it opened should leave the shipped profile")
+	}
+
+	body := refusedSave(t, postForm(t, ts, srv, "/settings/sites/gelbooru", shipped("id:<")))
+	if !strings.Contains(body, "older posts tag must be one search tag containing {id}") {
+		t.Errorf("a tag with no {id} should be refused, got %q", truncate(body))
+	}
+
+	postForm(t, ts, srv, "/settings/sites/gelbooru", shipped("")).Body.Close()
+	if !srv.mapper.CustomProfile("gelbooru") || srv.mapper.OlderTag("gelbooru", "7") != "" {
+		t.Error("a blanked tag should save as the site's own profile and turn the restart off")
+	}
+}
+
 func TestSaveSiteTagRuleStar(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	form := func(from, to string) url.Values {

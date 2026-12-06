@@ -73,6 +73,8 @@ type fakeRunner struct {
 
 	honorRangeSet  bool
 	gotDownloadRng string
+	gotResolveURL  string
+	gotDownloadURL string
 	downloadCalls  int
 	sidecarAdds    map[string]any
 
@@ -106,7 +108,7 @@ func (f *fakeRunner) Resolve(ctx context.Context, url, rng string, deep bool) (g
 		f.chapterResolves++
 		return gdl.ResolveResult{Items: pages}, nil
 	}
-	f.gotRange = rng
+	f.gotRange, f.gotResolveURL = rng, url
 	if f.emptyOnUncapped && rng == "" {
 		return gdl.ResolveResult{Category: f.category}, nil
 	}
@@ -142,7 +144,7 @@ func (f *fakeRunner) FetchMeta(ctx context.Context, url string) (map[string]any,
 
 func (f *fakeRunner) Download(ctx context.Context, url, rng, workDir string, archive gdl.Archive, onFile func(gdl.Downloaded), deep bool) ([]gdl.Downloaded, error) {
 	f.gotArchive = archive
-	f.gotDownloadRng = rng
+	f.gotDownloadRng, f.gotDownloadURL = rng, url
 	f.downloadCalls++
 
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
@@ -953,6 +955,51 @@ func TestPipelineClampsMaxItems(t *testing.T) {
 		waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=x", queue.Options{MaxItems: c.maxItems, Offset: c.offset}))
 		if fake.gotRange != c.wantProbe || fake.gotDownloadRng != c.wantRange {
 			t.Errorf("max_items=%d offset=%d: resolve %q download %q, want %q and %q", c.maxItems, c.offset, fake.gotRange, fake.gotDownloadRng, c.wantProbe, c.wantRange)
+		}
+	}
+}
+
+func gelbooruRows(first, n int) []gdl.Item {
+	rows := make([]gdl.Item, n)
+	for i := range rows {
+		id := strconv.Itoa(first - i)
+		rows[i] = gdl.Item{
+			Category: "gelbooru", Subcategory: "tag", ID: id,
+			Meta: map[string]any{"category": "gelbooru", "subcategory": "tag", "id": id, "rating": "general", "tags": "tag_" + id, "tags_general": "tag_" + id},
+		}
+	}
+	return rows
+}
+
+func TestPipelineALaterWindowRestartsBelowTheOldestPost(t *testing.T) {
+	const search = "https://gelbooru.com/index.php?page=post&s=list&tags="
+	for _, c := range []struct {
+		tags, wantTags, wantProbe, wantRange string
+		listed                               []gdl.Item
+	}{
+		{"1girl", "1girl+id%3A%3C999", "1-3", "1-2", gelbooruRows(998, 3)},
+		{"1girl+solo#x", "1girl+solo+id%3A%3C999#x", "1-3", "1-2", gelbooruRows(998, 3)},
+		{"", "id%3A%3C999", "1-3", "1-2", gelbooruRows(998, 3)},
+		{"1girl+sort%3Ascore", "1girl+sort%3Ascore", "3-5", "3-4", gelbooruRows(1000, 5)},
+	} {
+		fake := &fakeRunner{resolved: gelbooruRows(1000, 3), writeIdx: []int{0, 1}}
+		q := testEnv(t, fake, createdHandler)
+		first := waitJob(t, q, q.Enqueue(search+c.tags, queue.Options{MaxItems: 2}))
+		if !first.Capped || fake.gotResolveURL != search+c.tags || fake.gotRange != "1-3" {
+			t.Fatalf("%q first window: capped=%v resolve %q %q", c.tags, first.Capped, fake.gotResolveURL, fake.gotRange)
+		}
+		next, err := q.Continue(first.ID)
+		if err != nil {
+			t.Fatalf("continue: %v", err)
+		}
+		fake.resolved = c.listed
+		second := waitJob(t, q, next)
+		if fake.gotResolveURL != search+c.wantTags || fake.gotDownloadURL != search+c.wantTags || fake.gotRange != c.wantProbe || fake.gotDownloadRng != c.wantRange {
+			t.Errorf("%q next window: resolve %q %q, download %q %q, want %q with %q and %q",
+				c.tags, fake.gotResolveURL, fake.gotRange, fake.gotDownloadURL, fake.gotDownloadRng, search+c.wantTags, c.wantProbe, c.wantRange)
+		}
+		if second.Offset != 2 || second.Summary.Created != 2 || !second.Capped {
+			t.Errorf("%q next window: offset %d summary %+v capped %v, want the series to go on from 2", c.tags, second.Offset, second.Summary, second.Capped)
 		}
 	}
 }

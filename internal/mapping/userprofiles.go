@@ -93,6 +93,9 @@ func ValidateProfile(p Profile) error {
 	if p.MD5Search != "" && (!config.IsHTTPURL(p.MD5Search) || !strings.Contains(p.MD5Search, "{md5}")) {
 		return fmt.Errorf("md5 search template must be an http(s) URL containing {md5}")
 	}
+	if p.OlderTag != "" && (!strings.Contains(p.OlderTag, "{id}") || strings.ContainsAny(p.OlderTag, " \t&#+")) {
+		return fmt.Errorf("older posts tag must be one search tag containing {id}")
+	}
 	if p.Example != "" && !config.IsHTTPURL(p.Example) {
 		return fmt.Errorf("example must be an http(s) URL")
 	}

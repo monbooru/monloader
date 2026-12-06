@@ -53,6 +53,7 @@ type Profile struct {
 	// A tag-search URL gallery-dl's extractors match, so the hash lookup
 	// rides the normal resolve path.
 	MD5Search string `json:"md5_search_template,omitempty"`
+	OlderTag  string `json:"older_tag,omitempty"`
 	Auth      string `json:"auth"`
 	Example   string `json:"example,omitempty"`
 	// File CDNs and mirror instances beyond the post-URL host. They label
@@ -161,6 +162,14 @@ func (m *Mapper) LookupURL(category, md5 string) string {
 		return ""
 	}
 	return strings.ReplaceAll(p.MD5Search, "{md5}", md5)
+}
+
+func (m *Mapper) OlderTag(category, id string) string {
+	p, ok := m.view().profiles[category]
+	if !ok || p.OlderTag == "" || id == "" {
+		return ""
+	}
+	return strings.ReplaceAll(p.OlderTag, "{id}", id)
 }
 
 func (m *Mapper) PostURLFor(category, id string) string {

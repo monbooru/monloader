@@ -143,14 +143,15 @@ func (p *Processor) processDownload(ctx context.Context, job, snap *queue.Job) e
 	if err := p.client.Reachable(ctx); err != nil {
 		return abortJob(ctx, job, err)
 	}
-	rng, limit := p.rangeFor(snap)
+	from := p.listingFor(snap)
+	rng, limit := p.rangeFrom(snap, from.skip)
 	// One past the window, so a full window can tell whether the listing
 	// goes on.
 	probe := rng
 	if limit > 0 {
-		probe = strconv.Itoa(snap.Offset+1) + "-" + strconv.Itoa(snap.Offset+limit+1)
+		probe = strconv.Itoa(from.skip+1) + "-" + strconv.Itoa(from.skip+limit+1)
 	}
-	res, err := p.runner.Resolve(ctx, snap.URL, probe, false)
+	res, err := p.runner.Resolve(ctx, from.url, probe, false)
 	if err != nil {
 		return abortJob(ctx, job, err)
 	}
@@ -215,7 +216,47 @@ func (p *Processor) processDownload(ctx context.Context, job, snap *queue.Job) e
 		logx.Infof("queue: job %d capped to the first %d items (--range %s); re-submit with a higher range to fetch more", snap.ID, limit, rng)
 	}
 
-	return p.fetch(ctx, job, snap, resolved, site, cbz, false, rng, listErr)
+	return p.fetch(ctx, job, snap, from, resolved, site, cbz, false, rng, listErr)
+}
+
+type listing struct {
+	url  string
+	skip int
+}
+
+func (p *Processor) listingFor(snap *queue.Job) listing {
+	if tag := p.mapper.OlderTag(snap.Site, snap.After); tag != "" {
+		if url, ok := withSearchTag(snap.URL, tag); ok {
+			return listing{url: url, skip: max(snap.Offset-snap.AfterAt, 0)}
+		}
+	}
+	return listing{url: snap.URL, skip: snap.Offset}
+}
+
+func withSearchTag(raw, tag string) (string, bool) {
+	rest, frag, hasFrag := strings.Cut(raw, "#")
+	base, query, ok := strings.Cut(rest, "?")
+	if !ok {
+		return "", false
+	}
+	params := strings.Split(query, "&")
+	i := slices.IndexFunc(params, func(s string) bool { return strings.HasPrefix(s, "tags=") })
+	if i < 0 {
+		return "", false
+	}
+	tags, err := url.QueryUnescape(strings.TrimPrefix(params[i], "tags="))
+	if err != nil || slices.ContainsFunc(strings.Fields(tags), func(t string) bool { return strings.HasPrefix(t, "sort:") }) {
+		return "", false
+	}
+	if tags != "" {
+		params[i] += "+"
+	}
+	params[i] += url.QueryEscape(tag)
+	out := base + "?" + strings.Join(params, "&")
+	if hasFrag {
+		out += "#" + frag
+	}
+	return out, true
 }
 
 // An extractor skips a post with no file_url silently, which reads as a search
@@ -431,14 +472,14 @@ func (p *Processor) processDispatch(ctx context.Context, job, snap *queue.Job, r
 		logx.Infof("queue: job %d capped to the first %d children (--chapter-range %s); re-submit with a higher range to fetch more", snap.ID, limit, rng)
 	}
 	// The site is the dispatcher, not the first leaf's image host.
-	err = p.fetch(ctx, job, snap, deep.Items, res.Category, false, true, rng, deep.Err)
+	err = p.fetch(ctx, job, snap, listing{url: snap.URL, skip: snap.Offset}, deep.Items, res.Category, false, true, rng, deep.Err)
 	if res.Err != nil && err == nil && ctx.Err() == nil && (limit == 0 || len(res.Queue) <= snap.Offset+limit) {
 		p.markCutShort(job, snap, res.Err, len(res.Queue))
 	}
 	return err
 }
 
-func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, resolved []gdl.Item, site string, cbz, deep bool, rng string, listErr error) error {
+func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, from listing, resolved []gdl.Item, site string, cbz, deep bool, rng string, listErr error) error {
 	gallery := p.beginJob(job, snap, site)
 
 	// Published before the download so the rows show while it runs.
@@ -457,7 +498,7 @@ func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, resolved []
 	if !cbz && !deep {
 		blacklisted = p.blacklistedRows(job, resolved)
 	}
-	fetchRange, anyKept := keptRange(rng, snap.Offset, len(resolved), blacklisted)
+	fetchRange, anyKept := keptRange(rng, from.skip, len(resolved), blacklisted)
 
 	workDir := filepath.Join(p.workRoot, fmt.Sprintf("job-%d", snap.ID))
 	if mkErr := os.MkdirAll(workDir, 0o755); mkErr != nil {
@@ -481,7 +522,7 @@ func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, resolved []
 	stopped := false
 	if anyKept {
 		mode := p.archiveMode(snap, resolved, site, cbz, deep)
-		downloaded, dlErr = p.runner.Download(ctx, snap.URL, fetchRange, workDir, mode, onFile, deep)
+		downloaded, dlErr = p.runner.Download(ctx, from.url, fetchRange, workDir, mode, onFile, deep)
 		stopped = mode == gdl.ArchiveCatchUp && gdl.CaughtUp(downloaded)
 	}
 	if ctx.Err() != nil {
@@ -553,7 +594,7 @@ func (p *Processor) markCutShort(job, snap *queue.Job, cut error, listed int) {
 		return
 	}
 	job.CutShort(errorCode(cut), cut.Error())
-	if _, limit := p.rangeFor(snap); listed >= 0 && limit > 0 {
+	if _, limit := p.rangeFrom(snap, snap.Offset); listed >= 0 && limit > 0 {
 		job.SetListedTo(limit, listed)
 	}
 }
@@ -708,7 +749,7 @@ func pageHost(pageURL string) string {
 
 // A per-job max_items can only lower the configured cap, which bounds one
 // job's footprint.
-func (p *Processor) rangeFor(snap *queue.Job) (string, int) {
+func (p *Processor) rangeFrom(snap *queue.Job, skip int) (string, int) {
 	limit := p.cfg.Current().Downloader.MaxItemsPerJob
 	if m := snap.MaxItems; m > 0 && (limit <= 0 || m < limit) {
 		limit = m
@@ -716,8 +757,7 @@ func (p *Processor) rangeFor(snap *queue.Job) (string, int) {
 	if limit <= 0 {
 		return "", 0
 	}
-	start := snap.Offset + 1
-	return strconv.Itoa(start) + "-" + strconv.Itoa(snap.Offset+limit), limit
+	return strconv.Itoa(skip+1) + "-" + strconv.Itoa(skip+limit), limit
 }
 
 func (p *Processor) processItems(ctx context.Context, job *queue.Job, entries []*gdl.Downloaded, blacklisted map[int]string, gallery, submittedURL, pageURL string, dlErr error, reached int) {

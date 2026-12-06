@@ -90,6 +90,7 @@ func (q *Queue) nextJob() (*Job, context.Context, bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	q.running[j.ID] = j
 	q.cancels[j.ID] = cancel
+	j.setAfter(q.series[j.seriesKey()].listedBefore(j.Offset))
 	return j, ctx, true
 }
 

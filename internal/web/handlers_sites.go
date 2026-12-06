@@ -375,6 +375,7 @@ func profileFromForm(r *http.Request) (mapping.Profile, error) {
 		Auth:          r.FormValue("auth"),
 		PostURL:       strings.TrimSpace(r.FormValue("post_url_template")),
 		MD5Search:     strings.TrimSpace(r.FormValue("md5_search_template")),
+		OlderTag:      strings.TrimSpace(r.FormValue("older_tag")),
 		Example:       strings.TrimSpace(r.FormValue("example")),
 		DefaultRating: r.FormValue("default_rating"),
 		NeedsTags:     r.FormValue("needs_tags") != "",

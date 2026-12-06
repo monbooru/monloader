@@ -1786,3 +1786,76 @@ func TestRecordPTRLookupRacingAClearLeavesNoStoreRow(t *testing.T) {
 		storeHoldsOnlyIndexedRows(t, q, st)
 	}
 }
+
+type afterProc struct {
+	mu    sync.Mutex
+	rows  map[int][]string
+	after map[int]string
+}
+
+func (p *afterProc) Process(_ context.Context, job *Job) error {
+	s := job.Snapshot()
+	p.mu.Lock()
+	p.after[s.Offset] = s.After + "@" + strconv.Itoa(s.AfterAt)
+	ids := p.rows[s.Offset]
+	p.mu.Unlock()
+	items := make([]Item, len(ids))
+	for i, id := range ids {
+		items[i] = Item{PostID: id}
+	}
+	job.SetItems(items)
+	if len(items) > 0 {
+		job.SetCapped(2)
+	}
+	return nil
+}
+
+func (p *afterProc) list(offset int, ids ...string) {
+	p.mu.Lock()
+	p.rows[offset] = ids
+	p.mu.Unlock()
+}
+
+func (p *afterProc) seen(offset int) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.after[offset]
+}
+
+func TestAWindowStartsAfterTheLastPostListedBeforeIt(t *testing.T) {
+	proc := &afterProc{after: map[int]string{}, rows: map[int][]string{0: {"999", "1000"}, 2: {"997", "996"}, 4: {"995", "994"}}}
+	q := startQueue(t, proc, 1, 100)
+	first := q.Enqueue("http://x/search", Options{MaxItems: 2})
+	waitFor(t, q, first)
+	second := mustContinue(t, q, first)
+	waitFor(t, q, second)
+	third := mustContinue(t, q, second)
+	waitFor(t, q, third)
+	if a, b, c := proc.seen(0), proc.seen(2), proc.seen(4); a != "@0" || b != "999@2" || c != "996@4" {
+		t.Errorf("after = %q, %q, %q, want none, 999 at 2 and 996 at 4", a, b, c)
+	}
+
+	mustRetry(t, q, second)
+	waitFor(t, q, second)
+	if got := proc.seen(2); got != "999@2" {
+		t.Errorf("a retried window starts after %q, want 999 at 2 again, not a later window's post", got)
+	}
+
+	proc.list(2)
+	mustRetry(t, q, second)
+	waitFor(t, q, second)
+	mustRetry(t, q, third)
+	waitFor(t, q, third)
+	if got := proc.seen(4); got != "999@2" {
+		t.Errorf("past a window that listed nothing, after = %q, want 999 at 2, two posts short of the window", got)
+	}
+
+	proc.list(0, "1000", "a_slug")
+	other := q.Enqueue("http://x/books", Options{MaxItems: 2})
+	waitFor(t, q, other)
+	next := mustContinue(t, q, other)
+	waitFor(t, q, next)
+	if got := proc.seen(2); got != "@0" {
+		t.Errorf("after = %q past a row with no numeric id, want none", got)
+	}
+}

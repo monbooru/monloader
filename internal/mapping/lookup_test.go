@@ -183,3 +183,21 @@ func TestOrderWithoutTemplateSkipsSite(t *testing.T) {
 		t.Errorf("LookupSites = %v, want the templateless site skipped", got)
 	}
 }
+
+func TestOlderTag(t *testing.T) {
+	m := newMapper(t, nil)
+	if got := m.OlderTag("gelbooru", "999"); got != "id:<999" {
+		t.Errorf("gelbooru older tag = %q, want id:<999", got)
+	}
+	for _, c := range [][2]string{{"danbooru", "999"}, {"gelbooru", ""}, {"unknown", "999"}} {
+		if got := m.OlderTag(c[0], c[1]); got != "" {
+			t.Errorf("OlderTag(%q, %q) = %q, want none", c[0], c[1], got)
+		}
+	}
+	for tag, ok := range map[string]bool{"id:<{id}": true, "": true, "id:<": false, "id:<{id} sort:id": false, "id:<{id}&pid=1": false} {
+		err := ValidateProfile(Profile{Family: FamilyGeneric, OlderTag: tag})
+		if (err == nil) != ok {
+			t.Errorf("older tag %q: err = %v", tag, err)
+		}
+	}
+}

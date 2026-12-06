@@ -2,6 +2,7 @@ package queue
 
 import (
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -48,6 +49,18 @@ func (s series) extent() (high, widest int) {
 		widest = max(widest, j.capOf())
 	}
 	return high, widest
+}
+
+func (s series) listedBefore(offset int) (after string, at int) {
+	for _, j := range s {
+		if j.Offset >= offset {
+			continue
+		}
+		if id, end, ok := j.lastListed(); ok && end > at {
+			after, at = strconv.FormatUint(id, 10), end
+		}
+	}
+	return after, at
 }
 
 func (s series) furthestPast(end int) *Job {

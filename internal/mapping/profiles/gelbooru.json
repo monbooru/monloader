@@ -3,6 +3,7 @@
   "kind": "booru",
   "post_url_template": "https://gelbooru.com/index.php?page=post&s=view&id={id}",
   "md5_search_template": "https://gelbooru.com/index.php?page=post&s=list&tags=md5:{md5}",
+  "older_tag": "id:<{id}",
   "auth": "api_required",
   "example": "https://gelbooru.com/index.php?page=post&s=view&id=14215005"
 }
