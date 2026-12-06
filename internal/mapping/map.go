@@ -225,6 +225,9 @@ func (m *Mapper) reload() {
 	maps.DeleteFunc(user, m.shippedApplies)
 	custom := map[string]bool{}
 	for category, p := range user {
+		if p.OlderTag == "" {
+			p.OlderTag = m.builtin[category].OlderTag
+		}
 		profiles[category] = p
 		custom[category] = true
 	}

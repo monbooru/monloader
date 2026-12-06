@@ -2391,8 +2391,11 @@ func TestSiteDialogCarriesTheOlderPostsTag(t *testing.T) {
 	}
 
 	postForm(t, ts, srv, "/settings/sites/gelbooru", shipped("")).Body.Close()
-	if !srv.mapper.CustomProfile("gelbooru") || srv.mapper.OlderTag("gelbooru", "7") != "" {
-		t.Error("a blanked tag should save as the site's own profile and turn the restart off")
+	if !srv.mapper.CustomProfile("gelbooru") || srv.mapper.OlderTag("gelbooru", "7") != "id:<7" {
+		t.Error("a blanked tag should save as the site's own profile and fall back to the shipped tag")
+	}
+	if _, body := get(t, ts, "/settings/sites/gelbooru/dialog"); !strings.Contains(body, `name="older_tag" value="id:&lt;{id}"`) {
+		t.Errorf("the dialog should show the tag that applies, got %q", truncate(body))
 	}
 }
 

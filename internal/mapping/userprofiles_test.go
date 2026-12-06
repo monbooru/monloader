@@ -77,6 +77,22 @@ func TestBlankUserProfileYieldsToShipped(t *testing.T) {
 	}
 }
 
+func TestUserProfileTakesTheShippedOlderTag(t *testing.T) {
+	dir := t.TempDir()
+	writeProfile(t, dir, "gelbooru.json", `{"family":"gelbooru_v02","kind":"booru","auth":"api_required","tag_rules":{"smile":"smiling"}}`)
+	writeProfile(t, dir, "danbooru.json", `{"family":"danbooru","kind":"booru","auth":"api_optional","older_tag":"id:<{id}"}`)
+	writeProfile(t, dir, "unshipped.json", `{"family":"generic","auth":"none"}`)
+	m := newMapperDir(t, nil, dir)
+	for site, want := range map[string]string{"gelbooru": "id:<7", "danbooru": "id:<7", "unshipped": ""} {
+		if got := m.OlderTag(site, "7"); got != want {
+			t.Errorf("OlderTag(%q) = %q, want %q", site, got, want)
+		}
+	}
+	if !m.CustomProfile("gelbooru") {
+		t.Error("the saved profile should stay the site's own")
+	}
+}
+
 func TestUserProfileBadFilesSkipped(t *testing.T) {
 	dir := t.TempDir()
 	writeProfile(t, dir, "gelbooru.json", `{not json`)
