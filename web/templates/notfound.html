@@ -1,14 +1,7 @@
 {{define "notfound"}}{{template "doc_head" .}}
 {{template "topbar" .}}
 <main id="content">
-  <div id="notfound-page" class="mascot-page">
-    {{with .Mascot.lost}}<img src="{{.}}" alt="" class="mascot">{{end}}
-    <div class="mascot-page-text">
-      <h2 class="mascot-page-code">404</h2>
-      <p class="mascot-page-title">Nothing here. (￣～￣;)</p>
-      <div class="mascot-page-actions"><a href="/">← Back to monloader</a><span class="field-hint">or press <kbd>g</kbd> <kbd>q</kbd> for the queue</span></div>
-    </div>
-  </div>
+  {{template "webui/notfound" dict "Mascot" .Mascot.lost "Hint" "The page you asked for doesn't exist (anymore). It may have been removed, or it never existed in the first place." "Back" "monloader" "Chord" "g q" "ChordFor" "for the queue"}}
 </main>
 {{template "footer" .}}
 {{template "doc_foot" .}}{{end}}

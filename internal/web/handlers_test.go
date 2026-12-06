@@ -1512,7 +1512,8 @@ func TestNotFound(t *testing.T) {
 
 	if code, body := get(t, ts, "/no-such-page"); code != http.StatusNotFound {
 		t.Errorf("GET /no-such-page = %d, want 404", code)
-	} else if !strings.Contains(body, `class="mascot-page-code">404<`) || !strings.Contains(body, "Back to monloader") || !strings.Contains(body, `src="/static/mascot-lost.png"`) {
+	} else if !strings.Contains(body, `class="mascot-page-code">404<`) || !strings.Contains(body, "Back to monloader") || !strings.Contains(body, `src="/static/mascot-lost.png"`) ||
+		!strings.Contains(body, "doesn&#39;t exist (anymore)") || !strings.Contains(body, "<kbd>g</kbd> <kbd>q</kbd> for the queue") {
 		t.Errorf("themed 404 page expected, got %q", body)
 	}
 
