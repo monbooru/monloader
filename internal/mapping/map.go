@@ -6,7 +6,6 @@ import (
 	"html"
 	"maps"
 	"net/url"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -51,6 +50,7 @@ type Mapper struct {
 	// A typo in the file is only knowable once monbooru has answered, since
 	// a custom category is as good a target or rule as a built-in one.
 	overridesChecked sync.Once
+	extractorHosts   func() map[string]string
 }
 
 type profileSet struct {
@@ -221,15 +221,17 @@ func (m *Mapper) LearnCustomCategories(names []string, complete bool) {
 
 func (m *Mapper) reload() {
 	profiles := maps.Clone(m.builtin)
+	user := loadUserProfiles(m.userDir)
+	maps.DeleteFunc(user, m.shippedApplies)
 	custom := map[string]bool{}
-	for category, p := range loadUserProfiles(m.userDir) {
-		if b, ok := m.builtin[category]; ok && reflect.DeepEqual(p, b) {
-			continue
+	for category, p := range user {
+		if p.OlderTag == "" {
+			p.OlderTag = m.builtin[category].OlderTag
 		}
 		profiles[category] = p
 		custom[category] = true
 	}
-	m.ps.Store(&profileSet{profiles: profiles, hostSite: hostIndex(profiles), aliasSite: aliasIndex(profiles), custom: custom})
+	m.ps.Store(&profileSet{profiles: profiles, hostSite: hostIndex(profiles), aliasSite: aliasIndex(m.builtin, user), custom: custom})
 }
 
 type LookupSource struct {
@@ -331,14 +333,26 @@ func (m *Mapper) Folder(categories ...string) string {
 	return cfg.Downloader.DefaultFolder
 }
 
+func (m *Mapper) UseExtractorHosts(hosts func() map[string]string) { m.extractorHosts = hosts }
+
 func (m *Mapper) HostSite(host string) string {
 	v := m.view()
 	host = normalizeHost(host)
 	if category, ok := v.hostSite[host]; ok {
 		return category
 	}
+	if category := walkHost(v.aliasSite, host); category != "" {
+		return category
+	}
+	if m.extractorHosts != nil {
+		return walkHost(m.extractorHosts(), host)
+	}
+	return ""
+}
+
+func walkHost(idx map[string]string, host string) string {
 	for cand := host; cand != ""; cand = parentDomain(cand) {
-		if category, ok := v.aliasSite[cand]; ok {
+		if category, ok := idx[cand]; ok {
 			return category
 		}
 	}

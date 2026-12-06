@@ -49,7 +49,7 @@ func (s *Server) watchRows(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) fillWatches(data map[string]any) {
-	data["Mascot"] = themeMascots(s.activeTheme())
+	data["Mascot"] = s.themes.Mascots(s.themes.Active())
 	held := s.monbooruBlocked() != ""
 	watches := s.queue.Watches()
 	rows := make([]watchRow, len(watches))
@@ -104,9 +104,7 @@ func newWatchRow(wt queue.Watch, held bool) watchRow {
 		row.ResultTitle = cmp.Or(row.ResultTitle, "Some posts did not reach monbooru. The next check fetches them again, past gallery-dl's archive.")
 	}
 	switch {
-	case wt.Live:
-		row.Next = "-"
-	case wt.IntervalHours == 0:
+	case wt.Live || wt.IntervalHours == 0:
 		row.Next = "-"
 	case held:
 		row.Next = "held"
@@ -287,22 +285,15 @@ func (s *Server) setWatchTags(w http.ResponseWriter, r *http.Request) {
 	s.watchRows(w, r)
 }
 
-func (s *Server) setWatchInterval(w http.ResponseWriter, r *http.Request) {
-	hours, ok := validWatchHours(r.FormValue("interval_hours"))
-	if !ok {
-		watchFlash(w, "Pick how often to check.")
-		return
+func (s *Server) setWatchNumber(field, msg string, parse func(string) (int, bool), set func(int64, int) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		n, ok := parse(r.FormValue(field))
+		if !ok {
+			watchFlash(w, msg)
+			return
+		}
+		s.watchAction(w, r, func(id int64) error { return set(id, n) })
 	}
-	s.watchAction(w, r, func(id int64) error { return s.queue.SetWatchInterval(id, hours) })
-}
-
-func (s *Server) setWatchItems(w http.ResponseWriter, r *http.Request) {
-	items, ok := parseItems(r.FormValue("items"))
-	if !ok {
-		watchFlash(w, "Pick how many posts to fetch.")
-		return
-	}
-	s.watchAction(w, r, func(id int64) error { return s.queue.SetWatchItems(id, items) })
 }
 
 func (s *Server) checkWatch(w http.ResponseWriter, r *http.Request) {

@@ -183,6 +183,25 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 		data["LiveCategories"], data["CategoriesKnown"] = s.customCategories(r)
 	}
 	data["TagOverrides"], data["RatingTomlOverrides"] = s.mapper.ActiveOverrides(name)
+	if r.Method == http.MethodPost {
+		// profileFromForm's fields stand even when it refuses the JSON.
+		if r.Form.Has("family") {
+			data["Profile"], _ = profileFromForm(r)
+		}
+		for field, key := range map[string]string{
+			"gallery": "Gallery", "folder": "Folder", "label": "Label", "username": "Username",
+			"user_id": "UserID", "cookies": "Cookies", "options": "OptionsPrivate",
+			"cookies_paste": "CookiesPaste", "blacklist": "Blacklist", "profile_options": "OptionsPublic",
+			"user_agent": "UserAgent",
+		} {
+			if r.Form.Has(field) {
+				data[key] = r.FormValue(field)
+			}
+		}
+		if r.FormValue("options_edit") == "1" {
+			data["HasOptions"] = false
+		}
+	}
 	markMissingGallery(data)
 	s.markFolderPicker(r, data)
 	markCategoryOptions(data)
@@ -276,31 +295,6 @@ func (s *Server) markFolderPicker(r *http.Request, dialog map[string]any) {
 func (s *Server) refuseSiteSave(w http.ResponseWriter, r *http.Request, name, tab, msg string) {
 	dialog := s.siteDialogData(r, name)
 	dialog["Refusal"], dialog["RefusedTab"] = msg, tab
-	// profileFromForm's fields stand even when it refuses the JSON.
-	if r.Form.Has("family") {
-		dialog["Profile"], _ = profileFromForm(r)
-	}
-	for field, key := range map[string]string{
-		"gallery": "Gallery", "folder": "Folder", "label": "Label", "username": "Username",
-		"user_id": "UserID", "cookies": "Cookies", "options": "OptionsPrivate",
-		"cookies_paste": "CookiesPaste", "blacklist": "Blacklist", "profile_options": "OptionsPublic",
-		"user_agent": "UserAgent",
-	} {
-		if r.Form.Has(field) {
-			dialog[key] = r.FormValue(field)
-		}
-	}
-	if r.FormValue("options_edit") == "1" {
-		dialog["HasOptions"] = false
-	}
-	markMissingGallery(dialog)
-	// The folders of the gallery it was sent, not the stored one.
-	if r.Form.Has("gallery") {
-		s.markFolderPicker(r, dialog)
-	}
-	markCategoryOptions(dialog)
-	markDroppedTargets(dialog, s.cfg.Current().Tags.DropCategories)
-	s.markDefaultAgent(dialog)
 	data := s.settingsData(r)
 	data["SiteDialog"] = dialog
 	setFlash(data, "err", "sites", msg)
@@ -381,6 +375,7 @@ func profileFromForm(r *http.Request) (mapping.Profile, error) {
 		Auth:          r.FormValue("auth"),
 		PostURL:       strings.TrimSpace(r.FormValue("post_url_template")),
 		MD5Search:     strings.TrimSpace(r.FormValue("md5_search_template")),
+		OlderTag:      strings.TrimSpace(r.FormValue("older_tag")),
 		Example:       strings.TrimSpace(r.FormValue("example")),
 		DefaultRating: r.FormValue("default_rating"),
 		NeedsTags:     r.FormValue("needs_tags") != "",

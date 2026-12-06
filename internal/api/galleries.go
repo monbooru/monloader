@@ -97,11 +97,15 @@ func (h *Handler) defaults(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	slices.SortFunc(sites, func(a, b siteDefault) int { return strings.Compare(a.Name, b.Name) })
-	contract.WriteJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"gallery": c.Monbooru.DefaultGallery,
 		"folder":  c.Downloader.DefaultFolder,
 		"sites":   sites,
-	})
+	}
+	if raw := r.URL.Query().Get("url"); strings.TrimSpace(raw) != "" {
+		out["site"] = h.mapper.SiteOfURL(raw)
+	}
+	contract.WriteJSON(w, http.StatusOK, out)
 }
 
 // A 502 either way: monloader is up, the monbooru behind it is not, or it

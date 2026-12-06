@@ -57,15 +57,15 @@ func loginNext(p string) string {
 }
 
 func (s *Server) loginData(errMsg, next string) map[string]any {
-	theme := s.activeTheme()
+	theme := s.themes.Active()
 	return map[string]any{
 		"App":          "monloader",
 		"Title":        "Login - " + s.titleName(),
 		"CSRFToken":    s.sessions.CSRFToken(session.Anon),
 		"BooruName":    s.booruName(),
-		"BooruFavicon": themeFaviconURL(theme),
+		"BooruFavicon": s.themes.FaviconURL(theme),
 		"Theme":        theme.Path != "",
-		"ColorScheme":  themeScheme(theme),
+		"ColorScheme":  s.themes.Scheme(theme),
 		"Next":         next,
 		"Error":        errMsg,
 	}
@@ -224,7 +224,7 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 		s.renderAuthTokensOOB(w)
 		return
 	}
-	s.clearPairAttempt()
+	s.setPairAttempt(nil)
 	logx.Infof("pairing: removed monbooru pairing")
 	if err := s.notifyMonbooruTeardown(peerToken); err != nil {
 		logx.Errorf("pairing: could not notify monbooru of teardown: %v", err)

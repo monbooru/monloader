@@ -9,9 +9,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Not behind the tray tag: no CGo here, and a GUI-subsystem binary
-// otherwise shows no sign of running.
-
 var (
 	user32   = windows.NewLazySystemDLL("user32.dll")
 	shell32  = windows.NewLazySystemDLL("shell32.dll")

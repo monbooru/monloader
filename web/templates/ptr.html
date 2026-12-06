@@ -5,10 +5,10 @@
   <h2>Public Tag Repository</h2>
   <p class="field-hint">An offline copy of Hydrus's shared tag database. monbooru can ask it for an image's tags without contacting any site.</p>
   {{if .Flash}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}</div>{{end}}
-  <div id="ptr-body"{{if eq .PTR.Status.State "syncing"}} hx-get="/internal/ptr-status" hx-trigger="every 2s" hx-swap="innerHTML"{{end}}>
+  <div id="ptr-body"{{if or (eq .PTR.Status.State "syncing") (eq .PTR.Status.State "opening")}} hx-get="/internal/ptr-status" hx-trigger="every 2s" hx-swap="innerHTML"{{end}}>
     {{template "ptr_body" .}}
   </div>
-  {{if ne .PTR.Status.State "disabled"}}
+  {{if and (ne .PTR.Status.State "disabled") (ne .PTR.Status.State "opening")}}
   <div id="ptr-account" hx-get="/internal/ptr-account" hx-trigger="load" hx-swap="innerHTML"></div>
   <div id="ptr-contrib" hx-get="/internal/ptr-contrib" hx-trigger="load" hx-swap="innerHTML"></div>
   {{end}}
@@ -38,6 +38,17 @@
   </table>
   {{if not .PathMissing}}{{template "postbtn" dict "Action" "/ptr/enable" "CSRF" .CSRFToken "Label" $label "Disabled" .BelowFloor "Title" (and .BelowFloor (printf "Needs %d GiB free to start" .MinFreeGB))}}{{end}}
 </section>
+{{else if eq .Status.State "opening"}}
+<section class="settings-section">
+  <div class="settings-section-header"><h3>Status: <span class="ptr-state ptr-state-opening">opening</span></h3></div>
+  <p>Opening the index. After an unclean stop this can take a while.</p>
+  <table class="stats-table">
+    <tbody>
+      <tr><th>Repository</th><td class="stats-path">{{.Address}}</td></tr>
+      <tr><th>Data path</th><td class="stats-path">{{.DataPath}}</td></tr>
+    </tbody>
+  </table>
+</section>
 {{else}}
 <section class="settings-section">
   <div class="settings-section-header"><h3>Status: <span class="ptr-state ptr-state-{{.Status.State}}">{{.Status.State}}</span></h3></div>
@@ -45,7 +56,7 @@
   <p class="field-hint">The initial sync downloads the full tag history and takes days (weeks on an HDD).<br>You can download a <a href="{{docPage "guides/ptr.html#starting-from-a-snapshot"}}" target="_blank" rel="noopener">pre-synced snapshot</a> to skip most of that download.</p>
   <p>Update {{.Status.Progress.UpdateIndex}}{{if .Status.Progress.UpdateCount}} of {{.Status.Progress.UpdateCount}}{{end}} &middot; {{humanBytes .Status.Progress.DownloadedBytes}} downloaded{{if .Status.Progress.DownloadRate}} &middot; {{humanBytes .Status.Progress.DownloadRate}}/s{{end}}{{if .Status.Progress.ProcessRate}} &middot; {{.Status.Progress.ProcessRate}} rows/s{{end}}{{if .Status.Progress.LastAppliedAt}} &middot; last applied {{humanAgo .Status.Progress.LastAppliedAt}}{{end}}</p>
   <div class="ptr-progress">
-    <div class="ptr-bar"><div class="ptr-bar-fill" style="width:{{.Percent}}%"></div></div>
+    <div class="meter"><div class="meter-fill" style="width:{{.Percent}}%"></div></div>
     {{template "postbtn" dict "Action" "/ptr/pause" "CSRF" .CSRFToken "Label" "Pause"}}
   </div>
   {{else if eq .Status.State "paused"}}

@@ -56,8 +56,6 @@ const (
 
 const KindLookup = "lookup"
 
-// What a site's tag rules do to a tag, and the list a rule or a blacklist
-// line comes from, in a /api/v1/rules answer.
 const (
 	RuleNone   = "none"
 	RuleDrop   = "drop"
@@ -176,12 +174,9 @@ const (
 	PreviewFiltered   = "filtered"
 )
 
-// IngestExtensions is what monbooru stores, by file name, lower-cased. monloader
-// skips anything else rather than push it to be rejected, and monbooru pins its
-// own file types to this list.
+// What monbooru stores: a push of anything else is rejected.
 var IngestExtensions = []string{".jpg", ".jpeg", ".png", ".webp", ".avif", ".jxl", ".gif", ".mp4", ".webm", ".cbz", ".zip"}
 
-// ContribSendBudget bounds monbooru's wait for a contribution send.
 const ContribSendBudget = 10 * time.Second
 
 // Field caps in runes: monbooru refuses a longer value.

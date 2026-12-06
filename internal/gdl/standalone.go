@@ -50,20 +50,7 @@ func installStandalone(ctx context.Context, root, version string, asset standalo
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return "", err
-	}
-	dst := filepath.Join(root, asset.Local)
-	report("downloading gallery-dl "+version, 20)
-	if err := downloadVerified(ctx, releaseBase+version+"/"+asset.Remote, dst, want, report); err != nil {
-		return "", err
-	}
-	if runtime.GOOS != "windows" {
-		if err := os.Chmod(dst, 0o755); err != nil {
-			return "", err
-		}
-	}
-	return dst, nil
+	return downloadVerified(ctx, releaseBase+version+"/"+asset.Remote, root, asset.Local, version, want, report)
 }
 
 func publishedSHA256(ctx context.Context, version, name string) (string, error) {
@@ -87,23 +74,27 @@ func publishedSHA256(ctx context.Context, version, name string) (string, error) 
 
 // Its percentages match the venv path's, so the progress bar behaves the
 // same either way.
-func downloadVerified(ctx context.Context, url, dst, want string, report InstallProgress) error {
+func downloadVerified(ctx context.Context, url, root, name, label, want string, report InstallProgress) (string, error) {
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", err
+	}
+	report("downloading gallery-dl "+label, 20)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	resp, err := standaloneClient.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s answered %s", url, resp.Status)
+		return "", fmt.Errorf("%s answered %s", url, resp.Status)
 	}
 
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".gallery-dl-*")
+	tmp, err := os.CreateTemp(root, ".gallery-dl-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	tmpName := tmp.Name()
 	defer func() { _ = os.Remove(tmpName) }()
@@ -117,17 +108,23 @@ func downloadVerified(ctx context.Context, url, dst, want string, report Install
 	closeErr := tmp.Close()
 	switch {
 	case err != nil:
-		return err
+		return "", err
 	case closeErr != nil:
-		return closeErr
+		return "", closeErr
 	case written > maxStandaloneBytes:
-		return errors.New("the download is larger than expected")
+		return "", errors.New("the download is larger than expected")
 	}
 	if got := hex.EncodeToString(sum.Sum(nil)); got != want {
-		return fmt.Errorf("the download does not match the published checksum")
+		return "", fmt.Errorf("the download does not match the published checksum")
 	}
 	report("installing", 70)
-	return os.Rename(tmpName, dst)
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(tmpName, 0o755); err != nil {
+			return "", err
+		}
+	}
+	dst := filepath.Join(root, name)
+	return dst, os.Rename(tmpName, dst)
 }
 
 type progressReader struct {

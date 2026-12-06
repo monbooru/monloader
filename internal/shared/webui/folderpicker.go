@@ -7,13 +7,10 @@ import "strings"
 // ?kind=Kind.
 type FolderPicker struct {
 	Route, Kind, ID, Name, Label, Blank, Hint string
-	// The select picking the gallery beside the field, whose change redraws
-	// it; empty when the field has none.
+	// The select beside the field whose change redraws it, if any.
 	GalleryID string
-	// The gallery the folders are listed from, for the panel's requests.
-	Gallery string
-	// False when the folders could not be listed: the field is a plain text
-	// box, and Unavailable says why when there is a reason worth showing.
+	Gallery   string
+	// False when the folders could not be listed: the field is a plain text box.
 	Listed      bool
 	Unavailable string
 	// Shown under a value the gallery does not hold yet.
@@ -24,8 +21,6 @@ type FolderPicker struct {
 	Held func(path string) bool
 }
 
-// WithValue returns the field holding v, Missing when the gallery is known
-// not to hold it.
 func (p FolderPicker) WithValue(v string) FolderPicker {
 	p.Value = v
 	p.Missing = p.Listed && v != "" && p.Held != nil && !p.Held(v)
@@ -41,7 +36,6 @@ type FolderEntry struct {
 	Folders int
 }
 
-// FolderPage is one page of a level as the app reads it, Limit rows a page.
 type FolderPage struct {
 	Total, Limit int
 	Results      []FolderEntry
@@ -65,9 +59,8 @@ func FolderRowOf(f FolderEntry, value string) FolderRow {
 	return FolderRow{Path: f.Path, Name: f.Name, Images: f.Images, HasSub: f.Folders > 0, Active: f.Path == value}
 }
 
-// FolderLevelOf builds a page of the level under path. The branch leading
-// to value opens, and its row always joins the first page, so later pages
-// leave it out.
+// The branch leading to value opens, and its row always joins the first
+// page, so later pages leave it out.
 func (p FolderPicker) FolderLevelOf(read func(path string, page int) (FolderPage, error), path string, page int, value string) (*FolderLevel, error) {
 	fp, err := read(path, page)
 	if err != nil {
@@ -87,8 +80,6 @@ func (p FolderPicker) FolderLevelOf(read func(path string, page int) (FolderPage
 	}
 	left := fp.Total - (page-1)*fp.Limit - len(fp.Results)
 	if next != "" && !seen {
-		// Shown on the first page already, so not among those left when its
-		// own page is still ahead.
 		if row, at, ok := locateFolder(read, path, next, fp); ok && (page == 1 || at > page) {
 			if page == 1 {
 				lv.Rows = append(lv.Rows, FolderRowOf(row, value))
@@ -108,8 +99,6 @@ func (p FolderPicker) FolderLevelOf(read func(path string, page int) (FolderPage
 	return lv, nil
 }
 
-// The child of path on the way to value, or "" when value is not under
-// path.
 func nextFolder(path, value string) string {
 	rest, ok := strings.CutPrefix(value, path+"/")
 	if path == "" {

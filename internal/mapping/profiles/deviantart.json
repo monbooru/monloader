@@ -1,0 +1,7 @@
+{
+  "family": "generic",
+  "kind": "other",
+  "auth": "oauth",
+  "example": "https://www.deviantart.com/koveck/art/Doodle-596115494",
+  "options": {"keywords-eval": true, "keywords": {"post_url": "{url}"}}
+}

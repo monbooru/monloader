@@ -6,7 +6,7 @@
       {{if .DesktopProfile}}<a href="#desktop">Desktop</a>{{end}}
       <a href="#monbooru">Monbooru</a>
       <a href="#pairing">Pairing<span id="settings-pair-count" class="nav-count">{{with len .PairNotice.Items}} ({{.}}){{end}}</span></a>
-      <a href="#auth">Auth</a>
+      <a href="#auth">Authentication</a>
       <a href="#downloads">Downloads</a>
       <a href="#trace">Trace</a>
       <a href="#rules">Rules</a>
@@ -64,7 +64,7 @@
       <div class="settings-sub">
         <h4>Apps</h4>
         <p class="field-hint">Lets the browser extension, or another app, send URLs to monloader.</p>
-        {{template "monsender_pairing" (dict "Pending" .MonsenderPending "Awaiting" .MonsenderAwaiting "Paired" .MonsenderPaired "Sender" .MonsenderOffer "PairKey" .PairNotice.Key)}}
+        {{template "monsender_pairing" (dict "Requests" .MonsenderPending "Awaiting" .MonsenderAwaiting "Paired" .MonsenderPaired "Sender" .MonsenderOffer "PairKey" .PairNotice.Key)}}
       </div>
     </div>
   </section>
@@ -98,7 +98,7 @@
           "Hint" (printf "Applies after a restart (default %v)" .Defaults.Downloader.Concurrency))}}
         {{template "field" (dict "ID" "dl-sleep" "Label" "Delay between requests (s)" "Name" "sleep_request"
           "Value" (draft .Draft "sleep_request" .Cfg.GalleryDL.SleepRequest)
-          "Hint" (printf "(default %v)" .Defaults.GalleryDL.SleepRequest))}}
+          "Hint" (printf "Default %v" .Defaults.GalleryDL.SleepRequest))}}
         {{template "field" (dict "ID" "dl-max-items" "Label" "Max posts per search" "Name" "max_items_per_job"
           "Value" (draft .Draft "max_items_per_job" .Cfg.Downloader.MaxItemsPerJob)
           "Hint" (printf "A pool or a manga gallery always comes whole (default %v)" .Defaults.Downloader.MaxItemsPerJob))}}
@@ -295,10 +295,7 @@
             <ul id="chain-off" data-reorder data-reorder-group="chain">{{template "chain_rows" .LookupPanel.DialogOff}}</ul>
           </div>
         </div>
-        <div class="dialog-actions">
-          <button type="button" onclick="document.getElementById('chain-dialog').close()">Cancel</button>
-          <button type="submit">Save chain</button>
-        </div>
+        {{template "webui/dialog_actions" dict "ID" "chain-dialog" "Submit" "Save chain"}}
       </form>
     </dialog>
 
@@ -309,11 +306,8 @@
         <div class="field"><label for="saucenao-key">API key</label>
           <input id="saucenao-key" type="password" name="api_key" autocomplete="off" placeholder="{{if .LookupPanel.SaucenaoKeySet}}(set - leave blank to keep){{else}}(unset){{end}}"></div>
         <p class="field-hint">From saucenao.com account settings; the service is skipped until one is set. Queries upload the image's thumbnail to saucenao.com.</p>
-        <div class="dialog-actions">
-          {{if .LookupPanel.SaucenaoKeySet}}<button type="submit" form="saucenao-clear-form" class="btn-danger">Clear key</button>{{end}}
-          <button type="button" onclick="document.getElementById('saucenao-dialog').close()">Cancel</button>
-          <button type="submit">Save key</button>
-        </div>
+        {{$side := ""}}{{if .LookupPanel.SaucenaoKeySet}}{{$side = dict "Form" "saucenao-clear-form" "Label" "Clear key"}}{{end}}
+        {{template "webui/dialog_actions" dict "ID" "saucenao-dialog" "Submit" "Save key" "Side" $side}}
       </form>
       {{if .LookupPanel.SaucenaoKeySet}}<form method="POST" id="saucenao-clear-form" action="/settings/lookup/clear-key" hx-confirm="Clear the SauceNAO API key?" data-confirm-ok="Clear key" data-confirm-danger="SauceNAO is skipped until a new one is set.">
         <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
@@ -345,13 +339,13 @@
         </div>
         {{template "field" (dict "ID" "ptr-address" "Label" "Address" "Name" "address"
           "Value" (draft .Draft "address" .Cfg.PTR.Address)
-          "Hint" (printf "Repository to sync from. Same restart rule (default %v)" .Defaults.PTR.Address))}}
+          "Hint" (printf "Repository to sync from. A running sync picks up a change after a restart (default %v)" .Defaults.PTR.Address))}}
         {{template "field" (dict "ID" "ptr-access-key" "Label" "Access key" "Name" "access_key" "Type" "password" "Value" ""
-          "Placeholder" (or (and .Cfg.PTR.AccessKey "(set - leave blank to keep)") "(unset - uses the public read-only key)")
+          "Placeholder" (or (and .Cfg.PTR.AccessKey "(set - leave blank to keep)") "(unset - public read-only key)")
           "Hint" "Key of a private repository or of your contribution account")}}
         {{template "field" (dict "ID" "ptr-fetch-sleep" "Label" "Delay between updates (s)" "Name" "fetch_sleep"
           "Value" (draft .Draft "fetch_sleep" .Cfg.PTR.FetchSleep)
-          "Hint" (printf "(default %v)" .Defaults.PTR.FetchSleep))}}
+          "Hint" (printf "Default %v" .Defaults.PTR.FetchSleep))}}
         {{template "field" (dict "ID" "ptr-min-free" "Label" "Free space needed (GiB)" "Name" "min_free_gb"
           "Value" (draft .Draft "min_free_gb" .Cfg.PTR.MinFreeGB)
           "Hint" (printf "The first sync won't start below this (default %v)" .Defaults.PTR.MinFreeGB))}}
@@ -365,7 +359,7 @@
         </div>
       </div>
     </form>
-    <form method="POST" id="ptr-delete-form" action="/settings/ptr/delete" hx-confirm="Delete the PTR index and turn off the lookup? Pending and historical contributions go with it; re-enabling re-syncs from scratch." data-confirm-ok="Delete" data-confirm-danger>
+    <form method="POST" id="ptr-delete-form" action="/settings/ptr/delete" hx-confirm="Delete the PTR index and turn off the lookup?" data-confirm-ok="Delete" data-confirm-danger="Pending and past contributions go with it. Enabling it again syncs from scratch.">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     </form>
     {{if .Cfg.PTR.AccessKey}}
@@ -416,20 +410,7 @@
   <section class="settings-section" id="stats">
     {{template "webui/settings_section_header" dict "Title" "Stats"}}
     <div class="stats-cols">
-      <div class="settings-sub">
-        <h4>Process memory</h4>
-        <table class="stats-table">
-          <tbody>
-            {{if .Stats.Mem.RSS}}
-            <tr><th>In use (RSS)</th><td>{{humanBytes .Stats.Mem.RSS}}</td></tr>
-            {{else}}
-            <tr><th>Go runtime (reserved)</th><td>{{humanBytes .Stats.Mem.Sys}}</td></tr>
-            {{end}}
-            <tr><th class="stats-d1">Go heap (live objects)</th><td>{{humanBytes .Stats.Mem.HeapAlloc}}</td></tr>
-            <tr><th>Goroutines</th><td>{{.Stats.Mem.Goroutines}}</td></tr>
-          </tbody>
-        </table>
-      </div>
+      {{template "webui/memory_table" .Stats.Mem}}
       {{template "gallerydl_stats" dict "Version" .Stats.GDLVersion "Extractors" .Stats.Extractors}}
       <div class="settings-sub">
         <h4>Queue</h4>

@@ -185,20 +185,6 @@ function applyPauseState() {
 document.addEventListener("DOMContentLoaded", applyPauseState);
 document.body.addEventListener("htmx:afterSwap", applyPauseState);
 
-// htmx swaps no error status, so a refused action would say nothing. A poll
-// fails on every tick of an outage, and base.js has the session's refusals.
-document.body.addEventListener("htmx:responseError", function (e) {
-  var xhr = e.detail.xhr;
-  var trigger = e.detail.elt && e.detail.elt.getAttribute && e.detail.elt.getAttribute("hx-trigger");
-  if (!xhr || xhr.status === 401 || xhr.status === 403 || (trigger && trigger.indexOf("every") !== -1)) {
-    return;
-  }
-  var el = showPageNotice(xhr.responseText.trim() || "The server refused that (" + xhr.status + ").");
-  if (el) {
-    el.dataset.session = "1";
-  }
-});
-
 // Bound once on the body: htmx swaps the targets in and out.
 function onClick(selector, fn) {
   document.body.addEventListener("click", function (e) {
@@ -395,20 +381,10 @@ document.addEventListener("keydown", function (e) {
   if (isInput || e.ctrlKey || e.metaKey || e.altKey) {
     return;
   }
-  var help = document.getElementById("shortcuts-help");
-  if (document.querySelector("dialog[open]")) {
-    if (e.key === "?" && help && help.open) {
-      e.preventDefault();
-      help.close();
-    }
+  if (keyInDialog(e) || chordStep(e)) {
     return;
   }
-  if (chordStep(e)) {
-    return;
-  }
-  if (e.key === "?" && help) {
-    e.preventDefault();
-    openShortcutSheet();
+  if (e.key === "?" && toggleShortcutSheet(e)) {
     return;
   }
   if (e.key === "s" || e.key === "/") {

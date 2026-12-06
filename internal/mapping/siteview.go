@@ -16,7 +16,7 @@ type SiteView struct {
 func (m *Mapper) SiteView(category, seedAuth string) SiteView {
 	v := SiteView{Category: category, CustomProfile: m.CustomProfile(category)}
 	if p, ok := m.Lookup(category); ok {
-		v.Curated, v.Auth, v.Hosts, v.Kind = true, p.Auth, p.Hosts, p.Kind
+		v.Curated, v.Auth, v.Hosts, v.Kind = true, p.Auth, claimedHosts(p), p.Kind
 		if v.Kind == "" {
 			v.Kind = KindBooru
 		}

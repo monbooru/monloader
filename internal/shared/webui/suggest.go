@@ -22,11 +22,8 @@ type SuggestList struct {
 	Items   []SuggestItem
 }
 
-// TagSuggestList is the answer to a "webui/tags_input": a click puts the tag
-// in place of the word at the caret. That template takes Name, InputID,
-// SuggestID, Route (the suggest endpoint), ValsKey (the parameter the word
-// goes out as), and optionally Value, Placeholder, Class and Required; its
-// parent places the list, so needs position: relative.
+// The answer to a "webui/tags_input", whose ValsKey is the parameter the
+// word goes out as; its parent places the list, so needs position: relative.
 func TagSuggestList(items []SuggestItem) SuggestList {
 	return SuggestList{Attr: "data-tag-name", OnClick: `onclick="applyTagSuggest(this)"`, Items: items}
 }

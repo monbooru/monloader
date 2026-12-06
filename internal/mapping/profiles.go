@@ -53,6 +53,7 @@ type Profile struct {
 	// A tag-search URL gallery-dl's extractors match, so the hash lookup
 	// rides the normal resolve path.
 	MD5Search string `json:"md5_search_template,omitempty"`
+	OlderTag  string `json:"older_tag,omitempty"`
 	Auth      string `json:"auth"`
 	Example   string `json:"example,omitempty"`
 	// File CDNs and mirror instances beyond the post-URL host. They label
@@ -163,6 +164,14 @@ func (m *Mapper) LookupURL(category, md5 string) string {
 	return strings.ReplaceAll(p.MD5Search, "{md5}", md5)
 }
 
+func (m *Mapper) OlderTag(category, id string) string {
+	p, ok := m.view().profiles[category]
+	if !ok || p.OlderTag == "" || id == "" {
+		return ""
+	}
+	return strings.ReplaceAll(p.OlderTag, "{id}", id)
+}
+
 func (m *Mapper) PostURLFor(category, id string) string {
 	p, ok := m.view().profiles[category]
 	if !ok || p.PostURL == "" || id == "" {
@@ -202,16 +211,39 @@ func hostIndex(profiles map[string]Profile) map[string]string {
 	return idx
 }
 
-// Kept apart from hostIndex: an alias is a file host, not a post-URL
-// shape, so it labels a site but is never rebuilt into a post URL.
-func aliasIndex(profiles map[string]Profile) map[string]string {
+// Kept apart from hostIndex: a claimed host labels a site but is never
+// rebuilt into a post URL.
+func aliasIndex(shipped, user map[string]Profile) map[string]string {
 	idx := map[string]string{}
-	for category, p := range profiles {
-		for _, h := range p.Hosts {
-			idx[normalizeHost(h)] = category
+	for _, profiles := range []map[string]Profile{shipped, user} {
+		for category, p := range profiles {
+			for _, h := range claimedHosts(p) {
+				idx[h] = category
+			}
 		}
 	}
 	return idx
+}
+
+func claimedHosts(p Profile) []string {
+	var out []string
+	for _, h := range append(profileHosts(p), p.Example) {
+		if h = normalizeHost(urlHost(h)); h != "" && !slices.Contains(out, h) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+func urlHost(s string) string {
+	if !strings.Contains(s, "://") {
+		return s
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
 }
 
 func normalizeHost(host string) string {

@@ -134,58 +134,38 @@ func PairPreview(svc Service, body contract.PairPreviewRequest) (contract.PairPr
 	}
 	if current {
 		resp.Direction = contract.PairPetition
-	} else if body.Kind == ptr.ContribSibling {
-		ia, err := endpointIdeals(svc, body.A)
-		if err != nil {
+		return resp, nil
+	}
+	_, _, reverse, err := currentPetitionPair(currentFn, body.B, body.A)
+	if err != nil {
+		return resp, err
+	}
+	if reverse {
+		resp.Direction = contract.PairConflict
+		return resp, nil
+	}
+	ia, err := endpointIdeals(svc, body.A)
+	if err != nil {
+		return resp, err
+	}
+	ib, err := endpointIdeals(svc, body.B)
+	if err != nil {
+		return resp, err
+	}
+	covered := sharesIdeal(ia, ib)
+	if body.Kind == ptr.ContribParent {
+		if covered, err = parentEdgeCovered(svc, ia, ib); err != nil {
 			return resp, err
 		}
-		ib, err := endpointIdeals(svc, body.B)
-		if err != nil {
-			return resp, err
-		}
-		_, _, reverse, err := currentPetitionPair(currentFn, body.B, body.A)
-		if err != nil {
-			return resp, err
-		}
-		switch {
-		case reverse:
-			resp.Direction = contract.PairConflict
-		case sharesIdeal(ia, ib):
-			resp.Direction = contract.PairCovered
-		default:
-			resp.Direction = contract.PairSuggest
-		}
-	} else {
-		_, _, reverse, err := currentPetitionPair(currentFn, body.B, body.A)
-		if err != nil {
-			return resp, err
-		}
-		if reverse {
-			resp.Direction = contract.PairConflict
-		} else {
-			covered, err := parentEdgeCovered(svc, body.A, body.B)
-			if err != nil {
-				return resp, err
-			}
-			if covered {
-				resp.Direction = contract.PairCovered
-			} else {
-				resp.Direction = contract.PairSuggest
-			}
-		}
+	}
+	resp.Direction = contract.PairSuggest
+	if covered {
+		resp.Direction = contract.PairCovered
 	}
 	return resp, nil
 }
 
-func parentEdgeCovered(svc Service, a, b string) (bool, error) {
-	ia, err := endpointIdeals(svc, a)
-	if err != nil {
-		return false, err
-	}
-	ib, err := endpointIdeals(svc, b)
-	if err != nil {
-		return false, err
-	}
+func parentEdgeCovered(svc Service, ia, ib map[string]bool) (bool, error) {
 	for ca := range ia {
 		for cb := range ib {
 			covered, err := svc.ParentEdgeCovered(ca, cb)

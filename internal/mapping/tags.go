@@ -239,6 +239,9 @@ func CheckTagRules(rules map[string]string) error {
 		if to != "" && NormalizeRuleTarget(to) != to {
 			return fmt.Errorf("tag rule %q has a replacement that is not a normalized tag name", from)
 		}
+		if strings.HasPrefix(to, "rating:") && !strings.HasPrefix(from, "rating:") {
+			return fmt.Errorf("tag rule %q turns a tag into a rating: the rating map sets the rating", from)
+		}
 	}
 	return nil
 }

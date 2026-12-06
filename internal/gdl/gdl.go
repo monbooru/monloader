@@ -135,12 +135,14 @@ func (t *Tool) redactText(text string) string {
 	return text
 }
 
-func (t *Tool) redact(err error) error {
+func (t *Tool) redact(err error) error { return recoded(err, t.redactText) }
+
+func recoded(err error, msg func(string) string) error {
 	var ce *outcome.CodedError
 	if !errors.As(err, &ce) {
 		return err
 	}
-	return &outcome.CodedError{Code: ce.Code, Msg: t.redactText(ce.Msg)}
+	return &outcome.CodedError{Code: ce.Code, Msg: msg(ce.Msg)}
 }
 
 func (t *Tool) binary() string {
@@ -486,13 +488,7 @@ func (t *Tool) runError(exit int, stderr string) *outcome.CodedError {
 	return cerr
 }
 
-func (t *Tool) summarized(err error) error {
-	var ce *outcome.CodedError
-	if !errors.As(err, &ce) {
-		return err
-	}
-	return &outcome.CodedError{Code: ce.Code, Msg: t.stderrSummary(ce.Msg)}
-}
+func (t *Tool) summarized(err error) error { return recoded(err, t.stderrSummary) }
 
 const maxErrorMessage = 300
 

@@ -3,7 +3,6 @@
   {{- if .GalleryID}} hx-get="{{.Route}}?kind={{.Kind}}" hx-trigger="change[target.id=='{{.GalleryID}}'] from:body"
      hx-include="#{{.GalleryID}}, #{{.ID}}-input" hx-swap="outerHTML"{{end}}>
   <label for="{{.ID}}-input">{{.Label}}</label>
-  {{- if .Listed}}<button type="button" class="btn-link-accent" data-folder-browse="{{.ID}}">[browse]</button>{{end}}
   <div class="folder-picker-input">
     <input type="text" id="{{.ID}}-input" name="{{.Name}}" value="{{.Value}}" placeholder="{{.Blank}}" autocomplete="off"
       onkeydown="handleSuggestKey(event, '{{.ID}}-suggest')"
@@ -26,8 +25,7 @@
       <span class="folder-spacer"></span>
       <button type="button" class="btn-link-accent" data-folder-new>[+ new folder]</button>
       <span class="folder-new-form" hidden>
-        <span class="folder-new-under"></span><input type="text" class="folder-new-name" placeholder="name">
-        <button type="button" class="btn-link-accent" data-folder-new-ok>[ok]</button>
+        <span class="folder-new-under"></span><input type="text" class="folder-new-name" placeholder="new folder" aria-label="new folder">
       </span>
     </div>
   </div>

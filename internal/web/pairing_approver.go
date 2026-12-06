@@ -140,20 +140,19 @@ func (s *Server) mintExtToken(req pairing.Request) (string, error) {
 
 // The operator approves what the Scopes column shows, so it names the grant,
 // not the ask.
-func (s *Server) pendingPairs() []pairing.Request {
-	pending := s.pairs.ListPending()
-	for i := range pending {
-		pending[i].Scopes = grantedScopes(pending[i].Scopes)
+func (s *Server) pendingPairs() webui.PairRequests {
+	out := webui.PairRequests{Route: "/settings/auth/pair", Target: "monsender-pairing"}
+	for _, req := range s.pairs.ListPending() {
+		out.Rows = append(out.Rows, webui.PairRow{ID: req.ID, App: req.App, Source: req.Source, Scopes: grantedScopes(req.Scopes), ExpiresAt: req.ExpiresAt()})
 	}
-	return pending
+	return out
 }
 
 func (s *Server) extPairData(r *http.Request) map[string]any {
-	pending := s.pendingPairs()
 	n := s.pairNotice()
 	n.OOB = true
 	return map[string]any{
-		"Pending":  pending,
+		"Requests": s.pendingPairs(),
 		"Awaiting": s.pairs.ListApproved(),
 		"Paired":   s.pairedApps(),
 		"Sender":   s.senderOffer(r),
@@ -165,7 +164,7 @@ func (s *Server) extPairData(r *http.Request) map[string]any {
 func (s *Server) senderOffer(r *http.Request) map[string]any {
 	paired := slices.ContainsFunc(s.cfg.Current().Auth.Tokens, func(t apitoken.Token) bool { return t.Paired == "monsender" })
 	return map[string]any{
-		"Mascot":  themeMascots(s.activeTheme())["sparkle"],
+		"Mascot":  s.themes.Mascots(s.themes.Active())["sparkle"],
 		"Firefox": strings.Contains(r.UserAgent(), "Firefox/"),
 		"Paired":  paired,
 	}

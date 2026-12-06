@@ -216,8 +216,22 @@ func InstallManaged(ctx context.Context, stateDir, version string, progress Inst
 		os.RemoveAll(root)
 		return fmt.Errorf("the installed gallery-dl does not run; removed it, the bundled binary is active again")
 	}
+	if err := dropOtherInstall(root, installed); err != nil {
+		return fmt.Errorf("gallery-dl %s is installed, but the earlier build could not be removed and still runs: %v", ReleaseLabel(version), err)
+	}
 	report("fetching the site list", 88)
 	fetchManagedSupportedSites(ctx, root, version, sitesURL)
+	return nil
+}
+
+func dropOtherInstall(root, installed string) error {
+	standalone := filepath.Join(root, standaloneName())
+	if installed == standalone {
+		return os.RemoveAll(filepath.Join(root, "venv"))
+	}
+	if err := os.Remove(standalone); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	return nil
 }
 

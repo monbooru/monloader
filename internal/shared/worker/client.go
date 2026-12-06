@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-// Client calls one worker. HTTP nil means http.DefaultClient.
+// HTTP nil means http.DefaultClient.
 type Client struct {
 	BaseURL string
 	Token   string
@@ -71,8 +71,7 @@ func (c *Client) Labels(ctx context.Context, model, etag string) (out Labels, ch
 	return out, status != http.StatusNotModified, err
 }
 
-// Tag runs frames, each Size x Size RGB8, through models that share that
-// input.
+// The frames are RGB8, and the models share their size.
 func (c *Client) Tag(ctx context.Context, req TagRequest, frames [][]byte) (TagResponse, error) {
 	var out TagResponse
 	req.Frames = FrameSpec{Format: cmp.Or(c.Format, FormatRGB8), Size: req.Frames.Size, Count: len(frames)}

@@ -368,10 +368,10 @@ dialog .dlg-title {
 .dlg-x::before { content: "[x]"; }
 .dlg-x:hover { color: var(--fg); }
 @media (pointer: coarse) { .dlg-x { top: 5px; padding: 2px 0; } }
-dialog:has(.dialog-actions .btn-danger:not([hidden])) { border: 1px solid var(--danger); }
-dialog:has(.dialog-actions .btn-danger:not([hidden])) .dlg-title { background: var(--danger); border-top-color: var(--danger); color: var(--on-danger); }
-dialog:has(.dialog-actions .btn-danger:not([hidden])) .dlg-title .dlg-x,
-dialog:has(.dialog-actions .btn-danger:not([hidden])) .dlg-title-sub { color: inherit; }
+dialog:has(.dialog-actions .btn-danger:not([hidden], .btn-side)) { border: 1px solid var(--danger); }
+dialog:has(.dialog-actions .btn-danger:not([hidden], .btn-side)) .dlg-title { background: var(--danger); border-top-color: var(--danger); color: var(--on-danger); }
+dialog:has(.dialog-actions .btn-danger:not([hidden], .btn-side)) .dlg-title .dlg-x,
+dialog:has(.dialog-actions .btn-danger:not([hidden], .btn-side)) .dlg-title-sub { color: inherit; }
 .copy-flash {
   display: inline-block;
   margin-left: 6px;
@@ -429,6 +429,7 @@ a.btn-sm:hover { text-decoration: none; }
   background: var(--btn-accent);
   color: var(--bg);
 }
+.btn-sm:disabled, .btn-sm[disabled], .btn-sm:disabled:hover, .btn-sm[disabled]:hover,
 .btn-sm.peer-accent:disabled, .btn-sm.peer-accent[disabled],
 .btn-danger:disabled, .btn-danger[disabled],
 .btn-warning:disabled, .btn-warning[disabled],
@@ -439,6 +440,7 @@ a.btn-sm:hover { text-decoration: none; }
 .btn-success:disabled:hover, .btn-success[disabled]:hover {
   background: color-mix(in srgb, var(--fg) 5%, transparent);
   color: var(--fg-dim);
+  cursor: not-allowed;
 }
 .settings-subseparator { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
 .grid-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -482,6 +484,7 @@ a.btn-sm:hover { text-decoration: none; }
 }
 #confirm-dialog-msg { white-space: pre-wrap; }
 .confirm-dialog-danger { color: var(--error); font-size: 12px; margin-top: 4px; }
+.confirm-dialog-danger.confirm-dialog-note { color: var(--fg-dim); }
 .confirm-dialog-danger:empty { display: none; }
 .dialog-tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
 .dialog-tab {
@@ -513,6 +516,13 @@ a.btn-sm:hover { text-decoration: none; }
 .status-badge.status-off { color: var(--fg-dim); }
 .status-badge.status-enabled { color: var(--success); border-color: var(--success); }
 .status-badge.status-warn { color: var(--warning); border-color: var(--warning); }
+.st-queued, .st-running { color: var(--link); }
+.st-succeeded { color: var(--success); }
+.st-partial, .st-interrupted { color: var(--warning); }
+.st-failed { color: var(--error); }
+.st-canceled { color: var(--fg-dim); }
+.meter { height: 8px; background: var(--bg-input); border: 1px solid var(--border); }
+.meter-fill { width: 0; height: 100%; background: var(--accent); }
 .degraded-banner {
   background: var(--bg-input);
   border-bottom: 2px solid var(--warning);
@@ -706,7 +716,6 @@ dialog:has(.suggest-dropdown) { overflow: visible; }
 /* Scoped to the folder field: an app's sidebar tree may use the same class names. */
 .folder-picker { position: relative; }
 .folder-picker > label { display: inline-block; }
-.folder-picker > [data-folder-browse] { margin-left: 8px; font-size: 12px; }
 .folder-picker-input { position: relative; max-width: 300px; }
 .field .folder-picker-input input[type="text"] { max-width: none; }
 dialog .folder-picker-input, dialog .folder-picker-panel { max-width: none; }
@@ -725,10 +734,9 @@ dialog .folder-picker-input, dialog .folder-picker-panel { max-width: none; }
 .folder-picker .folder-more-btn:hover, .folder-picker .folder-toggle-btn:hover { color: var(--link); }
 .folder-new-row { display: flex; align-items: center; gap: 6px; padding: 2px 8px; font-size: 12px; }
 .folder-new-form:not([hidden]) { display: flex; align-items: center; gap: 4px; padding: 2px 8px 2px 26px; font-size: 12px; }
-.folder-new-row .folder-new-form:not([hidden]) { padding: 0; }
-.folder-new-under { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-dim); }
-.field .folder-new-form input[type="text"] { width: 140px; min-width: 60px; padding: 1px 4px; font-size: 12px; }
-.folder-new-form [data-folder-new-ok] { flex-shrink: 0; }
+.folder-new-row .folder-new-form:not([hidden]) { flex: 1; min-width: 0; padding: 0; }
+.folder-new-under { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-dim); }
+.field .folder-new-form input[type="text"] { flex: 1; width: 0; min-width: 0; max-width: none; padding: 1px 4px; font-size: 12px; }
 @media (pointer: coarse) {
   .folder-new-row { flex-wrap: wrap; }
   .folder-new-row .folder-new-form:not([hidden]) { flex: 1 0 100%; min-width: 0; }

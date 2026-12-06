@@ -1,30 +1,9 @@
 {{define "monsender_pairing"}}
 <div id="monsender-pairing" hx-get="/internal/monsender-pairing?paired={{.Paired}}&pair={{.PairKey}}" hx-trigger="every 3s [!confirmOpen()]" hx-swap="outerHTML">
-  {{if .Pending}}
-  <div class="pairing-pending">
-  <p class="pairing-pending-msg">{{if eq (len .Pending) 1}}{{(index .Pending 0).App}} wants to pair.{{else}}{{len .Pending}} apps want to pair.{{end}}</p>
-  <div class="table-scroll">
-  <table class="data-table stack-table">
-    <thead><tr><th>App</th><th>Source</th><th>Scopes</th><th>Expires</th><th class="cell-action">Approve</th><th class="cell-action">Deny</th></tr></thead>
-    <tbody>
-      {{range .Pending}}
-      <tr>
-        <td class="stack-head">{{.App}}</td>
-        <td data-label="Source">{{.Source}}</td>
-        <td data-label="Scopes">{{range $i, $s := .Scopes}}{{if $i}} {{end}}{{$s}}{{end}}</td>
-        <td data-label="Expires">{{minutesLeft .ExpiresAt}}</td>
-        <td class="cell-action"><form hx-post="/settings/auth/pair/{{.ID}}/approve" hx-target="#monsender-pairing" hx-swap="outerHTML" style="display:inline"><button type="submit" class="btn-sm btn-success">Approve</button></form></td>
-        <td class="cell-action"><form hx-post="/settings/auth/pair/{{.ID}}/deny" hx-target="#monsender-pairing" hx-swap="outerHTML" style="display:inline"><button type="submit" class="btn-sm">Deny</button></form></td>
-      </tr>
-      {{end}}
-    </tbody>
-  </table>
-  </div>
-  </div>
-  {{end}}
+  {{if .Requests.Rows}}{{template "webui/pairing_requests" .Requests}}{{end}}
   {{range .Awaiting}}<p class="field-hint">Approved. Waiting for {{.App}} to finish.</p>{{end}}
   {{with .Paired}}<p class="field-hint">Paired with {{.}}. <a href="#auth">Revoke one under API Tokens</a>.</p>{{end}}
-  {{if not (or .Pending .Awaiting)}}
+  {{if not (or .Requests.Rows .Awaiting)}}
   <p class="field-hint">To set up the monsender extension: in the extension click "connect to monloader", then approve the request here.</p>
   {{with .Sender}}{{if .Paired}}
   <p class="field-hint">monsender on another browser: <a href="https://addons.mozilla.org/en-US/firefox/addon/monsender/" target="_blank" rel="noopener">Firefox</a> · <a href="https://chromewebstore.google.com/detail/monsender/jhiaelblkhpfbmaijnlbmhpcjhghnack" target="_blank" rel="noopener">Chrome</a></p>

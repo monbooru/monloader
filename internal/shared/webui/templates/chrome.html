@@ -1,0 +1,8 @@
+{{define "webui/logout"}}<form method="POST" action="/logout" style="display:inline">
+  <input type="hidden" name="_csrf" value="{{.}}">
+  <button type="submit" class="topbar-action">[logout]</button>
+</form>{{end}}
+
+{{define "webui/page_notice"}}<div id="page-notice" class="degraded-banner" data-login-url="/login" hidden></div>{{end}}
+
+{{define "webui/footer_links"}}<span class="footer-wide"><a href="#" id="footer-shortcuts" onclick="openShortcutSheet();return false">shortcuts</a> &middot; </span><a href="{{.}}" target="_blank" rel="noopener">help</a><span class="footer-wide"> &middot; <a href="/api/v1/docs" target="_blank" rel="noopener">API</a></span>{{end}}

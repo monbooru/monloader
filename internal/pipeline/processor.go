@@ -143,14 +143,15 @@ func (p *Processor) processDownload(ctx context.Context, job, snap *queue.Job) e
 	if err := p.client.Reachable(ctx); err != nil {
 		return abortJob(ctx, job, err)
 	}
-	rng, limit := p.rangeFor(snap)
+	from := p.listingFor(snap)
+	rng, limit := p.rangeFrom(snap, from.skip)
 	// One past the window, so a full window can tell whether the listing
 	// goes on.
 	probe := rng
 	if limit > 0 {
-		probe = strconv.Itoa(snap.Offset+1) + "-" + strconv.Itoa(snap.Offset+limit+1)
+		probe = strconv.Itoa(from.skip+1) + "-" + strconv.Itoa(from.skip+limit+1)
 	}
-	res, err := p.runner.Resolve(ctx, snap.URL, probe, false)
+	res, err := p.runner.Resolve(ctx, from.url, probe, false)
 	if err != nil {
 		return abortJob(ctx, job, err)
 	}
@@ -215,7 +216,47 @@ func (p *Processor) processDownload(ctx context.Context, job, snap *queue.Job) e
 		logx.Infof("queue: job %d capped to the first %d items (--range %s); re-submit with a higher range to fetch more", snap.ID, limit, rng)
 	}
 
-	return p.fetch(ctx, job, snap, resolved, site, cbz, false, rng, listErr)
+	return p.fetch(ctx, job, snap, from, resolved, site, cbz, false, rng, listErr)
+}
+
+type listing struct {
+	url  string
+	skip int
+}
+
+func (p *Processor) listingFor(snap *queue.Job) listing {
+	if tag := p.mapper.OlderTag(snap.Site, snap.After); tag != "" {
+		if url, ok := withSearchTag(snap.URL, tag); ok {
+			return listing{url: url, skip: max(snap.Offset-snap.AfterAt, 0)}
+		}
+	}
+	return listing{url: snap.URL, skip: snap.Offset}
+}
+
+func withSearchTag(raw, tag string) (string, bool) {
+	rest, frag, hasFrag := strings.Cut(raw, "#")
+	base, query, ok := strings.Cut(rest, "?")
+	if !ok {
+		return "", false
+	}
+	params := strings.Split(query, "&")
+	i := slices.IndexFunc(params, func(s string) bool { return strings.HasPrefix(s, "tags=") })
+	if i < 0 {
+		return "", false
+	}
+	tags, err := url.QueryUnescape(strings.TrimPrefix(params[i], "tags="))
+	if err != nil || slices.ContainsFunc(strings.Fields(tags), func(t string) bool { return strings.HasPrefix(t, "sort:") }) {
+		return "", false
+	}
+	if tags != "" {
+		params[i] += "+"
+	}
+	params[i] += url.QueryEscape(tag)
+	out := base + "?" + strings.Join(params, "&")
+	if hasFrag {
+		out += "#" + frag
+	}
+	return out, true
 }
 
 // An extractor skips a post with no file_url silently, which reads as a search
@@ -247,39 +288,41 @@ func (p *Processor) processMetadata(ctx context.Context, job *queue.Job, snap *q
 		p.failEnrichFetch(ctx, job, snap, err)
 		return nil
 	}
-	job.SetSite(kwdict.String(meta, "category"))
-	labelEnrichPost(job, meta)
-	if err := p.flattenedErr(meta); err != nil {
-		p.failEnrichFetch(ctx, job, snap, err)
-		return nil
-	}
-	payload, warnings := p.mapEnrichPayload(meta, snap.URL, kwdict.String(meta, "md5"), 0)
-	res, err := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, payload)
+	res, sent, err := p.enrichPost(ctx, job, snap, meta, snap.URL, kwdict.String(meta, "md5"), 0)
 	if err != nil {
-		if ctx.Err() == nil {
-			failItem(job, 0, errorCode(err), err.Error())
-		}
+		p.failOnline(ctx, job, snap, err)
 		return nil
 	}
-	res.TagWarnings = slices.Concat(warnings, res.TagWarnings)
-	p.markEnriched(job, snap, res, snap.URL, payload.PostFields)
+	p.markEnriched(job, snap, res, snap.URL, sent)
 	return nil
 }
 
-// A stored url with no post link of its own can be the search it came from, and
+// A stored url that is not the post's own can be the search it came from, and
 // with no md5 monbooru cannot tell the first post's tags from the image's.
 func (p *Processor) manyPostsErr(ctx context.Context, url string, meta map[string]any) error {
-	if kwdict.String(meta, "md5") != "" || p.mapper.PostURL(meta) != "" || p.mapper.KindOf(kwdict.String(meta, "category")) == mapping.KindManga {
+	own := p.mapper.PostURL(meta)
+	if kwdict.String(meta, "md5") != "" || namesPost(url, own) || p.mapper.KindOf(kwdict.String(meta, "category")) == mapping.KindManga {
 		return nil
 	}
 	res, err := p.runner.Resolve(ctx, url, "1-2", false)
 	if err != nil {
 		return err
 	}
-	if len(res.Items) > 1 && (res.Items[0].ID == "" || res.Items[0].ID != res.Items[1].ID) {
+	// A listing whose first post has two files shows one id here.
+	if len(res.Items) > 1 && (own != "" || res.Items[0].ID == "" || res.Items[0].ID != res.Items[1].ID) {
 		return &outcome.CodedError{Code: outcome.ErrCodeUnsupportedURL, Msg: "the url names more than one post"}
 	}
 	return nil
+}
+
+// A stored url can spell the post's link another way (twitter.com, a query), so
+// only the link's last part, the post's id or slug, has to be in it.
+func namesPost(url, own string) bool {
+	parts := func(s string) []string {
+		return strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune("/?&=#", r) })
+	}
+	post := parts(own)
+	return len(post) > 0 && slices.Contains(parts(url), post[len(post)-1])
 }
 
 // Best-effort: the sha256 only makes the row's link a /i/<sha256>
@@ -319,14 +362,25 @@ func (p *Processor) failOnline(ctx context.Context, job, snap *queue.Job, err er
 
 // A nonzero sim marks the origin similarity-matched; 0 is an exact match
 // or a refetch.
-func (p *Processor) mapEnrichPayload(meta map[string]any, url, md5 string, sim float64) (monbooru.EnrichPayload, []string) {
+func (p *Processor) enrichPost(ctx context.Context, job, snap *queue.Job, meta map[string]any, url, md5 string, sim float64) (*monbooru.Result, monbooru.PostFields, error) {
+	job.SetSite(kwdict.String(meta, "category"))
+	labelEnrichPost(job, meta)
+	if err := p.flattenedErr(meta); err != nil {
+		return nil, monbooru.PostFields{}, err
+	}
 	pf := p.mapper.Map(meta)
-	return monbooru.EnrichPayload{
-		PostFields: postFieldsFrom(pf, url, kwdict.ID(meta)),
+	sent := postFieldsFrom(pf, url, kwdict.ID(meta))
+	res, err := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, monbooru.EnrichPayload{
+		PostFields: sent,
 		SourceMD5:  md5,
 		Verify:     true,
 		Similarity: sim,
-	}, pf.UnknownTargets
+	})
+	if err != nil {
+		return nil, sent, err
+	}
+	res.TagWarnings = slices.Concat(pf.UnknownTargets, res.TagWarnings)
+	return res, sent, nil
 }
 
 func (p *Processor) markEnriched(job, snap *queue.Job, res *monbooru.Result, url string, sent monbooru.PostFields) {
@@ -418,14 +472,14 @@ func (p *Processor) processDispatch(ctx context.Context, job, snap *queue.Job, r
 		logx.Infof("queue: job %d capped to the first %d children (--chapter-range %s); re-submit with a higher range to fetch more", snap.ID, limit, rng)
 	}
 	// The site is the dispatcher, not the first leaf's image host.
-	err = p.fetch(ctx, job, snap, deep.Items, res.Category, false, true, rng, deep.Err)
+	err = p.fetch(ctx, job, snap, listing{url: snap.URL, skip: snap.Offset}, deep.Items, res.Category, false, true, rng, deep.Err)
 	if res.Err != nil && err == nil && ctx.Err() == nil && (limit == 0 || len(res.Queue) <= snap.Offset+limit) {
 		p.markCutShort(job, snap, res.Err, len(res.Queue))
 	}
 	return err
 }
 
-func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, resolved []gdl.Item, site string, cbz, deep bool, rng string, listErr error) error {
+func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, from listing, resolved []gdl.Item, site string, cbz, deep bool, rng string, listErr error) error {
 	gallery := p.beginJob(job, snap, site)
 
 	// Published before the download so the rows show while it runs.
@@ -444,7 +498,7 @@ func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, resolved []
 	if !cbz && !deep {
 		blacklisted = p.blacklistedRows(job, resolved)
 	}
-	fetchRange, anyKept := keptRange(rng, snap.Offset, len(resolved), blacklisted)
+	fetchRange, anyKept := keptRange(rng, from.skip, len(resolved), blacklisted)
 
 	workDir := filepath.Join(p.workRoot, fmt.Sprintf("job-%d", snap.ID))
 	if mkErr := os.MkdirAll(workDir, 0o755); mkErr != nil {
@@ -468,7 +522,7 @@ func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, resolved []
 	stopped := false
 	if anyKept {
 		mode := p.archiveMode(snap, resolved, site, cbz, deep)
-		downloaded, dlErr = p.runner.Download(ctx, snap.URL, fetchRange, workDir, mode, onFile, deep)
+		downloaded, dlErr = p.runner.Download(ctx, from.url, fetchRange, workDir, mode, onFile, deep)
 		stopped = mode == gdl.ArchiveCatchUp && gdl.CaughtUp(downloaded)
 	}
 	if ctx.Err() != nil {
@@ -540,7 +594,7 @@ func (p *Processor) markCutShort(job, snap *queue.Job, cut error, listed int) {
 		return
 	}
 	job.CutShort(errorCode(cut), cut.Error())
-	if _, limit := p.rangeFor(snap); listed >= 0 && limit > 0 {
+	if _, limit := p.rangeFrom(snap, snap.Offset); listed >= 0 && limit > 0 {
 		job.SetListedTo(limit, listed)
 	}
 }
@@ -695,7 +749,7 @@ func pageHost(pageURL string) string {
 
 // A per-job max_items can only lower the configured cap, which bounds one
 // job's footprint.
-func (p *Processor) rangeFor(snap *queue.Job) (string, int) {
+func (p *Processor) rangeFrom(snap *queue.Job, skip int) (string, int) {
 	limit := p.cfg.Current().Downloader.MaxItemsPerJob
 	if m := snap.MaxItems; m > 0 && (limit <= 0 || m < limit) {
 		limit = m
@@ -703,8 +757,7 @@ func (p *Processor) rangeFor(snap *queue.Job) (string, int) {
 	if limit <= 0 {
 		return "", 0
 	}
-	start := snap.Offset + 1
-	return strconv.Itoa(start) + "-" + strconv.Itoa(snap.Offset+limit), limit
+	return strconv.Itoa(skip+1) + "-" + strconv.Itoa(skip+limit), limit
 }
 
 func (p *Processor) processItems(ctx context.Context, job *queue.Job, entries []*gdl.Downloaded, blacklisted map[int]string, gallery, submittedURL, pageURL string, dlErr error, reached int) {

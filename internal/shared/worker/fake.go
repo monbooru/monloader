@@ -9,9 +9,7 @@ import (
 	"sync"
 )
 
-// Fake is a worker for tests: it answers with what its fields hold and
-// scores every frame with Score. Its fields are read on each call, so a
-// test may change them under Mu.
+// Its fields are read on each call, so a test may change them under Mu.
 type Fake struct {
 	Mu      sync.Mutex
 	Token   string
@@ -21,7 +19,6 @@ type Fake struct {
 	Catalog []CatalogEntry
 	// Score answers one frame of one model; nil scores label 0 at 0.9.
 	Score func(model string, frame []byte) FrameScores
-	// Calls holds every tag call, in order.
 	Calls []TagRequest
 }
 
@@ -84,7 +81,6 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// writeError answers a refusal in the shape a Client reads.
 func writeError(w http.ResponseWriter, status int, code, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

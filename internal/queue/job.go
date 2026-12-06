@@ -110,6 +110,8 @@ type jobState struct {
 	// The next window of one its listing's error cut short starts here, not
 	// past its range.
 	ListedTo   int       `json:"-"`
+	After      string    `json:"-"`
+	AfterAt    int       `json:"-"`
 	ErrorCode  string    `json:"error_code,omitempty"`
 	Error      string    `json:"error,omitempty"`
 	Items      []Item    `json:"items"`
@@ -393,6 +395,31 @@ func (j *Job) seriesKey() int64 {
 		return j.Root
 	}
 	return j.ID
+}
+
+func (j *Job) lastListed() (id uint64, end int, ok bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, it := range j.Items {
+		n, err := strconv.ParseUint(it.PostID, 10, 64)
+		if err != nil {
+			return 0, 0, false
+		}
+		if !ok || n < id {
+			id, ok = n, true
+		}
+	}
+	end = j.Offset + len(j.Items)
+	if j.Capped {
+		end = j.capEndLocked()
+	}
+	return id, end, ok
+}
+
+func (j *Job) setAfter(id string, at int) {
+	j.mu.Lock()
+	j.After, j.AfterAt = id, at
+	j.mu.Unlock()
 }
 
 // An unresolved window reserves its whole range, so a second continue

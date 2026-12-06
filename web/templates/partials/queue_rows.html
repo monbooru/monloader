@@ -40,7 +40,7 @@
         <button data-peer-title="" hx-post="/queue/{{.ID}}/continue-all"
                 hx-confirm="Fetch all remaining posts?"
                 data-confirm-ok="Get all"
-                data-confirm-danger="This can take a while."
+                data-confirm-note="This can take a while."
                 title="Keep fetching until the search runs out">Get all</button>
         {{end}}
         {{if ne .Worst.Status "succeeded"}}

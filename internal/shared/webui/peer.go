@@ -2,6 +2,7 @@ package webui
 
 import (
 	"fmt"
+	"html/template"
 	"math"
 	"slices"
 	"strconv"
@@ -35,6 +36,24 @@ type PeerLight struct {
 	CheckNow bool
 	// Without a pairing the light polls but shows nothing.
 	Paired bool
+}
+
+// PairRequests feeds webui/pairing_requests: Approve and Deny post to
+// Route/<id>/approve and /deny, and the answer replaces the element Target.
+type PairRequests struct {
+	Rows   []PairRow
+	Route  string
+	Target string
+	// Extra heads a column of Cell, left out when empty.
+	Extra string
+}
+
+type PairRow struct {
+	ID, App, Version, Source string
+	Scopes                   []string
+	Repair                   bool
+	ExpiresAt                time.Time
+	Cell                     template.HTML
 }
 
 type PairNotice struct {

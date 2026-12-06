@@ -93,6 +93,9 @@ func ValidateProfile(p Profile) error {
 	if p.MD5Search != "" && (!config.IsHTTPURL(p.MD5Search) || !strings.Contains(p.MD5Search, "{md5}")) {
 		return fmt.Errorf("md5 search template must be an http(s) URL containing {md5}")
 	}
+	if p.OlderTag != "" && (!strings.Contains(p.OlderTag, "{id}") || strings.ContainsAny(p.OlderTag, " \t&#+")) {
+		return fmt.Errorf("older posts tag must be one search tag containing {id}")
+	}
 	if p.Example != "" && !config.IsHTTPURL(p.Example) {
 		return fmt.Errorf("example must be an http(s) URL")
 	}
@@ -159,6 +162,12 @@ func loadUserProfiles(dir string) map[string]Profile {
 	return out
 }
 
+func (m *Mapper) shippedApplies(category string, p Profile) bool {
+	shipped, ok := m.builtin[category]
+	blank := Profile{Family: FamilyGeneric, Kind: KindOther, Auth: p.Auth}
+	return ok && (reflect.DeepEqual(p, shipped) || reflect.DeepEqual(p, blank))
+}
+
 func (m *Mapper) CustomProfile(category string) bool { return m.view().custom[category] }
 
 func (m *Mapper) CustomCategories() []string {
@@ -190,7 +199,7 @@ func (m *Mapper) SaveUserProfile(category string, p Profile) error {
 	if err := m.CheckUserProfile(category, p); err != nil {
 		return err
 	}
-	if b, ok := m.builtin[category]; ok && reflect.DeepEqual(p, b) {
+	if m.shippedApplies(category, p) {
 		return m.DeleteUserProfile(category)
 	}
 	if err := os.MkdirAll(m.userDir, 0o755); err != nil {

@@ -661,11 +661,13 @@ func (h *Handler) endpoints() []endpoint {
 			Summary: "Where a send lands by default", OperationID: "defaults",
 			Description: "The default gallery and folder, and each site's own. A send's gallery and folder options win, " +
 				"then the site's, then these defaults; an empty one leaves the choice to monbooru.",
+			Params: []param{{Name: "url", In: "query", Description: "A page or file URL: the answer then names the site whose settings a send of it takes"}},
 			Responses: []response{
 				{Status: "200", Description: "The settings as saved", Props: []prop{
 					{Name: "gallery", Type: "string", Description: "The default gallery; empty for monbooru's active gallery"},
 					{Name: "folder", Type: "string", Description: "The default folder; empty for monbooru's folder for received files"},
 					{Name: "sites", Type: "array", Items: &prop{Ref: "SiteDefault"}, Description: "Sites setting a gallery or folder of their own, by name; the others take the defaults"},
+					{Name: "site", Type: "string", Description: "Only with url: the site a host-claim names for it, the one a bare file sent from it takes; empty when none does"},
 				}},
 			},
 			Handler: h.defaults,
@@ -698,7 +700,7 @@ func (h *Handler) endpoints() []endpoint {
 			Handler: h.tagRules,
 		},
 		{
-			Method: "POST", Path: "/api/v1/rules",
+			Method: "POST", Path: "/api/v1/rules", ReadScope: true,
 			Summary: "What each site does with several tags", OperationID: "tagRulesBatch",
 			Description: "The GET answer for each name given, in order, read against one list of sites.",
 			Request: &reqBody{Props: []prop{
@@ -919,7 +921,7 @@ var apiSchemas = []apiSchema{
 		{Name: "subcategory", Type: "string"},
 		{Name: "name", Type: "string", Description: "Display name from gallery-dl's supported-sites data"},
 		{Name: "example", Type: "string"},
-		{Name: "hosts", Type: "array", Items: &prop{Type: "string"}, Description: "The curated profile's host aliases (file CDNs, mirror instances); a registrable domain covers its subdomains"},
+		{Name: "hosts", Type: "array", Items: &prop{Type: "string"}, Description: "The hosts the site's profile claims: of its post URL, of its example and its extra hosts (file CDNs, mirror instances); a host covers its subdomains"},
 		{Name: "kind", Type: "string", Description: "booru, manga, other"},
 		{Name: "curated", Type: "boolean", Description: "Has a mapping profile (shipped or user)"},
 		{Name: "configured", Type: "boolean", Description: "Carries user-set site data or a custom profile (the settings tables' visibility rule)"},
@@ -966,7 +968,7 @@ var apiSchemas = []apiSchema{
 	}},
 	{Name: "PTRStatus", Props: []prop{
 		{Name: "enabled", Type: "boolean"},
-		{Name: "state", Type: "string", Description: "disabled, syncing, ready, paused, error"},
+		{Name: "state", Type: "string", Description: "disabled, opening, syncing, ready, paused, error"},
 		{Name: "progress", Type: "object", Props: []prop{
 			{Name: "update_index", Type: "integer", Description: "the update index being applied"},
 			{Name: "update_count", Type: "integer", Description: "total updates the server publishes"},

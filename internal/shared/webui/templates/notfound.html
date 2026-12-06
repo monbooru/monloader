@@ -1,0 +1,9 @@
+{{define "webui/notfound"}}<div id="notfound-page" class="mascot-page">
+  {{with .Mascot}}<img src="{{.}}" alt="" class="mascot">{{end}}
+  <div class="mascot-page-text">
+    <h2 class="mascot-page-code">404</h2>
+    <p class="mascot-page-title">Nothing here. (￣～￣;)</p>
+    {{with .Hint}}<p class="field-hint">{{.}}</p>{{end}}
+    <div class="mascot-page-actions"><a href="/">← Back to {{.Back}}</a>{{with .Chord}}<span class="field-hint">or press {{range $i, $k := fields .}}{{if $i}} {{end}}<kbd>{{$k}}</kbd>{{end}}{{with $.ChordFor}} {{.}}{{end}}</span>{{end}}</div>
+  </div>
+</div>{{end}}

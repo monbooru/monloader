@@ -1,5 +1,22 @@
 # Changelog
 
+## [v1.15.1] - 2026-12-06
+### Changed
+- A file link from a site gallery-dl knows takes that site's name, gallery and folder, even when the site has no monloader profile.
+- The folder tree opens on a click in the folder field, instead of from `[browse]`. (shared with monbooru)
+- Bundled gallery-dl updated to 1.32.22.
+
+### Fixed
+- monsender correctly report e621 as a booru. ([#52](https://github.com/monbooru/monloader/issues/52), thanks @cobalt-technicals for the report)
+- Posts from Twitter, DeviantArt and Weasyl link to the post itself instead of the account or the gallery they came from. ([#57](https://github.com/monbooru/monloader/issues/57), thanks @IkariDevGIT for the report)
+- A Gelbooru search or watch goes past 1,200 posts instead of failing with `JSONDecodeError`. ([#59](https://github.com/monbooru/monloader/issues/59), thanks @LuxF3rre for the report)
+- A lookup that finds a Pixiv post names the source `pixiv`, (like a download) instead of `pixiv.net`. ([#60](https://github.com/monbooru/monloader/issues/60), thanks @Mar2ck for the report)
+- A lookup or a replace says how many tags it sent and which were held back, like a download.
+- The PTR page says the index is opening while it opens, instead of showing the PTR as off.
+
+### Removed
+- The legacy-dark and legacy-light themes are no longer bundled: copy the `themes/legacy-dark` or `themes/legacy-light` folder of [monbooru-plugins](https://github.com/monbooru/monbooru-plugins) into the themes folder to bring it back.
+
 ## [v1.15.0] - 2026-11-28
 ### Added
 - The add bar takes a pasted list of URLs or MD5s and queues one job each. ([#39](https://github.com/monbooru/monloader/issues/39), thanks @spry-key for the suggestion)

@@ -50,8 +50,7 @@ type requestPtr[T any] interface {
 	request() *Request
 }
 
-// Store holds requests of type T: a Request, or a struct embedding one to
-// carry what an app's offer adds.
+// T is a Request, or a struct embedding one.
 type Store[T any, P requestPtr[T]] struct {
 	mu sync.Mutex
 	m  map[string]P
@@ -74,8 +73,7 @@ func (s *Store[T, P]) sweepLocked() {
 	})
 }
 
-// dropPendingLocked drops app's pending requests; with all false, only
-// the ones under label.
+// With all false, only the ones under label.
 func (s *Store[T, P]) dropPendingLocked(app, label string, all bool) {
 	maps.DeleteFunc(s.m, func(_ string, p P) bool {
 		r := p.request()
@@ -107,7 +105,6 @@ func (s *Store[T, P]) Create(req T) (string, bool) {
 	return r.ID, true
 }
 
-// DropPending drops every pending request of app, whatever its label.
 func (s *Store[T, P]) DropPending(app string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -139,7 +136,6 @@ func (s *Store[T, P]) list(keep func(*Request) bool) []T {
 	return out
 }
 
-// ListApproved returns the approvals whose token the peer has not collected yet.
 func (s *Store[T, P]) ListApproved() []T {
 	return s.list(func(r *Request) bool { return r.State == Approved && !r.Claimed })
 }

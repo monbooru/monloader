@@ -300,6 +300,12 @@ Consider all listed sites to potentially be NSFW.
         <span title="https://files.catbox.moe/NAME.EXT">Files</span></td>
     <td></td>
 </tr>
+<tr id="cgcosplay" title="cgcosplay">
+    <td>CG Cosplay</td>
+    <td>https://cgcosplay.org/</td>
+    <td><span title="https://cgcosplay.org/12345/">Posts</span></td>
+    <td></td>
+</tr>
 <tr id="naver-chzzk" title="naver-chzzk">
     <td>CHZZK</td>
     <td>https://chzzk.naver.com/</td>
@@ -1277,7 +1283,7 @@ Consider all listed sites to potentially be NSFW.
 <tr id="nhentai" title="nhentai">
     <td>nhentai</td>
     <td>https://nhentai.net/</td>
-    <td><span title="https://nhentai.net/favorites/">Favorites</span> |
+    <td><span title="https://nhentai.net/user/favorites/">Favorites</span> |
         <span title="https://nhentai.net/g/12345/">Galleries</span> |
         <span title="https://nhentai.net/search/?q=QUERY">Search Results</span> |
         <span title="https://nhentai.net/tag/TAG/">Tag Searches</span></td>
@@ -1495,6 +1501,16 @@ Consider all listed sites to potentially be NSFW.
     <td><span title="http://www.poringa.net/posts/imagenes/12345/TITLE.html">Posts Images</span> |
         <span title="http://www.poringa.net/buscar/?q=QUERY">Search Results</span> |
         <span title="http://www.poringa.net/USER">User Profiles</span></td>
+    <td></td>
+</tr>
+<tr id="porngifpic" title="porngifpic">
+    <td>PornGifPic</td>
+    <td>https://www.porngifpic.com/</td>
+    <td><span title="https://www.porngifpic.com/board/TITLE-0123456789abcdef01234567">Boards</span> |
+        <span title="https://www.porngifpic.com/category/CATEGORY">Categories</span> |
+        <span title="https://www.porngifpic.com/pin/TITLE-0123456789abcdef01234567">Pins</span> |
+        <span title="https://www.porngifpic.com/search/blonde">Search Results</span> |
+        <span title="https://www.porngifpic.com/user-profile/USER">User Profiles</span></td>
     <td></td>
 </tr>
 <tr id="pornhub" title="pornhub">
@@ -1956,6 +1972,7 @@ Consider all listed sites to potentially be NSFW.
         <span title="https://x.com/USER/status/12345/quotes">Quotes</span> |
         <span title="https://x.com/USER/reposts">Reposts</span> |
         <span title="https://x.com/search?q=QUERY">Search Results</span> |
+        <span title="https://x.com/USER/timeline">Timelines</span> |
         <span title="https://x.com/USER/status/12345">Tweets</span> |
         <span title="https://x.com/USER">User Profiles</span></td>
     <td><a href="https://codeberg.org/mikf/gallery-dl#cookies">Cookies</a></td>

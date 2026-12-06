@@ -90,6 +90,9 @@
       <span class="field-hint">{id} or any gallery-dl keyword, such as {author[handle]}</span></div>
     <div class="field"><label>MD5 search template</label>
       <input type="text" name="md5_search_template" value="{{.Profile.MD5Search}}" placeholder="https://site.example/posts?tags=md5:{md5}  (blank = no hash lookup)"></div>
+    <div class="field"><label>Older posts tag</label>
+      <input type="text" name="older_tag" value="{{.Profile.OlderTag}}" placeholder="id:<{id}  (blank = the shipped tag, or count from the first post)">
+      <span class="field-hint">A search tag for the posts older than {id}. A long search continues with it</span></div>
     <div class="field"><label>Test URL</label>
       <input type="text" name="example" value="{{.Profile.Example}}" placeholder="a post URL the Test button uses"></div>
     <div class="field">
@@ -200,11 +203,8 @@
 
   {{end}}
 
-  <div class="dialog-actions">
-    {{if and .Custom (not .PTR)}}<button type="submit" form="sd-reset-form" class="btn-reset-profile" title="Delete the user profile file; the shipped or generic mapping applies again">Reset profile</button>{{end}}
-    <button type="button" onclick="document.getElementById('site-edit-dialog').close()">Cancel</button>
-    <button type="submit">Save site</button>
-  </div>
+  {{$side := ""}}{{if and .Custom (not .PTR)}}{{$side = dict "Form" "sd-reset-form" "Label" "Reset profile" "Title" "Delete the user profile file; the shipped or generic mapping applies again"}}{{end}}
+  {{template "webui/dialog_actions" dict "ID" "site-edit-dialog" "Submit" "Save site" "Side" $side}}
 </form>
 {{if .HasPassword}}
 <form method="POST" id="sd-clear-password" action="/settings/sites/{{.Category}}/clear/password"

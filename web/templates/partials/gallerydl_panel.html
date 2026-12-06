@@ -8,7 +8,7 @@
   {{if .Running}}
   <p style="margin-top:10px">Installing <strong>{{.Version}}</strong></p>
   <div class="gdl-progress">
-    <div class="gdl-bar"><div class="gdl-bar-fill" style="width:{{.Percent}}%"></div></div>
+    <div class="meter"><div class="meter-fill" style="width:{{.Percent}}%"></div></div>
     <span class="gdl-pct">{{.Percent}}%</span>
   </div>
   <span class="field-hint">{{.Step}}</span>
@@ -20,7 +20,7 @@
       <button type="submit">Install</button>
       {{if .Installed}}<button type="submit" form="gdl-revert-form">Revert</button>{{end}}
     </form>
-    <span class="field-hint">Any release from PyPI, <code>nightly</code> for the newest nightly build, or a nightly's date like 2026.11.12. It stays installed across monloader updates.</span>
+    <span class="field-hint">Any release from PyPI, <code>nightly</code> for the newest nightly build. It stays installed across monloader updates.</span>
   </div>
   {{if .Installed}}
   <form method="POST" id="gdl-revert-form" action="/settings/gallerydl/revert" hx-confirm="Remove the installed gallery-dl and return to the bundled {{.BundledVersion}}?" data-confirm-ok="Revert">

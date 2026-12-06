@@ -26,16 +26,14 @@ const maxOfferBody = 1 << 16
 
 var appNameRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 
-// ValidApp is the name rule a pairing request's app must meet, since the
-// name becomes a token's and a plugin's.
+// The name becomes a token's and a plugin's.
 func ValidApp(name string) bool { return appNameRe.MatchString(name) }
 
 type offerBody interface{ body() *RequestBody }
 
 func (b *RequestBody) body() *RequestBody { return b }
 
-// DecodeOffer reads a pairing request into dst, a *RequestBody or a pointer
-// to a struct embedding one.
+// dst is a *RequestBody or a pointer to a struct embedding one.
 func DecodeOffer(w http.ResponseWriter, r *http.Request, dst offerBody) *Refusal {
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxOfferBody)).Decode(dst); err != nil || dst.body().App == "" {
 		return &Refusal{http.StatusBadRequest, CodeInvalidRequest, "app and a JSON body are required"}

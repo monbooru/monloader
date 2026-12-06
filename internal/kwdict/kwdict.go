@@ -38,10 +38,10 @@ func Path(m map[string]any, path string) string {
 
 // ID falls back to gallery_id, which manga extractors such as nhentai and
 // hitomi key a post by, then to file.id, where civitai nests it, then to
-// bluesky's post_id.
+// bluesky's post_id and twitter's tweet_id.
 func ID(m map[string]any) string {
 	file, _ := m["file"].(map[string]any)
-	return cmp.Or(String(m, "id"), String(m, "gallery_id"), String(file, "id"), String(m, "post_id"))
+	return cmp.Or(String(m, "id"), String(m, "gallery_id"), String(file, "id"), String(m, "post_id"), String(m, "tweet_id"))
 }
 
 func Num(m map[string]any) int {

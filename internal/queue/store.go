@@ -113,6 +113,8 @@ type storedJob struct {
 	Target          int       `json:"target,omitempty"`
 	ForceTo         int       `json:"force_to,omitempty"`
 	ListedTo        int       `json:"listed_to,omitempty"`
+	After           string    `json:"after,omitempty"`
+	AfterAt         int       `json:"after_at,omitempty"`
 	ContribIDs      []int64   `json:"contrib_ids,omitempty"`
 	ContribBacklog  bool      `json:"contrib_backlog,omitempty"`
 	StatusChangedAt time.Time `json:"status_changed_at"`
@@ -141,6 +143,8 @@ func (s *Store) SaveJob(j *Job) error {
 		Target:          j.Target,
 		ForceTo:         j.ForceTo,
 		ListedTo:        j.ListedTo,
+		After:           j.After,
+		AfterAt:         j.AfterAt,
 		ContribIDs:      j.ContribIDs,
 		ContribBacklog:  j.ContribBacklog,
 		StatusChangedAt: j.StatusChangedAt,
@@ -233,6 +237,8 @@ func (s *Store) LoadJobs() ([]*Job, error) {
 		st.Target = rec.Target
 		st.ForceTo = rec.ForceTo
 		st.ListedTo = rec.ListedTo
+		st.After = rec.After
+		st.AfterAt = rec.AfterAt
 		st.ContribIDs = rec.ContribIDs
 		st.ContribBacklog = rec.ContribBacklog
 		st.StatusChangedAt = rec.StatusChangedAt

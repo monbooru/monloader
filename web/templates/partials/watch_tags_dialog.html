@@ -10,9 +10,6 @@
     <span class="field-hint">Space-separated; category:name files a tag under that category. Every post a check pushes gets them beside its own. A change applies from the next check.</span>
   </div>
   <div id="watch-tags-flash"></div>
-  <div class="dialog-actions">
-    <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
-    <button type="submit">Save tags</button>
-  </div>
+  {{template "webui/dialog_actions" dict "ID" "watch-tags-dialog" "Submit" "Save tags"}}
 </form>
 {{end}}

@@ -96,7 +96,6 @@ func launchLine(quote func(string) string) string {
 	return quote(exe) + " -desktop"
 }
 
-// LaunchCommand is the Exec line a .desktop entry runs.
 func LaunchCommand() string { return launchLine(execQuote) }
 
 func execQuote(s string) string {
