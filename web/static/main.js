@@ -381,20 +381,10 @@ document.addEventListener("keydown", function (e) {
   if (isInput || e.ctrlKey || e.metaKey || e.altKey) {
     return;
   }
-  var help = document.getElementById("shortcuts-help");
-  if (document.querySelector("dialog[open]")) {
-    if (e.key === "?" && help && help.open) {
-      e.preventDefault();
-      help.close();
-    }
+  if (keyInDialog(e) || chordStep(e)) {
     return;
   }
-  if (chordStep(e)) {
-    return;
-  }
-  if (e.key === "?" && help) {
-    e.preventDefault();
-    openShortcutSheet();
+  if (e.key === "?" && toggleShortcutSheet(e)) {
     return;
   }
   if (e.key === "s" || e.key === "/") {
