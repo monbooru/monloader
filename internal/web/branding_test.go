@@ -146,9 +146,10 @@ func TestBuiltinLightThemeIsSeededAndServed(t *testing.T) {
 	}
 }
 
-func TestLegacyThemesKeepTheLookBeforeTheMascot(t *testing.T) {
+func TestAThemeWithoutDrawingsShowsNone(t *testing.T) {
 	srv, ts := serveProc(t, noopProc{})
-	for _, name := range []string{"legacy-dark", "legacy-light"} {
+	installTheme(t, srv, map[string]string{"plain/theme.css": ":root{--bg:#222}", "plain/logo.png": "png", "plain/favicon.png": "png"})
+	for _, name := range []string{"plain"} {
 		srv.cfg.Current().Server.Theme = name
 		for _, route := range []string{"/theme.css", "/theme.logo", "/theme.favicon"} {
 			if code, _ := get(t, ts, route); code != 200 {
@@ -260,8 +261,8 @@ func TestMonbooruLink(t *testing.T) {
 
 func TestTheHeadDeclaresTheActiveThemesColorScheme(t *testing.T) {
 	srv, ts := serveProc(t, noopProc{})
-	installTheme(t, srv, map[string]string{"plain.css": ":root{--bg:#222}"})
-	for theme, want := range map[string]string{"": "dark", "light": "light", "legacy-light": "light", "legacy-dark": "dark", "plain": "dark"} {
+	installTheme(t, srv, map[string]string{"plain.css": ":root{--bg:#222}", "paper.css": ":root{color-scheme:light;--bg:#fff}"})
+	for theme, want := range map[string]string{"": "dark", "light": "light", "paper": "light", "plain": "dark"} {
 		srv.cfg.Current().Server.Theme = theme
 		if _, queue := get(t, ts, "/queue"); !strings.Contains(queue, `<meta name="color-scheme" content="`+want+`">`) {
 			t.Errorf("%q: the head does not declare %s", theme, want)

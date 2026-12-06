@@ -352,10 +352,11 @@ func TestSetupPageDrawsTheThemesWaitingFaceOrNone(t *testing.T) {
 			}
 		}
 	}
-	storeCfg(srv, func(c *config.Config) { c.Server.Theme = "legacy-light" })
+	installTheme(t, srv, map[string]string{"plain/theme.css": ":root{--bg:#222}"})
+	storeCfg(srv, func(c *config.Config) { c.Server.Theme = "plain" })
 	body := page()
 	if strings.Contains(body, `class="mascot"`) || !strings.Contains(body, `<link rel="stylesheet" href="/theme.css">`) {
-		t.Error("legacy-light's setup page should link its sheet and show no drawing")
+		t.Error("a setup page under a theme without drawings should link its sheet and show none")
 	}
 }
 

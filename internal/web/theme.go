@@ -17,26 +17,12 @@ import (
 )
 
 const (
-	builtinLightDir       = "plugins/themes/light"
-	builtinLegacyDarkDir  = "plugins/themes/legacy-dark"
-	builtinLegacyLightDir = "plugins/themes/legacy-light"
+	builtinLightDir = "plugins/themes/light"
 )
 
 var builtinThemes = []webui.Theme{
 	{Name: "dark", Builtin: true},
 	{Name: "light", Builtin: true, Path: builtinLightDir + "/theme.css"},
-	{
-		Name: "legacy-dark", Builtin: true,
-		Path:    builtinLegacyDarkDir + "/theme.css",
-		Logo:    builtinLegacyDarkDir + "/logo.png",
-		Favicon: builtinLegacyDarkDir + "/favicon.png",
-	},
-	{
-		Name: "legacy-light", Builtin: true,
-		Path:    builtinLegacyLightDir + "/theme.css",
-		Logo:    builtinLegacyLightDir + "/logo.png",
-		Favicon: builtinLegacyLightDir + "/favicon.png",
-	},
 }
 
 var builtinArt = map[string]string{"dark": "/static/", "light": "/static/light/"}
