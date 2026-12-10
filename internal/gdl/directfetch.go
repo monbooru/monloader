@@ -97,6 +97,7 @@ var mediaExtensions = map[string]string{
 	"image/avif":  "avif",
 	"image/jxl":   "jxl",
 	"video/mp4":   "mp4",
+	"video/x-m4v": "m4v",
 	"video/webm":  "webm",
 }
 
