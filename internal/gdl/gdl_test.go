@@ -427,7 +427,7 @@ func TestAPersonalGalleryDLConfigStaysUnread(t *testing.T) {
 }
 
 func TestIngestableFollowsTheContractList(t *testing.T) {
-	for name, want := range map[string]bool{"a.png": true, "A.JPG": true, "b.zip": true, "c.cbz": true, "d.bmp": false, "e": false} {
+	for name, want := range map[string]bool{"a.png": true, "A.JPG": true, "b.zip": true, "c.cbz": true, "f.m4v": true, "d.bmp": false, "e": false} {
 		if got := Ingestable(name); got != want {
 			t.Errorf("Ingestable(%q) = %v, want %v", name, got, want)
 		}
