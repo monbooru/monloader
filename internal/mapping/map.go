@@ -80,6 +80,13 @@ func New(cfg *config.Provider, profilesDir string) (*Mapper, error) {
 			logx.Warnf("tags.drop_categories names %q, no tag category (%s); it is skipped", name, strings.Join(TagCategories, ", "))
 		}
 	}
+	for _, site := range cfg.Current().Sites {
+		for _, name := range site.DropCategories {
+			if name == "" || !validCategoryTarget(name) {
+				logx.Warnf("site %q drop_categories names %q, no tag category (%s); it is skipped", site.Name, name, strings.Join(TagCategories, ", "))
+			}
+		}
+	}
 	for from, to := range cfg.Current().Tags.Rules {
 		if err := CheckTagRules(map[string]string{from: to}); err != nil {
 			logx.Warnf("tags.rules: %v; it is skipped", err)
@@ -99,6 +106,10 @@ func New(cfg *config.Provider, profilesDir string) (*Mapper, error) {
 }
 
 func (m *Mapper) view() *profileSet { return m.ps.Load() }
+
+func (m *Mapper) DropCategoriesFor(site string) []string {
+	return m.cfg.Current().DropCategoriesFor(site)
+}
 
 // Only once a list has been read: before that nothing is known about a name.
 func unknownTargets(profile Profile, global map[string]string, tags []string) []string {
@@ -426,7 +437,8 @@ func (m *Mapper) Map(meta map[string]any) PushFields {
 	}
 
 	var tags []string
-	drop := m.cfg.Current().Tags.DropCategories
+	drop := m.DropCategoriesFor(category)
+	pf.WithheldCategories = drop
 	var withheld []string
 	rules := m.rulesFor(profile)
 	add := func(_, s string) {

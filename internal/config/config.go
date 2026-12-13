@@ -260,7 +260,8 @@ type Site struct {
 	LookupOrder int `toml:"lookup_order,omitempty"`
 	// Adds to [tags].blacklist for this site. Here and not in the profile:
 	// a preference, where a profile is a shareable fact about the site.
-	Blacklist []string `toml:"blacklist,omitempty"`
+	Blacklist      []string `toml:"blacklist,omitempty"`
+	DropCategories []string `toml:"drop_categories,omitempty"`
 }
 
 // UserAgent is the operator's agent, else the account named as Danbooru asks
@@ -288,7 +289,7 @@ func (s *Site) accountAgent() string {
 // HasUserData ignores LookupOrder: the seeded chain gives untouched blocks one.
 func (s *Site) HasUserData() bool {
 	return s.Username != "" || s.Password != "" || s.APIKey != "" || s.UserID != "" ||
-		s.Gallery != "" || s.Folder != "" || s.Label != "" || s.Cookies != "" || s.Agent != "" || s.Options != "" || len(s.Blacklist) > 0
+		s.Gallery != "" || s.Folder != "" || s.Label != "" || s.Cookies != "" || s.Agent != "" || s.Options != "" || len(s.Blacklist) > 0 || len(s.DropCategories) > 0
 }
 
 // SitePTR is the reserved [[sites]] and profile name holding the PTR's mappings
@@ -548,7 +549,7 @@ func Save(cfg *Config, path string) error {
 }
 
 // Every element type is a plain value except Token.Scopes, the Tags lists and rules
-// and Site.Blacklist; a new slice or map inside one must be cloned here too.
+// and Site.Blacklist and DropCategories; a new slice or map inside one must be cloned here too.
 func (cfg *Config) Clone() *Config {
 	cp := *cfg
 	cp.Sites = append([]Site(nil), cfg.Sites...)
@@ -560,12 +561,25 @@ func (cfg *Config) Clone() *Config {
 	cp.Tags.Rules = maps.Clone(cfg.Tags.Rules)
 	for i := range cp.Sites {
 		cp.Sites[i].Blacklist = slices.Clone(cp.Sites[i].Blacklist)
+		cp.Sites[i].DropCategories = slices.Clone(cp.Sites[i].DropCategories)
 	}
 	cp.Auth.Tokens = append(apitoken.List(nil), cfg.Auth.Tokens...)
 	for i := range cp.Auth.Tokens {
 		cp.Auth.Tokens[i].Scopes = slices.Clone(cp.Auth.Tokens[i].Scopes)
 	}
 	return &cp
+}
+
+func (cfg *Config) DropCategoriesFor(site string) []string {
+	drop := slices.Clone(cfg.Tags.DropCategories)
+	if s := cfg.FindSite(site); s != nil {
+		for _, name := range s.DropCategories {
+			if !slices.Contains(drop, name) {
+				drop = append(drop, name)
+			}
+		}
+	}
+	return drop
 }
 
 func (cfg *Config) FindSite(name string) *Site {

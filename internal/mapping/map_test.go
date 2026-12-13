@@ -1715,3 +1715,31 @@ func TestMapDropRunsAfterTagRules(t *testing.T) {
 	assertTags(t, pf.Tags, "character:keep_me", "character:lose_me")
 	assertNoTags(t, pf.Tags, "other", "keep_me")
 }
+
+func TestASitesDropCategoriesWithholdOnItsSiteOnly(t *testing.T) {
+	cfg := config.Default()
+	cfg.Tags.DropCategories = []string{"meta"}
+	if cfg.FindSite("e621") == nil {
+		cfg.Sites = append(cfg.Sites, config.Site{Name: "e621"})
+	}
+	cfg.FindSite("e621").DropCategories = []string{"species"}
+	m := newMapper(t, cfg)
+	post := func(site string) map[string]any {
+		return map[string]any{"category": site, "id": float64(1), "rating": "s",
+			"tags_general": []any{"solo"}, "tags_species": []any{"wolf"}, "tags_meta": []any{"hi_res"}}
+	}
+	e6 := m.Map(post("e621"))
+	assertNoTags(t, e6.Tags, "species:wolf", "meta:hi_res")
+	if !slices.Equal(e6.WithheldCategories, []string{"meta", "species"}) {
+		t.Errorf("e621 withheld categories = %v", e6.WithheldCategories)
+	}
+	dan := m.Map(post("danbooru"))
+	assertTags(t, dan.Tags, "species:wolf")
+	if !slices.Equal(dan.WithheldCategories, []string{"meta"}) {
+		t.Errorf("danbooru withheld categories = %v", dan.WithheldCategories)
+	}
+	rules := m.TagRules("species", "wolf", []string{"e621", "danbooru"})
+	if !rules.CategoryKept || rules.Sites[0].Kept || !rules.Sites[1].Kept {
+		t.Errorf("rules = %+v, want the category kept for all sites and dropped on e621 only", rules)
+	}
+}

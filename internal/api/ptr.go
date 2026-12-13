@@ -281,7 +281,7 @@ func (h *Handler) ptrLookup(w http.ResponseWriter, r *http.Request) {
 		Index:              h.ptr.Status().Progress.UpdateIndex,
 		Results:            results,
 		WithheldTags:       withheld,
-		WithheldCategories: h.cfg.Current().Tags.DropCategories,
+		WithheldCategories: h.cfg.Current().DropCategoriesFor(config.SitePTR),
 	})
 }
 

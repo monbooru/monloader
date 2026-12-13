@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/kwdict"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/outcome"
@@ -165,7 +166,7 @@ const ptrNoUsableTags = "no usable tags"
 
 func (p *Processor) ptrFields(rawTags []string) monbooru.PostFields {
 	tags, withheld := p.mapper.MapPTRWithheld(rawTags)
-	return monbooru.PostFields{Tags: tags, WithheldTags: withheld, Source: contract.SourcePTR}
+	return monbooru.PostFields{Tags: tags, WithheldTags: withheld, WithheldCategories: p.mapper.DropCategoriesFor(config.SitePTR), Source: contract.SourcePTR}
 }
 
 func ptrBlacklistedReason(note string) string {

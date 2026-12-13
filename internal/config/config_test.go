@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +65,7 @@ func fullConfig() *Config {
 			{Name: "danbooru", LookupOrder: 1},
 			{Name: "gelbooru", APIKey: "k", UserID: "u", Gallery: "art", LookupOrder: 2},
 			{Name: "rule34", LookupOrder: 3},
-			{Name: "e621", Username: "user", APIKey: "k2", Gallery: "furry"},
+			{Name: "e621", Username: "user", APIKey: "k2", Gallery: "furry", DropCategories: []string{"lore"}},
 			{Name: "yandere", LookupOrder: 5},
 			{Name: "konachan", LookupOrder: 6},
 			{Name: "sankaku", Cookies: "/config/cookies/sankaku.txt"},
@@ -1011,5 +1012,41 @@ func TestProviderUpdateRefusalChangesNothing(t *testing.T) {
 	}
 	if pr.Current() != before {
 		t.Error("a refused update replaced the config")
+	}
+}
+
+func TestDropCategoriesForAddsTheSitesOwn(t *testing.T) {
+	cfg := Default()
+	cfg.Tags.DropCategories = []string{"meta"}
+	if cfg.FindSite("e621") == nil {
+		cfg.Sites = append(cfg.Sites, Site{Name: "e621"})
+	}
+	cfg.FindSite("e621").DropCategories = []string{"lore", "meta"}
+	if got := cfg.DropCategoriesFor("e621"); !slices.Equal(got, []string{"meta", "lore"}) {
+		t.Errorf("e621 = %v, want the global list then the site's, once each", got)
+	}
+	if got := cfg.DropCategoriesFor("danbooru"); !slices.Equal(got, []string{"meta"}) {
+		t.Errorf("danbooru = %v, want the global list alone", got)
+	}
+	cfg.DropCategoriesFor("e621")[0] = "x"
+	if got := cfg.DropCategoriesFor("danbooru"); !slices.Equal(got, []string{"meta"}) {
+		t.Errorf("after a change to e621 danbooru = %v", got)
+	}
+}
+
+func TestASitesDropCategoriesAreLeftOutWhenEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "monloader.toml")
+	cfg := Default()
+	cfg.Sites = append(cfg.Sites, Site{Name: "e621", Username: "u"})
+	mustSave(t, cfg, path)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "drop_categories") {
+		t.Errorf("an empty list was written:\n%s", b)
+	}
+	if !(&Site{DropCategories: []string{"lore"}}).HasUserData() {
+		t.Error("a site that only drops a category has user data")
 	}
 }

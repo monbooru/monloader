@@ -188,7 +188,9 @@ func (c *Client) ReplaceImageFile(ctx context.Context, imageID int64, path strin
 // another hash than the bytes sent.
 func (c *Client) streamUpload(ctx context.Context, path, endpoint string, meta PushMeta,
 	send func(ctx context.Context, endpoint, contentType string, body io.Reader) (*Result, error)) (*Result, error) {
-	meta.WithheldCategories = c.cfg.Current().Tags.DropCategories
+	if meta.WithheldCategories == nil {
+		meta.WithheldCategories = c.cfg.Current().Tags.DropCategories
+	}
 	// Opened here, not in the goroutine: a failure there would reach the
 	// transport and be coded as a monbooru outage.
 	f, err := os.Open(path)
@@ -281,7 +283,9 @@ type EnrichPayload = contract.EnrichRequest
 // A 409 means the post no longer serves the same file, so nothing changed,
 // unless it is a desktop monbooru's setup_required.
 func (c *Client) EnrichImage(ctx context.Context, imageID int64, gallery string, payload EnrichPayload) (*Result, error) {
-	payload.WithheldCategories = c.cfg.Current().Tags.DropCategories
+	if payload.WithheldCategories == nil {
+		payload.WithheldCategories = c.cfg.Current().Tags.DropCategories
+	}
 	payload.Source = trimToLen(payload.Source, contract.MaxSourceLabel)
 	payload.PostID = trimToLen(payload.PostID, contract.MaxPostID)
 	payload.URL = trimToLen(payload.URL, contract.MaxURL)

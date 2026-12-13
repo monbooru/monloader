@@ -427,6 +427,7 @@ func TestPTRLookupBatchNamesWhatItHeldBack(t *testing.T) {
 	hit := strings.Repeat("a", 64)
 	cfg := testCfg("")
 	cfg.Tags.DropCategories = []string{"artist"}
+	cfg.Sites = append(cfg.Sites, config.Site{Name: config.SitePTR, DropCategories: []string{"meta"}}, config.Site{Name: "danbooru", DropCategories: []string{"copyright"}})
 	mapper, err := mapping.New(config.NewProvider(cfg), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -440,7 +441,7 @@ func TestPTRLookupBatchNamesWhatItHeldBack(t *testing.T) {
 	q := queue.New(fakeProc{}, 1, 100)
 	t.Cleanup(q.Close)
 	h := New(q, nil, mapper, config.NewProvider(cfg), nil, "", nil, &stubPTR{enabled: true, raws: map[string][]string{
-		hit: {"blue eyes", "species:cat", "creator:some artist"},
+		hit: {"blue eyes", "species:cat", "creator:some artist", "meta:highres", "series:vocaloid"},
 	}}, Host{})
 
 	w := httptest.NewRecorder()
@@ -449,14 +450,14 @@ func TestPTRLookupBatchNamesWhatItHeldBack(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if got := out.Results[hit]; !slices.Equal(got, []string{"blue_eyes"}) {
-		t.Errorf("results = %v, want the tag that lands", got)
+	if got := out.Results[hit]; !slices.Equal(got, []string{"blue_eyes", "copyright:vocaloid"}) {
+		t.Errorf("results = %v, want the tags that land, another site's drop not read", got)
 	}
 	if got := out.WithheldTags[hit]; !slices.Equal(got, []string{"species:cat"}) {
 		t.Errorf("withheld tags = %v, want the row's dropped category named", got)
 	}
-	if !slices.Equal(out.WithheldCategories, []string{"artist"}) {
-		t.Errorf("withheld categories = %v, want Keep categories named", out.WithheldCategories)
+	if !slices.Equal(out.WithheldCategories, []string{"artist", "meta"}) {
+		t.Errorf("withheld categories = %v, want the global and the PTR's own drops named", out.WithheldCategories)
 	}
 }
 

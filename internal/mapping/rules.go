@@ -36,7 +36,7 @@ func (m *Mapper) TagRules(category, name string, sites []string) contract.TagRul
 				r.Rule = contract.RuleMove
 			}
 		}
-		r.Kept = after != "" && !categoryDropped(drop, after)
+		r.Kept = after != "" && !categoryDropped(m.DropCategoriesFor(site), after)
 		for _, rule := range m.blacklistRules(site) {
 			if site == config.SitePTR && rule.list == contract.ListGlobal {
 				continue

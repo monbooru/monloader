@@ -22,7 +22,7 @@ func (m *Mapper) MapPTR(raw []string) []string {
 // would otherwise land in. A namespace nothing routes was never going to land.
 func (m *Mapper) MapPTRWithheld(raw []string) (tags, withheld []string) {
 	profile := m.profileFor(config.SitePTR)
-	drop := m.cfg.Current().Tags.DropCategories
+	drop := m.DropCategoriesFor(config.SitePTR)
 	rules := m.rulesFor(profile)
 	for _, tag := range raw {
 		mapped := m.ptrMapped(profile, tag)

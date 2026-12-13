@@ -87,6 +87,41 @@ func TestWithheldTravelOnEveryWrite(t *testing.T) {
 	}
 }
 
+func TestWithheldCategoriesSetByTheCallerAreSentAsSet(t *testing.T) {
+	var gotCats []string
+	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/enrich") {
+			var body EnrichPayload
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			gotCats = body.WithheldCategories
+		} else {
+			_ = r.ParseMultipartForm(1 << 20)
+			_ = json.Unmarshal([]byte(r.FormValue(contract.FieldWithheldCategories)), &gotCats)
+		}
+		_, _ = w.Write([]byte(`{"id":1,"sha256":"x"}`))
+	}))
+	cfg := config.Default()
+	cfg.Monbooru.APIURL = srv.URL
+	cfg.Tags.DropCategories = []string{"meta"}
+	c := New(config.NewProvider(cfg))
+	site := []string{"meta", "lore"}
+	meta := PushMeta{Filename: "a.jpg", PostFields: PostFields{WithheldCategories: site}}
+	path := tempFile(t, []byte("bytes"))
+	if _, err := c.PushImageFile(context.Background(), path, meta, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(gotCats, site) {
+		t.Errorf("push sent %v, want %v", gotCats, site)
+	}
+	gotCats = nil
+	if _, err := c.EnrichImage(context.Background(), 1, "", EnrichPayload{PostFields: meta.PostFields}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(gotCats, site) {
+		t.Errorf("enrich sent %v, want %v", gotCats, site)
+	}
+}
+
 func serve(t *testing.T, h http.Handler) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(h)
