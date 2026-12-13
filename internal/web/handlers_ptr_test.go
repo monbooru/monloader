@@ -1031,7 +1031,7 @@ func TestRevealsAreNotCached(t *testing.T) {
 		c.GalleryDL.RawConfig = `{"extractor":{"timeout":30}}`
 		c.Sites = []config.Site{{Name: "twitter", Options: `{"access-token":"x"}`}}
 	})
-	for _, path := range []string{"/settings/raw", "/settings/sites/twitter/options"} {
+	for _, path := range []string{"/settings/raw", "/sites/twitter/options"} {
 		resp, err := http.Get(ts.URL + path)
 		if err != nil {
 			t.Fatal(err)

@@ -7,10 +7,10 @@
   <td class="site-state" id="state-{{.Category}}" data-label="State">{{if .PTR}}<span class="ptr-state-{{.PTRState}}">{{.PTRState}}</span>{{else if not .LastReached.IsZero}}<span class="site-last" title="Last reached {{stampLocal .LastReached}}">last ok {{humanSince .LastReached}}</span>{{end}}</td>
   <td class="site-actions"><span class="actions">
     {{if .PTR}}<button type="button" class="action-spacer" tabindex="-1" aria-hidden="true">Test</button>
-    {{else}}<button type="button" hx-post="/settings/sites/{{.Category}}/test" hx-target="previous .site-state" hx-swap="innerHTML"
+    {{else}}<button type="button" hx-post="/sites/{{.Category}}/test" hx-target="previous .site-state" hx-swap="innerHTML"
             hx-on::before-request="this.closest('tr').querySelector('.site-state').innerHTML='<span class=&quot;field-hint&quot;>testing...</span>'">Test</button>{{end}}
     {{template "site_edit_btn" (dict "Row" . "Label" "Edit")}}
-    {{if .PTR}}{{if or .Site .CustomProfile}}{{template "postbtn" dict "Action" (printf "/settings/sites/%s/reset" .Category) "CSRF" .CSRFToken "Label" "Remove" "Title" "Remove the PTR's mappings and blacklist" "Confirm" "Remove the PTR's mappings and blacklist?" "ConfirmOK" "Remove" "ConfirmDanger" "Tags already applied stay."}}{{end}}{{else if or .Site .CustomProfile}}{{template "postbtn" dict "Action" (printf "/settings/sites/%s/reset" .Category) "CSRF" .CSRFToken "Label" "Remove" "Title" "Remove this site's settings and custom profile" "Confirm" (printf "Remove %s's settings?" .Category) "ConfirmOK" "Remove" "ConfirmDanger" "Its credentials, gallery, cookies, options, blacklist and custom profile go. The downloads stay."}}{{end}}
+    {{if .PTR}}{{if or .Site .CustomProfile}}{{template "postbtn" dict "Action" (printf "/sites/%s/reset" .Category) "CSRF" .CSRFToken "Label" "Remove" "Title" "Remove the PTR's mappings and blacklist" "Confirm" "Remove the PTR's mappings and blacklist?" "ConfirmOK" "Remove" "ConfirmDanger" "Tags already applied stay."}}{{end}}{{else if or .Site .CustomProfile}}{{template "postbtn" dict "Action" (printf "/sites/%s/reset" .Category) "CSRF" .CSRFToken "Label" "Remove" "Title" "Remove this site's settings and custom profile" "Confirm" (printf "Remove %s's settings?" .Category) "ConfirmOK" "Remove" "ConfirmDanger" "Its credentials, gallery, cookies, options, blacklist and custom profile go. The downloads stay."}}{{end}}
   </span></td>
 </tr>
 {{end}}

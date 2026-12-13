@@ -24,27 +24,60 @@ import (
 )
 
 func (s *Server) settingsScreen(w http.ResponseWriter, r *http.Request) {
-	data := s.settingsData(r)
-	if msg := r.URL.Query().Get("msg"); msg != "" {
-		setFlash(data, cmp.Or(r.URL.Query().Get("kind"), "ok"), r.URL.Query().Get("section"), msg)
+	if site := r.URL.Query().Get("site"); site != "" {
+		http.Redirect(w, r, movedSiteLink(site, r.URL.Query().Get("tab"), r.URL.Query().Get("q")), http.StatusFound)
+		return
 	}
-	s.render(w, "settings", data)
+	s.pageScreen(pageSettings)(w, r)
+}
+
+// monbooru links a site's tag rules and blacklist here; a link with no tab
+// opens the site.
+func movedSiteLink(site, tab, q string) string {
+	v := url.Values{"site": {site}}
+	if tab != "" {
+		v.Set("tab", tab)
+	}
+	if q != "" {
+		v.Set("q", q)
+	}
+	return "/sites?" + v.Encode()
+}
+
+func (s *Server) pageScreen(page string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		data := s.pageData(page, r)
+		if msg := r.URL.Query().Get("msg"); msg != "" {
+			setFlash(data, page, cmp.Or(r.URL.Query().Get("kind"), "ok"), r.URL.Query().Get("section"), msg)
+		}
+		s.render(w, page, data)
+	}
+}
+
+func (s *Server) pageData(page string, r *http.Request) map[string]any {
+	switch page {
+	case pageRules:
+		return s.rulesData(r)
+	case pageSites:
+		return s.sitesData(r)
+	}
+	return s.settingsData(r)
 }
 
 // The page's own address replaces the one it was rendered under: a
 // refusal's POST-only path, or a flash in the query that a reload replays.
-func setFlash(data map[string]any, kind, section, msg string) {
+func setFlash(data map[string]any, page, kind, section, msg string) {
 	data["Flash"] = msg
 	data["FlashKind"] = kind
 	data["FlashSection"] = section
-	data["CanonicalURL"] = "/settings"
+	data["CanonicalURL"] = "/" + page
 	if section != "" {
-		data["CanonicalURL"] = "/settings#" + section
+		data["CanonicalURL"] = "/" + page + "#" + section
 	}
 }
 
 func (s *Server) settingsData(r *http.Request) map[string]any {
-	data := s.base(r, "settings", "Settings - "+s.titleName())
+	data := s.base(r, pageSettings, "Settings - "+s.titleName())
 	data["Cfg"] = s.cfg.Current()
 	local := s.desktopLocal(r)
 	data["DesktopProfile"] = local
@@ -61,19 +94,7 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 	if data["Galleries"] != nil {
 		data["DefaultFolderPicker"] = s.folderPicker(r, "default", gallery)
 	}
-	data["TagCategories"] = s.tagCategoryRows(r, data["Galleries"] != nil)
-	data["SiteBlacklists"] = siteBlacklists(s.cfg.Current().Sites)
-	data["TagRules"] = tagRuleRows(r, s.cfg.Current().Tags)
-	data["MonbooruURL"] = s.monbooruWebBase()
-
-	csrf := s.csrf(r)
-	boorus, manga, other := s.visibleSites()
-	data["PTRSite"] = s.ptrSiteRows(csrf)
-	data["BooruSites"] = s.siteRows(boorus, csrf)
-	data["MangaSites"] = s.siteRows(manga, csrf)
-	data["OtherSites"] = s.siteRows(other, csrf)
-	data["LookupPanel"] = s.lookupPanel(csrf)
-	data["GDLPanel"] = s.gdlPanel(csrf)
+	data["GDLPanel"] = s.gdlPanel(s.csrf(r))
 	data["Themes"] = s.themes.Cluster()
 	data["ThemesDir"] = s.themesDir()
 	ptrStatus := s.ptr.Status()
@@ -82,7 +103,6 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 	if r.Form.Has("data_path") {
 		data["PTREnabled"] = r.FormValue("enabled") == "1"
 	}
-	data["HostLabels"] = postedHostLabels(r, s.cfg.Current().HostLabels)
 	data["Stats"] = s.gatherStats()
 	data["MonbooruPairWaiting"] = s.getPairAttempt() != nil
 	data["MonsenderPending"] = s.pendingPairs()
@@ -91,6 +111,34 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 	data["MonsenderOffer"] = s.senderOffer(r)
 	// Empty except on a refused save; the fields read the typed values
 	// from here first.
+	data["Draft"] = map[string]string{}
+	return data
+}
+
+func (s *Server) rulesData(r *http.Request) map[string]any {
+	data := s.base(r, pageRules, "Rules - "+s.titleName())
+	data["Cfg"] = s.cfg.Current()
+	s.fillGalleryFields(r, data)
+	data["TagCategories"] = s.tagCategoryRows(r, data["Galleries"] != nil)
+	data["SiteBlacklists"] = siteBlacklists(s.cfg.Current().Sites)
+	data["TagRules"] = tagRuleRows(r, s.cfg.Current().Tags)
+	data["MonbooruURL"] = s.monbooruWebBase()
+	data["Draft"] = map[string]string{}
+	return data
+}
+
+func (s *Server) sitesData(r *http.Request) map[string]any {
+	data := s.base(r, pageSites, "Sites - "+s.titleName())
+	data["Cfg"] = s.cfg.Current()
+	data["Defaults"] = config.Default()
+	csrf := s.csrf(r)
+	boorus, manga, other := s.visibleSites()
+	data["PTRSite"] = s.ptrSiteRows(csrf)
+	data["BooruSites"] = s.siteRows(boorus, csrf)
+	data["MangaSites"] = s.siteRows(manga, csrf)
+	data["OtherSites"] = s.siteRows(other, csrf)
+	data["LookupPanel"] = s.lookupPanel(csrf)
+	data["HostLabels"] = postedHostLabels(r, s.cfg.Current().HostLabels)
 	data["Draft"] = map[string]string{}
 	return data
 }
@@ -186,8 +234,8 @@ func flashForm(h http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) redirectFlash(w http.ResponseWriter, r *http.Request, kind, msg string) {
-	section := sectionForPath(r.URL.Path)
-	loc := "/settings?kind=" + kind + "&section=" + section + "&msg=" + url.QueryEscape(msg)
+	page, section := pageForPath(r.URL.Path)
+	loc := "/" + page + "?kind=" + kind + "&section=" + section + "&msg=" + url.QueryEscape(msg)
 	if section != "" {
 		loc += "#" + section
 	}
@@ -196,10 +244,11 @@ func (s *Server) redirectFlash(w http.ResponseWriter, r *http.Request, kind, msg
 
 // Re-renders rather than redirects, so the operator keeps what they typed.
 func (s *Server) refuseSave(w http.ResponseWriter, r *http.Request, msg string) {
-	data := s.settingsData(r)
+	page, section := pageForPath(r.URL.Path)
+	data := s.pageData(page, r)
 	data["Draft"] = draftForm(r)
-	setFlash(data, "err", sectionForPath(r.URL.Path), msg)
-	s.render(w, "settings", data)
+	setFlash(data, page, "err", section, msg)
+	s.render(w, page, data)
 }
 
 func (s *Server) finishSave(w http.ResponseWriter, r *http.Request, err error) {
@@ -228,14 +277,28 @@ func draftForm(r *http.Request) map[string]string {
 	return draft
 }
 
+const (
+	pageSettings = "settings"
+	pageRules    = "rules"
+	pageSites    = "sites"
+)
+
 var settingsSections = map[string]string{
-	"monbooru": "monbooru", "downloader": "downloads", "rules": "rules", "lookup": "lookup", "ptr": "ptr",
-	"sites": "sites", "host-labels": "sites", "gallerydl": "advanced", "raw": "advanced",
+	"monbooru": "monbooru", "downloader": "downloads", "ptr": "ptr", "gallerydl": "advanced", "raw": "advanced",
 }
 
-func sectionForPath(path string) string {
-	section, _, _ := strings.Cut(strings.TrimPrefix(path, "/settings/"), "/")
-	return settingsSections[section]
+// The page a form's route belongs to, and the section its flash lands in.
+func pageForPath(path string) (page, section string) {
+	switch {
+	case path == "/rules" || strings.HasPrefix(path, "/rules/"):
+		return pageRules, "rules"
+	case strings.HasPrefix(path, "/sites/-/lookup"):
+		return pageSites, "lookup"
+	case path == "/sites" || strings.HasPrefix(path, "/sites/"):
+		return pageSites, "sites"
+	}
+	head, _, _ := strings.Cut(strings.TrimPrefix(path, "/settings/"), "/")
+	return pageSettings, settingsSections[head]
 }
 
 func (s *Server) saveMonbooru(w http.ResponseWriter, r *http.Request) {

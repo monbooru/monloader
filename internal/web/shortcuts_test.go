@@ -59,7 +59,7 @@ func TestLandingCarriesTheSheetsChords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, chord := range []string{"g q", "g w", "g p", "g s"} {
+	for _, chord := range []string{"g q", "g w", "g p", "g r", "g i", "g s"} {
 		if !strings.Contains(string(b), `data-chord="`+chord+`"`) {
 			t.Errorf("the landing has no %q link, though its sheet lists the chord", chord)
 		}

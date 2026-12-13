@@ -196,7 +196,7 @@ function onClick(selector, fn) {
 }
 
 onClick(".edit-site", function (btn) {
-  htmx.ajax("GET", "/settings/sites/" + encodeURIComponent(btn.dataset.site) + "/dialog", "#site-dialog-body");
+  htmx.ajax("GET", "/sites/" + encodeURIComponent(btn.dataset.site) + "/dialog", "#site-dialog-body");
 });
 
 // A refused save renders the dialog with the page; reopen it on what was typed.
@@ -217,7 +217,7 @@ document.addEventListener("DOMContentLoaded", function () {
 document.addEventListener("DOMContentLoaded", function () {
   var params = new URLSearchParams(location.search);
   var site = params.get("site");
-  if (location.pathname !== "/settings" || !site) {
+  if (location.pathname !== "/sites" || !site) {
     return;
   }
   var tab = params.get("tab");
@@ -246,7 +246,7 @@ document.addEventListener("DOMContentLoaded", function () {
     rules.scrollIntoView({ block: "center" });
     from.closest(".maprow").querySelector('input[name="rule_to"]').focus();
   });
-  htmx.ajax("GET", "/settings/sites/" + encodeURIComponent(site) + "/dialog", "#site-dialog-body");
+  htmx.ajax("GET", "/sites/" + encodeURIComponent(site) + "/dialog", "#site-dialog-body");
 });
 
 // A refusal re-renders without a #section anchor, leaving its flash below
@@ -401,3 +401,11 @@ document.addEventListener("keydown", function (e) {
     enterChord(chords[e.key], e.key);
   }
 });
+
+// The sections that moved to their own pages are still linked by hash.
+(function () {
+  var moved = { "#rules": "/rules", "#trace": "/rules#trace", "#sites": "/sites", "#lookup": "/sites#lookup" };
+  if (location.pathname === "/settings" && moved[location.hash]) {
+    location.replace(moved[location.hash]);
+  }
+})();

@@ -359,13 +359,15 @@ func TestSettingsScreenSections(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("status = %d", status)
 	}
-	for _, want := range []string{">Authentication<", ">Monbooru<", ">Downloads<", ">Sites<", ">Advanced<", ">Stats<", "Goroutines", `name="_csrf"`, "danbooru"} {
+	for _, want := range []string{">Authentication<", ">Monbooru<", ">Downloads<", ">Advanced<", ">Stats<", "Goroutines", `name="_csrf"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("settings missing %q", want)
 		}
 	}
-	if i, j := strings.Index(body, `id="sites"`), strings.Index(body, `id="ptr"`); i < 0 || j < 0 || i > j {
-		t.Errorf("ptr should render below sites (sites=%d, ptr=%d)", i, j)
+	for _, moved := range []string{`id="sites"`, `id="lookup"`, `id="rules"`, `id="trace"`} {
+		if strings.Contains(body, moved) {
+			t.Errorf("settings still holds %s", moved)
+		}
 	}
 	if i, j := strings.Index(body, ">Monbooru<"), strings.Index(body, ">Authentication<"); i < 0 || j < 0 || i > j {
 		t.Errorf("monbooru should render above monloader authentication (monbooru=%d, auth=%d)", i, j)
@@ -403,7 +405,7 @@ func TestDefaultGalleryWarning(t *testing.T) {
 func TestSiteDialogGroupsCategories(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
-	_, body := get(t, ts, "/settings/sites/newgrounds/dialog")
+	_, body := get(t, ts, "/sites/newgrounds/dialog")
 	if !strings.Contains(body, `<optgroup label="built-in">`) || !strings.Contains(body, `<optgroup label="custom"><option value="va">va</option></optgroup>`) {
 		t.Errorf("the category map should group built-in and custom categories, got %q", truncate(body))
 	}
@@ -411,14 +413,14 @@ func TestSiteDialogGroupsCategories(t *testing.T) {
 		t.Error("a monbooru that answered should not read as unreachable")
 	}
 
-	postForm(t, ts, srv, "/settings/sites/newgrounds", url.Values{
+	postForm(t, ts, srv, "/sites/newgrounds", url.Values{
 		"family": {"generic"}, "kind": {"other"}, "auth": {"none"},
 		"cat_from": {"voice", "gone"}, "cat_to": {"va", "ghost"},
 	}).Body.Close()
 	if got := mustProfile(t, srv, "newgrounds").CategoryOverrides; got["voice"] != "va" || got["gone"] != "ghost" {
 		t.Fatalf("category overrides = %v, want custom targets stored", got)
 	}
-	_, body = get(t, ts, "/settings/sites/newgrounds/dialog")
+	_, body = get(t, ts, "/sites/newgrounds/dialog")
 	if !strings.Contains(body, `<option value="va" selected>va</option>`) {
 		t.Error("a custom target should show selected")
 	}
@@ -430,7 +432,7 @@ func TestSiteDialogGroupsCategories(t *testing.T) {
 func TestCategoryNamedDropIsNotTheDropOption(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
-	postForm(t, ts, srv, "/settings/sites/newgrounds", url.Values{
+	postForm(t, ts, srv, "/sites/newgrounds", url.Values{
 		"family": {"generic"}, "kind": {"other"}, "auth": {"none"},
 		"cat_from": {"kept", "gone"}, "cat_to": {"drop", ""},
 	}).Body.Close()
@@ -441,7 +443,7 @@ func TestCategoryNamedDropIsNotTheDropOption(t *testing.T) {
 	if to, ok := got["gone"]; !ok || to != "" {
 		t.Errorf("gone = %q, want the empty target that drops the tags", to)
 	}
-	_, body := get(t, ts, "/settings/sites/newgrounds/dialog")
+	_, body := get(t, ts, "/sites/newgrounds/dialog")
 	if !strings.Contains(body, `<option value="drop" selected>drop (not in monbooru)</option>`) {
 		t.Errorf("the category named drop should show selected, got %q", truncate(body))
 	}
@@ -453,18 +455,18 @@ func TestCategoryNamedDropIsNotTheDropOption(t *testing.T) {
 func TestSiteDialogWithMonbooruDownKeepsACustomTarget(t *testing.T) {
 	srv := newWebServer(t, "http://127.0.0.1:1", "")
 	ts := newTestServer(t, srv)
-	_, body := get(t, ts, "/settings/sites/newgrounds/dialog")
+	_, body := get(t, ts, "/sites/newgrounds/dialog")
 	if !strings.Contains(body, "monbooru is unreachable, so only the built-in categories are listed") {
 		t.Errorf("a dead monbooru should say why the list is short, got %q", truncate(body))
 	}
 	if strings.Contains(body, `<optgroup label="custom">`) {
 		t.Error("no custom group should render with nothing to list")
 	}
-	postForm(t, ts, srv, "/settings/sites/newgrounds", url.Values{
+	postForm(t, ts, srv, "/sites/newgrounds", url.Values{
 		"family": {"generic"}, "kind": {"other"}, "auth": {"none"},
 		"cat_from": {"voice"}, "cat_to": {"va"},
 	}).Body.Close()
-	_, body = get(t, ts, "/settings/sites/newgrounds/dialog")
+	_, body = get(t, ts, "/sites/newgrounds/dialog")
 	if !strings.Contains(body, `<option value="va" selected>va</option>`) {
 		t.Error("a stored custom target should stay selected, unmarked, while monbooru cannot say")
 	}
@@ -499,17 +501,17 @@ func TestSiteDialogKeepsAGalleryMonbooruDoesNotList(t *testing.T) {
 	}
 
 	setGallery("ghost")
-	if _, body := get(t, ts, "/settings/sites/danbooru/dialog"); !strings.Contains(body, `<option value="ghost" selected>ghost (not in monbooru)</option>`) {
+	if _, body := get(t, ts, "/sites/danbooru/dialog"); !strings.Contains(body, `<option value="ghost" selected>ghost (not in monbooru)</option>`) {
 		t.Error("a stale site gallery should round-trip through the dropdown")
 	}
-	body := refusedSave(t, postForm(t, ts, srv, "/settings/sites/danbooru", url.Values{
+	body := refusedSave(t, postForm(t, ts, srv, "/sites/danbooru", url.Values{
 		"gallery": {"default"}, "cookies_paste": {"not a cookies file"},
 	}))
 	if strings.Contains(body, "not in monbooru") {
 		t.Error("a refused save marked the target it was sent as missing")
 	}
 	setGallery("default")
-	if _, body := get(t, ts, "/settings/sites/danbooru/dialog"); strings.Contains(body, "not in monbooru") {
+	if _, body := get(t, ts, "/sites/danbooru/dialog"); strings.Contains(body, "not in monbooru") {
 		t.Error("a gallery monbooru lists should not be marked missing")
 	}
 }
@@ -530,7 +532,7 @@ func TestSiteFolderSave(t *testing.T) {
 			mustUpdate(t, srv, func(c *config.Config) {
 				setSite(c, "danbooru", func(s *config.Site) { s.Folder = "kept" })
 			})
-			resp := postForm(t, ts, srv, "/settings/sites/danbooru", url.Values{"folder": {tc.folder}})
+			resp := postForm(t, ts, srv, "/sites/danbooru", url.Values{"folder": {tc.folder}})
 			if tc.refused {
 				if body := refusedSave(t, resp); !strings.Contains(body, `id="sd-folder-input" name="folder" value="`+tc.folder+`"`) {
 					t.Error("a refused save should hand the typed folder back")
@@ -724,7 +726,7 @@ func TestFolderPickersOnTheirPages(t *testing.T) {
 		c.Downloader.DefaultFolder = "main/sub"
 		setSite(c, "danbooru", func(s *config.Site) { s.Gallery, s.Folder = "second", "second/sub" })
 	})
-	_, body := get(t, ts, "/settings/sites/danbooru/dialog")
+	_, body := get(t, ts, "/sites/danbooru/dialog")
 	wantInBody(t, body, []string{`id="sd-folder-input" name="folder" value="second/sub"`, `level?kind=site&amp;gallery=second&amp;path=`}, nil)
 	_, body = get(t, ts, "/settings")
 	wantInBody(t, body, []string{`id="dl-folder-input" name="default_folder" value="main/sub"`, `level?kind=default&amp;gallery=main&amp;path=`}, nil)
@@ -736,7 +738,7 @@ func TestFolderPickerWithMonbooruDownIsATextBox(t *testing.T) {
 	mustUpdate(t, srv, func(c *config.Config) {
 		setSite(c, "danbooru", func(s *config.Site) { s.Folder = "kept" })
 	})
-	_, body := get(t, ts, "/settings/sites/danbooru/dialog")
+	_, body := get(t, ts, "/sites/danbooru/dialog")
 	wantInBody(t, body, []string{`id="sd-folder-input" name="folder" value="kept"`, "(folders unavailable; monbooru unreachable)"}, []string{"folder-picker-panel", "folder-picker/suggest"})
 }
 
@@ -1284,6 +1286,45 @@ func TestEveryPollLogsAtDebug(t *testing.T) {
 		method, path, _ := strings.Cut(p, " ")
 		if isNoisyPath(httptest.NewRequest(method, path, nil)) {
 			t.Errorf("%s, an operator action, logs at debug", p)
+		}
+	}
+}
+
+func TestTheMovedSettingsAddressesRedirect(t *testing.T) {
+	_, ts := serveWeb(t, "")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for from, want := range map[string]string{
+		"/settings?site=e621&tab=mapping&q=x": "/sites?q=x&site=e621&tab=mapping",
+		"/settings?site=e621&tab=mapping":     "/sites?site=e621&tab=mapping",
+		"/settings?site=e621":                 "/sites?site=e621",
+	} {
+		resp, err := client.Get(ts.URL + from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != want {
+			t.Errorf("%s = %d %q, want 302 %q", from, resp.StatusCode, resp.Header.Get("Location"), want)
+		}
+	}
+}
+
+func TestASaveOnAMovedPageFlashesOnIt(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	for path, want := range map[string]string{
+		"/rules":               "/rules?kind=ok&section=rules&msg=Saved.#rules",
+		"/sites/-/lookup":      "/sites?kind=ok&section=lookup&msg=Saved.#lookup",
+		"/sites/-/host-labels": "/sites?kind=ok&section=sites&msg=Saved.#sites",
+	} {
+		resp := postForm(t, ts, srv, path, url.Values{})
+		resp.Body.Close()
+		if got := resp.Header.Get("Location"); got != want {
+			t.Errorf("POST %s went to %q, want %q", path, got, want)
+		}
+	}
+	for _, page := range []string{"/rules", "/sites"} {
+		if status, body := get(t, ts, page); status != http.StatusOK || !strings.Contains(body, `class="nav-`+page[1:]+` active"`) {
+			t.Errorf("GET %s = %d, or its nav entry is not active", page, status)
 		}
 	}
 }

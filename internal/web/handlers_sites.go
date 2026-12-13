@@ -295,10 +295,10 @@ func (s *Server) markFolderPicker(r *http.Request, dialog map[string]any) {
 func (s *Server) refuseSiteSave(w http.ResponseWriter, r *http.Request, name, tab, msg string) {
 	dialog := s.siteDialogData(r, name)
 	dialog["Refusal"], dialog["RefusedTab"] = msg, tab
-	data := s.settingsData(r)
+	data := s.sitesData(r)
 	data["SiteDialog"] = dialog
-	setFlash(data, "err", "sites", msg)
-	s.render(w, "settings", data)
+	setFlash(data, pageSites, "err", "sites", msg)
+	s.render(w, pageSites, data)
 }
 
 // Mark is "", "add" or "del"; a del line shows struck and is left out of
