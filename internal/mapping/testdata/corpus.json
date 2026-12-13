@@ -1,0 +1,1987 @@
+{
+ "cases": [
+  {
+   "name": "danbooru as shipped",
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:commentary_request",
+     "meta:highres",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "e621 as shipped",
+   "post": {
+    "category": "e621",
+    "id": 202,
+    "rating": "e",
+    "tags_artist": [
+     "someartist"
+    ],
+    "tags_character": [
+     "fox_mccloud"
+    ],
+    "tags_copyright": [
+     "star_fox"
+    ],
+    "tags_general": [
+     "solo",
+     "fur"
+    ],
+    "tags_invalid": [
+     "tagme"
+    ],
+    "tags_lore": [
+     "male"
+    ],
+    "tags_meta": [
+     "hi_res"
+    ],
+    "tags_species": [
+     "wolf",
+     "canine"
+    ]
+   },
+   "out": {
+    "tags": [
+     "artist:someartist",
+     "character:fox_mccloud",
+     "copyright:star_fox",
+     "fur",
+     "meta:hi_res",
+     "meta:male",
+     "rating:explicit",
+     "solo",
+     "species:canine",
+     "species:wolf"
+    ],
+    "withheld": [],
+    "rating": "explicit"
+   }
+  },
+  {
+   "name": "gelbooru as shipped",
+   "post": {
+    "category": "gelbooru",
+    "id": 303,
+    "rating": "questionable",
+    "tags": "1girl solo blue_eyes smile artist_request"
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist_request",
+     "blue_eyes",
+     "rating:questionable",
+     "smile",
+     "solo"
+    ],
+    "withheld": [],
+    "rating": "questionable"
+   }
+  },
+  {
+   "name": "pixiv as shipped",
+   "post": {
+    "category": "pixiv",
+    "id": 404,
+    "rating": "R-18",
+    "tags": [
+     "オリジナル",
+     "girl",
+     "landscape"
+    ]
+   },
+   "out": {
+    "tags": [
+     "girl",
+     "landscape",
+     "rating:explicit",
+     "オリジナル"
+    ],
+    "withheld": [],
+    "rating": "explicit"
+   }
+  },
+  {
+   "name": "ptr as shipped",
+   "ptr": [
+    "character:hatsune miku",
+    "series:vocaloid",
+    "creator:paruperu",
+    "1girl",
+    "long hair",
+    "rating:safe",
+    "title:some title",
+    "meta:highres",
+    "species:cat"
+   ],
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:highres",
+     "rating:general",
+     "species:cat"
+    ],
+    "withheld": []
+   }
+  },
+  {
+   "name": "global rename",
+   "rules": {
+    "1girl": "solo_female",
+    "long_hair": "hair:long"
+   },
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "hair:long",
+     "meta:commentary_request",
+     "meta:highres",
+     "outdoors",
+     "rating:sensitive",
+     "sky",
+     "solo_female"
+    ],
+    "withheld": [],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "global rename into a category",
+   "rules": {
+    "paruperu": "artist:paru"
+   },
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paru",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:commentary_request",
+     "meta:highres",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "global rename keeps the category",
+   "rules": {
+    "vocaloid": "vocaloid_series"
+   },
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid_series",
+     "long_hair",
+     "meta:commentary_request",
+     "meta:highres",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "global drop",
+   "rules": {
+    "commentary_request": "",
+    "sky": ""
+   },
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:highres",
+     "outdoors",
+     "rating:sensitive"
+    ],
+    "withheld": [
+     "meta:commentary_request",
+     "sky"
+    ],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "global pattern",
+   "rules": {
+    "*_hair": "hair_*"
+   },
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "hair_long",
+     "meta:commentary_request",
+     "meta:highres",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "global pattern with a category",
+   "rules": {
+    "meta:*res": ""
+   },
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:commentary_request",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [
+     "meta:highres"
+    ],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "global rule to general",
+   "rules": {
+    "meta:highres": "general:highres"
+   },
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "highres",
+     "long_hair",
+     "meta:commentary_request",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "site rule wins over global",
+   "rules": {
+    "1girl": "global_girl"
+   },
+   "site_rules": {
+    "danbooru": {
+     "1girl": "site_girl"
+    }
+   },
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:commentary_request",
+     "meta:highres",
+     "outdoors",
+     "rating:sensitive",
+     "site_girl",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "site rule only on its site",
+   "site_rules": {
+    "danbooru": {
+     "solo": "alone"
+    }
+   },
+   "post": {
+    "category": "e621",
+    "id": 202,
+    "rating": "e",
+    "tags_artist": [
+     "someartist"
+    ],
+    "tags_character": [
+     "fox_mccloud"
+    ],
+    "tags_copyright": [
+     "star_fox"
+    ],
+    "tags_general": [
+     "solo",
+     "fur"
+    ],
+    "tags_invalid": [
+     "tagme"
+    ],
+    "tags_lore": [
+     "male"
+    ],
+    "tags_meta": [
+     "hi_res"
+    ],
+    "tags_species": [
+     "wolf",
+     "canine"
+    ]
+   },
+   "out": {
+    "tags": [
+     "artist:someartist",
+     "character:fox_mccloud",
+     "copyright:star_fox",
+     "fur",
+     "meta:hi_res",
+     "meta:male",
+     "rating:explicit",
+     "solo",
+     "species:canine",
+     "species:wolf"
+    ],
+    "withheld": [],
+    "rating": "explicit"
+   }
+  },
+  {
+   "name": "site rule on its site",
+   "site_rules": {
+    "e621": {
+     "canine": "",
+     "solo": "alone"
+    }
+   },
+   "post": {
+    "category": "e621",
+    "id": 202,
+    "rating": "e",
+    "tags_artist": [
+     "someartist"
+    ],
+    "tags_character": [
+     "fox_mccloud"
+    ],
+    "tags_copyright": [
+     "star_fox"
+    ],
+    "tags_general": [
+     "solo",
+     "fur"
+    ],
+    "tags_invalid": [
+     "tagme"
+    ],
+    "tags_lore": [
+     "male"
+    ],
+    "tags_meta": [
+     "hi_res"
+    ],
+    "tags_species": [
+     "wolf",
+     "canine"
+    ]
+   },
+   "out": {
+    "tags": [
+     "alone",
+     "artist:someartist",
+     "character:fox_mccloud",
+     "copyright:star_fox",
+     "fur",
+     "meta:hi_res",
+     "meta:male",
+     "rating:explicit",
+     "species:wolf"
+    ],
+    "withheld": [
+     "species:canine"
+    ],
+    "rating": "explicit"
+   }
+  },
+  {
+   "name": "site pattern",
+   "site_rules": {
+    "e621": {
+     "can*": "dog_*"
+    }
+   },
+   "post": {
+    "category": "e621",
+    "id": 202,
+    "rating": "e",
+    "tags_artist": [
+     "someartist"
+    ],
+    "tags_character": [
+     "fox_mccloud"
+    ],
+    "tags_copyright": [
+     "star_fox"
+    ],
+    "tags_general": [
+     "solo",
+     "fur"
+    ],
+    "tags_invalid": [
+     "tagme"
+    ],
+    "tags_lore": [
+     "male"
+    ],
+    "tags_meta": [
+     "hi_res"
+    ],
+    "tags_species": [
+     "wolf",
+     "canine"
+    ]
+   },
+   "out": {
+    "tags": [
+     "artist:someartist",
+     "character:fox_mccloud",
+     "copyright:star_fox",
+     "fur",
+     "meta:hi_res",
+     "meta:male",
+     "rating:explicit",
+     "solo",
+     "species:dog_ine",
+     "species:wolf"
+    ],
+    "withheld": [],
+    "rating": "explicit"
+   }
+  },
+  {
+   "name": "drop a category everywhere",
+   "drop_categories": [
+    "meta"
+   ],
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "drop two categories",
+   "drop_categories": [
+    "meta",
+    "character"
+   ],
+   "post": {
+    "category": "e621",
+    "id": 202,
+    "rating": "e",
+    "tags_artist": [
+     "someartist"
+    ],
+    "tags_character": [
+     "fox_mccloud"
+    ],
+    "tags_copyright": [
+     "star_fox"
+    ],
+    "tags_general": [
+     "solo",
+     "fur"
+    ],
+    "tags_invalid": [
+     "tagme"
+    ],
+    "tags_lore": [
+     "male"
+    ],
+    "tags_meta": [
+     "hi_res"
+    ],
+    "tags_species": [
+     "wolf",
+     "canine"
+    ]
+   },
+   "out": {
+    "tags": [
+     "artist:someartist",
+     "copyright:star_fox",
+     "fur",
+     "rating:explicit",
+     "solo",
+     "species:canine",
+     "species:wolf"
+    ],
+    "withheld": [],
+    "rating": "explicit"
+   }
+  },
+  {
+   "name": "drop general",
+   "drop_categories": [
+    "general"
+   ],
+   "post": {
+    "category": "gelbooru",
+    "id": 303,
+    "rating": "questionable",
+    "tags": "1girl solo blue_eyes smile artist_request"
+   },
+   "out": {
+    "tags": [
+     "rating:questionable"
+    ],
+    "withheld": [],
+    "rating": "questionable"
+   }
+  },
+  {
+   "name": "a rule into a dropped category",
+   "rules": {
+    "sky": "meta:sky"
+   },
+   "drop_categories": [
+    "meta"
+   ],
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "outdoors",
+     "rating:sensitive"
+    ],
+    "withheld": [],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "a rule out of a dropped category",
+   "rules": {
+    "meta:highres": "general:highres"
+   },
+   "drop_categories": [
+    "meta"
+   ],
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "highres",
+     "long_hair",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "tag override drops a category for one site",
+   "tag_overrides": [
+    {
+     "Site": "e621",
+     "From": "lore",
+     "To": ""
+    }
+   ],
+   "post": {
+    "category": "e621",
+    "id": 202,
+    "rating": "e",
+    "tags_artist": [
+     "someartist"
+    ],
+    "tags_character": [
+     "fox_mccloud"
+    ],
+    "tags_copyright": [
+     "star_fox"
+    ],
+    "tags_general": [
+     "solo",
+     "fur"
+    ],
+    "tags_invalid": [
+     "tagme"
+    ],
+    "tags_lore": [
+     "male"
+    ],
+    "tags_meta": [
+     "hi_res"
+    ],
+    "tags_species": [
+     "wolf",
+     "canine"
+    ]
+   },
+   "out": {
+    "tags": [
+     "artist:someartist",
+     "character:fox_mccloud",
+     "copyright:star_fox",
+     "fur",
+     "meta:hi_res",
+     "rating:explicit",
+     "solo",
+     "species:canine",
+     "species:wolf"
+    ],
+    "withheld": [
+     "meta:male"
+    ],
+    "rating": "explicit"
+   }
+  },
+  {
+   "name": "tag override moves a category",
+   "tag_overrides": [
+    {
+     "Site": "e621",
+     "From": "species",
+     "To": "general"
+    }
+   ],
+   "post": {
+    "category": "e621",
+    "id": 202,
+    "rating": "e",
+    "tags_artist": [
+     "someartist"
+    ],
+    "tags_character": [
+     "fox_mccloud"
+    ],
+    "tags_copyright": [
+     "star_fox"
+    ],
+    "tags_general": [
+     "solo",
+     "fur"
+    ],
+    "tags_invalid": [
+     "tagme"
+    ],
+    "tags_lore": [
+     "male"
+    ],
+    "tags_meta": [
+     "hi_res"
+    ],
+    "tags_species": [
+     "wolf",
+     "canine"
+    ]
+   },
+   "out": {
+    "tags": [
+     "artist:someartist",
+     "canine",
+     "character:fox_mccloud",
+     "copyright:star_fox",
+     "fur",
+     "meta:hi_res",
+     "meta:male",
+     "rating:explicit",
+     "solo",
+     "wolf"
+    ],
+    "withheld": [],
+    "rating": "explicit"
+   }
+  },
+  {
+   "name": "site category map drops",
+   "site_categories": {
+    "e621": {
+     "lore": ""
+    }
+   },
+   "post": {
+    "category": "e621",
+    "id": 202,
+    "rating": "e",
+    "tags_artist": [
+     "someartist"
+    ],
+    "tags_character": [
+     "fox_mccloud"
+    ],
+    "tags_copyright": [
+     "star_fox"
+    ],
+    "tags_general": [
+     "solo",
+     "fur"
+    ],
+    "tags_invalid": [
+     "tagme"
+    ],
+    "tags_lore": [
+     "male"
+    ],
+    "tags_meta": [
+     "hi_res"
+    ],
+    "tags_species": [
+     "wolf",
+     "canine"
+    ]
+   },
+   "out": {
+    "tags": [
+     "artist:someartist",
+     "character:fox_mccloud",
+     "copyright:star_fox",
+     "fur",
+     "meta:hi_res",
+     "rating:explicit",
+     "solo",
+     "species:canine",
+     "species:wolf"
+    ],
+    "withheld": [
+     "meta:male"
+    ],
+    "rating": "explicit"
+   }
+  },
+  {
+   "name": "rating override",
+   "rating_overrides": [
+    {
+     "Site": "gelbooru",
+     "From": "questionable",
+     "To": "sensitive"
+    }
+   ],
+   "post": {
+    "category": "gelbooru",
+    "id": 303,
+    "rating": "questionable",
+    "tags": "1girl solo blue_eyes smile artist_request"
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist_request",
+     "blue_eyes",
+     "rating:sensitive",
+     "smile",
+     "solo"
+    ],
+    "withheld": [],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "rating rule refused stays out",
+   "rules": {
+    "rating:explicit": "rating:questionable"
+   },
+   "post": {
+    "category": "e621",
+    "id": 202,
+    "rating": "e",
+    "tags_artist": [
+     "someartist"
+    ],
+    "tags_character": [
+     "fox_mccloud"
+    ],
+    "tags_copyright": [
+     "star_fox"
+    ],
+    "tags_general": [
+     "solo",
+     "fur"
+    ],
+    "tags_invalid": [
+     "tagme"
+    ],
+    "tags_lore": [
+     "male"
+    ],
+    "tags_meta": [
+     "hi_res"
+    ],
+    "tags_species": [
+     "wolf",
+     "canine"
+    ]
+   },
+   "out": {
+    "tags": [
+     "artist:someartist",
+     "character:fox_mccloud",
+     "copyright:star_fox",
+     "fur",
+     "meta:hi_res",
+     "meta:male",
+     "rating:explicit",
+     "solo",
+     "species:canine",
+     "species:wolf"
+    ],
+    "withheld": [],
+    "rating": "explicit"
+   }
+  },
+  {
+   "name": "blacklist global hit",
+   "blacklist": [
+    "hatsune_miku"
+   ],
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:commentary_request",
+     "meta:highres",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive",
+    "skipped": "global rule: hatsune_miku"
+   }
+  },
+  {
+   "name": "blacklist global miss",
+   "blacklist": [
+    "wolf"
+   ],
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:commentary_request",
+     "meta:highres",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "blacklist two tags",
+   "blacklist": [
+    "solo wolf"
+   ],
+   "post": {
+    "category": "e621",
+    "id": 202,
+    "rating": "e",
+    "tags_artist": [
+     "someartist"
+    ],
+    "tags_character": [
+     "fox_mccloud"
+    ],
+    "tags_copyright": [
+     "star_fox"
+    ],
+    "tags_general": [
+     "solo",
+     "fur"
+    ],
+    "tags_invalid": [
+     "tagme"
+    ],
+    "tags_lore": [
+     "male"
+    ],
+    "tags_meta": [
+     "hi_res"
+    ],
+    "tags_species": [
+     "wolf",
+     "canine"
+    ]
+   },
+   "out": {
+    "tags": [
+     "artist:someartist",
+     "character:fox_mccloud",
+     "copyright:star_fox",
+     "fur",
+     "meta:hi_res",
+     "meta:male",
+     "rating:explicit",
+     "solo",
+     "species:canine",
+     "species:wolf"
+    ],
+    "withheld": [],
+    "rating": "explicit",
+    "skipped": "global rule: solo wolf"
+   }
+  },
+  {
+   "name": "blacklist negation",
+   "blacklist": [
+    "-wolf"
+   ],
+   "post": {
+    "category": "e621",
+    "id": 202,
+    "rating": "e",
+    "tags_artist": [
+     "someartist"
+    ],
+    "tags_character": [
+     "fox_mccloud"
+    ],
+    "tags_copyright": [
+     "star_fox"
+    ],
+    "tags_general": [
+     "solo",
+     "fur"
+    ],
+    "tags_invalid": [
+     "tagme"
+    ],
+    "tags_lore": [
+     "male"
+    ],
+    "tags_meta": [
+     "hi_res"
+    ],
+    "tags_species": [
+     "wolf",
+     "canine"
+    ]
+   },
+   "out": {
+    "tags": [
+     "artist:someartist",
+     "character:fox_mccloud",
+     "copyright:star_fox",
+     "fur",
+     "meta:hi_res",
+     "meta:male",
+     "rating:explicit",
+     "solo",
+     "species:canine",
+     "species:wolf"
+    ],
+    "withheld": [],
+    "rating": "explicit"
+   }
+  },
+  {
+   "name": "blacklist a rating",
+   "blacklist": [
+    "rating:explicit"
+   ],
+   "post": {
+    "category": "e621",
+    "id": 202,
+    "rating": "e",
+    "tags_artist": [
+     "someartist"
+    ],
+    "tags_character": [
+     "fox_mccloud"
+    ],
+    "tags_copyright": [
+     "star_fox"
+    ],
+    "tags_general": [
+     "solo",
+     "fur"
+    ],
+    "tags_invalid": [
+     "tagme"
+    ],
+    "tags_lore": [
+     "male"
+    ],
+    "tags_meta": [
+     "hi_res"
+    ],
+    "tags_species": [
+     "wolf",
+     "canine"
+    ]
+   },
+   "out": {
+    "tags": [
+     "artist:someartist",
+     "character:fox_mccloud",
+     "copyright:star_fox",
+     "fur",
+     "meta:hi_res",
+     "meta:male",
+     "rating:explicit",
+     "solo",
+     "species:canine",
+     "species:wolf"
+    ],
+    "withheld": [],
+    "rating": "explicit",
+    "skipped": "global rule: rating:explicit"
+   }
+  },
+  {
+   "name": "blacklist a category name",
+   "blacklist": [
+    "artist:paruperu"
+   ],
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:commentary_request",
+     "meta:highres",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive",
+    "skipped": "global rule: artist:paruperu"
+   }
+  },
+  {
+   "name": "blacklist the source name of a rename",
+   "rules": {
+    "hatsune_miku": "miku"
+   },
+   "blacklist": [
+    "hatsune_miku"
+   ],
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:commentary_request",
+     "meta:highres",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive",
+    "skipped": "global rule: hatsune_miku"
+   }
+  },
+  {
+   "name": "blacklist the target of a rename",
+   "rules": {
+    "hatsune_miku": "miku"
+   },
+   "blacklist": [
+    "miku"
+   ],
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:commentary_request",
+     "meta:highres",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive",
+    "skipped": "global rule: miku"
+   }
+  },
+  {
+   "name": "blacklist a dropped tag",
+   "rules": {
+    "long_hair": ""
+   },
+   "blacklist": [
+    "long_hair"
+   ],
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "meta:commentary_request",
+     "meta:highres",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [
+     "long_hair"
+    ],
+    "rating": "sensitive",
+    "skipped": "global rule: long_hair"
+   }
+  },
+  {
+   "name": "blacklist of a category dropped",
+   "blacklist": [
+    "highres"
+   ],
+   "drop_categories": [
+    "meta"
+   ],
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive",
+    "skipped": "global rule: highres"
+   }
+  },
+  {
+   "name": "site blacklist on its site",
+   "site_blacklist": {
+    "e621": [
+     "fur"
+    ]
+   },
+   "post": {
+    "category": "e621",
+    "id": 202,
+    "rating": "e",
+    "tags_artist": [
+     "someartist"
+    ],
+    "tags_character": [
+     "fox_mccloud"
+    ],
+    "tags_copyright": [
+     "star_fox"
+    ],
+    "tags_general": [
+     "solo",
+     "fur"
+    ],
+    "tags_invalid": [
+     "tagme"
+    ],
+    "tags_lore": [
+     "male"
+    ],
+    "tags_meta": [
+     "hi_res"
+    ],
+    "tags_species": [
+     "wolf",
+     "canine"
+    ]
+   },
+   "out": {
+    "tags": [
+     "artist:someartist",
+     "character:fox_mccloud",
+     "copyright:star_fox",
+     "fur",
+     "meta:hi_res",
+     "meta:male",
+     "rating:explicit",
+     "solo",
+     "species:canine",
+     "species:wolf"
+    ],
+    "withheld": [],
+    "rating": "explicit",
+    "skipped": "e621 rule: fur"
+   }
+  },
+  {
+   "name": "site blacklist not on another site",
+   "site_blacklist": {
+    "e621": [
+     "1girl"
+    ]
+   },
+   "post": {
+    "category": "danbooru",
+    "id": 101,
+    "rating": "s",
+    "tags_artist": [
+     "paruperu"
+    ],
+    "tags_character": [
+     "hatsune_miku"
+    ],
+    "tags_copyright": [
+     "vocaloid"
+    ],
+    "tags_general": [
+     "1girl",
+     "long_hair",
+     "sky",
+     "outdoors"
+    ],
+    "tags_meta": [
+     "highres",
+     "commentary_request"
+    ]
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:commentary_request",
+     "meta:highres",
+     "outdoors",
+     "rating:sensitive",
+     "sky"
+    ],
+    "withheld": [],
+    "rating": "sensitive"
+   }
+  },
+  {
+   "name": "blacklist on a flat site",
+   "blacklist": [
+    "smile"
+   ],
+   "post": {
+    "category": "gelbooru",
+    "id": 303,
+    "rating": "questionable",
+    "tags": "1girl solo blue_eyes smile artist_request"
+   },
+   "out": {
+    "tags": [
+     "1girl",
+     "artist_request",
+     "blue_eyes",
+     "rating:questionable",
+     "smile",
+     "solo"
+    ],
+    "withheld": [],
+    "rating": "questionable",
+    "skipped": "global rule: smile"
+   }
+  },
+  {
+   "name": "ptr global rule",
+   "rules": {
+    "1girl": "solo_female",
+    "character:hatsune_miku": "character:miku"
+   },
+   "ptr": [
+    "character:hatsune miku",
+    "series:vocaloid",
+    "creator:paruperu",
+    "1girl",
+    "long hair",
+    "rating:safe",
+    "title:some title",
+    "meta:highres",
+    "species:cat"
+   ],
+   "out": {
+    "tags": [
+     "artist:paruperu",
+     "character:miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:highres",
+     "rating:general",
+     "solo_female",
+     "species:cat"
+    ],
+    "withheld": []
+   }
+  },
+  {
+   "name": "ptr global drop",
+   "rules": {
+    "long_hair": ""
+   },
+   "ptr": [
+    "character:hatsune miku",
+    "series:vocaloid",
+    "creator:paruperu",
+    "1girl",
+    "long hair",
+    "rating:safe",
+    "title:some title",
+    "meta:highres",
+    "species:cat"
+   ],
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "meta:highres",
+     "rating:general",
+     "species:cat"
+    ],
+    "withheld": [
+     "long_hair"
+    ]
+   }
+  },
+  {
+   "name": "ptr drop a category",
+   "drop_categories": [
+    "species",
+    "meta"
+   ],
+   "ptr": [
+    "character:hatsune miku",
+    "series:vocaloid",
+    "creator:paruperu",
+    "1girl",
+    "long hair",
+    "rating:safe",
+    "title:some title",
+    "meta:highres",
+    "species:cat"
+   ],
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "rating:general"
+    ],
+    "withheld": []
+   }
+  },
+  {
+   "name": "ptr site rule",
+   "site_rules": {
+    "ptr": {
+     "1girl": "ptr_girl"
+    }
+   },
+   "ptr": [
+    "character:hatsune miku",
+    "series:vocaloid",
+    "creator:paruperu",
+    "1girl",
+    "long hair",
+    "rating:safe",
+    "title:some title",
+    "meta:highres",
+    "species:cat"
+   ],
+   "out": {
+    "tags": [
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:highres",
+     "ptr_girl",
+     "rating:general",
+     "species:cat"
+    ],
+    "withheld": []
+   }
+  },
+  {
+   "name": "ptr own blacklist",
+   "site_blacklist": {
+    "ptr": [
+     "species:cat"
+    ]
+   },
+   "ptr": [
+    "character:hatsune miku",
+    "series:vocaloid",
+    "creator:paruperu",
+    "1girl",
+    "long hair",
+    "rating:safe",
+    "title:some title",
+    "meta:highres",
+    "species:cat"
+   ],
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:highres",
+     "rating:general",
+     "species:cat"
+    ],
+    "withheld": [],
+    "skipped": "ptr rule: species:cat"
+   }
+  },
+  {
+   "name": "ptr global blacklist is not read",
+   "blacklist": [
+    "1girl"
+   ],
+   "ptr": [
+    "character:hatsune miku",
+    "series:vocaloid",
+    "creator:paruperu",
+    "1girl",
+    "long hair",
+    "rating:safe",
+    "title:some title",
+    "meta:highres",
+    "species:cat"
+   ],
+   "out": {
+    "tags": [
+     "1girl",
+     "artist:paruperu",
+     "character:hatsune_miku",
+     "copyright:vocaloid",
+     "long_hair",
+     "meta:highres",
+     "rating:general",
+     "species:cat"
+    ],
+    "withheld": []
+   }
+  }
+ ]
+}
