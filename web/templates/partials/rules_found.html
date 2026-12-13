@@ -1,0 +1,14 @@
+{{define "rules_found"}}{{with .Found}}{{$f := .}}
+{{if .Skipped}}<div class="flash flash-warn">A post with <b>{{.Tag}}</b> is not downloaded{{with .Site}} from {{.}}{{end}}: the skip rule <b>{{.Skipped}}</b> matches.</div>
+{{else if .Sent}}<div class="flash flash-ok"><b>{{.Tag}}</b> is sent as <b>{{.Sent}}</b>{{with .Site}} from {{.}}{{end}}. No skip rule names it.</div>
+{{else}}<div class="flash flash-warn"><b>{{.Tag}}</b> is not sent{{with .Site}} from {{.}}{{end}}.</div>{{end}}
+{{if .Rules}}<div class="table-scroll"><table class="grid-table rules-found">
+  <thead><tr><th>List</th><th>Rule for {{.Tag}}</th><th>Sites</th><th></th></tr></thead>
+  <tbody>{{range .Rules}}
+  <tr{{if .Used}} class="on"{{end}}><td><b>Your rules</b></td>
+    <td>{{if eq .Kind "rename"}}{{.Key}} rename to {{.Target}}{{else if eq .Kind "drop"}}{{.Key}} <span class="act-drop">drop tag</span>{{else if eq .Kind "category"}}<span class="act-drop">drop category</span> {{.Key}}{{else}}<span class="act-skip">skip post</span> {{.Key}}{{end}}</td>
+    <td>{{with .Site}}{{.}}{{else}}all{{end}}</td>
+    <td>{{if .Used}}<span class="o-created">used</span>{{else}}<span class="status-dim">not used: {{.NotUsed}}</span>{{end}}</td></tr>{{end}}
+  </tbody></table></div>
+{{else}}<p class="field-hint">No rule of yours names {{.Tag}}. <button type="button" class="btn-link-accent" data-rule-for="{{.Tag}}" data-rule-site="{{.Site}}">[+ add a rule for it]</button></p>{{end}}
+{{end}}{{end}}

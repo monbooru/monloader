@@ -1294,8 +1294,8 @@ func TestTheMovedSettingsAddressesRedirect(t *testing.T) {
 	_, ts := serveWeb(t, "")
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for from, want := range map[string]string{
-		"/settings?site=e621&tab=mapping&q=x": "/sites?q=x&site=e621&tab=mapping",
-		"/settings?site=e621&tab=mapping":     "/sites?site=e621&tab=mapping",
+		"/settings?site=e621&tab=mapping&q=x": "/rules?q=x&site=e621",
+		"/settings?site=e621&tab=mapping":     "/rules?site=e621",
 		"/settings?site=e621":                 "/sites?site=e621",
 	} {
 		resp, err := client.Get(ts.URL + from)

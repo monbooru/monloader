@@ -2,30 +2,28 @@
 {{with .Failure}}<div class="flash flash-{{.Kind}}">{{.Msg}}{{with .Detail}}: {{.}}{{end}}</div>{{end}}
 {{$resolved := .Resolved}}{{$gallery := .Gallery}}{{$unpaired := .Unpaired}}{{$galleryErr := .GalleryErr}}
 {{with .Trace}}{{$skipped := .Skipped}}{{$refused := .Refused}}
-{{if $skipped}}<div class="flash flash-warn">Skipped by {{$skipped}}. Nothing is downloaded.</div>{{else if $refused}}<div class="flash flash-err">Sending fails: {{$refused}}</div>{{else}}<div class="flash flash-ok">Would download and send {{len .Tags}} tag{{if ne (len .Tags) 1}}s{{end}}{{if $unpaired}}. monbooru not paired, the trace stops at the push{{else if $galleryErr}}. The gallery column is blank: {{$galleryErr}}{{end}}</div>{{end}}
+{{if $skipped}}<div class="flash flash-warn">Would not be downloaded, skipped by the {{$skipped}}.</div>{{else if $refused}}<div class="flash flash-err">Sending fails: {{$refused}}</div>{{else}}<div class="flash flash-ok">Would download and send {{len .Tags}} tag{{if ne (len .Tags) 1}}s{{end}}{{if $unpaired}}. monbooru not paired, the trace stops at the push{{else if $galleryErr}}. The gallery column is blank: {{$galleryErr}}{{end}}</div>{{end}}
 <p class="field-hint">{{.Site}}{{with .PostURL}}, first post of this URL: <a href="{{.}}" target="_blank" rel="noopener">{{.}}</a>{{end}}</p>
 {{range .Warnings}}<span class="hint-warn">{{.}}</span>{{end}}
 {{if or .Rows .Rating}}
 <div class="table-scroll">
 <table class="grid-table trace-table">
-  <thead><tr><th>on the site</th><th>1 category</th><th>1 tag rule</th><th>2 blacklist</th><th>3 sent</th>{{if not $unpaired}}<th>4-6 {{$gallery}}</th>{{end}}</tr></thead>
+  <thead><tr><th>On the site</th><th>Rule</th><th>From</th><th>Sent</th>{{if not $unpaired}}<th>In {{$gallery}}</th>{{end}}</tr></thead>
   <tbody>
-  {{range .Rows}}
+  {{range .Rows}}{{$hit := false}}{{range .Reads}}{{if .Hit}}{{$hit = true}}{{end}}{{end}}
   <tr>
-    <td><span class="status-dim">{{.Field}}:</span> {{.Listed}}</td>
-    <td>{{if .MapDropped}}<span class="o-failed">dropped</span>{{else}}{{.Category}}{{end}}</td>
-    <td>{{if .MapDropped}}<span class="status-dim">-</span>{{else if .RuleDropped}}<span class="o-failed">dropped</span>{{else if ne .Ruled .Mapped}}-&gt; {{.Ruled}}{{else}}<span class="status-dim">=</span>{{end}}{{if .RuleGlobal}} <span class="status-dim">(all sites)</span>{{end}}</td>
-    <td>{{if gt (len .Reads) 1}}{{range $i, $read := .Reads}}{{if $i}}, {{end}}{{if .Hit}}<span class="trace-hit">{{.Tag}}</span>{{else}}{{.Tag}}{{end}}{{end}}{{else}}{{range .Reads}}{{if .Hit}}<span class="trace-hit">{{.Tag}}</span>{{else}}<span class="status-dim">ok</span>{{end}}{{end}}{{end}}</td>
-    <td>{{if $skipped}}<span class="status-dim">skipped</span>{{else if $refused}}<span class="status-dim">not sent</span>{{else if .Sent}}<span class="o-created">{{.Sent}}</span>{{else if .Unchecked}}<span class="o-failed">dropped ({{.Unchecked}})</span>{{else}}<span class="status-dim">not sent</span>{{end}}</td>
+    <td{{if $hit}} class="trace-hit"{{end}}><span class="status-dim">{{.Field}}:</span> {{.Listed}}</td>
+    <td>{{if .MapDropped}}<span class="act-drop">dropped</span>{{else if .RuleDropped}}<span class="act-drop">drop tag</span>{{else if ne .Ruled .Mapped}}rename to {{.Ruled}}{{else if .Unchecked}}<span class="act-drop">drop category</span>{{else}}<span class="status-dim">none</span>{{end}}</td>
+    <td>{{if .MapDropped}}the site's category map, in <a href="/sites">Sites</a>{{else if or .RuleDropped (ne .Ruled .Mapped)}}your rules{{with .RuleSite}} ({{.}}){{end}}{{else if .Unchecked}}your rules{{end}}</td>
+    <td>{{if $skipped}}<span class="status-dim">skipped</span>{{else if $refused}}<span class="status-dim">not sent</span>{{else if .Sent}}<span class="o-created">{{.Sent}}</span>{{else}}<span class="status-dim">-</span>{{end}}</td>
     {{if not $unpaired}}<td>{{template "trace_gallery_cell" (index $resolved .Sent)}}</td>{{end}}
   </tr>
   {{end}}
   {{if .Rating}}
   <tr>
-    <td><span class="status-dim">rating:</span> {{with .RatingListed}}{{.}}{{else}}<span class="status-dim">none</span>{{end}}</td>
-    <td>{{.Rating}}</td>
-    <td><span class="status-dim">-</span></td>
-    <td>{{if .RatingHit}}<span class="trace-hit">rating:{{.Rating}}</span>{{else}}<span class="status-dim">ok</span>{{end}}</td>
+    <td{{if .RatingHit}} class="trace-hit"{{end}}><span class="status-dim">rating:</span> {{with .RatingListed}}{{.}}{{else}}<span class="status-dim">none</span>{{end}}</td>
+    <td><span class="status-dim">none</span></td>
+    <td></td>
     <td>{{if $skipped}}<span class="status-dim">skipped</span>{{else if $refused}}<span class="status-dim">not sent</span>{{else}}<span class="o-created">rating:{{.Rating}}</span>{{end}}</td>
     {{if not $unpaired}}<td>{{template "trace_gallery_cell" (index $resolved (printf "rating:%s" .Rating))}}</td>{{end}}
   </tr>

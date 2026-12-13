@@ -1,0 +1,23 @@
+{{define "rule_row"}}{{$r := .Row}}
+{{if $r.Comment}}<div class="ur ur-comment" data-site="{{$r.Site}}">
+  <input type="hidden" name="r_action" value="comment"><input type="hidden" name="r_match" value="{{$r.Match}}"><input type="hidden" name="r_target" value=""><input type="hidden" name="r_site" value="{{$r.Site}}"><input type="hidden" name="r_orig" value="">
+  <span class="ur-note">{{$r.Match}}</span><span class="ur-note-site">{{with $r.Site}}{{.}}{{else}}all sites{{end}}</span>
+  <button type="button" class="rm ur-del" title="Remove this line">[x]</button>
+</div>{{else}}<div class="ur{{if ne $r.Action "rename"}} nt{{end}}" data-site="{{$r.Site}}">
+  {{if eq $r.Action "category"}}<select name="r_match" aria-label="Category">{{range $.Cats}}<option{{if eq . $r.Match}} selected{{end}}>{{.}}</option>{{end}}</select>{{else}}<input type="text" name="r_match" aria-label="Tag" value="{{$r.Match}}" placeholder="{{if eq $r.Action "skip"}}tags{{else}}tag{{end}}">{{end}}
+  <select name="r_action" aria-label="Action" class="{{if eq $r.Action "skip"}}a-skip{{else if or (eq $r.Action "drop") (eq $r.Action "category")}}a-drop{{end}}">
+    <option value="rename"{{if eq $r.Action "rename"}} selected{{end}}>rename to</option>
+    <option value="drop"{{if eq $r.Action "drop"}} selected{{end}}>drop tag</option>
+    <option value="category"{{if eq $r.Action "category"}} selected{{end}}>drop category</option>
+    <option value="skip"{{if eq $r.Action "skip"}} selected{{end}}>skip post</option>
+  </select>
+  <span class="ur-target"><input type="{{if eq $r.Action "rename"}}text{{else}}hidden{{end}}" name="r_target" aria-label="New name" value="{{$r.Target}}"></span>
+  <select name="r_site" aria-label="Site">
+    <option value=""{{if not $r.Site}} selected{{end}}>all sites</option>
+    {{range $.Sites}}<option{{if eq . $r.Site}} selected{{end}}>{{.}}</option>{{end}}
+  </select>
+  <input type="hidden" name="r_orig" value="{{$r.Orig}}">
+  <button type="button" class="rm ur-del" title="Remove this rule">[x]</button>
+  {{with $r.NotUsed}}<span class="ur-why">not used: {{.}}</span>{{end}}
+</div>{{end}}
+{{end}}

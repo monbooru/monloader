@@ -236,8 +236,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /settings/monbooru/test", s.testMonbooru)
 	mux.HandleFunc("POST /settings/downloader", s.settingsForm(s.saveDownloader))
 	mux.HandleFunc("GET /rules", s.pageScreen(pageRules))
-	mux.HandleFunc("POST /rules", s.settingsForm(s.saveTags))
-	mux.HandleFunc("POST /rules/test", s.tracePost)
+	mux.HandleFunc("POST /rules", s.settingsForm(s.saveRules))
+	mux.HandleFunc("POST /rules/test", s.testRules)
 	mux.HandleFunc("GET /sites", s.pageScreen(pageSites))
 	mux.HandleFunc("POST /sites/-/lookup", s.settingsForm(s.saveLookup))
 	mux.HandleFunc("POST /sites/-/lookup/chain", s.settingsForm(s.saveLookupChain))
@@ -337,6 +337,7 @@ func templateFuncs() template.FuncMap {
 		"jobKindLabel": jobKindLabel,
 		"docPage":      docPage,
 		"draft":        draft,
+		"newRuleRow":   func() ruleRow { return ruleRow{Action: mapping.RuleKindRename} },
 	}
 }
 

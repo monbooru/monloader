@@ -25,6 +25,7 @@ type TraceRow struct {
 	Ruled       string
 	RuleDropped bool
 	RuleGlobal  bool
+	RuleSite    string
 	Reads       []TraceRead
 	Unchecked   string
 	Sent        string
@@ -75,6 +76,9 @@ func (m *Mapper) Trace(meta map[string]any) PostTrace {
 		after, _, list := tagRules.match(source)
 		mapped := splitPostTag(source)
 		r := TraceRow{Field: field, Listed: mapped.name, Category: mapped.category, Mapped: source, Ruled: after, RuleDropped: after == "" && source != "", RuleGlobal: list == contract.ListGlobal}
+		if list == contract.ListSite {
+			r.RuleSite = category
+		}
 		if after != "" {
 			r.Unchecked = droppedCategory(drop, after)
 		}

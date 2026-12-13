@@ -409,3 +409,91 @@ document.addEventListener("keydown", function (e) {
     location.replace(moved[location.hash]);
   }
 })();
+
+// The Rules page: one row per rule, its fields following its action.
+(function () {
+  var rows = document.getElementById("rules-rows");
+  if (!rows) {
+    return;
+  }
+  var pick = document.getElementById("rules-for");
+  var box = document.getElementById("rules-box");
+  function filter() {
+    var site = pick.value;
+    var all = rows.querySelectorAll(".ur:not(.ur-comment)");
+    var shown = 0;
+    rows.querySelectorAll(".ur").forEach(function (row) {
+      var keep = !site || !row.dataset.site || row.dataset.site === site;
+      row.hidden = !keep;
+      if (keep && !row.classList.contains("ur-comment")) {
+        shown++;
+      }
+    });
+    var n = all.length;
+    document.getElementById("rules-count").textContent = site ? shown + " of " + n + " apply on " + site : n + " rule" + (n === 1 ? "" : "s");
+    box.querySelector('input[name="site"]').value = site;
+  }
+  function setAction(row) {
+    var action = row.querySelector('select[name="r_action"]');
+    var match = row.querySelector('[name="r_match"]');
+    var category = action.value === "category";
+    if (category !== (match.tagName === "SELECT")) {
+      var next = category ? document.getElementById("rules-cats").content.firstElementChild.cloneNode(true) : document.createElement("input");
+      if (!category) {
+        next.type = "text";
+        next.name = "r_match";
+        next.setAttribute("aria-label", "Tag");
+      }
+      match.replaceWith(next);
+    }
+    row.querySelector('[name="r_target"]').type = action.value === "rename" ? "text" : "hidden";
+    row.classList.toggle("nt", action.value !== "rename");
+    action.className = action.value === "skip" ? "a-skip" : action.value === "rename" ? "" : "a-drop";
+  }
+  function addRow(tag, site) {
+    var row = document.getElementById("rules-new").content.firstElementChild.cloneNode(true);
+    rows.insertBefore(row, rows.querySelector(".ur-foot"));
+    var s = site || pick.value;
+    row.querySelector('select[name="r_site"]').value = s;
+    row.dataset.site = s;
+    var match = row.querySelector('[name="r_match"]');
+    match.value = tag || "";
+    (tag ? row.querySelector('select[name="r_action"]') : match).focus();
+    filter();
+  }
+  rows.addEventListener("change", function (e) {
+    var row = e.target.closest(".ur");
+    if (e.target.name === "r_action") {
+      setAction(row);
+    } else if (e.target.name === "r_site") {
+      row.dataset.site = e.target.value;
+      filter();
+    }
+  });
+  rows.addEventListener("click", function (e) {
+    if (e.target.closest(".ur-del")) {
+      e.target.closest(".ur").remove();
+      filter();
+    }
+  });
+  document.getElementById("rules-add").addEventListener("click", function () {
+    addRow("", "");
+  });
+  document.body.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-rule-for]");
+    if (btn) {
+      addRow(btn.dataset.ruleFor, btn.dataset.ruleSite);
+    }
+  });
+  pick.addEventListener("change", function () {
+    var url = new URL(location.href);
+    if (pick.value) {
+      url.searchParams.set("site", pick.value);
+    } else {
+      url.searchParams.delete("site");
+    }
+    history.replaceState(null, "", url);
+    filter();
+  });
+  filter();
+})();

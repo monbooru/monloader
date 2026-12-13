@@ -297,70 +297,14 @@ func TestSaveDownloader(t *testing.T) {
 	}
 }
 
-func TestSaveTags(t *testing.T) {
-	srv, ts := serveWeb(t, "")
-	pairMB(t, srv)
-	_, body := get(t, ts, "/rules")
-	for _, want := range []string{`href="/rules" class="nav-rules active"`, `name="category_sent" value="general" checked`, `name="category_sent" value="va" checked`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("rules page lacks %q", want)
-		}
-	}
-	if strings.Contains(body, `value="rating"`) {
-		t.Error("the rating is never dropped, so it must not get a box")
-	}
-
-	shown := []string{"general", "artist", "character", "va"}
-	postForm(t, ts, srv, "/rules", url.Values{
-		"category_shown": shown, "category_sent": {"artist", "character"},
-	}).Body.Close()
-	if got := srv.cfg.Current().Tags.DropCategories; !slices.Equal(got, []string{"general", "va"}) {
-		t.Errorf("drop_categories = %v, want the unticked boxes", got)
-	}
-	_, body = get(t, ts, "/rules")
-	if strings.Contains(body, `name="category_sent" value="general" checked`) || !strings.Contains(body, `name="category_sent" value="artist" checked`) {
-		t.Error("the boxes should read the stored list back")
-	}
-
-	postForm(t, ts, srv, "/rules", url.Values{"category_shown": {"general", "../x y"}, "category_sent": {"general"}}).Body.Close()
-	if got := srv.cfg.Current().Tags.DropCategories; !slices.Equal(got, []string{"va"}) {
-		t.Errorf("drop_categories = %v, want a box left out of the form kept and a malformed name refused", got)
-	}
-	postForm(t, ts, srv, "/rules", url.Values{}).Body.Close()
-	if got := srv.cfg.Current().Tags.DropCategories; !slices.Equal(got, []string{"va"}) {
-		t.Errorf("drop_categories = %v, want an absent field to keep the stored value", got)
-	}
-}
-
-func TestTagsSectionFollowsTheFlowOrder(t *testing.T) {
-	srv, ts := serveWeb(t, "")
-	pairMB(t, srv)
-	_, body := get(t, ts, "/rules")
-	section := body[strings.Index(body, `id="rules"`):]
-	strip, blacklist, sent := strings.Index(section, `class="tag-flow"`), strings.Index(section, `id="rules-blacklist"`), strings.Index(section, `name="category_sent"`)
-	if strip < 0 || strip > blacklist || blacklist > sent {
-		t.Errorf("the section should run strip, blacklist, categories kept: %d, %d, %d", strip, blacklist, sent)
-	}
-	if strings.Contains(section, "after mapping") || strings.Contains(section, "monsender") {
-		t.Error("the section should not place the blacklist after mapping or credit tags to monsender")
-	}
-}
-
 func TestBlacklistsShowEachOther(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
-	postForm(t, ts, srv, "/rules", url.Values{"blacklist": {"global_rule\n# global note"}}).Body.Close()
+	postForm(t, ts, srv, "/rules", rulesForm([4]string{"skip", "global_rule", "", ""}, [4]string{"comment", "# global note", "", ""})).Body.Close()
 	postForm(t, ts, srv, "/sites/newgrounds", url.Values{"blacklist": {"# site note\none\ntwo"}}).Body.Close()
 	postForm(t, ts, srv, "/sites/e621", url.Values{"blacklist": {"# only a note"}}).Body.Close()
 
-	_, body := get(t, ts, "/rules")
-	if !strings.Contains(body, `href="/sites?site=newgrounds&amp;tab=mapping">newgrounds +2</a>`) {
-		t.Errorf("Tags should open the site with its rule count, got %q", truncate(body))
-	}
-	if strings.Contains(body, `href="/sites?site=e621&amp;tab=mapping">e621 +`) {
-		t.Error("a list of comments adds no rules")
-	}
-	_, body = get(t, ts, "/sites")
+	_, body := get(t, ts, "/sites")
 	if !strings.Contains(body, "(blacklist +2)") {
 		t.Error("the site's row should show its rule count")
 	}
@@ -374,7 +318,7 @@ func TestBlacklistsShowEachOther(t *testing.T) {
 func TestSiteDialogWarnsOfATargetThatNeverReachesMonbooru(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
-	postForm(t, ts, srv, "/rules", url.Values{"category_shown": {"meta"}}).Body.Close()
+	postForm(t, ts, srv, "/rules", rulesForm([4]string{"category", "meta", "", ""})).Body.Close()
 	profile := url.Values{
 		"family": {"generic"}, "kind": {"booru"}, "auth": {"none"},
 		"cat_from": {"lore", "species"}, "cat_to": {"meta", "general"},
@@ -434,16 +378,18 @@ func TestTraceTakesOnlyHTTPURLs(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	runner := &traceRunner{meta: map[string]any{"category": "directlink", "domain": "cdn.example", "path": "a", "filename": "x", "extension": "png"}}
 	srv.runner = runner
-	for _, raw := range []string{"r:file:///etc/passwd", "md5:0123456789abcdef0123456789abcdef", "/etc/passwd"} {
-		body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"url": {raw}}))
-		if !strings.Contains(body, "http(s) post URL") {
-			t.Errorf("trace %q = %q, want the refusal", raw, truncate(body))
+	if body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"r:file:///etc/passwd"}})); !strings.Contains(body, "http(s) post URL") {
+		t.Errorf("trace = %q, want the refusal", truncate(body))
+	}
+	for _, raw := range []string{"md5:0123456789abcdef0123456789abcdef", "/etc/passwd"} {
+		if body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {raw}})); !strings.Contains(body, "No rule of yours names") {
+			t.Errorf("%q should read as a tag, got %q", raw, truncate(body))
 		}
 	}
 	if len(runner.urls) != 0 {
 		t.Errorf("gallery-dl ran on non-URL input: %v", runner.urls)
 	}
-	body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"url": {"http://cdn.example/a/x.png"}}))
+	body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"http://cdn.example/a/x.png"}}))
 	if !strings.Contains(body, "directlink") || strings.Contains(body, "first post of this URL") {
 		t.Errorf("an http file link is the post itself, got %q", truncate(body))
 	}
@@ -453,7 +399,7 @@ func TestTraceUsesThePushWordsForAPostWithNoFile(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
 	srv.runner = &traceRunner{err: &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: gdl.NoFileMsg}}
-	body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"url": {"https://danbooru.donmai.us/posts/5008"}}))
+	body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"https://danbooru.donmai.us/posts/5008"}}))
 	if !strings.Contains(body, "offers no file") {
 		t.Errorf("trace = %q", truncate(body))
 	}
@@ -463,7 +409,7 @@ func TestTraceSaysNoneForASiteThatListsNoRating(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
 	srv.runner = &traceRunner{meta: map[string]any{"category": "hitomi", "gallery_id": float64(1), "tags": []any{"x"}}}
-	body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"url": {"https://hitomi.la/g/1"}}))
+	body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"https://hitomi.la/g/1"}}))
 	if !strings.Contains(body, `rating:</span> <span class="status-dim">none</span>`) {
 		t.Errorf("trace = %q", truncate(body))
 	}
@@ -473,7 +419,7 @@ func TestTraceSaysThePushWouldFailOnFlatTags(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
 	srv.runner = &traceRunner{meta: map[string]any{"category": "safebooru", "id": float64(199), "rating": "s", "tags": "gel_artist199 smile"}}
-	body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"url": {"https://safebooru.org/index.php?page=post&s=view&id=199"}}))
+	body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"https://safebooru.org/index.php?page=post&s=view&id=199"}}))
 	if strings.Contains(body, "Would download") || !strings.Contains(body, "flash-err") || !strings.Contains(body, "Sending fails") {
 		t.Errorf("trace = %q", truncate(body))
 	}
@@ -490,7 +436,7 @@ func TestTracePost(t *testing.T) {
 		"tags_general": []any{"smile", `<b>`}, "tags_meta": []any{"absurdres"},
 	}}
 	srv.runner = runner
-	postForm(t, ts, srv, "/rules", url.Values{"category_shown": {"meta"}, "category_sent": {}}).Body.Close()
+	postForm(t, ts, srv, "/rules", rulesForm([4]string{"category", "meta", "", ""})).Body.Close()
 	_, before := srv.queue.List(queue.ListOptions{})
 
 	trace := func(form url.Values) string {
@@ -498,11 +444,11 @@ func TestTracePost(t *testing.T) {
 		return readBody(t, postForm(t, ts, srv, "/rules/test", form))
 	}
 
-	body := trace(url.Values{"url": {" https://danbooru.donmai.us/posts/7 "}})
+	body := trace(url.Values{"q": {" https://danbooru.donmai.us/posts/7 "}})
 	if !slices.Equal(runner.urls, []string{"https://danbooru.donmai.us/posts/7"}) {
 		t.Errorf("urls = %q", runner.urls)
 	}
-	for _, want := range []string{"Would download and send 3 tags", "https://danbooru.donmai.us/posts/7", "meta:</span> absurdres", ">meta</td>", `<span class="o-created">smile</span>`, "rating:sensitive", "&lt;b&gt;"} {
+	for _, want := range []string{"Would download and send 3 tags", "https://danbooru.donmai.us/posts/7", "meta:</span> absurdres", "drop category", `<span class="o-created">smile</span>`, "rating:sensitive", "&lt;b&gt;"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the trace should say %q, got %q", want, truncate(body))
 		}
@@ -514,29 +460,29 @@ func TestTracePost(t *testing.T) {
 		t.Errorf("a trace enqueued %d jobs", after-before)
 	}
 
-	postForm(t, ts, srv, "/rules", url.Values{"blacklist": {"absurdres"}}).Body.Close()
-	body = trace(url.Values{"url": {"https://danbooru.donmai.us/posts/7"}})
-	if !strings.Contains(body, "global rule: absurdres") || !strings.Contains(body, `<span class="trace-hit">meta:absurdres</span>`) || !strings.Contains(body, `<span class="status-dim">skipped</span>`) {
+	postForm(t, ts, srv, "/rules", rulesForm([4]string{"skip", "absurdres", "", ""})).Body.Close()
+	body = trace(url.Values{"q": {"https://danbooru.donmai.us/posts/7"}})
+	if !strings.Contains(body, "global rule: absurdres") || !strings.Contains(body, `<td class="trace-hit"><span class="status-dim">meta:</span> absurdres</td>`) || !strings.Contains(body, `<span class="status-dim">skipped</span>`) {
 		t.Errorf("a blacklisted post should read as skipped, got %q", truncate(body))
 	}
 
-	if body = trace(url.Values{"url": {"  "}}); !strings.Contains(body, "Paste a post URL") {
+	if body = trace(url.Values{"q": {"  "}}); !strings.Contains(body, "Paste a post address or type a tag") {
 		t.Errorf("a blank URL: %q", truncate(body))
 	}
 
 	runner.err = &outcome.CodedError{Code: outcome.ErrCodeBlocked, Msg: "a wall"}
-	if body = trace(url.Values{"url": {"https://example.com/x"}}); !strings.Contains(body, "flash-err") || !strings.Contains(body, "blocked: a wall") {
+	if body = trace(url.Values{"q": {"https://example.com/x"}}); !strings.Contains(body, "flash-err") || !strings.Contains(body, "blocked: a wall") {
 		t.Errorf("a blocked fetch: %q", truncate(body))
 	}
 	runner.err = &outcome.CodedError{Code: outcome.ErrCodeAuthRequired, Msg: "401"}
-	if body = trace(url.Values{"url": {"https://example.com/x"}}); !strings.Contains(body, "auth rejected: 401") {
+	if body = trace(url.Values{"q": {"https://example.com/x"}}); !strings.Contains(body, "auth rejected: 401") {
 		t.Errorf("a refused login: %q", truncate(body))
 	}
-	if body = trace(url.Values{"url": {"https://gelbooru.com/index.php?page=post&s=view&id=1"}}); !strings.Contains(body, "needs API key: 401") {
+	if body = trace(url.Values{"q": {"https://gelbooru.com/index.php?page=post&s=view&id=1"}}); !strings.Contains(body, "needs API key: 401") {
 		t.Errorf("a missing credential should outrank the failure: %q", truncate(body))
 	}
 	runner.err = errors.New("plain")
-	if body = trace(url.Values{"url": {"https://example.com/x"}}); !strings.Contains(body, "failed: plain") {
+	if body = trace(url.Values{"q": {"https://example.com/x"}}); !strings.Contains(body, "failed: plain") {
 		t.Errorf("an uncoded failure: %q", truncate(body))
 	}
 }
@@ -585,96 +531,6 @@ func TestSiteDialogMappingTabNamesItsSteps(t *testing.T) {
 	}
 }
 
-func TestSaveTagsRules(t *testing.T) {
-	srv, ts := serveWeb(t, "")
-	pairMB(t, srv)
-	postForm(t, ts, srv, "/rules", url.Values{
-		"rules_shown": {"1"}, "rule_from": {" *_(VA) ", "tagme", ""}, "rule_to": {"VA:*", "", "orphan"},
-	}).Body.Close()
-	want := map[string]string{"*_(va)": "va:*", "tagme": ""}
-	if got := srv.cfg.Current().Tags.Rules; !maps.Equal(got, want) {
-		t.Errorf("rules = %q, want %q", got, want)
-	}
-	_, body := get(t, ts, "/rules")
-	for _, want := range []string{`name="rule_from" value="*_(va)"`, `name="rule_to" value="va:*"`, `name="rule_from" value="tagme"`, "A site's own rule for the same tag wins."} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the Rules section lacks %q", want)
-		}
-	}
-	_, dialog := get(t, ts, "/sites/danbooru/dialog")
-	for _, want := range []string{"<code>*_(va) -&gt; va:*</code>", "<code>tagme -&gt; (drop)</code>"} {
-		if !strings.Contains(dialog, want) {
-			t.Errorf("a site dialog should list the rules for all sites, lacks %q", want)
-		}
-	}
-
-	postForm(t, ts, srv, "/rules", url.Values{"blacklist": {"guro"}}).Body.Close()
-	if got := srv.cfg.Current().Tags.Rules; !maps.Equal(got, want) {
-		t.Errorf("a save without the rows changed the rules: %q", got)
-	}
-
-	body = refusedSave(t, postForm(t, ts, srv, "/rules", url.Values{
-		"rules_shown": {"1"}, "rule_from": {"*_(va)", "a*b*c"}, "rule_to": {"va:*", "x"}, "blacklist": {"gore"},
-	}))
-	for _, want := range []string{"more than one *", "nothing was saved", `name="rule_from" value="a*b*c"`, `name="rule_to" value="x"`, ">gore</textarea>"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the refused page lacks %q, got %q", want, truncate(body))
-		}
-	}
-	if got := srv.cfg.Current().Tags; !maps.Equal(got.Rules, want) || !slices.Equal(got.Blacklist, []string{"guro"}) {
-		t.Errorf("a refused save changed the config: %+v", got)
-	}
-
-	srv.runner = &traceRunner{meta: map[string]any{
-		"category": "danbooru", "id": float64(7), "rating": "s", "tags_artist": []any{"soandso_(va)"},
-	}}
-	resp := postForm(t, ts, srv, "/rules/test", url.Values{"url": {"https://danbooru.donmai.us/posts/7"}})
-	if body := readBody(t, resp); !strings.Contains(body, `-&gt; va:soandso <span class="status-dim">(all sites)</span>`) {
-		t.Errorf("the trace should name the list the rule came from, got %q", truncate(body))
-	}
-
-	postForm(t, ts, srv, "/rules", url.Values{"rules_shown": {"1"}}).Body.Close()
-	if got := srv.cfg.Current().Tags.Rules; len(got) != 0 {
-		t.Errorf("removing every row should clear the rules, got %q", got)
-	}
-}
-
-func TestSaveTagsBlacklist(t *testing.T) {
-	srv, ts := serveWeb(t, "")
-	pairMB(t, srv)
-	postForm(t, ts, srv, "/rules", url.Values{
-		"blacklist": {"guro\r\n\r\n# my list\r\nfurry -rating:general\r\nva:someone\r\n"},
-	}).Body.Close()
-	want := []string{"guro", "# my list", "furry -rating:general", "va:someone"}
-	if got := srv.cfg.Current().Tags.Blacklist; !slices.Equal(got, want) {
-		t.Errorf("blacklist = %q, want %q", got, want)
-	}
-	if _, body := get(t, ts, "/rules"); !strings.Contains(body, "guro\n# my list\nfurry -rating:general") {
-		t.Errorf("the textarea should read the stored rules back, got %q", truncate(body))
-	}
-
-	body := refusedSave(t, postForm(t, ts, srv, "/rules", url.Values{
-		"category_shown": {"general"}, "blacklist": {"guro\nscore:<0\nmeta:x"},
-	}))
-	if !strings.Contains(body, "blacklist line 2") || !strings.Contains(body, "nothing was saved") {
-		t.Errorf("the refusal should name the line, got %q", truncate(body))
-	}
-	if !strings.Contains(body, "guro\nscore:") {
-		t.Errorf("the refused draft should stay in the box, got %q", truncate(body))
-	}
-	if strings.Contains(body, `value="general" checked`) {
-		t.Error("the refused page should keep the box as it was posted")
-	}
-	if got := srv.cfg.Current().Tags; !slices.Equal(got.Blacklist, want) || len(got.DropCategories) != 0 {
-		t.Errorf("a refused save changed the config: %+v", got)
-	}
-
-	postForm(t, ts, srv, "/rules", url.Values{"blacklist": {""}}).Body.Close()
-	if got := srv.cfg.Current().Tags.Blacklist; len(got) != 0 {
-		t.Errorf("an emptied box should clear the list, got %q", got)
-	}
-}
-
 func TestSiteBlacklistSavesInTheBlockNotTheProfile(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	form := url.Values{"family": {"generic"}, "kind": {"other"}, "auth": {"none"}}
@@ -711,15 +567,6 @@ func TestSiteBlacklistSavesInTheBlockNotTheProfile(t *testing.T) {
 	postForm(t, ts, srv, "/sites/newgrounds/reset", url.Values{}).Body.Close()
 	if srv.cfg.Current().FindSite("newgrounds") != nil {
 		t.Error("removing the site should clear its rules with the rest")
-	}
-}
-
-func TestDroppedCategoryMonbooruDoesNotListKeepsItsBox(t *testing.T) {
-	srv := newWebServer(t, "http://127.0.0.1:1", "")
-	ts := newTestServer(t, srv)
-	mustUpdate(t, srv, func(c *config.Config) { c.Tags.DropCategories = []string{"gone"} })
-	if _, body := get(t, ts, "/rules"); !strings.Contains(body, `name="category_sent" value="gone">`) {
-		t.Errorf("a stored drop should keep an unticked box, got %q", truncate(body))
 	}
 }
 
@@ -2789,7 +2636,7 @@ func TestPTRRowSitsInSitesWithItsOwnDialog(t *testing.T) {
 		t.Error("a configured PTR row should offer Remove")
 	}
 	_, page = get(t, ts, "/rules")
-	if !strings.Contains(page, `href="/sites?site=ptr&amp;tab=mapping">ptr +1`) {
+	if !strings.Contains(page, `<div class="ur nt" data-site="ptr">`) || !strings.Contains(page, `value="bad" placeholder="tags"`) {
 		t.Error("Rules should list the PTR's own blacklist")
 	}
 
@@ -2954,7 +2801,7 @@ func TestHostileDataRendersInert(t *testing.T) {
 			return body
 		}},
 		{"trace", func() string {
-			return readBody(t, postForm(t, traceTS, traceSrv, "/rules/test", url.Values{"url": {"https://example.com/posts/1"}}))
+			return readBody(t, postForm(t, traceTS, traceSrv, "/rules/test", url.Values{"q": {"https://example.com/posts/1"}}))
 		}},
 		{"contributions", func() string { _, body := get(t, contribTS, "/internal/ptr-contrib"); return body }},
 	} {
@@ -3008,21 +2855,9 @@ func TestSHA256HintNamesThePTRState(t *testing.T) {
 	}
 }
 
-func TestTheFlowStripEndsInTheGallery(t *testing.T) {
+func TestTheSiteDialogsStripStopsAtTheMonbooruGate(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
-	_, body := get(t, ts, "/rules")
-	strip := body[strings.Index(body, `class="tag-flow"`):]
-	strip = strip[:strings.Index(strip, "</ol>")]
-	last := -1
-	for _, want := range []string{"3 categories kept", `class="flow-gate">push<`, "4 aliases · 5 rejected · 6 implications", "in monbooru, per gallery", `class="flow-gate">image<`} {
-		at := strings.Index(strip, want)
-		if at <= last {
-			t.Errorf("%q out of order in the strip", want)
-		}
-		last = at
-	}
-
 	_, dialog := get(t, ts, "/sites/danbooru/dialog")
 	if strings.Contains(dialog, "flow-gallery") || !strings.Contains(dialog, `class="flow-gate">monbooru<`) {
 		t.Error("the site dialog's strip should end at the monbooru gate")
@@ -3052,8 +2887,8 @@ func TestTraceEndsInTheGalleryColumn(t *testing.T) {
 		"tags_general": "white_background watermark"}}
 	storeCfg(srv, func(c *config.Config) { c.Monbooru.APIToken = "" })
 
-	body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"url": {"https://danbooru.donmai.us/posts/7"}}))
-	if !strings.Contains(body, "monbooru not paired, the trace stops at the push") || strings.Contains(body, "4-6") {
+	body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"https://danbooru.donmai.us/posts/7"}}))
+	if !strings.Contains(body, "monbooru not paired, the trace stops at the push") || strings.Contains(body, "<th>In ") {
 		t.Errorf("unpaired trace = %q, want the verdict to stop at the push with no gallery column", truncate(body))
 	}
 
@@ -3062,8 +2897,8 @@ func TestTraceEndsInTheGalleryColumn(t *testing.T) {
 		c.Monbooru.APIURL = stub.URL
 		c.Sites = []config.Site{{Name: "danbooru", Gallery: "art"}}
 	})
-	body = readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"url": {"https://danbooru.donmai.us/posts/7"}}))
-	for _, want := range []string{"<th>4-6 art</th>", "-&gt; simple_background", `<span class="o-failed">rejected</span>`, `<span class="o-created">kept</span>`} {
+	body = readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"https://danbooru.donmai.us/posts/7"}}))
+	for _, want := range []string{"<th>In art</th>", "-&gt; simple_background", `<span class="o-failed">rejected</span>`, `<span class="o-created">kept</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("paired trace lacks %q: %q", want, truncate(body))
 		}
@@ -3082,7 +2917,7 @@ func TestTraceLeavesTheGalleryColumnBlankWithoutAnAnswer(t *testing.T) {
 	pairMB(t, srv)
 	storeCfg(srv, func(c *config.Config) { c.Monbooru.APIURL = stub.URL })
 
-	body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"url": {"https://danbooru.donmai.us/posts/7"}}))
+	body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"https://danbooru.donmai.us/posts/7"}}))
 	if !strings.Contains(body, "The gallery column is blank: monbooru v1.24.0 or newer fills the gallery column") {
 		t.Errorf("trace = %q, want the reason in the verdict", truncate(body))
 	}

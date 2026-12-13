@@ -31,17 +31,16 @@ func (s *Server) settingsScreen(w http.ResponseWriter, r *http.Request) {
 	s.pageScreen(pageSettings)(w, r)
 }
 
-// monbooru links a site's tag rules and blacklist here; a link with no tab
-// opens the site.
+// monbooru links a site's tag rules and blacklist here.
 func movedSiteLink(site, tab, q string) string {
 	v := url.Values{"site": {site}}
-	if tab != "" {
-		v.Set("tab", tab)
+	if tab != "mapping" {
+		return "/sites?" + v.Encode()
 	}
 	if q != "" {
 		v.Set("q", q)
 	}
-	return "/sites?" + v.Encode()
+	return "/rules?" + v.Encode()
 }
 
 func (s *Server) pageScreen(page string) http.HandlerFunc {
@@ -118,10 +117,15 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 func (s *Server) rulesData(r *http.Request) map[string]any {
 	data := s.base(r, pageRules, "Rules - "+s.titleName())
 	data["Cfg"] = s.cfg.Current()
-	s.fillGalleryFields(r, data)
-	data["TagCategories"] = s.tagCategoryRows(r, data["Galleries"] != nil)
-	data["SiteBlacklists"] = siteBlacklists(s.cfg.Current().Sites)
-	data["TagRules"] = tagRuleRows(r, s.cfg.Current().Tags)
+	rows := s.ruleRows()
+	if r.Method == http.MethodPost && r.Form.Has("r_action") {
+		rows = postedRuleRows(r)
+	}
+	data["Rules"] = rows
+	data["RuleSites"] = s.ruleSiteOptions()
+	data["RuleCategories"] = s.ruleCategoryOptions(r, rows)
+	data["RulesFor"] = r.URL.Query().Get("site")
+	data["RulesQ"] = r.URL.Query().Get("q")
 	data["MonbooruURL"] = s.monbooruWebBase()
 	data["Draft"] = map[string]string{}
 	return data
@@ -416,64 +420,6 @@ func (s *Server) saveDownloader(w http.ResponseWriter, r *http.Request) {
 	s.finishSave(w, r, err)
 }
 
-type siteBlacklist struct {
-	Category string
-	Rules    int
-}
-
-func siteBlacklists(sites []config.Site) []siteBlacklist {
-	var lists []siteBlacklist
-	for _, site := range sites {
-		if n := len(mapping.BlacklistRuleLines(site.Blacklist)); n > 0 {
-			lists = append(lists, siteBlacklist{site.Name, n})
-		}
-	}
-	return lists
-}
-
-type tagCategoryRow struct {
-	Name string
-	Sent bool
-}
-
-// A refused save shows the boxes as they were posted. A dropped category
-// monbooru does not list keeps its box, or it could never be sent again.
-func (s *Server) tagCategoryRows(r *http.Request, reachable bool) []tagCategoryRow {
-	names := slices.Clone(mapping.TagCategories)
-	var custom []string
-	if reachable {
-		custom, _ = s.customCategories(r)
-	}
-	drop := postedDropCategories(r, s.cfg.Current().Tags.DropCategories)
-	for _, name := range append(custom, drop...) {
-		if !slices.Contains(names, name) {
-			names = append(names, name)
-		}
-	}
-	rows := make([]tagCategoryRow, len(names))
-	for i, name := range names {
-		rows[i] = tagCategoryRow{Name: name, Sent: !slices.Contains(drop, name)}
-	}
-	return rows
-}
-
-// The form names the boxes it showed, so a category it could not list stays
-// as stored and an unticked box is told from an absent one.
-func postedDropCategories(r *http.Request, stored []string) []string {
-	if !r.Form.Has("category_shown") {
-		return stored
-	}
-	shown := r.Form["category_shown"]
-	sent := r.Form["category_sent"]
-	drop := slices.DeleteFunc(slices.Clone(stored), func(name string) bool { return slices.Contains(shown, name) })
-	for _, name := range shown {
-		if mapping.ValidTagCategoryName(name) && !slices.Contains(sent, name) && !slices.Contains(drop, name) {
-			drop = append(drop, name)
-		}
-	}
-	return drop
-}
-
 // Learns the categories first: a rule naming a custom one is valid only once
 // monloader knows it exists.
 func (s *Server) cleanBlacklist(r *http.Request) ([]string, error) {
@@ -507,38 +453,6 @@ func tagRuleRows(r *http.Request, tags config.TagsConfig) []tagRuleRow {
 		rows = append(rows, tagRuleRow{From: from, To: to, Dropped: mapping.DroppedRuleTarget(tags.DropCategories, from, to)})
 	}
 	return rows
-}
-
-func (s *Server) saveTags(w http.ResponseWriter, r *http.Request) {
-	var blacklist []string
-	if r.Form.Has("blacklist") {
-		var err error
-		if blacklist, err = s.cleanBlacklist(r); err != nil {
-			s.refuseSave(w, r, err.Error()+" - nothing was saved.")
-			return
-		}
-	}
-	var rules map[string]string
-	if r.Form.Has("rules_shown") {
-		s.customCategories(r)
-		foldKey := func(s string) string { return mapping.NormalizeRuleKey(strings.TrimSpace(s)) }
-		rules = formPairs(r, "rule_from", "rule_to", foldKey, mapping.NormalizeRuleTarget)
-		if err := mapping.CheckTagRules(rules); err != nil {
-			s.refuseSave(w, r, err.Error()+" - nothing was saved.")
-			return
-		}
-	}
-	err := s.cfg.Update(func(c *config.Config) error {
-		c.Tags.DropCategories = postedDropCategories(r, c.Tags.DropCategories)
-		if r.Form.Has("blacklist") {
-			c.Tags.Blacklist = blacklist
-		}
-		if r.Form.Has("rules_shown") {
-			c.Tags.Rules = rules
-		}
-		return nil
-	})
-	s.finishSave(w, r, err)
 }
 
 type traceFailure struct {

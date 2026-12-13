@@ -1,0 +1,228 @@
+package web
+
+import (
+	"html"
+	"maps"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/monbooru/monloader/internal/config"
+)
+
+func rulesForm(rows ...[4]string) url.Values {
+	v := url.Values{}
+	for _, r := range rows {
+		v.Add("r_action", r[0])
+		v.Add("r_match", r[1])
+		v.Add("r_target", r[2])
+		v.Add("r_site", r[3])
+		v.Add("r_orig", "")
+	}
+	return v
+}
+
+func TestRulesPageShowsEachRuleWhereItLives(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) {
+		c.Tags.Rules = map[string]string{"tagme": "", "1girl": "solo_female", "Bad Key": "x"}
+		c.Tags.Blacklist = []string{"gore", "# a note", "score:<0"}
+		c.Tags.DropCategories = []string{"year"}
+		c.Sites = append(c.Sites, config.Site{Name: "newgrounds", Blacklist: []string{"feral"}, DropCategories: []string{"lore"}})
+	})
+	postForm(t, ts, srv, "/sites/newgrounds", url.Values{"family": {"generic"}, "kind": {"other"}, "auth": {"none"}, "rule_from": {"x"}, "rule_to": {"y"}}).Body.Close()
+
+	_, body := get(t, ts, "/rules")
+	for _, want := range []string{
+		`<div class="ur" data-site="newgrounds">`, `name="r_match" aria-label="Tag" value="x"`, `name="r_target" aria-label="New name" value="y"`,
+		`<option selected>lore</option>`, `value="feral" placeholder="tags"`,
+		`value="1girl"`, `value="solo_female"`, `value="tagme"`, `<option selected>year</option>`, `value="gore" placeholder="tags"`,
+		`<span class="ur-note"># a note</span>`,
+		`not used: score:&lt;0 is not a tag, a category:name or a rating`, `not used: tag rule &#34;Bad Key&#34; is not a normalized tag name`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if site, all := strings.Index(body, `data-site="newgrounds"`), strings.Index(body, `value="1girl"`); site < 0 || site > all {
+		t.Error("a site's rules should come before the rules for all sites")
+	}
+}
+
+func TestRulesSaveWritesEachRowWhereItLived(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	pairMB(t, srv)
+	resp := postForm(t, ts, srv, "/rules", rulesForm(
+		[4]string{"rename", " *_(VA) ", "VA:*", ""},
+		[4]string{"drop", "tagme", "ignored", ""},
+		[4]string{"category", "year", "", ""},
+		[4]string{"skip", "gore", "", ""},
+		[4]string{"comment", "# keep me", "", ""},
+		[4]string{"skip", "furry -rating:general", "", ""},
+		[4]string{"rename", "canis_lupus", "wolf", "e621"},
+		[4]string{"category", "lore", "", "e621"},
+		[4]string{"skip", "feral", "", "e621"},
+		[4]string{"skip", "x", "", "ptr"},
+		[4]string{"rename", "", "orphan", ""},
+	))
+	resp.Body.Close()
+	if got := resp.Header.Get("Location"); got != "/rules?kind=ok&section=rules&msg=Saved.#rules" {
+		t.Fatalf("save went to %q", got)
+	}
+	cfg := srv.cfg.Current()
+	if want := map[string]string{"*_(va)": "va:*", "tagme": ""}; !maps.Equal(cfg.Tags.Rules, want) {
+		t.Errorf("rules = %q, want %q", cfg.Tags.Rules, want)
+	}
+	if want := []string{"gore", "# keep me", "furry -rating:general"}; !slices.Equal(cfg.Tags.Blacklist, want) {
+		t.Errorf("blacklist = %q, want %q", cfg.Tags.Blacklist, want)
+	}
+	if !slices.Equal(cfg.Tags.DropCategories, []string{"year"}) {
+		t.Errorf("drop = %q", cfg.Tags.DropCategories)
+	}
+	e621 := cfg.FindSite("e621")
+	if e621 == nil || !slices.Equal(e621.Blacklist, []string{"feral"}) || !slices.Equal(e621.DropCategories, []string{"lore"}) {
+		t.Errorf("e621 = %+v", e621)
+	}
+	if ptr := cfg.FindSite("ptr"); ptr == nil || !slices.Equal(ptr.Blacklist, []string{"x"}) {
+		t.Errorf("ptr = %+v", ptr)
+	}
+	if got := srv.mapper.SiteTagRules("e621"); !maps.Equal(got, map[string]string{"canis_lupus": "wolf"}) {
+		t.Errorf("e621's rules = %q, want them in its profile", got)
+	}
+
+	postForm(t, ts, srv, "/rules", rulesForm()).Body.Close()
+	cfg = srv.cfg.Current()
+	if len(cfg.Tags.Rules)+len(cfg.Tags.Blacklist)+len(cfg.Tags.DropCategories)+len(cfg.FindSite("e621").Blacklist)+len(srv.mapper.SiteTagRules("e621")) != 0 {
+		t.Errorf("removing every row should clear every list: %+v %q", cfg.Tags, srv.mapper.SiteTagRules("e621"))
+	}
+	if srv.mapper.CustomProfile("e621") {
+		t.Error("e621 with no rule of its own should be back on its shipped profile")
+	}
+}
+
+func TestRulesSaveRefusesARowAndKeepsWhatWasTyped(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	pairMB(t, srv)
+	postForm(t, ts, srv, "/rules", rulesForm([4]string{"skip", "guro", "", ""})).Body.Close()
+	for _, tc := range []struct {
+		row  [4]string
+		want string
+	}{
+		{[4]string{"rename", "a*b*c", "x", ""}, "row 2: tag rule &#34;a*b*c&#34; has more than one *"},
+		{[4]string{"rename", "blonde", "", ""}, "row 2: rename blonde to what?"},
+		{[4]string{"skip", "score:<0", "", ""}, "row 2: score:&lt;0 is not a tag"},
+		{[4]string{"category", "../x", "", ""}, "row 2: &#34;../x&#34; names no tag category"},
+		{[4]string{"skip", "x", "", "../etc"}, "row 2: &#34;../etc&#34; is not a site name"},
+		{[4]string{"rename", "guro", "a", ""}, ""},
+	} {
+		form := rulesForm([4]string{"rename", "guro", "gore", ""}, tc.row)
+		if tc.want == "" {
+			form = rulesForm([4]string{"rename", "guro", "gore", ""}, [4]string{"drop", "guro", "", ""})
+			tc.want = "row 2: a rule for guro is already above it"
+		}
+		body := refusedSave(t, postForm(t, ts, srv, "/rules", form))
+		if !strings.Contains(body, tc.want) || !strings.Contains(body, "nothing was saved") {
+			t.Errorf("%v: want %q, got %q", tc.row, tc.want, truncate(body))
+		}
+		if tc.row[0] != "category" && !strings.Contains(body, `value="`+html.EscapeString(tc.row[1])+`"`) {
+			t.Errorf("%v: the typed row is not handed back", tc.row)
+		}
+		if got := srv.cfg.Current().Tags; len(got.Rules) != 0 || !slices.Equal(got.Blacklist, []string{"guro"}) {
+			t.Errorf("%v: a refused save changed the config: %+v", tc.row, got)
+		}
+	}
+}
+
+func TestRulesSaveKeepsANotUsedRowLeftAsItWas(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) {
+		c.Tags.Blacklist = []string{"gore", "score:<0"}
+		c.Tags.Rules = map[string]string{"Bad Key": "x"}
+	})
+	rows := srv.ruleRows()
+	form := url.Values{}
+	for _, r := range rows {
+		form.Add("r_action", r.Action)
+		form.Add("r_match", r.Match)
+		form.Add("r_target", r.Target)
+		form.Add("r_site", r.Site)
+		form.Add("r_orig", r.Orig)
+	}
+	resp := postForm(t, ts, srv, "/rules", form)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("an untouched page was refused: %d", resp.StatusCode)
+	}
+	cfg := srv.cfg.Current()
+	if !slices.Equal(cfg.Tags.Blacklist, []string{"gore", "score:<0"}) || !maps.Equal(cfg.Tags.Rules, map[string]string{"Bad Key": "x"}) {
+		t.Errorf("the untouched rows changed: %+v", cfg.Tags)
+	}
+	matches := form["r_match"]
+	for i, m := range matches {
+		if m == "score:<0" {
+			matches[i] = "score:<1"
+		}
+	}
+	body := refusedSave(t, postForm(t, ts, srv, "/rules", form))
+	if !strings.Contains(body, "score:&lt;1 is not a tag") {
+		t.Errorf("an edited bad row should be checked, got %q", truncate(body))
+	}
+}
+
+func TestADroppedCategoryMonbooruDoesNotListKeepsItsOption(t *testing.T) {
+	srv := newWebServer(t, "http://127.0.0.1:1", "")
+	ts := newTestServer(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Tags.DropCategories = []string{"gone"} })
+	if _, body := get(t, ts, "/rules"); !strings.Contains(body, `<option selected>gone</option>`) {
+		t.Errorf("a stored drop should keep its option, got %q", truncate(body))
+	}
+}
+
+func TestTheRulesBoxNamesEveryRuleForATag(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	pairMB(t, srv)
+	postForm(t, ts, srv, "/rules", rulesForm(
+		[4]string{"rename", "hair", "meta:hair", ""},
+		[4]string{"rename", "hair", "long_hair", "e621"},
+		[4]string{"skip", "hair rating:e", "", ""},
+	)).Body.Close()
+	box := func(q, site string) string {
+		return readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {q}, "site": {site}}))
+	}
+	body := box("hair", "")
+	for _, want := range []string{"<b>hair</b> is not downloaded", "hair rename to meta:hair", "hair rename to long_hair", "<td>e621</td>", "skip post</span> hair rating:e"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("every site: lacks %q in %q", want, truncate(body))
+		}
+	}
+	body = box("hair", "e621")
+	if !strings.Contains(body, "not used: e621&#39;s own rule is above it") {
+		t.Errorf("e621: the rule for all sites should read as not used, got %q", truncate(body))
+	}
+	body = box("Blue Eyes", "danbooru")
+	if !strings.Contains(body, "<b>blue_eyes</b> is sent as <b>blue_eyes</b> from danbooru") || !strings.Contains(body, `data-rule-for="blue_eyes" data-rule-site="danbooru"`) {
+		t.Errorf("a tag no rule names: %q", truncate(body))
+	}
+}
+
+func TestMonbooruLinksToASitesRulesLandOnRules(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	pairMB(t, srv)
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Get(ts.URL + "/settings?site=e621&tab=mapping&q=x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := resp.Header.Get("Location"); got != "/rules?q=x&site=e621" {
+		t.Fatalf("Location = %q", got)
+	}
+	_, body := get(t, ts, "/rules?q=x&site=e621")
+	if !strings.Contains(body, `<option value="e621" selected>e621</option>`) || !strings.Contains(body, `hx-trigger="load, submit"`) || !strings.Contains(body, `name="q" id="rules-q"`) || !strings.Contains(body, `value="x"></div>`) {
+		t.Errorf("the page should open on e621 with x tested, got %q", truncate(body))
+	}
+}
