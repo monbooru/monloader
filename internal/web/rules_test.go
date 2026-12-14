@@ -12,6 +12,15 @@ import (
 	"github.com/monbooru/monloader/internal/config"
 )
 
+func setSiteRules(t *testing.T, srv *Server, site string, rules map[string]string) {
+	t.Helper()
+	p := srv.profileForRules(site)
+	p.TagRules = rules
+	if err := srv.mapper.SaveUserProfile(site, p); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func rulesForm(rows ...[4]string) url.Values {
 	v := url.Values{}
 	for _, r := range rows {
@@ -33,7 +42,7 @@ func TestRulesPageShowsEachRuleWhereItLives(t *testing.T) {
 		c.Tags.DropCategories = []string{"year"}
 		c.Sites = append(c.Sites, config.Site{Name: "newgrounds", Blacklist: []string{"feral"}, DropCategories: []string{"lore"}})
 	})
-	postForm(t, ts, srv, "/sites/newgrounds", url.Values{"family": {"generic"}, "kind": {"other"}, "auth": {"none"}, "rule_from": {"x"}, "rule_to": {"y"}}).Body.Close()
+	setSiteRules(t, srv, "newgrounds", map[string]string{"x": "y"})
 
 	_, body := get(t, ts, "/rules")
 	for _, want := range []string{

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -135,13 +134,8 @@ func (s *Server) sitesData(r *http.Request) map[string]any {
 	data := s.base(r, pageSites, "Sites - "+s.titleName())
 	data["Cfg"] = s.cfg.Current()
 	data["Defaults"] = config.Default()
-	csrf := s.csrf(r)
-	boorus, manga, other := s.visibleSites()
-	data["PTRSite"] = s.ptrSiteRows(csrf)
-	data["BooruSites"] = s.siteRows(boorus, csrf)
-	data["MangaSites"] = s.siteRows(manga, csrf)
-	data["OtherSites"] = s.siteRows(other, csrf)
-	data["LookupPanel"] = s.lookupPanel(csrf)
+	data["SiteLines"] = s.siteLines()
+	data["LookupPanel"] = s.lookupPanel()
 	data["HostLabels"] = postedHostLabels(r, s.cfg.Current().HostLabels)
 	data["Draft"] = map[string]string{}
 	return data
@@ -418,41 +412,6 @@ func (s *Server) saveDownloader(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	s.finishSave(w, r, err)
-}
-
-// Learns the categories first: a rule naming a custom one is valid only once
-// monloader knows it exists.
-func (s *Server) cleanBlacklist(r *http.Request) ([]string, error) {
-	text := r.FormValue("blacklist")
-	if strings.TrimSpace(text) == "" {
-		return nil, nil
-	}
-	s.customCategories(r)
-	return mapping.CleanBlacklist(text)
-}
-
-type tagRuleRow struct {
-	From, To string
-	Dropped  string
-}
-
-// A refused save hands the rows back as typed, a blank one included.
-func tagRuleRows(r *http.Request, tags config.TagsConfig) []tagRuleRow {
-	var rows []tagRuleRow
-	if r.Method == http.MethodPost && r.Form.Has("rules_shown") {
-		tos := r.Form["rule_to"]
-		for i, from := range r.Form["rule_from"] {
-			if i < len(tos) {
-				rows = append(rows, tagRuleRow{From: from, To: tos[i]})
-			}
-		}
-		return rows
-	}
-	for _, from := range slices.Sorted(maps.Keys(tags.Rules)) {
-		to := tags.Rules[from]
-		rows = append(rows, tagRuleRow{From: from, To: to, Dropped: mapping.DroppedRuleTarget(tags.DropCategories, from, to)})
-	}
-	return rows
 }
 
 type traceFailure struct {

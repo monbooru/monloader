@@ -2,17 +2,13 @@ package web
 
 import (
 	"context"
-	"crypto/md5"
-	"encoding/hex"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/similarity"
@@ -24,21 +20,7 @@ type simService interface {
 	LimitedUntil(service string) time.Time
 }
 
-// Position 0 marks a site whose order the walk skips (no md5 template).
-type chainRow struct {
-	Position   int
-	Name       string
-	Similarity bool
-	Note       string
-	State      string
-	Warn       bool
-	Site       *siteRow
-}
-
 type lookupPanelView struct {
-	Chain           []chainRow
-	DialogOn        []mapping.LookupSource
-	DialogOff       []mapping.LookupSource
 	MinSimilarity   int
 	SaucenaoKeySet  bool
 	ScheduledBudget int
@@ -47,7 +29,7 @@ type lookupPanelView struct {
 	SaucenaoLimited int64
 }
 
-func (s *Server) lookupPanel(csrf string) lookupPanelView {
+func (s *Server) lookupPanel() lookupPanelView {
 	cfg := s.cfg.Current()
 	now := time.Now()
 	budget, left, resets := s.queue.LookupBudget()
@@ -60,65 +42,6 @@ func (s *Server) lookupPanel(csrf string) lookupPanelView {
 	}
 	if until := s.sim.LimitedUntil(contract.TrailSauceNAO); now.Before(until) {
 		view.SaucenaoLimited = until.Unix()
-	}
-	for i, src := range s.mapper.LookupChain() {
-		row := chainRow{Position: i + 1, Name: src.Name, Similarity: src.Similarity, State: "ready"}
-		if src.Similarity {
-			label, missing := s.sim.Missing(src.Name)
-			if site := similarity.CredentialSite(src.Name); site != "" {
-				row.Note = "uses the " + site + " site credentials"
-				edit := s.siteRows([]string{site}, csrf)[0]
-				row.Site = &edit
-			} else if missing {
-				row.Note = "API key: not set"
-			} else {
-				row.Note = "API key: set"
-			}
-			if missing {
-				row.State, row.Warn = "needs "+label, true
-			} else if now.Before(s.sim.LimitedUntil(src.Name)) {
-				row.State, row.Warn = "rate limited", true
-			}
-		} else {
-			if v := s.siteView(src.Name); v.NeedsCredential {
-				row.State, row.Warn = "needs "+authLabel(v.Auth), true
-			}
-			edit := s.siteRows([]string{src.Name}, csrf)[0]
-			row.Site = &edit
-		}
-		view.Chain = append(view.Chain, row)
-	}
-	// The walk skips an order on a site whose profile lost its md5
-	// template; list it rather than hide it.
-	for _, site := range cfg.Sites {
-		if site.LookupOrder > 0 && s.mapper.LookupURL(site.Name, "") == "" {
-			edit := s.siteRows([]string{site.Name}, csrf)[0]
-			view.Chain = append(view.Chain, chainRow{
-				Name: site.Name, Note: "the profile carries no md5 search template",
-				State: "no md5 template", Warn: true, Site: &edit,
-			})
-		}
-	}
-	view.DialogOn = s.mapper.LookupChain()
-	inChain := map[string]bool{}
-	for _, src := range view.DialogOn {
-		inChain[src.Name] = true
-	}
-	for _, name := range config.LookupServices {
-		if !inChain[name] {
-			view.DialogOff = append(view.DialogOff, mapping.LookupSource{Name: name, Similarity: true})
-		}
-	}
-	for _, cat := range s.mapper.CuratedCategories() {
-		if !inChain[cat] && s.mapper.LookupURL(cat, "") != "" {
-			view.DialogOff = append(view.DialogOff, mapping.LookupSource{Name: cat})
-		}
-	}
-	// A skipped site sits in the off column so a chain save clears its order.
-	for _, site := range cfg.Sites {
-		if site.LookupOrder > 0 && s.mapper.LookupURL(site.Name, "") == "" {
-			view.DialogOff = append(view.DialogOff, mapping.LookupSource{Name: site.Name})
-		}
 	}
 	return view
 }
@@ -165,80 +88,6 @@ func (s *Server) clearSaucenaoKey(w http.ResponseWriter, r *http.Request) {
 	s.saveFlash(w, r, err, "SauceNAO key cleared.")
 }
 
-func (s *Server) saveLookupChain(w http.ResponseWriter, r *http.Request) {
-	orders := map[string]int{}
-	for field := range r.Form {
-		name, ok := strings.CutPrefix(field, "order-")
-		if !ok {
-			continue
-		}
-		order, err := parseLookupOrder(r.FormValue(field))
-		if err != nil {
-			s.redirectFlash(w, r, "err", name+": "+err.Error())
-			return
-		}
-		if order > 0 && s.cfg.Current().Lookup.Service(name) == nil && s.mapper.LookupURL(name, "") == "" {
-			s.redirectFlash(w, r, "err", "Site "+name+" does not support MD5 lookup.")
-			return
-		}
-		orders[name] = order
-	}
-	err := s.cfg.Update(func(c *config.Config) error {
-		for name, order := range orders {
-			if svc := c.Lookup.Service(name); svc != nil {
-				svc.Order = order
-				continue
-			}
-			site := c.FindSite(name)
-			if site == nil {
-				if order == 0 {
-					continue
-				}
-				c.Sites = append(c.Sites, config.Site{Name: name})
-				site = &c.Sites[len(c.Sites)-1]
-			}
-			site.LookupOrder = order
-		}
-		return nil
-	})
-	s.saveFlash(w, r, err, "Saved.")
-}
-
-func (s *Server) testLookupSource(w http.ResponseWriter, r *http.Request) {
-	source := r.PathValue("source")
-	if s.cfg.Current().Lookup.Service(source) != nil {
-		s.testSimilarityService(w, r, source)
-		return
-	}
-	s.testLookupSite(w, r, source)
-}
-
-func (s *Server) testLookupSite(w http.ResponseWriter, r *http.Request, site string) {
-	sum := md5.Sum(similarity.ProbeImage())
-	searchURL := s.mapper.LookupURL(site, hex.EncodeToString(sum[:]))
-	if searchURL == "" {
-		http.NotFound(w, r)
-		return
-	}
-	if v := s.siteView(site); v.NeedsCredential {
-		siteState(w, "warn", "needs "+authLabel(v.Auth), "", time.Time{})
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	_, err := s.runner.FetchMeta(ctx, searchURL)
-	if err != nil {
-		// A miss is expected: the search ran, so the site was reached.
-		var ce *outcome.CodedError
-		if !errors.As(err, &ce) || ce.Code != outcome.ErrCodeMappingFailed {
-			probeFailure(w, err)
-			return
-		}
-	}
-	s.siteState.Reached(site, time.Now())
-	siteState(w, "ok", "ok", "", time.Time{})
-}
-
 func probeFailure(w http.ResponseWriter, err error) {
 	var ce *outcome.CodedError
 	if !errors.As(err, &ce) {
@@ -274,16 +123,4 @@ func (s *Server) testSimilarityService(w http.ResponseWriter, r *http.Request, s
 		msg = "ok, " + strconv.Itoa(res.DailyRemaining) + " queries left today"
 	}
 	siteState(w, "ok", msg, "", time.Time{})
-}
-
-func parseLookupOrder(raw string) (int, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return 0, nil
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n < 0 {
-		return 0, fmt.Errorf("lookup order must be a positive number or blank")
-	}
-	return n, nil
 }

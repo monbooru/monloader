@@ -30,7 +30,6 @@ import (
 	"github.com/monbooru/monloader/internal/queue"
 	"github.com/monbooru/monloader/internal/shared/apitoken"
 	"github.com/monbooru/monloader/internal/similarity"
-	"github.com/monbooru/monloader/web"
 )
 
 func readBody(t *testing.T, resp *http.Response) string {
@@ -297,21 +296,20 @@ func TestSaveDownloader(t *testing.T) {
 	}
 }
 
-func TestBlacklistsShowEachOther(t *testing.T) {
+func TestASitesSkipRulesAreCountedOnItsRow(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
-	postForm(t, ts, srv, "/rules", rulesForm([4]string{"skip", "global_rule", "", ""}, [4]string{"comment", "# global note", "", ""})).Body.Close()
-	postForm(t, ts, srv, "/sites/newgrounds", url.Values{"blacklist": {"# site note\none\ntwo"}}).Body.Close()
-	postForm(t, ts, srv, "/sites/e621", url.Values{"blacklist": {"# only a note"}}).Body.Close()
-
+	postForm(t, ts, srv, "/rules", rulesForm(
+		[4]string{"skip", "global_rule", "", ""},
+		[4]string{"comment", "# site note", "", "newgrounds"}, [4]string{"skip", "one", "", "newgrounds"}, [4]string{"skip", "two", "", "newgrounds"},
+		[4]string{"comment", "# only a note", "", "e621"},
+	)).Body.Close()
 	_, body := get(t, ts, "/sites")
-	if !strings.Contains(body, "(blacklist +2)") {
-		t.Error("the site's row should show its rule count")
+	if !strings.Contains(body, `href="/rules?site=newgrounds" title="Skip rules for this site, on Rules">(skip +2)</a>`) {
+		t.Errorf("the site's row should count its skip rules, got %q", truncate(body))
 	}
-
-	_, body = get(t, ts, "/sites/danbooru/dialog")
-	if !strings.Contains(body, "<code>global_rule</code>") || strings.Contains(body, "global note") {
-		t.Errorf("the dialog should show the global rules without their comments, got %q", truncate(body))
+	if strings.Contains(body, `href="/rules?site=e621"`) {
+		t.Error("a list of comments adds no rules")
 	}
 }
 
@@ -322,24 +320,16 @@ func TestSiteDialogWarnsOfATargetThatNeverReachesMonbooru(t *testing.T) {
 	profile := url.Values{
 		"family": {"generic"}, "kind": {"booru"}, "auth": {"none"},
 		"cat_from": {"lore", "species"}, "cat_to": {"meta", "general"},
-		"rule_from": {"sketch", "lowres", "old", "artist:x"}, "rule_to": {"meta:sketch", "", "new", "General:Y"},
 	}
 	postForm(t, ts, srv, "/sites/newgrounds", profile).Body.Close()
 
 	_, body := get(t, ts, "/sites/newgrounds/dialog")
-	if got := strings.Count(body, "meta is unchecked in Rules, so these tags"); got != 1 {
+	if got := strings.Count(body, "meta is dropped on Rules, so these tags"); got != 1 {
 		t.Errorf("the lore row alone should warn, got %d", got)
 	}
-	if !strings.Contains(body, `value="general:y"`) {
-		t.Error("a rule targeting general should keep its prefix")
-	}
-	if got := strings.Count(body, "meta is unchecked in Rules, so this tag"); got != 1 {
-		t.Errorf("the sketch rule alone should warn, got %d", got)
-	}
-
 	profile.Set("post_url_template", "no placeholder")
 	body = refusedSave(t, postForm(t, ts, srv, "/sites/newgrounds", profile))
-	if !strings.Contains(body, "so this tag never reaches monbooru") {
+	if !strings.Contains(body, "meta is dropped on Rules, so these tags") {
 		t.Error("a refused save should still warn about the rows it hands back")
 	}
 }
@@ -514,59 +504,43 @@ func TestSiteDialogHasNoTrace(t *testing.T) {
 	}
 }
 
-func TestSiteDialogMappingTabNamesItsSteps(t *testing.T) {
+func TestSiteDialogKeepsItsMapsInTheProfileTab(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
 	_, body := get(t, ts, "/sites/danbooru/dialog")
-	last := -1
-	for _, want := range []string{`class="tag-flow"`, "1 Mappings", `name="cat_from"`, `name="rule_from"`, "2 Blacklist", `id="sd-blacklist"`} {
-		at := strings.Index(body, want)
-		if at <= last {
-			t.Errorf("%q out of step order in the mappings tab", want)
-		}
-		last = at
+	tabs := regexp.MustCompile(`data-panel="sd-[a-z-]+">([a-z]+)<`).FindAllStringSubmatch(body, -1)
+	var names []string
+	for _, m := range tabs {
+		names = append(names, m[1])
 	}
-	if strings.Contains(body, "suppress") || !strings.Contains(body, "(blank = drop)") {
-		t.Error("a blank tag rule should read as a drop")
+	if !slices.Equal(names, []string{"general", "login", "profile", "advanced", "share"}) {
+		t.Errorf("tabs = %v", names)
+	}
+	profile := body[strings.Index(body, `id="sd-profile"`):strings.Index(body, `id="sd-advanced"`)]
+	for _, want := range []string{`name="rating_from"`, `name="cat_from"`} {
+		if !strings.Contains(profile, want) {
+			t.Errorf("the profile tab lacks %s", want)
+		}
+	}
+	for _, gone := range []string{`name="rule_from"`, `id="sd-blacklist"`, "tag-flow"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("the dialog still has %s: rules are on Rules", gone)
+		}
 	}
 }
 
-func TestSiteBlacklistSavesInTheBlockNotTheProfile(t *testing.T) {
+func TestASiteSaveLeavesItsRulesAlone(t *testing.T) {
 	srv, ts := serveWeb(t, "")
-	form := url.Values{"family": {"generic"}, "kind": {"other"}, "auth": {"none"}}
-	form.Set("blacklist", "feral\nrating:explicit")
-	postForm(t, ts, srv, "/sites/newgrounds", form).Body.Close()
-	site := srv.cfg.Current().FindSite("newgrounds")
-	if site == nil || !slices.Equal(site.Blacklist, []string{"feral", "rating:explicit"}) {
-		t.Fatalf("site = %+v, want the rules in the block", site)
+	postForm(t, ts, srv, "/rules", rulesForm([4]string{"skip", "feral", "", "newgrounds"}, [4]string{"rename", "a", "b", "newgrounds"})).Body.Close()
+	postForm(t, ts, srv, "/sites/newgrounds", url.Values{"family": {"generic"}, "kind": {"other"}, "auth": {"none"}, "gallery": {"art"}, "blacklist": {"ignored"}, "rule_from": {"x"}, "rule_to": {"y"}}).Body.Close()
+	if got := srv.cfg.Current().FindSite("newgrounds"); got == nil || got.Gallery != "art" || !slices.Equal(got.Blacklist, []string{"feral"}) {
+		t.Errorf("site = %+v, want the gallery saved and the skip rule left", got)
 	}
-	_, body := get(t, ts, "/sites/newgrounds/dialog")
-	if !strings.Contains(body, "feral\nrating:explicit</textarea>") {
-		t.Errorf("the dialog should read the rules back, got %q", truncate(body))
+	if got := srv.mapper.SiteTagRules("newgrounds"); !maps.Equal(got, map[string]string{"a": "b"}) {
+		t.Errorf("tag rules = %q, want them left as Rules saved them", got)
 	}
-	if !strings.Contains(body, "the post still downloads") {
-		t.Error("the tag rules hint should say the post still downloads")
-	}
-	if strings.Contains(body, "&#34;blacklist&#34;") {
+	if _, body := get(t, ts, "/sites/newgrounds/dialog"); strings.Contains(body, "&#34;blacklist&#34;") {
 		t.Error("the exported profile must not carry the blacklist")
-	}
-
-	form.Set("blacklist", "feral\nscore:9")
-	body = refusedSave(t, postForm(t, ts, srv, "/sites/newgrounds", form))
-	if !strings.Contains(body, "blacklist line 2") || !strings.Contains(body, "feral\nscore:9</textarea>") {
-		t.Errorf("the refusal should name the line and keep the draft, got %q", truncate(body))
-	}
-	if got := srv.cfg.Current().FindSite("newgrounds").Blacklist; !slices.Equal(got, []string{"feral", "rating:explicit"}) {
-		t.Errorf("a refused save changed the rules: %q", got)
-	}
-
-	postForm(t, ts, srv, "/sites/newgrounds", url.Values{"gallery": {"art"}}).Body.Close()
-	if got := srv.cfg.Current().FindSite("newgrounds").Blacklist; len(got) != 2 {
-		t.Errorf("a form without the field should keep the rules, got %q", got)
-	}
-	postForm(t, ts, srv, "/sites/newgrounds/reset", url.Values{}).Body.Close()
-	if srv.cfg.Current().FindSite("newgrounds") != nil {
-		t.Error("removing the site should clear its rules with the rest")
 	}
 }
 
@@ -774,30 +748,33 @@ func TestResetSite(t *testing.T) {
 		"family": {"gelbooru_v02"}, "kind": {"booru"}, "auth": {"api_required"},
 		"post_url_template":   {"https://gelbooru.com/index.php?page=post&s=view&id={id}"},
 		"md5_search_template": {"https://gelbooru.com/index.php?page=post&s=list&tags=md5:{md5}"},
-		"rule_from":           {"blue_sky"}, "rule_to": {"azure_sky"},
 	}).Body.Close()
+	setSiteRules(t, srv, "gelbooru", map[string]string{"blue_sky": "azure_sky"})
 	if !srv.mapper.CustomProfile("gelbooru") || srv.cfg.Current().FindSite("gelbooru") == nil {
 		t.Fatal("site should be configured before reset")
 	}
 	order := srv.cfg.Current().FindSite("gelbooru").LookupOrder
 
+	mustUpdate(t, srv, func(c *config.Config) {
+		c.FindSite("gelbooru").Blacklist = []string{"gore"}
+		c.FindSite("gelbooru").DropCategories = []string{"meta"}
+	})
 	resp := postClosed(t, ts, srv, "/sites/gelbooru/reset", url.Values{})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("reset status = %d, want 303", resp.StatusCode)
 	}
 	site := srv.cfg.Current().FindSite("gelbooru")
-	if site == nil || site.HasUserData() {
-		t.Errorf("everything the dialog set should be gone, got %+v", site)
+	if site == nil || site.Username+site.APIKey+site.Gallery != "" {
+		t.Errorf("the login and gallery should be gone, got %+v", site)
 	}
-	if site != nil && site.LookupOrder != order {
-		t.Errorf("chain position = %d, want %d kept - the lookup section owns it", site.LookupOrder, order)
+	if site != nil && (site.LookupOrder != order || !slices.Equal(site.Blacklist, []string{"gore"}) || !slices.Equal(site.DropCategories, []string{"meta"})) {
+		t.Errorf("site = %+v, want its place in the lookup order and its rules kept", site)
 	}
-	if srv.mapper.CustomProfile("gelbooru") {
-		t.Error("the user profile should go with the site; its rules rewrite every later push")
+	if srv.mapper.ProfileEdited("gelbooru") {
+		t.Error("the profile changes should go")
 	}
-	boorus, _, _ := srv.visibleSites()
-	if slices.Contains(boorus, "gelbooru") {
-		t.Error("the row should leave the sites table")
+	if got := srv.mapper.SiteTagRules("gelbooru"); !maps.Equal(got, map[string]string{"blue_sky": "azure_sky"}) {
+		t.Errorf("tag rules = %q, want them kept: they are on Rules", got)
 	}
 }
 
@@ -836,14 +813,11 @@ func TestRefusedSiteSaveKeepsWhatWasTyped(t *testing.T) {
 			"family": {"danbooru"}, "kind": {"booru"}, "auth": {"none"},
 			"example":     {"https://typed.example/posts/1"},
 			"host_alias":  {"typed.example"},
-			"rule_from":   {"typed_tag"},
-			"rule_to":     {"typed_target"},
 			"cat_from":    {"typed_suffix"},
 			"cat_to":      {"meta"},
 			"rating_from": {"typed_rating"},
 			"rating_to":   {"general"},
 			"label":       {"typed label"},
-			"blacklist":   {"typed_rule"},
 		}
 		maps.Copy(v, extra)
 		return v
@@ -862,7 +836,7 @@ func TestRefusedSiteSaveKeepsWhatWasTyped(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := refusedSave(t, postForm(t, ts, srv, "/sites/mysite", draft(tc.extra)))
-			for _, want := range []string{"typed.example/posts/1", `value="typed.example"`, "typed_tag", "typed_target", "typed_suffix", "typed_rating", "typed label", "typed_rule", tc.kept} {
+			for _, want := range []string{"typed.example/posts/1", `value="typed.example"`, "typed_suffix", "typed_rating", "typed label", tc.kept} {
 				if !strings.Contains(body, want) {
 					t.Errorf("the refusal dropped %q", want)
 				}
@@ -1056,8 +1030,8 @@ func TestTestSiteButton(t *testing.T) {
 	}
 
 	postForm(t, ts, srv, "/sites/danbooru", url.Values{"gallery": {"art"}}).Body.Close()
-	if _, body := get(t, ts, "/sites"); !strings.Contains(body, "last ok") {
-		t.Error("settings should show the last-reached note after a successful probe")
+	if _, body := get(t, ts, "/sites"); !strings.Contains(body, `<span class="site-last"`) {
+		t.Error("the Sites page should show the last-reached time after a successful probe")
 	}
 
 	resp2 := postForm(t, ts, srv, "/sites/nhentai/test", url.Values{})
@@ -1897,31 +1871,51 @@ func TestSaveSiteIgnoresStaleLookupOrder(t *testing.T) {
 	}
 }
 
-func TestSaveLookupChain(t *testing.T) {
+func TestLookupMoves(t *testing.T) {
 	srv, ts := serveWeb(t, "")
-
-	postForm(t, ts, srv, "/sites/-/lookup/chain", url.Values{
-		"order-iqdb":     {"1"},
-		"order-danbooru": {"2"},
-		"order-yandere":  {"3"},
-		"order-saucenao": {""},
-	}).Body.Close()
-	cfg := srv.cfg.Current()
-	if cfg.Lookup.Iqdb.Order != 1 || cfg.Lookup.Saucenao.Order != 0 {
-		t.Errorf("service orders = %+v, want iqdb 1 and saucenao cleared", cfg.Lookup)
+	mustUpdate(t, srv, func(c *config.Config) {
+		c.Lookup.Iqdb.Order, c.Lookup.Saucenao.Order = 0, 0
+		for i := range c.Sites {
+			c.Sites[i].LookupOrder = 0
+		}
+	})
+	move := func(name, dir string) string {
+		resp := postForm(t, ts, srv, "/sites/"+name+"/lookup/"+dir, url.Values{})
+		resp.Body.Close()
+		return resp.Header.Get("Location")
 	}
-	if cfg.FindSite("danbooru").LookupOrder != 2 || cfg.FindSite("yandere").LookupOrder != 3 {
-		t.Errorf("site orders wrong: %+v", cfg.Sites)
+	order := func() []string {
+		var out []string
+		for _, e := range lookupOrder(srv.cfg.Current()) {
+			out = append(out, e.name)
+		}
+		return out
 	}
-
-	resp := postForm(t, ts, srv, "/sites/-/lookup/chain", url.Values{"order-nhentai": {"1"}})
-	loc := resp.Header.Get("Location")
-	resp.Body.Close()
-	if !strings.Contains(loc, "does+not+support+MD5+lookup") {
-		t.Errorf("order on a templateless site should be refused, got redirect %q", loc)
+	move("danbooru", "on")
+	move("iqdb", "on")
+	move("yandere", "on")
+	if got := order(); !slices.Equal(got, []string{"danbooru", "iqdb", "yandere"}) {
+		t.Errorf("order = %v, want each put last", got)
+	}
+	move("yandere", "up")
+	move("danbooru", "down")
+	if got := order(); !slices.Equal(got, []string{"yandere", "danbooru", "iqdb"}) {
+		t.Errorf("order = %v, want yandere up then danbooru down", got)
+	}
+	move("yandere", "up")
+	move("iqdb", "down")
+	move("danbooru", "off")
+	if got := order(); !slices.Equal(got, []string{"yandere", "iqdb"}) {
+		t.Errorf("order = %v, want the ends left alone and danbooru out", got)
+	}
+	if loc := move("nhentai", "on"); !strings.Contains(loc, "has+no+hash+search") {
+		t.Errorf("a site with no hash search should be refused, got %q", loc)
 	}
 	if s := srv.cfg.Current().FindSite("nhentai"); s != nil && s.LookupOrder != 0 {
-		t.Errorf("nhentai should not have kept an order: %+v", s)
+		t.Errorf("nhentai should not have an order: %+v", s)
+	}
+	if loc := move("danbooru", "sideways"); !strings.Contains(loc, "kind=err") {
+		t.Errorf("an unknown move = %q", loc)
 	}
 }
 
@@ -1980,24 +1974,17 @@ func TestLookupPanelRenders(t *testing.T) {
 	_, body := get(t, ts, "/sites")
 	for _, want := range []string{
 		"exact md5", "similarity",
-		"needs danbooru API key", "needs API key",
-		"uses the danbooru site credentials", "API key: not set",
-		"Min similarity", "chain-dialog", "saucenao-dialog",
-		`id="chain-on"`, `id="chain-off"`,
+		"danbooru&#39;s login missing", "API key missing",
+		"Min similarity", "saucenao-dialog", `action="/sites/iqdb/lookup/off"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("settings page missing %q", want)
+			t.Errorf("the Sites page lacks %q", want)
 		}
 	}
-	if strings.Contains(body, "se-field-lookup") || strings.Contains(body, `name="lookup_order"`) {
-		t.Error("the site dialog should have dropped its lookup-order field")
-	}
-	js, err := web.FS.ReadFile("static/main.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(js), `"order-"`) {
-		t.Error(`main.js should build the order-<name> fields saveLookupChain reads`)
+	for _, gone := range []string{"chain-dialog", "se-field-lookup", `name="lookup_order"`} {
+		if strings.Contains(body, gone) {
+			t.Errorf("the Sites page still has %q", gone)
+		}
 	}
 }
 
@@ -2005,7 +1992,7 @@ func TestLookupTestButton(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 
 	post := func(service string) string {
-		req, _ := http.NewRequest("POST", ts.URL+"/sites/-/lookup/test/"+service, nil)
+		req, _ := http.NewRequest("POST", ts.URL+"/sites/"+service+"/test", nil)
 		req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -2032,7 +2019,7 @@ func TestLookupTestButton(t *testing.T) {
 	}
 	mr := &stubMetaRunner{err: &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: "no post metadata"}}
 	srv.runner = mr
-	if body := post("danbooru"); !strings.Contains(body, ">ok<") {
+	if body := post("danbooru"); !strings.Contains(body, ">lookup ok<") {
 		t.Errorf("danbooru md5 test = %q, want ok on a clean miss", body)
 	}
 	sum := md5.Sum(similarity.ProbeImage())
@@ -2046,7 +2033,7 @@ func TestLookupTestButton(t *testing.T) {
 	if body := post("gelbooru"); !strings.Contains(body, "needs API key") {
 		t.Errorf("keyless gelbooru test = %q", body)
 	}
-	if resp, err := http.Post(ts.URL+"/sites/-/lookup/test/nosuch", "", nil); err == nil {
+	if resp, err := http.Post(ts.URL+"/sites/nosuch/test", "", nil); err == nil {
 		if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusForbidden {
 			t.Errorf("unknown service = %d, want a refusal", resp.StatusCode)
 		}
@@ -2112,7 +2099,6 @@ func TestSiteProfileEditor(t *testing.T) {
 		"family": {"generic"}, "kind": {"other"}, "auth": {"username_password"},
 		"gallery":     {"art"},
 		"rating_from": {"e", "t", ""}, "rating_to": {"general", "sensitive", "general"},
-		"rule_from": {"Newgrounds Logo", ""}, "rule_to": {"", ""},
 	})
 	resp.Body.Close()
 	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "kind=ok") {
@@ -2125,14 +2111,11 @@ func TestSiteProfileEditor(t *testing.T) {
 	if p.RatingOverrides["e"] != "general" || p.RatingOverrides["t"] != "sensitive" {
 		t.Errorf("rating map not saved: %+v", p.RatingOverrides)
 	}
-	if to, ok := p.TagRules["newgrounds_logo"]; !ok || to != "" {
-		t.Errorf("the rule spelling should be normalized and suppress, got %+v", p.TagRules)
-	}
 	if got := srv.cfg.Current().FindSite("newgrounds"); got == nil || got.Gallery != "art" {
 		t.Errorf("the site block should save in the same pass, got %+v", got)
 	}
-	if _, body := get(t, ts, "/sites"); !strings.Contains(body, "custom profile") {
-		t.Error("the sites table should mark the custom profile")
+	if _, body := get(t, ts, "/sites"); !strings.Contains(body, `title="Your profile file changes this site's profile">edited</span>`) {
+		t.Error("the sites table should mark the edited profile")
 	}
 	if _, body := get(t, ts, "/sites/newgrounds/dialog"); !strings.Contains(body, "Reset profile") {
 		t.Error("a custom profile should offer reset")
@@ -2194,7 +2177,7 @@ func TestSaveSiteRefusalWritesNothing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			form := url.Values{
 				"family": {"generic"}, "kind": {"other"}, "auth": {"none"},
-				"rule_from": {"scenery"}, "rule_to": {"renamed_by_a_failed_save"},
+				"rating_from": {"renamed_by_a_failed_save"}, "rating_to": {"general"},
 			}
 			for k, v := range tc.extra {
 				form[k] = v
@@ -2206,8 +2189,8 @@ func TestSaveSiteRefusalWritesNothing(t *testing.T) {
 			if srv.mapper.CustomProfile("newgrounds") {
 				t.Error("a refused save wrote the mapping profile")
 			}
-			if p, _ := srv.mapper.Lookup("newgrounds"); p.TagRules["scenery"] != "" {
-				t.Errorf("a refused save left a live tag rule: %+v", p.TagRules)
+			if p, _ := srv.mapper.Lookup("newgrounds"); p.RatingOverrides["renamed_by_a_failed_save"] != "" {
+				t.Errorf("a refused save left a live rating map: %+v", p.RatingOverrides)
 			}
 		})
 	}
@@ -2247,35 +2230,6 @@ func TestSiteDialogCarriesTheOlderPostsTag(t *testing.T) {
 	}
 }
 
-func TestSaveSiteTagRuleStar(t *testing.T) {
-	srv, ts := serveWeb(t, "")
-	form := func(from, to string) url.Values {
-		return url.Values{
-			"family": {"generic"}, "kind": {"other"}, "auth": {"none"},
-			"rule_from": {from}, "rule_to": {to},
-		}
-	}
-
-	body := refusedSave(t, postForm(t, ts, srv, "/sites/newgrounds", form("*_*", "va:*")))
-	for _, want := range []string{`data-refused-tab="sd-mapping"`, `value="*_*"`, `value="va:*"`, "more than one *"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the refused dialog lacks %q, got %q", want, truncate(body))
-		}
-	}
-	if srv.mapper.CustomProfile("newgrounds") {
-		t.Error("a refused save wrote the mapping profile")
-	}
-
-	resp := postClosed(t, ts, srv, "/sites/newgrounds", form("*_(VA)", "artist:*"))
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("a rule with one * answered %d, want it saved", resp.StatusCode)
-	}
-	p, _ := srv.mapper.Lookup("newgrounds")
-	if got := p.TagRules["*_(va)"]; got != "artist:*" {
-		t.Errorf("stored rule = %q, want the * kept on both sides", got)
-	}
-}
-
 func TestSiteDialogExportTab(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 
@@ -2294,8 +2248,8 @@ func TestSiteDialogExportTab(t *testing.T) {
 		"family": {"danbooru"}, "kind": {"booru"}, "auth": {"cookies"},
 		"post_url_template":   {"https://danbooru.donmai.us/posts/{id}"},
 		"md5_search_template": {"https://danbooru.donmai.us/posts?tags=md5:{md5}"},
-		"rule_from":           {"engrish"}, "rule_to": {""},
 	}).Body.Close()
+	setSiteRules(t, srv, "danbooru", map[string]string{"engrish": ""})
 	_, body = get(t, ts, "/sites/danbooru/dialog")
 	if !strings.Contains(body, `<span class="exp-add">  &#34;auth&#34;: &#34;cookies&#34;,</span>`) {
 		t.Error("the new auth value should read added")
@@ -2384,7 +2338,7 @@ func TestSaveSitePasswordAndOptions(t *testing.T) {
 	if _, body := get(t, ts, "/sites"); strings.Contains(body, "PW-SECRET-zzz") {
 		t.Error("the settings page leaked the password")
 	}
-	if _, body := get(t, ts, "/sites"); !strings.Contains(body, `>cookies !</span>`) {
+	if _, body := get(t, ts, "/sites"); !strings.Contains(body, `<span class="chip warn">cookies missing</span>`) {
 		t.Error("the twitter row should carry the seeded cookies login label")
 	}
 	body := refusedSave(t, postForm(t, ts, srv, "/sites/twitter", url.Values{"options": {`{broken`}, "options_edit": {"1"}}))
@@ -2526,26 +2480,33 @@ func TestSaveSiteCookiesPaste(t *testing.T) {
 	}
 }
 
-func TestLookupChainSiteSurfacing(t *testing.T) {
+func TestTheSitesTableCarriesTheLookupOrder(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 
 	_, body := get(t, ts, "/sites")
-	if !strings.Contains(body, `data-site="danbooru"`) || !strings.Contains(body, ">Edit site<") {
-		t.Error("a chained site should carry the edit-site shortcut")
+	for _, want := range []string{
+		`id="lookup-danbooru"`, `<b>danbooru</b>`, `class="chip do edit-site" data-site="danbooru"`,
+		`<span class="chip warn">danbooru&#39;s login missing</span>`, `id="state-iqdb"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("a fresh install's table lacks %q", want)
+		}
 	}
-	if n := strings.Count(body, `data-site="danbooru"`); n < 2 {
-		t.Errorf("iqdb should carry a danbooru edit shortcut, found %d danbooru buttons", n)
+	if strings.Contains(body, `data-site="iqdb"`) {
+		t.Error("iqdb has nothing to edit: its login is danbooru's")
+	}
+	if strings.Contains(body, "No sites added") {
+		t.Error("a fresh install shows the seeded sources, not an empty page")
 	}
 
 	mustUpdate(t, srv, func(c *config.Config) {
 		c.Sites = append(c.Sites, config.Site{Name: "nhentai", LookupOrder: 9})
 	})
 	_, body = get(t, ts, "/sites")
-	if !strings.Contains(body, "no md5 template") {
-		t.Error("an ordered templateless site should show as skipped")
-	}
-	if !strings.Contains(body, `id="chain-off"`) || !strings.Contains(body, `data-name="nhentai"`) {
-		t.Error("the skipped site should be draggable in the order dialog")
+	row := body[strings.Index(body, `id="lookup-nhentai"`):]
+	row = row[:strings.Index(row, "</tr>")]
+	if !strings.Contains(row, `class="chip do warn"`) || !strings.Contains(row, ">skipped<") {
+		t.Errorf("an ordered site with no hash search should read skipped, got %q", row)
 	}
 
 	postForm(t, ts, srv, "/sites/szurubooru", url.Values{
@@ -2553,43 +2514,35 @@ func TestLookupChainSiteSurfacing(t *testing.T) {
 		"md5_search_template": {"https://booru.example/posts?tags=md5:{md5}"},
 	}).Body.Close()
 	_, body = get(t, ts, "/sites")
-	if !strings.Contains(body, `data-name="szurubooru"`) {
-		t.Error("a user-profiled md5-capable site should appear in the order dialog")
+	row = body[strings.Index(body, `id="lookup-szurubooru"`):]
+	row = row[:strings.Index(row, "</tr>")]
+	if !strings.Contains(row, `action="/sites/szurubooru/lookup/on"`) || !strings.Contains(row, "exact md5") {
+		t.Errorf("a site of yours with a hash search should offer lookup, got %q", row)
 	}
 }
 
-func TestSettingsSiteGroups(t *testing.T) {
+func TestSitesTableRows(t *testing.T) {
 	srv, ts := serveProc(t, noopProc{})
-
-	_, body := get(t, ts, "/sites")
-	if !strings.Contains(body, "No sites added") {
-		t.Error("a fresh install should show the empty-state hint")
-	}
-	if strings.Contains(body, `id="state-danbooru"`) {
-		t.Error("a bare seeded lookup block should not surface a row")
-	}
-
 	postForm(t, ts, srv, "/sites/gelbooru", url.Values{"gallery": {"art"}}).Body.Close()
 	postForm(t, ts, srv, "/sites/nhentai", url.Values{"gallery": {"manga"}}).Body.Close()
 	postForm(t, ts, srv, "/sites/twitter", url.Values{"cookies": {"/config/cookies/twitter.txt"}}).Body.Close()
-	_, body = get(t, ts, "/sites")
+	_, body := get(t, ts, "/sites")
 	for _, want := range []string{
-		">Boorus<", "Manga / comics", "Other sites", "<th>Action</th>",
-		`class="edit-site"`, `id="site-edit-dialog"`,
-		`id="state-gelbooru"`, `id="state-nhentai"`, `id="state-twitter"`,
+		`id="site-edit-dialog"`, `id="state-gelbooru"`, `id="state-nhentai"`, `id="state-twitter"`, `id="state-ptr"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("settings missing %q", want)
+			t.Errorf("the Sites page lacks %q", want)
 		}
+	}
+	if strings.Index(body, `id="state-ptr"`) < strings.Index(body, `id="state-twitter"`) {
+		t.Error("the PTR comes last")
 	}
 }
 
-func ptrSiteForm(blacklist string) url.Values {
+func ptrSiteForm() url.Values {
 	return url.Values{
 		"family": {"generic"}, "kind": {"other"}, "auth": {"none"},
 		"cat_from": {"studio"}, "cat_to": {"artist"},
-		"rule_from": {"old_name"}, "rule_to": {"new_name"},
-		"blacklist": {blacklist},
 	}
 }
 
@@ -2597,7 +2550,7 @@ func TestPTRRowSitsInSitesWithItsOwnDialog(t *testing.T) {
 	srv, ts := serveProc(t, noopProc{})
 
 	_, page := get(t, ts, "/sites")
-	if !strings.Contains(page, ">Public Tag Repository<") || !strings.Contains(page, `id="state-ptr"`) || !strings.Contains(page, `data-site="ptr"`) {
+	if !strings.Contains(page, "<b>ptr</b>") || !strings.Contains(page, `id="state-ptr"`) || !strings.Contains(page, `data-site="ptr"`) {
 		t.Error("the PTR row should show on a fresh config")
 	}
 	if strings.Contains(page, "/sites/ptr/test") || strings.Contains(page, "/sites/ptr/reset") {
@@ -2605,12 +2558,12 @@ func TestPTRRowSitsInSitesWithItsOwnDialog(t *testing.T) {
 	}
 
 	_, dialog := get(t, ts, "/sites/ptr/dialog")
-	for _, want := range []string{`id="sd-mapping"`, `id="sd-blacklist"`, "hydrus namespace", `id="sd-auth"`, `id="sd-family"`} {
+	for _, want := range []string{`id="sd-maps"`, "hydrus namespace", `id="sd-auth"`, `id="sd-family"`} {
 		if !strings.Contains(dialog, want) {
 			t.Errorf("the PTR dialog is missing %q", want)
 		}
 	}
-	for _, not := range []string{`class="dialog-tab`, `id="sd-advanced"`, `id="sd-profile"`, `name="gallery"`, "from Rules", `id="sd-mapping" hidden`} {
+	for _, not := range []string{`class="dialog-tab`, `id="sd-advanced"`, `id="sd-profile"`, `name="gallery"`, `id="sd-blacklist"`, `name="rule_from"`} {
 		if strings.Contains(dialog, not) {
 			t.Errorf("the PTR dialog should not carry %q", not)
 		}
@@ -2620,7 +2573,8 @@ func TestPTRRowSitsInSitesWithItsOwnDialog(t *testing.T) {
 		t.Error("a booru's dialog should keep its tabs and its own wording")
 	}
 
-	postForm(t, ts, srv, "/sites/ptr", ptrSiteForm("bad")).Body.Close()
+	postForm(t, ts, srv, "/sites/ptr", ptrSiteForm()).Body.Close()
+	postForm(t, ts, srv, "/rules", rulesForm([4]string{"skip", "bad", "", "ptr"}, [4]string{"rename", "old_name", "new_name", "ptr"})).Body.Close()
 	if got := srv.mapper.MapPTR([]string{"studio:s", "old_name"}); !slices.Equal(got, []string{"artist:s", "new_name"}) {
 		t.Errorf("MapPTR = %v, want the saved map and rule", got)
 	}
@@ -2661,23 +2615,12 @@ func TestPTRRowSitsInSitesWithItsOwnDialog(t *testing.T) {
 	if got := srv.mapper.MapPTR([]string{"studio:s"}); !slices.Equal(got, []string{"copyright:s"}) {
 		t.Errorf("after Remove MapPTR = %v, want the table's category", got)
 	}
-	if _, hit := srv.mapper.PTRBlacklisted([]string{"bad"}); hit {
-		t.Error("Remove should clear the blacklist")
+	if _, hit := srv.mapper.PTRBlacklisted([]string{"bad"}); !hit {
+		t.Error("Remove leaves the PTR's skip rules: they are on Rules")
 	}
 	_, page = get(t, ts, "/sites")
 	if !strings.Contains(page, `id="state-ptr"`) {
 		t.Error("the PTR row stays after Remove")
-	}
-}
-
-func TestPTRRefusedBlacklistReopensItsDialog(t *testing.T) {
-	srv, ts := serveProc(t, noopProc{})
-	body := readBody(t, postForm(t, ts, srv, "/sites/ptr", ptrSiteForm("score:<0")))
-	if !strings.Contains(body, `blacklist line 1`) || !strings.Contains(body, `id="sd-auth"`) || !strings.Contains(body, "score:&lt;0") {
-		t.Error("a refused PTR save should hand back its dialog and draft")
-	}
-	if strings.Contains(body, `class="dialog-tab`) {
-		t.Error("the refused PTR dialog should stay tabless")
 	}
 }
 
@@ -2852,15 +2795,6 @@ func TestSHA256HintNamesThePTRState(t *testing.T) {
 		if got := sha256AddHint(tc.st); !strings.Contains(got, tc.want) {
 			t.Errorf("state %q queryable %v: %q, want %q", tc.st.State, tc.st.Queryable, got, tc.want)
 		}
-	}
-}
-
-func TestTheSiteDialogsStripStopsAtTheMonbooruGate(t *testing.T) {
-	srv, ts := serveWeb(t, "")
-	pairMB(t, srv)
-	_, dialog := get(t, ts, "/sites/danbooru/dialog")
-	if strings.Contains(dialog, "flow-gallery") || !strings.Contains(dialog, `class="flow-gate">monbooru<`) {
-		t.Error("the site dialog's strip should end at the monbooru gate")
 	}
 }
 

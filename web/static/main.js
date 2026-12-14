@@ -212,40 +212,12 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 });
 
-// ?site=X&tab=mapping&q=tag opens X's dialog on that panel, scrolled to the
-// tag rules, with the rule naming q focused or a new row filled for it.
+// ?site=X opens X's dialog.
 document.addEventListener("DOMContentLoaded", function () {
-  var params = new URLSearchParams(location.search);
-  var site = params.get("site");
+  var site = new URLSearchParams(location.search).get("site");
   if (location.pathname !== "/sites" || !site) {
     return;
   }
-  var tab = params.get("tab");
-  var q = params.get("q");
-  document.body.addEventListener("htmx:afterSwap", function onSwap(e) {
-    if (e.target.id !== "site-dialog-body") {
-      return;
-    }
-    document.body.removeEventListener("htmx:afterSwap", onSwap);
-    var btn = tab && e.target.querySelector('.dialog-tab[data-panel="sd-' + tab + '"]');
-    if (btn) {
-      btn.click();
-    }
-    var rules = tab === "mapping" && q && document.getElementById("sd-rules");
-    if (!rules) {
-      return;
-    }
-    var from = Array.prototype.find.call(rules.querySelectorAll('input[name="rule_from"]'), function (i) {
-      return i.value === q;
-    });
-    if (!from) {
-      rules.appendChild(rules.querySelector("template").content.cloneNode(true));
-      from = rules.lastElementChild.querySelector('input[name="rule_from"]');
-      from.value = q;
-    }
-    rules.scrollIntoView({ block: "center" });
-    from.closest(".maprow").querySelector('input[name="rule_to"]').focus();
-  });
   htmx.ajax("GET", "/sites/" + encodeURIComponent(site) + "/dialog", "#site-dialog-body");
 });
 
@@ -331,40 +303,6 @@ onClick(".add-maprow", function (add) {
 });
 onClick(".maprow-del", function (del) {
   del.closest(".maprow").remove();
-});
-
-onClick(".chain-move", function (btn) {
-  var li = btn.closest("li");
-  var move = btn.dataset.move;
-  document.getElementById(move).appendChild(li);
-  li.querySelector(move === "chain-on" ? ".reorder-grip" : '[data-move="chain-on"]').focus();
-});
-document.addEventListener("DOMContentLoaded", function () {
-  var form = document.getElementById("chain-form");
-  if (!form) {
-    return;
-  }
-  // The lists are reordered in place, so closing restores them, or an
-  // abandoned drag would ride the next save.
-  var lists = ["chain-on", "chain-off"].map(function (id) { return document.getElementById(id); });
-  var saved = lists.map(function (list) { return Array.prototype.slice.call(list.children); });
-  document.getElementById("chain-dialog").addEventListener("close", function () {
-    lists.forEach(function (list, i) {
-      saved[i].forEach(function (li) { list.appendChild(li); });
-    });
-  });
-  form.addEventListener("submit", function () {
-    form.querySelectorAll("input[name^='order-']").forEach(function (i) { i.remove(); });
-    var add = function (name, value) {
-      var input = document.createElement("input");
-      input.type = "hidden";
-      input.name = "order-" + name;
-      input.value = value;
-      form.appendChild(input);
-    };
-    document.querySelectorAll("#chain-on li").forEach(function (li, i) { add(li.dataset.name, i + 1); });
-    document.querySelectorAll("#chain-off li").forEach(function (li) { add(li.dataset.name, ""); });
-  });
 });
 
 // The chords come from the data-chord links; a key typed into a field is the

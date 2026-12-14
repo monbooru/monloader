@@ -253,19 +253,6 @@ func splitRuleKey(key string) (category, name string) {
 	return "", key
 }
 
-// DroppedRuleTarget names the dropped category a tag rule moves its tag into.
-// A bare rename stays in a category only the post knows, so it names none.
-func DroppedRuleTarget(drop []string, from, to string) string {
-	if strings.HasPrefix(to, "general:") && slices.Contains(drop, "general") {
-		return "general"
-	}
-	prefix, _, found := strings.Cut(applyTagRule(map[string]string{from: to}, strings.ReplaceAll(from, "*", "x")), ":")
-	if !found || !slices.Contains(drop, prefix) {
-		return ""
-	}
-	return prefix
-}
-
 // The full form is tried before the bare name, and a general tag
 // containing a colon matches by its full form. A key holding a * is only
 // read when no exact key names the tag.

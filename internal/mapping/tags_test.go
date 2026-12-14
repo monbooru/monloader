@@ -224,12 +224,3 @@ func TestNormalizeRuleTarget(t *testing.T) {
 		}
 	}
 }
-
-func TestDroppedRuleTargetNamesGeneral(t *testing.T) {
-	if got := DroppedRuleTarget([]string{"general"}, "artist:x", "general:y"); got != "general" {
-		t.Errorf("DroppedRuleTarget = %q", got)
-	}
-	if got := DroppedRuleTarget([]string{"meta"}, "artist:x", "general:y"); got != "" {
-		t.Errorf("DroppedRuleTarget = %q", got)
-	}
-}

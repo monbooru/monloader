@@ -1,0 +1,21 @@
+{{define "site_line"}}{{$l := .L}}
+<tr id="lookup-{{$l.Name}}"{{if eq $l.Lookup "off"}} class="lk-off"{{end}}>
+  <td class="c-rank">{{if $l.Rank}}{{$l.Rank}}{{end}}</td>
+  <td class="stack-head"><b>{{$l.Name}}</b>{{if $l.Edited}} <span class="status-dim" title="Your profile file changes this site's profile">edited</span>{{end}}{{if $l.BlacklistRules}} <a class="status-dim" href="/rules?site={{$l.Name}}" title="Skip rules for this site, on Rules">(skip +{{$l.BlacklistRules}})</a>{{end}}</td>
+  <td data-label="Lookup">{{if $l.Lookup}}<span class="lk">
+    {{if $l.CanMove}}<form method="POST" action="/sites/{{$l.Name}}/lookup/up" class="lk-mv"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button type="submit" class="rm" title="Ask earlier">[↑]</button></form><form method="POST" action="/sites/{{$l.Name}}/lookup/down" class="lk-mv"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button type="submit" class="rm" title="Ask later">[↓]</button></form>{{else}}<span class="lk-mv-pad"></span>{{end}}
+    <form method="POST" action="/sites/{{$l.Name}}/lookup/{{if eq $l.Lookup "off"}}on{{else}}off{{end}}"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button type="submit" class="chip do{{if eq $l.Lookup "on"}} ok{{else if eq $l.Lookup "skipped"}} warn{{end}}" title="{{if eq $l.Lookup "off"}}Ask it last{{else}}Stop asking it{{end}}">{{$l.Lookup}}</button></form>
+  </span>{{end}}</td>
+  <td data-label="Finds by" class="status-dim">{{$l.FindsBy}}</td>
+  <td data-label="Login">{{if $l.PTR}}{{else if $l.LoginWarn}}<span class="chip warn">{{$l.Login}}</span>{{else if $l.LoginDim}}<span class="status-dim">{{$l.Login}}</span>{{else}}<span class="chip">{{$l.Login}}</span>{{end}}</td>
+  <td data-label="Gallery">{{if or $l.Service $l.PTR}}{{else if $l.Gallery}}{{$l.Gallery}}{{else}}<span class="status-dim">default</span>{{end}}</td>
+  <td class="site-state" id="state-{{$l.Name}}" data-label="Last OK">{{if $l.PTR}}<span class="ptr-state-{{$l.PTRState}}">{{$l.PTRState}}</span>{{else if $l.LimitedUntil}}<span class="flash-warn">rate limited, resets {{humanDue $l.LimitedUntil}}</span>{{else if not $l.LastReached.IsZero}}<span class="site-last" title="Last reached {{stampLocal $l.LastReached}}">{{humanSince $l.LastReached}}</span>{{else}}<span class="status-dim">-</span>{{end}}</td>
+  <td class="site-actions c-act"><span class="actions">
+    {{if $l.CanTest}}<button type="button" class="chip do" hx-post="/sites/{{$l.Name}}/test" hx-target="previous .site-state" hx-swap="innerHTML"
+            hx-on::before-request="this.closest('tr').querySelector('.site-state').innerHTML='<span class=&quot;field-hint&quot;>testing...</span>'">test</button>{{else}}<span class="chip-pad"></span>{{end}}
+    {{if $l.CanEdit}}{{if eq $l.Name "saucenao"}}<button type="button" class="chip do" onclick="document.getElementById('saucenao-dialog').showModal()">edit</button>{{else}}<button type="button" class="chip do edit-site" data-site="{{$l.Name}}">edit</button>{{end}}{{else}}<span class="chip-pad"></span>{{end}}
+    {{if $l.Removable}}{{if $l.PTR}}{{template "postbtn_x" dict "Action" (printf "/sites/%s/reset" $l.Name) "CSRF" $.CSRF "Title" "Remove the PTR's maps" "Confirm" "Remove the PTR's maps?" "ConfirmDanger" "Its skip rules stay on Rules. Tags already applied stay."}}{{else}}{{template "postbtn_x" dict "Action" (printf "/sites/%s/reset" $l.Name) "CSRF" $.CSRF "Title" "Remove what is yours on this site" "Confirm" (printf "Remove what is yours on %s?" $l.Name) "ConfirmDanger" "Its login, gallery, folder, label, cookies, user agent, options and profile changes go. Its place in the lookup order and its rules stay."}}{{end}}{{end}}
+  </span></td>
+</tr>
+{{end}}
+{{define "postbtn_x"}}<form method="POST" action="{{.Action}}" hx-confirm="{{.Confirm}}" data-confirm-ok="Remove" data-confirm-danger="{{.ConfirmDanger}}"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button type="submit" class="rm" title="{{.Title}}">[x]</button></form>{{end}}

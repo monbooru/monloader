@@ -1,7 +1,6 @@
 package mapping
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -72,22 +71,6 @@ func parseBlacklistRule(line string) (rule blacklistRule, bad string) {
 		rule.tokens = append(rule.tokens, t)
 	}
 	return rule, ""
-}
-
-// CleanBlacklist reads a textarea into the config's lines: comments stay, blank lines go.
-func CleanBlacklist(text string) ([]string, error) {
-	var lines []string
-	for i, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		if _, bad := parseBlacklistRule(line); bad != "" {
-			return nil, fmt.Errorf("blacklist line %d: %q is not a tag, a category:name or a rating", i+1, bad)
-		}
-		lines = append(lines, line)
-	}
-	return lines, nil
 }
 
 // globMatch has no ? or [ ]: both are ordinary characters in a tag name.

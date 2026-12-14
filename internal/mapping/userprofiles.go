@@ -170,6 +170,20 @@ func (m *Mapper) shippedApplies(category string, p Profile) bool {
 
 func (m *Mapper) CustomProfile(category string) bool { return m.view().custom[category] }
 
+// ProfileEdited is whether your file changes the site's profile beyond its tag rules.
+func (m *Mapper) ProfileEdited(category string) bool {
+	if !m.CustomProfile(category) {
+		return false
+	}
+	p := m.profileFor(category)
+	shipped, ok := m.builtin[category]
+	if !ok {
+		return true
+	}
+	p.TagRules = shipped.TagRules
+	return !reflect.DeepEqual(p, shipped)
+}
+
 func (m *Mapper) CustomCategories() []string {
 	return slices.Sorted(maps.Keys(m.view().custom))
 }

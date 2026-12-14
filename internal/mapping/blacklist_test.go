@@ -1,8 +1,6 @@
 package mapping
 
 import (
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
@@ -13,32 +11,6 @@ func blacklistMapper(t *testing.T, rules ...string) *Mapper {
 	cfg := config.Default()
 	cfg.Tags.Blacklist = rules
 	return newMapper(t, cfg)
-}
-
-func TestCleanBlacklist(t *testing.T) {
-	withCustomCategories(t, "va")
-	got, err := CleanBlacklist("guro\r\n\r\n  # a comment\n furry  -rating:general \nVA:Someone\n*_(cosplay)\n:3\n")
-	if err != nil {
-		t.Fatalf("CleanBlacklist: %v", err)
-	}
-	want := []string{"guro", "# a comment", "furry  -rating:general", "VA:Someone", "*_(cosplay)", ":3"}
-	if !slices.Equal(got, want) {
-		t.Errorf("lines = %q, want %q", got, want)
-	}
-	for _, tc := range []struct{ text, line, token string }{
-		{"guro\nscore:<0", "line 2", "score:<0"},
-		{"\n\nuser:x", "line 3", "user:x"},
-		{"a ~b", "line 1", "~b"},
-		{"a -", "line 1", "-"},
-		{"rating:maybe", "line 1", "rating:maybe"},
-		{"re:zero", "line 1", "re:zero"},
-		{"artist:", "line 1", "artist:"},
-	} {
-		_, err := CleanBlacklist(tc.text)
-		if err == nil || !strings.Contains(err.Error(), tc.line) || !strings.Contains(err.Error(), tc.token) {
-			t.Errorf("CleanBlacklist(%q) = %v, want a refusal naming %s and %s", tc.text, err, tc.line, tc.token)
-		}
-	}
 }
 
 func TestBlacklistedRuleGrammar(t *testing.T) {
@@ -202,5 +174,19 @@ func TestBlacklistReadsANamespaceOutsideTheTable(t *testing.T) {
 		"tags": []any{"other:guro"}, "tags_other": []any{"guro"}}
 	if _, blocked := m.Blacklisted(meta); !blocked {
 		t.Error("a bare rule should hit tags_other")
+	}
+}
+
+func TestSkipLineProblemNamesTheBadToken(t *testing.T) {
+	for line, want := range map[string]string{
+		"furry -rating:general": "",
+		"# a comment":           "",
+		"guro score:<0":         "score:<0 is not a tag, a category:name or a rating",
+		"~or":                   "~or is not a tag, a category:name or a rating",
+		"rating:x":              "rating:x is not a tag, a category:name or a rating",
+	} {
+		if got := SkipLineProblem(line); got != want {
+			t.Errorf("SkipLineProblem(%q) = %q, want %q", line, got, want)
+		}
 	}
 }

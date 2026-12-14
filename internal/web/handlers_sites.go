@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -155,10 +156,7 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 		"Categories":         mapping.TagCategories,
 		"Username":           "", "UserID": "", "Gallery": "", "Folder": "", "Label": "", "Cookies": "", "UserAgent": "",
 		"OptionsPrivate": "", "HasOptions": false, "HasPassword": false, "HasAPIKey": false, "CookieCount": 0,
-		"CookiesPaste": "", "Blacklist": "",
-		"GlobalRules":    mapping.BlacklistRuleLines(s.cfg.Current().Tags.Blacklist),
-		"GlobalTagRules": tagRuleRows(r, config.TagsConfig{Rules: s.cfg.Current().Tags.Rules}),
-		"MonbooruURL":    s.monbooruWebBase(),
+		"CookiesPaste": "",
 	}
 	if site := s.cfg.Current().FindSite(name); site != nil {
 		data["Username"] = site.Username
@@ -168,7 +166,6 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 		data["Label"] = site.Label
 		data["Cookies"] = site.Cookies
 		data["UserAgent"] = site.Agent
-		data["Blacklist"] = strings.Join(site.Blacklist, "\n")
 		// Withheld like the credentials: this field holds gallery-dl
 		// oauth tokens.
 		data["HasOptions"] = site.Options != ""
@@ -191,7 +188,7 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 		for field, key := range map[string]string{
 			"gallery": "Gallery", "folder": "Folder", "label": "Label", "username": "Username",
 			"user_id": "UserID", "cookies": "Cookies", "options": "OptionsPrivate",
-			"cookies_paste": "CookiesPaste", "blacklist": "Blacklist", "profile_options": "OptionsPublic",
+			"cookies_paste": "CookiesPaste", "profile_options": "OptionsPublic",
 			"user_agent": "UserAgent",
 		} {
 			if r.Form.Has(field) {
@@ -205,7 +202,7 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 	markMissingGallery(data)
 	s.markFolderPicker(r, data)
 	markCategoryOptions(data)
-	markDroppedTargets(data, s.cfg.Current().Tags.DropCategories)
+	markDroppedTargets(data, s.cfg.Current().DropCategoriesFor(name))
 	s.markDefaultAgent(data)
 	return data
 }
@@ -250,18 +247,13 @@ func markCategoryOptions(dialog map[string]any) {
 // A refused save warns about the rows it hands back.
 func markDroppedTargets(dialog map[string]any, drop []string) {
 	p, _ := dialog["Profile"].(mapping.Profile)
-	cats, rules := map[string]string{}, map[string]string{}
+	cats := map[string]string{}
 	for from, to := range p.CategoryOverrides {
 		if to != "" && slices.Contains(drop, to) {
 			cats[from] = to
 		}
 	}
-	for from, to := range p.TagRules {
-		if target := mapping.DroppedRuleTarget(drop, from, to); target != "" {
-			rules[from] = target
-		}
-	}
-	dialog["DroppedCats"], dialog["DroppedRules"] = cats, rules
+	dialog["DroppedCats"] = cats
 }
 
 func (s *Server) markDefaultAgent(dialog map[string]any) {
@@ -389,8 +381,6 @@ func profileFromForm(r *http.Request) (mapping.Profile, error) {
 	foldKey := func(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 	p.RatingOverrides = formPairs(r, "rating_from", "rating_to", foldKey, nil)
 	p.CategoryOverrides = formPairs(r, "cat_from", "cat_to", foldKey, nil)
-	foldTag := func(s string) string { return mapping.NormalizeRuleKey(strings.TrimSpace(s)) }
-	p.TagRules = formPairs(r, "rule_from", "rule_to", foldTag, mapping.NormalizeRuleTarget)
 	if raw := strings.TrimSpace(r.FormValue("profile_options")); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &p.Options); err != nil {
 			return p, fmt.Errorf("public gallery-dl options must be a JSON object: %w", err)
@@ -458,10 +448,7 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 			s.refuseSiteSave(w, r, name, "sd-advanced", err.Error())
 			return
 		}
-		if err := mapping.CheckTagRules(p.TagRules); err != nil {
-			s.refuseSiteSave(w, r, name, "sd-mapping", err.Error())
-			return
-		}
+		p.TagRules = s.mapper.SiteTagRules(name)
 		profile = &p
 	}
 	paste := r.FormValue("cookies_paste")
@@ -486,12 +473,6 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 		s.refuseSiteSave(w, r, name, "sd-advanced", err.Error())
 		return
 	}
-	blacklist, err := s.cleanBlacklist(r)
-	if err != nil {
-		s.refuseSiteSave(w, r, name, "sd-mapping", err.Error())
-		return
-	}
-
 	if profile != nil {
 		if err := s.mapper.CheckUserProfile(name, *profile); err != nil {
 			s.refuseSiteSave(w, r, name, "sd-profile", err.Error())
@@ -502,7 +483,7 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(paste) != "" {
 		pastedCookies = filepath.Join(s.cfg.Current().GalleryDL.CookiesDir, name+".txt")
 	}
-	err = s.cfg.Update(func(c *config.Config) error {
+	err := s.cfg.Update(func(c *config.Config) error {
 		site := c.FindSite(name)
 		if site == nil {
 			c.Sites = append(c.Sites, config.Site{Name: name})
@@ -531,9 +512,6 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 		}
 		if r.Form.Has("label") {
 			site.Label = strings.TrimSpace(r.FormValue("label"))
-		}
-		if r.Form.Has("blacklist") {
-			site.Blacklist = blacklist
 		}
 		if r.Form.Has("cookies") {
 			site.Cookies = strings.TrimSpace(r.FormValue("cookies"))
@@ -660,48 +638,6 @@ func (s *Server) refreshSiteLists() {
 	s.rewriteGDLConfig()
 }
 
-type siteRow struct {
-	Category       string
-	Login          string
-	NeedsCred      bool
-	CustomProfile  bool
-	AuthSet        string
-	Site           *config.Site
-	CSRFToken      string
-	LastReached    time.Time
-	BlacklistRules int
-	PTR            bool
-	PTRState       string
-}
-
-func (s *Server) siteRows(cats []string, csrf string) []siteRow {
-	rows := make([]siteRow, 0, len(cats))
-	for _, cat := range cats {
-		v := s.siteView(cat)
-		site := s.cfg.Current().FindSite(cat)
-		row := siteRow{
-			Category: cat, Login: authLabel(v.Auth), NeedsCred: v.NeedsCredential,
-			CustomProfile: v.CustomProfile, AuthSet: authSet(site),
-			Site: site, CSRFToken: csrf,
-			LastReached: s.siteState.LastReached(cat),
-		}
-		if site != nil {
-			row.BlacklistRules = len(mapping.BlacklistRuleLines(site.Blacklist))
-		}
-		rows = append(rows, row)
-	}
-	return rows
-}
-
-func (s *Server) ptrSiteRows(csrf string) []siteRow {
-	rows := s.siteRows([]string{config.SitePTR}, csrf)
-	rows[0].PTR, rows[0].PTRState = true, string(s.ptr.Status().State)
-	if s.cfg.Current().PTR.AccessKey != "" {
-		rows[0].AuthSet = "access key set"
-	}
-	return rows
-}
-
 // authSet names the credentials a site block holds, never their values.
 func authSet(site *config.Site) string {
 	if site == nil {
@@ -749,27 +685,38 @@ func (s *Server) visibleSites() (boorus, manga, other []string) {
 
 func (s *Server) resetSite(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	// Profile first: it may refuse (the chain needs its template), and a
-	// refusal must leave the block alone.
-	if err := s.mapper.DeleteUserProfile(name); err != nil {
+	// Profile first: it may refuse (the lookup order needs its search), and a
+	// refusal must leave the block alone. A site's tag rules stay: they are
+	// on Rules.
+	rules := s.mapper.SiteTagRules(name)
+	var err error
+	if len(rules) > 0 && s.mapper.CustomProfile(name) {
+		p := s.shippedOrBlank(name)
+		p.TagRules = rules
+		err = s.mapper.SaveUserProfile(name, p)
+	} else {
+		err = s.mapper.DeleteUserProfile(name)
+	}
+	if err != nil {
 		s.redirectFlash(w, r, "err", err.Error())
 		return
 	}
 	pasted := filepath.Join(s.cfg.Current().GalleryDL.CookiesDir, name+".txt")
 	site := s.cfg.Current().FindSite(name)
 	hadPasted := site != nil && site.Cookies == pasted
-	err := s.cfg.Update(func(c *config.Config) error {
+	err = s.cfg.Update(func(c *config.Config) error {
 		site := c.FindSite(name)
 		if site == nil {
 			return nil
 		}
-		// The block survives to carry its chain position; a seeded chain site
-		// keeps it even at 0, or a load would re-seed the default position.
-		if site.LookupOrder == 0 && !config.DefaultChainSite(name) {
+		kept := config.Site{Name: name, LookupOrder: site.LookupOrder, Blacklist: site.Blacklist, DropCategories: site.DropCategories}
+		// A seeded lookup site keeps its block even at 0, or a load would
+		// re-seed its default position.
+		if reflect.DeepEqual(kept, config.Site{Name: name}) && !config.DefaultChainSite(name) {
 			c.Sites = slices.DeleteFunc(c.Sites, func(s config.Site) bool { return s.Name == name })
 			return nil
 		}
-		*site = config.Site{Name: name, LookupOrder: site.LookupOrder}
+		*site = kept
 		return nil
 	})
 	if err != nil {
@@ -785,27 +732,11 @@ func (s *Server) resetSite(w http.ResponseWriter, r *http.Request) {
 	s.redirectFlash(w, r, "ok", "Site "+name+" removed.")
 }
 
-func (s *Server) testSite(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	probeURL := s.mapper.ExampleURL(name, s.catalog.ExampleFor(name))
-	if probeURL == "" {
-		siteState(w, "err", "no example URL", "", time.Time{})
-		return
+func (s *Server) shippedOrBlank(name string) mapping.Profile {
+	if p, ok := s.mapper.BuiltinProfile(name); ok {
+		return p
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	res, err := s.runner.Probe(ctx, probeURL)
-	if err != nil {
-		siteState(w, "err", "failed", err.Error(), time.Time{})
-		return
-	}
-	if res.Status == gdl.ProbeOK {
-		s.siteState.Reached(name, time.Now())
-		siteState(w, "ok", "ok", "", s.siteState.LastReached(name))
-		return
-	}
-	kind, msg := s.probeVerdict(name, res.Status)
-	siteState(w, kind, msg, res.Detail, time.Time{})
+	return mapping.Profile{Family: mapping.FamilyGeneric, Kind: mapping.KindOther, Auth: mapping.AuthNone}
 }
 
 // A missing required credential outranks a failed probe's verdict: a
