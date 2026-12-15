@@ -58,6 +58,7 @@ func (m *Mapper) Trace(meta map[string]any) PostTrace {
 	category := kwdict.String(meta, "category")
 	profile := m.profileFor(category)
 	drop := m.DropCategoriesFor(category)
+	dropAll := m.dropAllTags(category, meta)
 	mapped := m.Map(meta)
 	t := PostTrace{Site: category, PostURL: m.tracePostURL(meta), RatingListed: listedRating(profile, meta), Tags: mapped.Tags, Warnings: mapped.UnknownTargets}
 
@@ -82,7 +83,7 @@ func (m *Mapper) Trace(meta map[string]any) PostTrace {
 		if after != "" {
 			r.Unchecked = droppedCategory(drop, after)
 		}
-		if sentTag(drop, after) {
+		if !dropAll && sentTag(drop, after) {
 			r.Sent = after
 		}
 		if r.Unchecked != "" && r.Unchecked != mapped.category {

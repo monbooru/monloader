@@ -114,6 +114,11 @@
 
   {{if not .PTR}}
   <div class="dialog-panel" id="sd-advanced" hidden>
+    <div class="field">
+      <input type="hidden" name="drop_all_tags_present" value="1">
+      <label class="checkbox-inline"><input type="checkbox" name="drop_all_tags" value="1"{{if .DropAllTags}} checked{{end}}> Drop imported tags for this site</label>
+      <span class="field-hint">Keep the mapped rating. Blacklist checks still use the source tags.</span>
+    </div>
     <div class="field"><label>User agent</label><input type="text" name="user_agent" value="{{.UserAgent}}" placeholder="{{.DefaultAgent}}">
       <span class="field-hint">Text sent as written, or a gallery-dl preset: +firefox, +chrome, +gallery-dl</span></div>
     <div class="field"><label>gallery-dl options (private){{if .HasOptions}} <button type="button" class="btn-sm" id="sd-options-reveal"
