@@ -1,0 +1,775 @@
+package registry
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/shared/webui"
+)
+
+// Options carry what a file is checked against beyond itself.
+type Options struct {
+	// Reader ignores unknown fields and the written form, as an app does.
+	Reader bool
+	// Own is the reading monloader's shipped profiles: a site may ask for
+	// keywords-eval only where its own profile of that name does.
+	Own map[string]mapping.Profile
+	// Sites are the names a rule's site may take, beside ptr.
+	Sites map[string]bool
+	// Home is the registry's web address, under which a plugin's
+	// assets are released.
+	Home string
+}
+
+const DefaultHome = "https://github.com/monbooru/registry"
+
+type Site struct {
+	Format            int               `json:"format"`
+	Description       string            `json:"description"`
+	By                string            `json:"by"`
+	Family            string            `json:"family"`
+	Kind              string            `json:"kind"`
+	PostURL           string            `json:"post_url_template"`
+	MD5Search         string            `json:"md5_search_template"`
+	OlderTag          string            `json:"older_tag"`
+	Auth              string            `json:"auth"`
+	Example           string            `json:"example"`
+	Hosts             []string          `json:"hosts"`
+	CategoryOverrides map[string]string `json:"category_overrides"`
+	RatingOverrides   map[string]string `json:"rating_overrides"`
+	DefaultRating     string            `json:"default_rating"`
+	NeedsTags         bool              `json:"needs_tags"`
+	HasNotes          bool              `json:"has_notes"`
+	Options           map[string]any    `json:"options"`
+}
+
+// Profile is the site as monloader's mapper reads a profile: a registry
+// file never carries tag rules.
+func (s Site) Profile() mapping.Profile {
+	return mapping.Profile{
+		Family: s.Family, Kind: s.Kind, PostURL: s.PostURL, MD5Search: s.MD5Search, OlderTag: s.OlderTag,
+		Auth: s.Auth, Example: s.Example, Hosts: s.Hosts, CategoryOverrides: s.CategoryOverrides,
+		RatingOverrides: s.RatingOverrides, DefaultRating: s.DefaultRating, NeedsTags: s.NeedsTags,
+		HasNotes: s.HasNotes, Options: s.Options,
+	}
+}
+
+// SiteFromProfile is the written form of a shipped profile moved to the registry.
+func SiteFromProfile(p mapping.Profile, description, by string) Site {
+	return Site{
+		Format: Format, Description: description, By: by, Family: p.Family, Kind: p.Kind, PostURL: p.PostURL,
+		MD5Search: p.MD5Search, OlderTag: p.OlderTag, Auth: p.Auth, Example: p.Example, Hosts: p.Hosts,
+		CategoryOverrides: p.CategoryOverrides, RatingOverrides: p.RatingOverrides, DefaultRating: p.DefaultRating,
+		NeedsTags: p.NeedsTags, HasNotes: p.HasNotes, Options: p.Options,
+	}
+}
+
+// WrittenSite fills the empty lists and maps, which the written form shows.
+func WrittenSite(s Site) []byte {
+	if s.Hosts == nil {
+		s.Hosts = []string{}
+	}
+	if s.CategoryOverrides == nil {
+		s.CategoryOverrides = map[string]string{}
+	}
+	if s.RatingOverrides == nil {
+		s.RatingOverrides = map[string]string{}
+	}
+	if s.Options == nil {
+		s.Options = map[string]any{}
+	}
+	return indent(s)
+}
+
+var secretParams = []string{"api_key", "login", "password", "pass_hash", "token", "user_id"}
+
+func ParseSite(name string, data []byte, o Options) (Site, []Problem) {
+	c := &checker{path: KindSites + "/" + name + ".json", data: data, reader: o.Reader}
+	var s Site
+	if code, msg := checkName(KindSites, name); code != "" {
+		c.add(code, "%s", msg)
+	}
+	if !c.decode(&s) || !c.format(s.Format) {
+		return s, c.problems
+	}
+	c.common(s.Description, s.By)
+	c.written(WrittenSite(s))
+	if !slices.Contains(mapping.ProfileKinds, s.Kind) {
+		c.addAt(`"kind"`, CodeSiteKind, "kind %q: booru, manga or other", s.Kind)
+	}
+	if err := mapping.ValidateProfile(s.Profile()); err != nil && slices.Contains(mapping.ProfileKinds, s.Kind) {
+		c.add(CodeSiteProfile, "%v", err)
+	}
+	if s.Example == "" {
+		c.addAt(`"example"`, CodeSiteExample, "a site has an example post")
+		return s, c.problems
+	}
+	ex, ok := c.address("example", s.Example)
+	if !ok {
+		return s, c.problems
+	}
+	allowed := append([]string{ex.Hostname()}, s.Hosts...)
+	for field, raw := range map[string]string{"post_url_template": s.PostURL, "md5_search_template": s.MD5Search, "example": s.Example} {
+		if raw == "" {
+			continue
+		}
+		u, ok := c.address(field, raw)
+		if !ok {
+			continue
+		}
+		if !slices.ContainsFunc(allowed, func(h string) bool { return onHost(u.Hostname(), h) }) {
+			c.addAt(raw, CodeSiteHost, "%s is on %s: an address is on the example's host, one of hosts, or a subdomain of either", field, u.Hostname())
+		}
+		for key, values := range u.Query() {
+			if slices.Contains(secretParams, strings.ToLower(key)) && slices.ContainsFunc(values, func(v string) bool { return v != "" }) {
+				c.addAt(raw, CodeSiteSecret, "%s carries a value for %s: a shared profile holds no secret", field, key)
+			}
+		}
+	}
+	c.siteOptions(name, s.Options, o)
+	return s, c.problems
+}
+
+func onHost(host, allowed string) bool {
+	return host == allowed || strings.HasSuffix(host, "."+allowed)
+}
+
+func (c *checker) siteOptions(name string, options map[string]any, o Options) {
+	for key, v := range options {
+		switch key {
+		case "metadata":
+			list, ok := v.([]any)
+			if ok {
+				for _, item := range list {
+					if _, isString := item.(string); !isString {
+						ok = false
+					}
+				}
+			}
+			if !ok {
+				c.addAt(`"metadata"`, CodeSiteOptions, "options.metadata is a list of strings")
+			}
+		case "keywords":
+			m, ok := v.(map[string]any)
+			for k, val := range m {
+				if _, isString := val.(string); !isString || (k != "post_url" && k != "source") {
+					ok = false
+				}
+			}
+			if !ok {
+				c.addAt(`"keywords"`, CodeSiteOptions, "options.keywords sets post_url or source to a string")
+			}
+		case "keywords-eval":
+			own, shipped := o.Own[name]
+			if !shipped || !reflect.DeepEqual(own.Options["keywords-eval"], v) || !reflect.DeepEqual(own.Options["keywords"], options["keywords"]) {
+				c.addAt(`"keywords-eval"`, CodeSiteEval, "keywords-eval makes gallery-dl run the keywords as code: only a site whose shipped profile has the same may")
+			}
+		default:
+			c.addAt(`"`+key+`"`, CodeSiteOptions, "options.%s: a site's options are metadata and keywords", key)
+		}
+	}
+}
+
+type Rule struct {
+	Tag      string `json:"tag,omitempty"`
+	Category string `json:"category,omitempty"`
+	Rename   string `json:"rename,omitempty"`
+	Drop     bool   `json:"drop,omitempty"`
+	Skip     string `json:"skip,omitempty"`
+	Site     string `json:"site,omitempty"`
+}
+
+type RuleSet struct {
+	Format      int    `json:"format"`
+	Description string `json:"description"`
+	By          string `json:"by"`
+	Base        string `json:"base"`
+	Rules       []Rule `json:"rules"`
+}
+
+func (r Rule) kindOrder() int {
+	switch {
+	case r.Tag != "":
+		return 0
+	case r.Category != "":
+		return 1
+	}
+	return 2
+}
+
+func (r Rule) text() string { return r.Tag + r.Category + r.Skip }
+
+func compareRules(a, b Rule) int {
+	if a.Site != b.Site {
+		return strings.Compare(a.Site, b.Site)
+	}
+	if a.kindOrder() != b.kindOrder() {
+		return a.kindOrder() - b.kindOrder()
+	}
+	return strings.Compare(a.text(), b.text())
+}
+
+// SortRules puts rules in their written order: by site, all sites first,
+// then tag rules, category drops and skips, then by their text.
+func SortRules(rules []Rule) { slices.SortStableFunc(rules, compareRules) }
+
+// WrittenRuleSet writes one rule per line.
+func WrittenRuleSet(s RuleSet) []byte {
+	var b bytes.Buffer
+	head := indent(struct {
+		Format      int    `json:"format"`
+		Description string `json:"description"`
+		By          string `json:"by"`
+		Base        string `json:"base"`
+	}{s.Format, s.Description, s.By, s.Base})
+	b.Write(bytes.TrimSuffix(head, []byte("\n}\n")))
+	if len(s.Rules) == 0 {
+		b.WriteString(",\n  \"rules\": []\n}\n")
+		return b.Bytes()
+	}
+	b.WriteString(",\n  \"rules\": [\n")
+	for i, r := range s.Rules {
+		var parts []string
+		add := func(k string, v any) {
+			kb, _ := json.Marshal(k)
+			vb := indent(v)
+			parts = append(parts, string(kb)+": "+strings.TrimSuffix(string(vb), "\n"))
+		}
+		if r.Tag != "" {
+			add("tag", r.Tag)
+		}
+		if r.Category != "" {
+			add("category", r.Category)
+		}
+		if r.Rename != "" {
+			add("rename", r.Rename)
+		}
+		if r.Drop {
+			add("drop", true)
+		}
+		if r.Skip != "" {
+			add("skip", r.Skip)
+		}
+		if r.Site != "" {
+			add("site", r.Site)
+		}
+		b.WriteString("    {" + strings.Join(parts, ", ") + "}")
+		if i < len(s.Rules)-1 {
+			b.WriteString(",")
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("  ]\n}\n")
+	return b.Bytes()
+}
+
+var categoryPrefix = regexp.MustCompile(`^-?([a-z0-9_]+):`)
+
+func builtinCategory(name string) bool { return slices.Contains(mapping.TagCategories, name) }
+
+// categoryOf names a prefix that reads as a category: in a set only the
+// built-in ones are allowed, so a set means the same on every instance.
+func categoryOf(text string) string {
+	m := categoryPrefix.FindStringSubmatch(text)
+	if m == nil || m[1] == "rating" {
+		return ""
+	}
+	return m[1]
+}
+
+func ParseRuleSet(name string, data []byte, o Options) (RuleSet, []Problem) {
+	c := &checker{path: KindRules + "/" + name + ".json", data: data, reader: o.Reader}
+	var s RuleSet
+	if code, msg := checkName(KindRules, name); code != "" {
+		c.add(code, "%s", msg)
+	}
+	if !c.decode(&s) || !c.format(s.Format) {
+		return s, c.problems
+	}
+	c.common(s.Description, s.By)
+	c.written(WrittenRuleSet(s))
+	if s.Base != "" && !ValidName(KindRules, s.Base) {
+		c.addAt(`"base"`, CodeRuleBase, "base %q is not a set's name", s.Base)
+	}
+	if len(s.Rules) > maxRules {
+		c.add(CodeRuleCount, "%d rules: a set holds %d at most", len(s.Rules), maxRules)
+	}
+	seen := map[string]bool{}
+	for i, r := range s.Rules {
+		c.rule(r, o)
+		key := r.Site + "\x1f" + fmt.Sprint(r.kindOrder()) + "\x1f" + r.text()
+		if seen[key] {
+			c.addAt(ruleText(r), CodeRuleSame, "a rule for %s is already in the set", r.text())
+		}
+		seen[key] = true
+		if i > 0 && compareRules(s.Rules[i-1], r) > 0 && !c.reader {
+			c.addAt(ruleText(r), CodeRuleOrder, "the rules are sorted by site, then tag, category and skip, then by their text")
+		}
+	}
+	return s, c.problems
+}
+
+func ruleText(r Rule) string {
+	b, _ := json.Marshal(r.text())
+	return string(b)
+}
+
+func (c *checker) rule(r Rule, o Options) {
+	at := ruleText(r)
+	shapes := 0
+	if r.Tag != "" && r.Rename != "" && !r.Drop {
+		shapes++
+	}
+	if r.Tag != "" && r.Drop && r.Rename == "" {
+		shapes++
+	}
+	if r.Category != "" && r.Drop && r.Tag == "" && r.Rename == "" {
+		shapes++
+	}
+	if r.Skip != "" && r.Tag == "" && r.Category == "" && r.Rename == "" && !r.Drop {
+		shapes++
+	}
+	if shapes != 1 || (r.Skip != "" && (r.Tag != "" || r.Category != "")) || (r.Tag != "" && r.Category != "") {
+		c.addAt(at, CodeRuleShape, "a rule is one of: tag and rename, tag and drop, category and drop, skip")
+		return
+	}
+	switch {
+	case r.Site == "" || (o.Sites[r.Site] && r.Site != "ptr"):
+	case r.Site == "ptr" && r.Skip == "":
+	default:
+		c.addAt(at, CodeRuleSite, "site %q: a site of sites/, or ptr for a rule that is not a skip", r.Site)
+	}
+	switch {
+	case r.Tag != "":
+		to := r.Rename
+		if err := mapping.CheckTagRules(map[string]string{r.Tag: to}); err != nil {
+			c.addAt(at, CodeRuleTag, "%v", err)
+			return
+		}
+		for _, t := range []string{r.Tag, r.Rename} {
+			if strings.Contains(t, "*") && len([]rune(strings.ReplaceAll(t, "*", ""))) < 3 {
+				c.addAt(at, CodeRuleStar, "%q: in a set a * needs three other characters beside it", t)
+			}
+			if strings.HasPrefix(t, "rating:") {
+				c.addAt(at, CodeRuleRating, "%q: a set's rule never touches a rating", t)
+			}
+			if cat := categoryOf(t); cat != "" && !builtinCategory(cat) {
+				c.addAt(at, CodeRuleCategory, "%q: a set names only the nine built-in categories", t)
+			}
+		}
+	case r.Category != "":
+		if !builtinCategory(r.Category) {
+			c.addAt(at, CodeRuleCategory, "category %q: a set names only the nine built-in categories", r.Category)
+		}
+	default:
+		if strings.HasPrefix(strings.TrimSpace(r.Skip), "#") {
+			c.addAt(at, CodeRuleSkip, "a skip is a blacklist line, not a comment")
+			return
+		}
+		if problem := mapping.SkipLineProblem(r.Skip); problem != "" {
+			c.addAt(at, CodeRuleSkip, "%s", problem)
+			return
+		}
+		for _, tok := range strings.Fields(r.Skip) {
+			if cat := categoryOf(tok); cat != "" && !builtinCategory(cat) {
+				c.addAt(at, CodeRuleCategory, "%q: a set names only the nine built-in categories", tok)
+			}
+		}
+	}
+}
+
+var themeImages = []string{"logo.png", "favicon.png", "mascot-hello.png", "mascot-lost.png", "mascot-panic.png",
+	"mascot-sleep.png", "mascot-sleep-head.png", "mascot-sparkle.png", "mascot-sparkle-head.png"}
+
+var pngMagic = []byte("\x89PNG\r\n\x1a\n")
+
+type Theme struct {
+	Format      int    `json:"format"`
+	Description string `json:"description"`
+	By          string `json:"by"`
+	Source      string `json:"source,omitempty"`
+	// Link is a folder with no theme.css: listed with its source, never installed.
+	Link bool              `json:"-"`
+	CSS  string            `json:"-"`
+	Rest map[string][]byte `json:"-"`
+}
+
+// ParseTheme reads a theme folder, given as its files by name.
+func ParseTheme(name string, files map[string][]byte, o Options) (Theme, []Problem) {
+	dir := KindThemes + "/" + name + "/"
+	c := &checker{path: dir + "theme.json", data: files["theme.json"], reader: o.Reader}
+	var t Theme
+	if code, msg := checkName(KindThemes, name); code != "" {
+		c.add(code, "%s", msg)
+	}
+	if files["theme.json"] == nil {
+		c.add(CodeThemeFile, "a theme folder has a theme.json")
+		return t, c.problems
+	}
+	if !c.decode(&t) || !c.format(t.Format) {
+		return t, c.problems
+	}
+	c.common(t.Description, t.By)
+	c.written(indent(t))
+	if t.Source != "" {
+		c.address("source", t.Source)
+	}
+	total := 0
+	t.Rest = map[string][]byte{}
+	for f, data := range files {
+		total += len(data)
+		fc := &checker{path: dir + f, data: data}
+		switch {
+		case f == "theme.json":
+		case f == "theme.css":
+			t.CSS = string(data)
+			if err := webui.CheckTheme(t.CSS); err != nil {
+				fc.add(CodeThemeCSS, "%v", err)
+			}
+		case f == "LICENSE":
+			t.Rest[f] = data
+		case slices.Contains(themeImages, f):
+			if !bytes.HasPrefix(data, pngMagic) {
+				fc.add(CodeThemeImage, "not a PNG")
+			} else if len(data) > maxImage {
+				fc.add(CodeThemeImage, "%d KiB: an image holds 128 KiB at most", len(data)>>10)
+			}
+			t.Rest[f] = data
+		default:
+			fc.add(CodeThemeFile, "a theme folder holds theme.json, theme.css, LICENSE and its images, nothing else")
+		}
+		c.problems = append(c.problems, fc.problems...)
+	}
+	if total > maxThemeFolder {
+		c.add(CodeSize, "%d KiB: a theme folder holds 512 KiB at most", total>>10)
+	}
+	switch {
+	case files["theme.css"] == nil:
+		t.Link = true
+		if t.Source == "" || len(files) > 1 {
+			c.add(CodeThemeLink, "a folder with no theme.css is a link: theme.json with a source, and nothing else")
+		}
+	case files["LICENSE"] == nil:
+		c.add(CodeThemeLicense, "a theme.css has its LICENSE beside it")
+	}
+	return t, c.problems
+}
+
+type TaggerFile struct {
+	URL      string `json:"url"`
+	Filename string `json:"filename"`
+	Size     int64  `json:"size"`
+	SHA256   string `json:"sha256"`
+}
+
+type Tagger struct {
+	Version           int                `json:"version"`
+	Description       string             `json:"description"`
+	By                string             `json:"by"`
+	Files             []TaggerFile       `json:"files"`
+	Gated             bool               `json:"gated"`
+	DefaultThreshold  float64            `json:"default_threshold"`
+	DefaultThresholds map[string]float64 `json:"default_thresholds,omitempty"`
+	// Extra holds the tagger's other files, read as JSON only.
+	Extra map[string][]byte `json:"-"`
+}
+
+var (
+	hfURL   = regexp.MustCompile(`^https://huggingface\.co/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/resolve/[0-9a-f]{40}/[A-Za-z0-9._/-]+$`)
+	hex64   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	hex40   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	version = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+	fileRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+)
+
+var taggerExtra = []string{"dispatch_default.json", "profile_default.json"}
+
+func ParseTagger(name string, files map[string][]byte, o Options) (Tagger, []Problem) {
+	dir := KindTaggers + "/" + name + "/"
+	c := &checker{path: dir + "model.json", data: files["model.json"], reader: o.Reader}
+	var t Tagger
+	if code, msg := checkName(KindTaggers, name); code != "" {
+		c.add(code, "%s", msg)
+	}
+	if files["model.json"] == nil {
+		c.add(CodeTaggerFile, "a tagger folder has a model.json")
+		return t, c.problems
+	}
+	if !c.decode(&t) || !c.format(t.Version) {
+		return t, c.problems
+	}
+	c.common(t.Description, t.By)
+	c.written(indent(t))
+	if len(t.Files) == 0 {
+		c.add(CodeTaggerFiles, "a tagger lists its files")
+	}
+	names := map[string]bool{}
+	for _, f := range t.Files {
+		if !hfURL.MatchString(f.URL) {
+			c.addAt(f.URL, CodeTaggerURL, "%q: a file is https://huggingface.co/OWNER/REPO/resolve/<40 hex revision>/PATH", f.URL)
+		}
+		if !fileRE.MatchString(f.Filename) || names[f.Filename] {
+			c.addAt(f.Filename, CodeTaggerFiles, "filename %q: one plain file name, once", f.Filename)
+		}
+		names[f.Filename] = true
+		if f.Size <= 0 || !hex64.MatchString(f.SHA256) {
+			c.addAt(f.Filename, CodeTaggerFiles, "%s needs its size and sha256", f.Filename)
+		}
+	}
+	t.Extra = map[string][]byte{}
+	for f, data := range files {
+		switch {
+		case f == "model.json":
+		case slices.Contains(taggerExtra, f):
+			fc := &checker{path: dir + f, data: data, reader: true}
+			var v any
+			if fc.decode(&v) {
+				t.Extra[f] = data
+			}
+			c.problems = append(c.problems, fc.problems...)
+		default:
+			c.problems = append(c.problems, Problem{Path: dir + f, Line: 1, Code: CodeTaggerFile, Msg: "a tagger folder holds model.json, dispatch_default.json and profile_default.json"})
+		}
+	}
+	return t, c.problems
+}
+
+var Platforms = []string{"linux_amd64", "linux_arm64", "windows_amd64", "windows_arm64"}
+
+var pluginScopes = []string{"read", "write", "delete"}
+
+type Asset struct {
+	URL    string `json:"url"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+type Plugin struct {
+	Format      int              `json:"format"`
+	Description string           `json:"description"`
+	By          string           `json:"by"`
+	Source      string           `json:"source"`
+	Language    string           `json:"language"`
+	Contract    int              `json:"contract"`
+	Monbooru    string           `json:"monbooru"`
+	Asks        []string         `json:"asks"`
+	Adds        string           `json:"adds"`
+	Repo        string           `json:"repo,omitempty"`
+	Path        string           `json:"path,omitempty"`
+	Commit      string           `json:"commit,omitempty"`
+	Assets      map[string]Asset `json:"assets,omitempty"`
+}
+
+// Installable is a Go plugin whose assets are released.
+func (p Plugin) Installable() bool { return p.Language == "go" && len(p.Assets) > 0 }
+
+func ParsePlugin(name string, data []byte, o Options) (Plugin, []Problem) {
+	c := &checker{path: KindPlugins + "/" + name + ".json", data: data, reader: o.Reader}
+	var p Plugin
+	if code, msg := checkName(KindPlugins, name); code != "" {
+		c.add(code, "%s", msg)
+	}
+	if !c.decode(&p) || !c.format(p.Format) {
+		return p, c.problems
+	}
+	c.common(p.Description, p.By)
+	c.written(indent(p))
+	c.address("source", p.Source)
+	if p.Contract < 1 {
+		c.addAt(`"contract"`, CodePluginVersion, "contract is the plugin contract it speaks, 1 or more")
+	}
+	if !version.MatchString(p.Monbooru) {
+		c.addAt(`"monbooru"`, CodePluginVersion, "monbooru %q: the oldest monbooru it runs with, as vX.Y.Z", p.Monbooru)
+	}
+	for _, a := range p.Asks {
+		if !slices.Contains(pluginScopes, a) {
+			c.addAt(`"asks"`, CodePluginAsks, "asks %q: the scopes are %s", a, strings.Join(pluginScopes, ", "))
+		}
+	}
+	if p.Language != "go" {
+		if p.Language == "" {
+			c.addAt(`"language"`, CodePluginLang, "a plugin names its language")
+		}
+		if p.Repo != "" || p.Path != "" || p.Commit != "" || p.Assets != nil {
+			c.addAt(`"language"`, CodePluginLang, "a plugin that is not Go is a link: no repo, path, commit or assets")
+		}
+		return p, c.problems
+	}
+	repo, ok := c.address("repo", p.Repo)
+	if ok && (repo.Host != "github.com" || len(strings.Split(strings.Trim(repo.Path, "/"), "/")) != 2) {
+		c.addAt(p.Repo, CodePluginSource, "repo %q: a repository on github.com", p.Repo)
+	}
+	if p.Path == "" || strings.Contains(p.Path, "..") || strings.HasPrefix(p.Path, "/") {
+		c.addAt(`"path"`, CodePluginSource, "path %q: a folder of the repository", p.Path)
+	}
+	if !hex40.MatchString(p.Commit) {
+		c.addAt(`"commit"`, CodePluginCommit, "commit %q: 40 hex", p.Commit)
+		return p, c.problems
+	}
+	home := o.Home
+	if home == "" {
+		home = DefaultHome
+	}
+	prefix := home + "/releases/download/plugin-" + name + "-" + p.Commit[:12] + "/"
+	for platform, a := range p.Assets {
+		ext := ".tar.gz"
+		if strings.HasPrefix(platform, "windows_") {
+			ext = ".zip"
+		}
+		switch {
+		case !slices.Contains(Platforms, platform):
+			c.addAt(platform, CodePluginAsset, "asset %q: the platforms are %s", platform, strings.Join(Platforms, ", "))
+		case !strings.HasPrefix(a.URL, prefix) || !strings.HasSuffix(a.URL, ext) || strings.Contains(strings.TrimPrefix(a.URL, prefix), "/"):
+			c.addAt(a.URL, CodePluginAsset, "asset %s: a %s file under %s", platform, ext, prefix)
+		case a.Size <= 0 || !hex64.MatchString(a.SHA256):
+			c.addAt(a.URL, CodePluginAsset, "asset %s needs its size and sha256", platform)
+		}
+	}
+	return p, c.problems
+}
+
+var appFor = []string{"monbooru", "monloader", "monsender"}
+
+type App struct {
+	Format      int      `json:"format"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
+	By          string   `json:"by"`
+	Platform    string   `json:"platform"`
+	For         []string `json:"for"`
+	Source      string   `json:"source"`
+}
+
+func ParseApp(name string, data []byte, o Options) (App, []Problem) {
+	c := &checker{path: KindApps + "/" + name + ".json", data: data, reader: o.Reader}
+	var a App
+	if code, msg := checkName(KindApps, name); code != "" {
+		c.add(code, "%s", msg)
+	}
+	if !c.decode(&a) || !c.format(a.Format) {
+		return a, c.problems
+	}
+	c.common(a.Description, a.By)
+	c.written(indent(a))
+	c.address("source", a.Source)
+	if a.Title == "" || len([]rune(a.Title)) > maxBy || strings.ContainsAny(a.Title, "\r\n") {
+		c.addAt(`"title"`, CodeAppField, "the title is a line of 1 to %d characters", maxBy)
+	}
+	if a.Platform == "" || len([]rune(a.Platform)) > maxBy {
+		c.addAt(`"platform"`, CodeAppField, "the platform is a line of 1 to %d characters", maxBy)
+	}
+	if len(a.For) == 0 || slices.ContainsFunc(a.For, func(f string) bool { return !slices.Contains(appFor, f) }) {
+		c.addAt(`"for"`, CodeAppField, "for names the apps it works with: %s", strings.Join(appFor, ", "))
+	}
+	return a, c.problems
+}
+
+type Picks struct {
+	Rules   []string `json:"rules"`
+	Taggers []string `json:"taggers"`
+	Themes  []string `json:"themes"`
+	Plugins []string `json:"plugins"`
+	Apps    []string `json:"apps"`
+}
+
+type Withdrawn struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+	Since  string `json:"since"`
+}
+
+type Index struct {
+	Format   int    `json:"format"`
+	Stats    string `json:"stats"`
+	Defaults struct {
+		Rules []string `json:"rules"`
+	} `json:"defaults"`
+	Picks     Picks       `json:"picks"`
+	Withdrawn []Withdrawn `json:"withdrawn"`
+	Notice    string      `json:"notice"`
+}
+
+// WrittenIndex fills the empty lists, which the written form shows.
+func WrittenIndex(x Index) []byte {
+	for _, l := range []*[]string{&x.Defaults.Rules, &x.Picks.Rules, &x.Picks.Taggers, &x.Picks.Themes, &x.Picks.Plugins, &x.Picks.Apps} {
+		if *l == nil {
+			*l = []string{}
+		}
+	}
+	if x.Withdrawn == nil {
+		x.Withdrawn = []Withdrawn{}
+	}
+	return indent(x)
+}
+
+var dateRE = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+
+// IsWithdrawn names the reason a file is withdrawn, empty when it is not.
+func (x Index) IsWithdrawn(kind, name string) string {
+	for _, w := range x.Withdrawn {
+		if w.Kind == kind && w.Name == name {
+			return w.Reason
+		}
+	}
+	return ""
+}
+
+// ParseIndex reads registry.json; names is what the tree holds per kind, so
+// a default or a pick names a file that exists.
+func ParseIndex(data []byte, names map[string]map[string]bool, sets map[string]RuleSet, o Options, statsHosts ...string) (Index, []Problem) {
+	c := &checker{path: "registry.json", data: data, reader: o.Reader}
+	var x Index
+	if !c.decode(&x) || !c.format(x.Format) {
+		return x, c.problems
+	}
+	c.written(WrittenIndex(x))
+	if x.Stats != "" {
+		if u, ok := c.address("stats", x.Stats); ok && u.Host != "raw.githubusercontent.com" && !slices.Contains(statsHosts, u.Host) {
+			c.addAt(x.Stats, CodeIndexStats, "stats is on raw.githubusercontent.com or the host of the registry's addresses")
+		}
+	}
+	if strings.ContainsAny(x.Notice, "\r\n") || len([]rune(x.Notice)) > 200 {
+		c.addAt(`"notice"`, CodeIndexNotice, "the notice is one line of 200 characters at most")
+	}
+	if !c.reader {
+		for _, d := range x.Defaults.Rules {
+			set, ok := sets[d]
+			switch {
+			case !ok:
+				c.addAt(`"`+d+`"`, CodeIndexDefault, "default %q is no set of rules/", d)
+			case slices.ContainsFunc(set.Rules, func(r Rule) bool { return r.Skip != "" }):
+				c.addAt(`"`+d+`"`, CodeIndexDefault, "default %q holds a skip rule: a default skips nothing", d)
+			}
+		}
+		for kind, list := range map[string][]string{KindRules: x.Picks.Rules, KindTaggers: x.Picks.Taggers, KindThemes: x.Picks.Themes, KindPlugins: x.Picks.Plugins, KindApps: x.Picks.Apps} {
+			for _, n := range list {
+				if !names[kind][n] {
+					c.addAt(`"`+n+`"`, CodeIndexPick, "pick %q is no file of %s/", n, kind)
+				}
+			}
+		}
+	}
+	for _, w := range x.Withdrawn {
+		if !slices.Contains(Kinds, w.Kind) || !ValidName(w.Kind, w.Name) || w.Reason == "" || strings.ContainsAny(w.Reason, "\r\n") || !dateRE.MatchString(w.Since) {
+			c.addAt(`"`+w.Name+`"`, CodeIndexWithdraw, "a withdrawn entry has a kind, a name, a one-line reason and a since date")
+		}
+	}
+	return x, c.problems
+}
+
+// HTTPSLink is a link shown from a file, or nothing.
+func HTTPSLink(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return u.String()
+}

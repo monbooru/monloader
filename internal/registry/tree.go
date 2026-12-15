@@ -1,0 +1,324 @@
+package registry
+
+import (
+	"bytes"
+	"fmt"
+	"io/fs"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// Copy is a registry tree as read: what failed is left out and counted, a
+// file of a newer format is named.
+type Copy struct {
+	Index   Index
+	Sites   map[string]Site
+	Rules   map[string]RuleSet
+	Themes  map[string]Theme
+	Taggers map[string]Tagger
+	Plugins map[string]Plugin
+	Apps    map[string]App
+	Newer   map[string][]string
+	NotRead int
+}
+
+type entry struct {
+	kind, name string
+	data       []byte
+	files      map[string][]byte
+}
+
+// walk lists the files of the six kinds, and refuses what sits where no
+// file of a kind can.
+func walk(fsys fs.FS) ([]entry, []byte, []Problem) {
+	var entries []entry
+	var problems []Problem
+	stray := func(p, why string) {
+		problems = append(problems, Problem{Path: p, Code: CodeStray, Msg: why})
+	}
+	index, _ := fs.ReadFile(fsys, "registry.json")
+	for _, kind := range Kinds {
+		dirs, err := fs.ReadDir(fsys, kind)
+		if err != nil {
+			continue
+		}
+		folders := kind == KindThemes || kind == KindTaggers
+		for _, d := range dirs {
+			p := kind + "/" + d.Name()
+			if !d.Type().IsRegular() && !d.IsDir() {
+				stray(p, "not a plain file or folder")
+				continue
+			}
+			if !folders {
+				if d.IsDir() || !strings.HasSuffix(d.Name(), ".json") {
+					stray(p, "a file of "+kind+"/ is NAME.json")
+					continue
+				}
+				data, err := fs.ReadFile(fsys, p)
+				if err != nil {
+					stray(p, err.Error())
+					continue
+				}
+				entries = append(entries, entry{kind: kind, name: strings.TrimSuffix(d.Name(), ".json"), data: data})
+				continue
+			}
+			if !d.IsDir() {
+				stray(p, "an entry of "+kind+"/ is a folder")
+				continue
+			}
+			inner, err := fs.ReadDir(fsys, p)
+			if err != nil {
+				stray(p, err.Error())
+				continue
+			}
+			files := map[string][]byte{}
+			for _, f := range inner {
+				if !f.Type().IsRegular() {
+					stray(p+"/"+f.Name(), "a folder of "+kind+"/ holds plain files only")
+					continue
+				}
+				data, err := fs.ReadFile(fsys, p+"/"+f.Name())
+				if err != nil {
+					stray(p+"/"+f.Name(), err.Error())
+					continue
+				}
+				files[f.Name()] = data
+			}
+			entries = append(entries, entry{kind: kind, name: d.Name(), files: files})
+		}
+	}
+	return entries, index, problems
+}
+
+// Read parses every file of a tree: the checker refuses on what it returns,
+// the reader lists what passed. The rule sets name sites of the tree and
+// any given in o.Sites.
+func Read(fsys fs.FS, o Options) (Copy, []Problem) {
+	entries, index, problems := walk(fsys)
+	cp := Copy{
+		Sites: map[string]Site{}, Rules: map[string]RuleSet{}, Themes: map[string]Theme{},
+		Taggers: map[string]Tagger{}, Plugins: map[string]Plugin{}, Apps: map[string]App{},
+		Newer: map[string][]string{},
+	}
+	sites := maps.Clone(o.Sites)
+	if sites == nil {
+		sites = map[string]bool{}
+	}
+	names := map[string]map[string]bool{}
+	folded := map[string]map[string]string{}
+	for _, e := range entries {
+		if names[e.kind] == nil {
+			names[e.kind], folded[e.kind] = map[string]bool{}, map[string]string{}
+		}
+		names[e.kind][e.name] = true
+		if e.kind == KindSites {
+			sites[e.name] = true
+		}
+		f := Folded(e.name)
+		if other, dup := folded[e.kind][f]; dup {
+			problems = append(problems, Problem{Path: e.kind + "/" + e.name, Code: CodeNameFolded, Msg: fmt.Sprintf("%q reads as %q", e.name, other)})
+		}
+		folded[e.kind][f] = e.name
+	}
+	ro := o
+	ro.Sites = sites
+	var fileProblems []Problem
+	for _, e := range entries {
+		var ps []Problem
+		switch e.kind {
+		case KindSites:
+			var s Site
+			if s, ps = ParseSite(e.name, e.data, ro); clean(ps) {
+				cp.Sites[e.name] = s
+			}
+		case KindRules:
+			var s RuleSet
+			if s, ps = ParseRuleSet(e.name, e.data, ro); clean(ps) {
+				cp.Rules[e.name] = s
+			}
+		case KindThemes:
+			var t Theme
+			if t, ps = ParseTheme(e.name, e.files, ro); clean(ps) {
+				cp.Themes[e.name] = t
+			}
+		case KindTaggers:
+			var t Tagger
+			if t, ps = ParseTagger(e.name, e.files, ro); clean(ps) {
+				cp.Taggers[e.name] = t
+			}
+		case KindPlugins:
+			var p Plugin
+			if p, ps = ParsePlugin(e.name, e.data, ro); clean(ps) {
+				cp.Plugins[e.name] = p
+			}
+		case KindApps:
+			var a App
+			if a, ps = ParseApp(e.name, e.data, ro); clean(ps) {
+				cp.Apps[e.name] = a
+			}
+		}
+		if slices.ContainsFunc(ps, func(p Problem) bool { return p.Newer }) {
+			cp.Newer[e.kind] = append(cp.Newer[e.kind], e.name)
+		} else if len(ps) > 0 {
+			cp.NotRead++
+		}
+		fileProblems = append(fileProblems, ps...)
+	}
+	if index == nil {
+		problems = append(problems, Problem{Path: "registry.json", Code: CodeJSON, Msg: "the tree has no registry.json"})
+	} else {
+		x, ps := ParseIndex(index, names, cp.Rules, ro, o.statsHosts()...)
+		if clean(ps) {
+			cp.Index = x
+		}
+		problems = append(problems, ps...)
+	}
+	return cp, append(problems, fileProblems...)
+}
+
+func clean(ps []Problem) bool { return len(ps) == 0 }
+
+func (o Options) statsHosts() []string {
+	var hosts []string
+	for _, raw := range []string{o.Home, "https://codeload.github.com"} {
+		if u := HTTPSLink(raw); u != "" {
+			hosts = append(hosts, strings.SplitN(strings.TrimPrefix(u, "https://"), "/", 2)[0])
+		}
+	}
+	return hosts
+}
+
+// files lists every regular file of a tree, with its content.
+func files(fsys fs.FS) map[string][]byte {
+	out := map[string][]byte{}
+	_ = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if data, err := fs.ReadFile(fsys, p); err == nil {
+			out[p] = data
+		}
+		return nil
+	})
+	return out
+}
+
+var maintainerPaths = []string{".github/", "examples/", KindPlugins + "/", KindTaggers + "/", "registry.json"}
+
+// Change is what a pull request does, for the checker's summary.
+type Change struct {
+	Paths []string
+	Lines []string
+}
+
+// PullRequest checks head against base as main's workflow does: a
+// contributor changes one file of one kind, never the maintainer's paths,
+// and the problems reported are the changed files' own.
+func PullRequest(base, head fs.FS, author, maintainer string, o Options) (Change, []Problem) {
+	before, after := files(base), files(head)
+	var ch Change
+	for p, data := range after {
+		if old, ok := before[p]; !ok || !bytes.Equal(old, data) {
+			ch.Paths = append(ch.Paths, p)
+		}
+	}
+	for p := range before {
+		if _, ok := after[p]; !ok {
+			ch.Paths = append(ch.Paths, p)
+		}
+	}
+	slices.Sort(ch.Paths)
+	var problems []Problem
+	if author != maintainer {
+		units := map[string]bool{}
+		kinds := map[string]bool{}
+		for _, p := range ch.Paths {
+			if slices.ContainsFunc(maintainerPaths, func(m string) bool { return strings.HasPrefix(p, m) }) {
+				problems = append(problems, Problem{Path: p, Code: CodeMaintainers, Msg: "only the maintainer changes " + p})
+				continue
+			}
+			parts := strings.SplitN(p, "/", 3)
+			if !slices.Contains(Kinds, parts[0]) {
+				continue
+			}
+			kinds[parts[0]] = true
+			units[unit(p)] = true
+		}
+		if len(kinds) > 1 {
+			problems = append(problems, Problem{Path: ch.Paths[0], Code: CodeOneKind, Msg: "a pull request changes files of one kind: " + strings.Join(slices.Sorted(maps.Keys(kinds)), ", ")})
+		}
+		if len(units) > 1 && len(kinds) < 2 {
+			problems = append(problems, Problem{Path: ch.Paths[0], Code: CodeOneFile, Msg: "a pull request changes one file, or one theme's folder: " + strings.Join(slices.Sorted(maps.Keys(units)), ", ")})
+		}
+	}
+	cpBase, _ := Read(base, o)
+	cpHead, all := Read(head, o)
+	changed := map[string]bool{}
+	for _, p := range ch.Paths {
+		changed[unit(p)] = true
+	}
+	for _, p := range all {
+		if changed[unit(p.Path)] {
+			problems = append(problems, p)
+		}
+	}
+	ch.Lines = summarize(cpBase, cpHead)
+	return ch, problems
+}
+
+// unit is the file or the folder a path belongs to: kind/NAME, or the path.
+func unit(p string) string {
+	parts := strings.SplitN(p, "/", 3)
+	if len(parts) < 2 || !slices.Contains(Kinds, parts[0]) {
+		return p
+	}
+	return parts[0] + "/" + strings.TrimSuffix(parts[1], ".json")
+}
+
+func summarize(base, head Copy) []string {
+	var lines []string
+	for name, set := range head.Rules {
+		old := base.Rules[name]
+		oldRules := map[string]Rule{}
+		for _, r := range old.Rules {
+			oldRules[r.Site+"\x1f"+r.text()] = r
+		}
+		for _, r := range set.Rules {
+			prev, had := oldRules[r.Site+"\x1f"+r.text()]
+			site := r.Site
+			if site == "" {
+				site = "all sites"
+			}
+			switch {
+			case r.Skip != "" && !had:
+				lines = append(lines, fmt.Sprintf("rules/%s: new skip %q (%s)", name, r.Skip, site))
+			case r.Rename != "" && had && prev.Rename != r.Rename:
+				lines = append(lines, fmt.Sprintf("rules/%s: %s now renames to %s, was %s (%s)", name, r.Tag, r.Rename, prev.Rename, site))
+			}
+			if r.Tag == "" || had {
+				continue
+			}
+			for other, os := range head.Rules {
+				if other != name && slices.ContainsFunc(os.Rules, func(o Rule) bool { return o.Tag == r.Tag }) {
+					lines = append(lines, fmt.Sprintf("rules/%s: %s is also in %s", name, r.Tag, other))
+				}
+			}
+		}
+	}
+	for name, s := range head.Sites {
+		old := base.Sites[name]
+		for _, h := range s.Hosts {
+			if !slices.Contains(old.Hosts, h) {
+				lines = append(lines, fmt.Sprintf("sites/%s: new host %s", name, h))
+			}
+		}
+		for k, v := range s.Options {
+			if fmt.Sprint(old.Options[k]) != fmt.Sprint(v) {
+				lines = append(lines, fmt.Sprintf("sites/%s: options.%s is %v", name, k, v))
+			}
+		}
+	}
+	slices.Sort(lines)
+	return lines
+}

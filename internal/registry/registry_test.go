@@ -1,0 +1,367 @@
+package registry
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/monbooru/monloader/internal/mapping"
+)
+
+const (
+	sha  = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	rev  = "627aef95638667ddcaa3ac8ae625e88ea5b02f51"
+	pcom = "0a1b2c3d4e5f0a1b2c3d4e5f0a1b2c3d4e5f0a1b"
+)
+
+var png = append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 64)...)
+
+func shipped(t *testing.T) map[string]mapping.Profile {
+	t.Helper()
+	own, err := mapping.ShippedProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return own
+}
+
+func site(t *testing.T, name string) []byte {
+	return WrittenSite(SiteFromProfile(shipped(t)[name], "A site", "leqwin"))
+}
+
+func validTree(t *testing.T) fstest.MapFS {
+	t.Helper()
+	x := Index{Format: 1, Stats: "https://raw.githubusercontent.com/monbooru/registry/stats/stats.json", Notice: ""}
+	x.Defaults.Rules = []string{"names"}
+	x.Picks.Taggers = []string{"wd"}
+	x.Withdrawn = []Withdrawn{{Kind: KindRules, Name: "old", Reason: "replaced by names", Since: "2027-01-10"}}
+	names := RuleSet{Format: 1, Description: "Danbooru names", By: "a-contributor", Rules: []Rule{
+		{Tag: "blonde", Rename: "blonde_hair"},
+		{Tag: "tagme", Drop: true},
+		{Category: "year", Drop: true},
+		{Tag: "canis_lupus", Rename: "wolf", Site: "safebooru"},
+		{Tag: "bad_tag", Drop: true, Site: "ptr"},
+	}}
+	SortRules(names.Rules)
+	noai := RuleSet{Format: 1, Description: "No AI", By: "a-contributor", Rules: []Rule{{Skip: "ai_generated"}, {Skip: "rating:e -artist:*", Site: "safebooru"}}}
+	tagger := Tagger{Version: 1, Description: "A tagger", By: "SmilingWolf", Files: []TaggerFile{
+		{URL: "https://huggingface.co/SmilingWolf/wd-swinv2-tagger-v3/resolve/" + rev + "/model.onnx", Filename: "model.onnx", Size: 467460978, SHA256: sha},
+	}, DefaultThreshold: 0.35}
+	plugin := Plugin{Format: 1, Description: "Rotate and crop", By: "leqwin", Source: "https://github.com/monbooru/registry/tree/main/examples/simple-edit",
+		Language: "go", Contract: 1, Monbooru: "v1.22.1", Asks: []string{"read", "write"}, Adds: "an Edit button",
+		Repo: "https://github.com/monbooru/registry", Path: "examples/simple-edit", Commit: pcom,
+		Assets: map[string]Asset{"linux_amd64": {URL: DefaultHome + "/releases/download/plugin-simple-edit-" + pcom[:12] + "/simple-edit_linux_amd64.tar.gz", Size: 10, SHA256: sha}}}
+	link := Plugin{Format: 1, Description: "A Python plugin", By: "someone", Source: "https://github.com/someone/py-plugin", Language: "python", Contract: 1, Monbooru: "v1.24.1", Asks: []string{"read"}, Adds: "a page"}
+	app := App{Format: 1, Title: "Unofficial MonSender", Description: "Share from a phone", By: "IkariDevGIT", Platform: "Android", For: []string{"monloader"}, Source: "https://github.com/IkariDevGIT/app"}
+	return fstest.MapFS{
+		"registry.json":                    {Data: WrittenIndex(x)},
+		"sites/safebooru.json":             {Data: site(t, "safebooru")},
+		"sites/deviantart.json":            {Data: site(t, "deviantart")},
+		"rules/names.json":                 {Data: WrittenRuleSet(names)},
+		"rules/noai.json":                  {Data: WrittenRuleSet(noai)},
+		"themes/mine/theme.json":           {Data: indent(Theme{Format: 1, Description: "Mine", By: "me", Source: "https://github.com/me/mine"})},
+		"themes/mine/theme.css":            {Data: []byte(":root {\n  --bg: #000;\n  --font-mono: \"JetBrains Mono\", monospace;\n}\n")},
+		"themes/mine/LICENSE":              {Data: []byte("AGPL-3.0\n")},
+		"themes/mine/logo.png":             {Data: png},
+		"themes/elsewhere/theme.json":      {Data: indent(Theme{Format: 1, Description: "A link", By: "me", Source: "https://github.com/me/elsewhere"})},
+		"taggers/wd/model.json":            {Data: indent(tagger)},
+		"taggers/wd/dispatch_default.json": {Data: []byte("{}\n")},
+		"plugins/simple-edit.json":         {Data: indent(plugin)},
+		"plugins/py-plugin.json":           {Data: indent(link)},
+		"apps/sender.json":                 {Data: indent(app)},
+		"README.md":                        {Data: []byte("# registry\n")},
+	}
+}
+
+func opts(t *testing.T) Options { return Options{Own: shipped(t)} }
+
+func codes(ps []Problem) []string {
+	var out []string
+	for _, p := range ps {
+		if !slices.Contains(out, p.Code) {
+			out = append(out, p.Code)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestTheValidTreePasses(t *testing.T) {
+	cp, ps := Read(validTree(t), opts(t))
+	if len(ps) != 0 {
+		t.Fatalf("problems: %v", ps)
+	}
+	if len(cp.Sites) != 2 || len(cp.Rules) != 2 || len(cp.Themes) != 2 || len(cp.Taggers) != 1 || len(cp.Plugins) != 2 || len(cp.Apps) != 1 || cp.Index.Format != 1 {
+		t.Errorf("copy = %+v", cp)
+	}
+	if !cp.Themes["elsewhere"].Link || cp.Themes["mine"].Link {
+		t.Error("a folder without theme.css is a link, one with it is not")
+	}
+	if !cp.Plugins["simple-edit"].Installable() || cp.Plugins["py-plugin"].Installable() {
+		t.Error("a Go plugin with assets installs, a link does not")
+	}
+}
+
+func fixtures(t *testing.T) map[string]func(fstest.MapFS) {
+	set := func(m fstest.MapFS, p, from, to string) {
+		t.Helper()
+		s := string(m[p].Data)
+		if !strings.Contains(s, from) {
+			t.Fatalf("%s lacks %q", p, from)
+		}
+		m[p] = &fstest.MapFile{Data: []byte(strings.Replace(s, from, to, 1))}
+	}
+	put := func(m fstest.MapFS, p string, data []byte) { m[p] = &fstest.MapFile{Data: data} }
+	rules := func(m fstest.MapFS, rs ...Rule) {
+		put(m, "rules/extra.json", WrittenRuleSet(RuleSet{Format: 1, Description: "Extra", By: "x", Rules: rs}))
+	}
+	return map[string]func(fstest.MapFS){
+		CodeName:         func(m fstest.MapFS) { m["sites/Safe Booru.json"] = m["sites/safebooru.json"] },
+		CodeNameFolded:   func(m fstest.MapFS) { m["rules/n.a.m.e.s.json"] = m["rules/names.json"] },
+		CodeNameDevice:   func(m fstest.MapFS) { m["apps/con.json"] = m["apps/sender.json"] },
+		CodeNameReserved: func(m fstest.MapFS) { m["sites/iqdb.json"] = m["sites/safebooru.json"] },
+		CodeJSON:         func(m fstest.MapFS) { put(m, "apps/broken.json", []byte("{\n")) },
+		CodeUnknownField: func(m fstest.MapFS) { set(m, "apps/sender.json", `"format": 1,`, `"format": 1, "extra": 1,`) },
+		CodeFormat:       func(m fstest.MapFS) { set(m, "apps/sender.json", `"format": 1,`, `"format": 0,`) },
+		CodeDescription: func(m fstest.MapFS) {
+			set(m, "apps/sender.json", `"Share from a phone"`, `"`+strings.Repeat("x", 121)+`"`)
+		},
+		CodeBy: func(m fstest.MapFS) { set(m, "apps/sender.json", `"IkariDevGIT"`, `""`) },
+		CodeAddress: func(m fstest.MapFS) {
+			set(m, "apps/sender.json", `"https://github.com/IkariDevGIT/app"`, `"http://github.com/IkariDevGIT/app"`)
+		},
+		CodeWrittenForm: func(m fstest.MapFS) { set(m, "apps/sender.json", "  \"format\"", "\t\"format\"") },
+		CodeSize: func(m fstest.MapFS) {
+			put(m, "themes/mine/mascot-hello.png", append(slices.Clone(png), make([]byte, 120<<10)...))
+			put(m, "themes/mine/mascot-lost.png", append(slices.Clone(png), make([]byte, 120<<10)...))
+			put(m, "themes/mine/mascot-panic.png", append(slices.Clone(png), make([]byte, 120<<10)...))
+			put(m, "themes/mine/mascot-sleep.png", append(slices.Clone(png), make([]byte, 120<<10)...))
+			put(m, "themes/mine/mascot-sparkle.png", append(slices.Clone(png), make([]byte, 120<<10)...))
+		},
+		CodeStray:       func(m fstest.MapFS) { put(m, "sites/notes.txt", []byte("x")) },
+		CodeSiteProfile: func(m fstest.MapFS) { set(m, "sites/safebooru.json", `"family": "gelbooru_v02"`, `"family": "nope"`) },
+		CodeSiteKind:    func(m fstest.MapFS) { set(m, "sites/safebooru.json", `"kind": "booru"`, `"kind": "gallery"`) },
+		CodeSiteExample: func(m fstest.MapFS) {
+			set(m, "sites/safebooru.json", `"example": "https://safebooru.org/index.php?page=post&s=view&id=6828308"`, `"example": ""`)
+		},
+		CodeSiteOptions: func(m fstest.MapFS) {
+			set(m, "sites/safebooru.json", `"options": {}`, "\"options\": {\n    \"retweets\": false\n  }")
+		},
+		CodeSiteEval: func(m fstest.MapFS) {
+			set(m, "sites/safebooru.json", `"options": {}`, "\"options\": {\n    \"keywords\": {\n      \"post_url\": \"{url}\"\n    },\n    \"keywords-eval\": true\n  }")
+		},
+		CodeSiteHost: func(m fstest.MapFS) {
+			set(m, "sites/safebooru.json", `"post_url_template": "https://safebooru.org/`, `"post_url_template": "https://elsewhere.example/`)
+		},
+		CodeSiteSecret: func(m fstest.MapFS) { set(m, "sites/safebooru.json", `tags=md5:{md5}"`, `tags=md5:{md5}&api_key=abc"`) },
+		CodeRuleShape:  func(m fstest.MapFS) { rules(m, Rule{Tag: "x", Rename: "y", Drop: true}) },
+		CodeRuleSite:   func(m fstest.MapFS) { rules(m, Rule{Tag: "x", Rename: "y", Site: "nowhere"}) },
+		CodeRuleTag:    func(m fstest.MapFS) { rules(m, Rule{Tag: "a*b*c", Rename: "y"}) },
+		CodeRuleStar:   func(m fstest.MapFS) { rules(m, Rule{Tag: "a*", Rename: "b*"}) },
+		CodeRuleRating: func(m fstest.MapFS) { rules(m, Rule{Tag: "rating:explicit", Rename: "rating:questionable"}) },
+		CodeRuleCategory: func(m fstest.MapFS) {
+			rules(m, Rule{Category: "va", Drop: true})
+		},
+		CodeRuleSkip: func(m fstest.MapFS) { rules(m, Rule{Skip: "score:<0"}) },
+		CodeRuleSame: func(m fstest.MapFS) { rules(m, Rule{Tag: "x", Rename: "y"}, Rule{Tag: "x", Drop: true}) },
+		CodeRuleOrder: func(m fstest.MapFS) {
+			rules(m, Rule{Tag: "zz", Rename: "y"}, Rule{Tag: "aa", Rename: "y"})
+		},
+		CodeRuleCount: func(m fstest.MapFS) {
+			var rs []Rule
+			for i := range maxRules + 1 {
+				rs = append(rs, Rule{Tag: fmt.Sprintf("t%05d", i), Drop: true})
+			}
+			rules(m, rs...)
+		},
+		CodeRuleBase:     func(m fstest.MapFS) { set(m, "rules/noai.json", `"base": ""`, `"base": "Not A Name"`) },
+		CodeThemeFile:    func(m fstest.MapFS) { put(m, "themes/mine/script.js", []byte("x")) },
+		CodeThemeLicense: func(m fstest.MapFS) { delete(m, "themes/mine/LICENSE") },
+		CodeThemeCSS:     func(m fstest.MapFS) { put(m, "themes/mine/theme.css", []byte(":root { --x: url(x); }\n")) },
+		CodeThemeImage:   func(m fstest.MapFS) { put(m, "themes/mine/logo.png", []byte("GIF89a")) },
+		CodeThemeLink:    func(m fstest.MapFS) { put(m, "themes/elsewhere/logo.png", png) },
+		CodeTaggerURL:    func(m fstest.MapFS) { set(m, "taggers/wd/model.json", "/resolve/"+rev+"/", "/resolve/main/") },
+		CodeTaggerFile:   func(m fstest.MapFS) { put(m, "taggers/wd/run.sh", []byte("x")) },
+		CodeTaggerFiles:  func(m fstest.MapFS) { set(m, "taggers/wd/model.json", `"size": 467460978`, `"size": 0`) },
+		CodePluginLang: func(m fstest.MapFS) {
+			set(m, "plugins/py-plugin.json", `"adds": "a page"`, `"adds": "a page",`+"\n"+`  "repo": "https://github.com/someone/py-plugin"`)
+		},
+		CodePluginSource: func(m fstest.MapFS) {
+			set(m, "plugins/simple-edit.json", `"path": "examples/simple-edit"`, `"path": "../x"`)
+		},
+		CodePluginCommit:  func(m fstest.MapFS) { set(m, "plugins/simple-edit.json", `"commit": "`+pcom+`"`, `"commit": "main"`) },
+		CodePluginAsset:   func(m fstest.MapFS) { set(m, "plugins/simple-edit.json", `/plugin-simple-edit-`, `/plugin-other-`) },
+		CodePluginVersion: func(m fstest.MapFS) { set(m, "plugins/simple-edit.json", `"v1.22.1"`, `"latest"`) },
+		CodePluginAsks:    func(m fstest.MapFS) { set(m, "plugins/simple-edit.json", `"write"`, `"admin"`) },
+		CodeAppField:      func(m fstest.MapFS) { set(m, "apps/sender.json", `"monloader"`, `"monsender2"`) },
+		CodeIndexDefault: func(m fstest.MapFS) {
+			set(m, "registry.json", "\"rules\": [\n      \"names\"\n    ]", "\"rules\": [\n      \"noai\"\n    ]")
+		},
+		CodeIndexPick: func(m fstest.MapFS) {
+			set(m, "registry.json", "\"taggers\": [\n      \"wd\"\n    ]", "\"taggers\": [\n      \"gone\"\n    ]")
+		},
+		CodeIndexWithdraw: func(m fstest.MapFS) { set(m, "registry.json", `"since": "2027-01-10"`, `"since": "soon"`) },
+		CodeIndexStats: func(m fstest.MapFS) {
+			set(m, "registry.json", `https://raw.githubusercontent.com/`, `https://stats.example/`)
+		},
+		CodeIndexNotice: func(m fstest.MapFS) {
+			set(m, "registry.json", `"notice": ""`, `"notice": "`+strings.Repeat("n", 201)+`"`)
+		},
+	}
+}
+
+var pullRequestCodes = []string{CodeOneKind, CodeOneFile, CodeMaintainers}
+
+func TestEveryRefusalHasAFixtureThatFailsForItAlone(t *testing.T) {
+	fx := fixtures(t)
+	for _, code := range Codes {
+		if slices.Contains(pullRequestCodes, code) {
+			continue
+		}
+		mutate, ok := fx[code]
+		if !ok {
+			t.Errorf("no fixture for %s", code)
+			continue
+		}
+		t.Run(code, func(t *testing.T) {
+			tree := validTree(t)
+			mutate(tree)
+			_, ps := Read(tree, opts(t))
+			if got := codes(ps); !slices.Equal(got, []string{code}) {
+				t.Errorf("codes = %v, want %s alone: %v", got, code, ps)
+			}
+		})
+	}
+}
+
+func TestAPullRequestChangesOneFileOfOneKindOutsideTheMaintainersPaths(t *testing.T) {
+	base := validTree(t)
+	for code, change := range map[string]func(fstest.MapFS){
+		CodeOneKind: func(m fstest.MapFS) {
+			m["apps/b.json"] = m["apps/sender.json"]
+			m["sites/gelbooru.json"] = &fstest.MapFile{Data: site(t, "gelbooru")}
+		},
+		CodeOneFile: func(m fstest.MapFS) {
+			m["apps/b.json"] = m["apps/sender.json"]
+			m["apps/c.json"] = m["apps/sender.json"]
+		},
+		CodeMaintainers: func(m fstest.MapFS) { m[".github/workflows/check.yml"] = &fstest.MapFile{Data: []byte("x")} },
+	} {
+		head := maps.Clone(validTree(t))
+		change(head)
+		_, ps := PullRequest(base, head, "someone", "leqwin", opts(t))
+		if got := codes(ps); !slices.Equal(got, []string{code}) {
+			t.Errorf("%s: codes = %v", code, got)
+		}
+		if _, ps := PullRequest(base, head, "leqwin", "leqwin", opts(t)); len(ps) != 0 {
+			t.Errorf("%s: the maintainer may: %v", code, ps)
+		}
+	}
+	head := maps.Clone(validTree(t))
+	head["apps/b.json"] = head["apps/sender.json"]
+	if ch, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); len(ps) != 0 || !slices.Equal(ch.Paths, []string{"apps/b.json"}) {
+		t.Errorf("one new app: %v %v", ch.Paths, ps)
+	}
+	head = maps.Clone(validTree(t))
+	head["apps/sender.json"] = &fstest.MapFile{Data: []byte("{")}
+	head["themes/mine/theme.css"] = &fstest.MapFile{Data: []byte("body{}")}
+	_, ps := PullRequest(validTree(t), head, "leqwin", "leqwin", opts(t))
+	if got := codes(ps); !slices.Equal(got, []string{CodeJSON, CodeThemeCSS}) {
+		t.Errorf("a pull request reports its own files' problems: %v", ps)
+	}
+}
+
+func TestThePullRequestSummaryNamesWhatAReviewerWatches(t *testing.T) {
+	base := validTree(t)
+	head := maps.Clone(base)
+	head["rules/names.json"] = &fstest.MapFile{Data: []byte(strings.Replace(string(base["rules/names.json"].Data), `"blonde_hair"`, `"yellow_hair"`, 1))}
+	head["rules/noai.json"] = &fstest.MapFile{Data: WrittenRuleSet(RuleSet{Format: 1, Description: "No AI", By: "a-contributor", Rules: []Rule{{Tag: "blonde", Rename: "x"}, {Skip: "ai_generated"}, {Skip: "gore"}}})}
+	head["sites/safebooru.json"] = &fstest.MapFile{Data: []byte(strings.Replace(string(base["sites/safebooru.json"].Data), `"hosts": []`, "\"hosts\": [\n    \"cdn.safebooru.org\"\n  ]", 1))}
+	ch, _ := PullRequest(base, head, "leqwin", "leqwin", opts(t))
+	for _, want := range []string{"rules/names: blonde now renames to yellow_hair, was blonde_hair (all sites)", `rules/noai: new skip "gore" (all sites)`, "rules/noai: blonde is also in names", "sites/safebooru: new host cdn.safebooru.org"} {
+		if !slices.Contains(ch.Lines, want) {
+			t.Errorf("summary lacks %q: %q", want, ch.Lines)
+		}
+	}
+}
+
+func TestAReaderSkipsWhatItCannotReadAndNamesANewerFormat(t *testing.T) {
+	tree := validTree(t)
+	tree["apps/later.json"] = &fstest.MapFile{Data: []byte(`{"format": 2, "title": "x"}`)}
+	tree["apps/broken.json"] = &fstest.MapFile{Data: []byte(`{`)}
+	tree["apps/extra.json"] = &fstest.MapFile{Data: []byte(strings.Replace(string(tree["apps/sender.json"].Data), `"format": 1,`, `"format": 1, "added_later": true,`, 1))}
+	o := opts(t)
+	o.Reader = true
+	cp, _ := Read(tree, o)
+	if !slices.Equal(cp.Newer[KindApps], []string{"later"}) || cp.NotRead != 1 {
+		t.Errorf("newer = %v, not read = %d", cp.Newer, cp.NotRead)
+	}
+	if _, ok := cp.Apps["extra"]; !ok {
+		t.Error("a reader ignores a field it does not know")
+	}
+	if _, ok := cp.Apps["later"]; ok {
+		t.Error("a newer format is not read")
+	}
+}
+
+func TestAnAnnotationEscapesWhatAContributorWrote(t *testing.T) {
+	got := Annotation(Problem{Path: "rules/a,b:c.json", Line: 3, Msg: "100% bad\n::error::forged"})
+	if got != "::error file=rules/a%2Cb%3Ac.json,line=3::100%25 bad%0A::error::forged" {
+		t.Errorf("annotation = %q", got)
+	}
+}
+
+func TestOnlineChecksSizesCommitsAndLinks(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Host+r.URL.Path)
+		switch {
+		case strings.Contains(r.URL.Path, "/resolve/"):
+			w.Header().Set("X-Linked-Size", "467460978")
+			w.Header().Set("X-Linked-Etag", `"`+sha+`"`)
+			w.Header().Set("Location", "https://cdn.example/blob")
+			w.WriteHeader(http.StatusFound)
+		case strings.HasSuffix(r.URL.Path, "/commit/"+pcom):
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	target, _ := url.Parse(srv.URL)
+	client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		r.URL.Scheme, r.URL.Host = target.Scheme, target.Host
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	cp, _ := Read(validTree(t), opts(t))
+	ps := Online(context.Background(), cp, client)
+	if got := codes(ps); !slices.Equal(got, []string{CodeAppField}) {
+		t.Errorf("codes = %v, want only the app whose link answers 404: %v", got, ps)
+	}
+	f := cp.Taggers["wd"].Files[0]
+	f.Size++
+	cp.Taggers["wd"] = Tagger{Version: 1, Files: []TaggerFile{f}}
+	cp.Apps = nil
+	cp.Plugins["simple-edit"] = Plugin{Language: "go", Repo: "https://github.com/monbooru/registry", Commit: strings.Repeat("f", 40)}
+	if got := codes(Online(context.Background(), cp, client)); !slices.Equal(got, []string{CodePluginCommit, CodeTaggerFiles}) {
+		t.Errorf("codes = %v, want the size and the commit refused", got)
+	}
+	gated := cp.Taggers["wd"]
+	gated.Gated = true
+	cp.Taggers["wd"] = gated
+	cp.Plugins = nil
+	if ps := Online(context.Background(), cp, client); len(ps) != 0 {
+		t.Errorf("a gated tagger is not checked online: %v", ps)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

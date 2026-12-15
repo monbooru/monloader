@@ -85,6 +85,8 @@ type Profile struct {
 //go:embed profiles/*.json
 var profilesFS embed.FS
 
+func ShippedProfiles() (map[string]Profile, error) { return loadProfiles() }
+
 func loadProfiles() (map[string]Profile, error) {
 	entries, err := profilesFS.ReadDir("profiles")
 	if err != nil {
