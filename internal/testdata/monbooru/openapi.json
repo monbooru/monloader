@@ -237,6 +237,27 @@
                 },
                 "type": "object"
             },
+            "Folder": {
+                "properties": {
+                    "folders": {
+                        "description": "How many subfolders it has; 0 for a leaf",
+                        "type": "integer"
+                    },
+                    "images": {
+                        "description": "Visible (non-missing) images in this folder and every folder under it",
+                        "type": "integer"
+                    },
+                    "name": {
+                        "description": "The last path segment",
+                        "type": "string"
+                    },
+                    "path": {
+                        "description": "Relative to the gallery, /-separated; what a folder field and path take",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "Gallery": {
                 "properties": {
                     "active": {
@@ -676,6 +697,26 @@
                 },
                 "type": "object"
             },
+            "PaginatedFolders": {
+                "properties": {
+                    "limit": {
+                        "type": "integer"
+                    },
+                    "page": {
+                        "type": "integer"
+                    },
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/Folder"
+                        },
+                        "type": "array"
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "PaginatedImages": {
                 "properties": {
                     "limit": {
@@ -819,6 +860,10 @@
                         },
                         "type": "array"
                     },
+                    "global": {
+                        "description": "True when the tag is global, the same tag in every gallery; an alias carries its canonical's mark.",
+                        "type": "boolean"
+                    },
                     "id": {
                         "type": "integer"
                     },
@@ -826,7 +871,7 @@
                         "type": "boolean"
                     },
                     "last_used_at": {
-                        "description": "ISO 8601; absent when never applied.",
+                        "description": "ISO 8601; most recent application to an image. Absent when never applied.",
                         "type": "string"
                     },
                     "links": {
@@ -844,11 +889,11 @@
                         "type": "string"
                     },
                     "origin": {
-                        "description": "Creation provenance label, as on TagRow.",
+                        "description": "Creation provenance label: 'user', a booru site, 'ptr', an auto-tagger name, an import label. Empty on rows predating the column.",
                         "type": "string"
                     },
                     "rejected": {
-                        "description": "As on TagRow.",
+                        "description": "True when the name is rejected: every add path drops it until it is un-rejected.",
                         "type": "boolean"
                     },
                     "usage_count": {
@@ -864,6 +909,10 @@
                     },
                     "color": {
                         "type": "string"
+                    },
+                    "global": {
+                        "description": "True when the tag is global, the same tag in every gallery; an alias carries its canonical's mark.",
+                        "type": "boolean"
                     },
                     "id": {
                         "type": "integer"
@@ -1415,6 +1464,196 @@
                 "summary": "List collections"
             }
         },
+        "/folders": {
+            "get": {
+                "operationId": "listFolders",
+                "parameters": [
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The folder to list, relative to the gallery; empty for the top level",
+                        "in": "query",
+                        "name": "path",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Page number",
+                        "in": "query",
+                        "name": "page",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Results per page (default and max 500)",
+                        "in": "query",
+                        "name": "limit",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Synonym for limit",
+                        "in": "query",
+                        "name": "page_size",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PaginatedFolders"
+                                }
+                            }
+                        },
+                        "description": "One level, in path order; only folders holding a visible image, or a folder under them, are listed"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: an unknown gallery (invalid_gallery)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No visible image sits at or under path (folder_not_found)"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The folders could not be read"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "List a folder's subfolders"
+            }
+        },
+        "/folders/search": {
+            "get": {
+                "operationId": "searchFolders",
+                "parameters": [
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Part of the path, case-insensitive; empty finds nothing",
+                        "in": "query",
+                        "name": "q",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Results (default 10, max 100)",
+                        "in": "query",
+                        "name": "limit",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "results": {
+                                            "items": {
+                                                "$ref": "#/components/schemas/Folder"
+                                            },
+                                            "type": "array"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "Folders whose path starts with q, then those holding it elsewhere, each in path order"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: an unknown gallery (invalid_gallery)"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The folders could not be read"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Search a gallery's folders"
+            }
+        },
         "/galleries": {
             "get": {
                 "operationId": "listGalleries",
@@ -1802,7 +2041,7 @@
                                 }
                             }
                         },
-                        "description": "No active gallery"
+                        "description": "No active gallery; gallery_unavailable when the gallery folder cannot be read"
                     }
                 },
                 "summary": "Add an image"
@@ -1926,7 +2165,7 @@
                         }
                     },
                     {
-                        "description": "Sort field: newest, filesize, order, random, similarity (ranks by tag overlap with the image a similar: term names; newest without one)",
+                        "description": "Sort field: newest, filesize, order, random, similarity (ranks by tag overlap with the image a similar: term names; newest without one), id",
                         "in": "query",
                         "name": "sort",
                         "required": false,
@@ -2099,7 +2338,7 @@
                                 }
                             }
                         },
-                        "description": "No active gallery"
+                        "description": "No active gallery; gallery_unavailable when the gallery folder cannot be read"
                     }
                 },
                 "summary": "Delete image from library"
@@ -2971,7 +3210,7 @@
                                 }
                             }
                         },
-                        "description": "No active gallery"
+                        "description": "No active gallery; gallery_unavailable when the gallery folder cannot be read"
                     }
                 },
                 "summary": "Replace the image's file in place"
@@ -3722,6 +3961,387 @@
                 "summary": "Download the static thumbnail"
             }
         },
+        "/install": {
+            "get": {
+                "operationId": "installState",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "For monloader's paired token: {\"allowed\": false} while installs are off on its row in Settings -> Plugins; otherwise allowed, version, platform, themes, plugins, listed_plugins and workers, each worker with its state (online, offline, paused, asleep), free_bytes when it says, writable, its own catalog and its models (installed, partial or failing, and enabled)"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Any token but monloader's paired one: install_not_allowed"
+                    }
+                },
+                "summary": "Read what monloader may install here"
+            }
+        },
+        "/install/themes/{name}": {
+            "put": {
+                "operationId": "installTheme",
+                "parameters": [
+                    {
+                        "description": "The theme's folder name, as the registry names it; light and dark are refused",
+                        "in": "path",
+                        "name": "name",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Written through a temporary folder; it is in the theme picker at once"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: a non-numeric name"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Installs are off, or not monloader's paired token"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "read_only: the themes folder cannot be written"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The tar is over 1 MiB"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "A link, a file a theme does not hold, a name twice, a theme.css the check refuses, an image that is not a PNG, or a built-in's name"
+                    }
+                },
+                "summary": "Install a theme sent by monloader"
+            }
+        },
+        "/install/themes/{name}/remove": {
+            "post": {
+                "operationId": "removeTheme",
+                "parameters": [
+                    {
+                        "description": "The theme's folder name",
+                        "in": "path",
+                        "name": "name",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The folder is gone"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: a non-numeric name"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No such theme, or a built-in"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "in_use: the theme is the one in use"
+                    }
+                },
+                "summary": "Remove a theme monloader installed"
+            }
+        },
+        "/install/workers/{worker}/models/{model}/check": {
+            "post": {
+                "operationId": "checkModel",
+                "parameters": [
+                    {
+                        "description": "A worker of monbooru's own list",
+                        "in": "path",
+                        "name": "worker",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "A model that worker lists",
+                        "in": "path",
+                        "name": "model",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "{\"ok\": true}, or {\"ok\": false, \"reason\"}: the worker's models are read again, then a built-in picture is tagged with the model on it alone. A failure marks that copy failing until a check or an install passes; a failing copy takes no tag job"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: a non-numeric worker or a non-numeric model"
+                    }
+                },
+                "summary": "Check a model on a worker"
+            }
+        },
+        "/install/workers/{worker}/models/{model}/files/{file}": {
+            "put": {
+                "operationId": "installModelFile",
+                "parameters": [
+                    {
+                        "description": "A worker of monbooru's own list",
+                        "in": "path",
+                        "name": "worker",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "A model of that worker's catalog",
+                        "in": "path",
+                        "name": "model",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "One of that model's files in the catalog",
+                        "in": "path",
+                        "name": "file",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The worker kept the file: its size and sha256 match its catalog's. Passed on as it arrives, never stored here; an asleep on-demand worker is woken first"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: a non-numeric worker or a non-numeric model or a non-numeric file"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "unknown_worker, unknown_model or unknown_file, before the worker is called; or the worker's own 404"
+                    },
+                    "408": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "idle: no byte moved for 60 seconds"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "worker_offline, worker_paused, or the worker's in_use"
+                    },
+                    "411": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "length_required"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The worker's bad_hash"
+                    },
+                    "502": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "worker_refused: any other answer of the worker"
+                    },
+                    "504": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "worker_asleep: the on-demand worker did not come up"
+                    },
+                    "507": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The worker's no_space"
+                    }
+                },
+                "summary": "Send a model file to a worker"
+            }
+        },
+        "/install/workers/{worker}/models/{model}/remove": {
+            "post": {
+                "operationId": "removeModel",
+                "parameters": [
+                    {
+                        "description": "A worker of monbooru's own list",
+                        "in": "path",
+                        "name": "worker",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "A model that worker lists",
+                        "in": "path",
+                        "name": "model",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The worker removed the folder; removing the last working copy drops the tagger's entry"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: a non-numeric worker or a non-numeric model"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "enabled: the model is enabled and this worker holds its last working copy; job_running"
+                    }
+                },
+                "summary": "Remove a model from a worker"
+            }
+        },
         "/jobs/current": {
             "get": {
                 "operationId": "currentJob",
@@ -3738,6 +4358,78 @@
                     }
                 },
                 "summary": "Read the background job state"
+            }
+        },
+        "/pair/check": {
+            "post": {
+                "operationId": "pairCheck",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "url": {
+                                        "description": "Where monbooru reaches the client now, as in the offer; monbooru follows it on the host the check came from",
+                                        "type": "string"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": false
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "status": {
+                                            "enum": [
+                                                "approved"
+                                            ],
+                                            "type": "string"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "Still paired: {\"status\": \"approved\"}"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The bearer is not a paired token: offer again (unauthorized)"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "CORS: origin not allowed (forbidden)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "JSON body exceeds 16 MiB"
+                    }
+                },
+                "summary": "Check the pairing still holds"
             }
         },
         "/pair/remove": {
@@ -4331,6 +5023,15 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "description": "'global' keeps the global tags and their aliases, 'local' the others. Empty (default) returns both.",
+                        "in": "query",
+                        "name": "scope",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -4539,7 +5240,7 @@
                                 }
                             }
                         },
-                        "description": "The name already names a tag with image_tags rows; merge it instead, or rejected for a rejected tag"
+                        "description": "The name already names a tag with image_tags rows, merge it instead; or an alias of another tag, repoint it instead; or rejected for a rejected tag"
                     },
                     "413": {
                         "content": {
@@ -4622,7 +5323,7 @@
                                 }
                             }
                         },
-                        "description": "Self-merge, missing ids, or a merge into an alias; also an unknown gallery (invalid_gallery)"
+                        "description": "Self-merge, missing ids, a merge into an alias, or one of the four canonical rating rows as alias_id; also an unknown gallery (invalid_gallery)"
                     },
                     "404": {
                         "content": {
@@ -4780,6 +5481,111 @@
                 "summary": "What the gallery does with each name on arrival"
             }
         },
+        "/tags/suggest": {
+            "get": {
+                "operationId": "suggestTags",
+                "parameters": [
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The word typed. A category:name prefix naming an existing category narrows to it, and a category with no name after it lists that category's most used tags; any other prefix stays part of the name. Empty finds nothing.",
+                        "in": "query",
+                        "name": "q",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Results (default 10, max 50)",
+                        "in": "query",
+                        "name": "limit",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "results": {
+                                            "items": {
+                                                "properties": {
+                                                    "alias": {
+                                                        "description": "The alias q matched, when it matched that and not the tag",
+                                                        "type": "string"
+                                                    },
+                                                    "category": {
+                                                        "type": "string"
+                                                    },
+                                                    "color": {
+                                                        "description": "The category's colour",
+                                                        "type": "string"
+                                                    },
+                                                    "name": {
+                                                        "description": "As it would be typed: category:name under the category typed or any but general, else the bare name",
+                                                        "type": "string"
+                                                    },
+                                                    "usage_count": {
+                                                        "type": "integer"
+                                                    }
+                                                },
+                                                "type": "object"
+                                            },
+                                            "type": "array"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "Tags whose name or an alias of theirs starts with q, most used first, as the web's tag fields list them"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: an unknown gallery (invalid_gallery)"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The tags could not be read"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Suggest tags for a word as typed"
+            }
+        },
         "/tags/{id}": {
             "delete": {
                 "operationId": "deleteTag",
@@ -4826,6 +5632,16 @@
                             }
                         },
                         "description": "Tag not found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "conflict: the tag is global; make it local first"
                     },
                     "503": {
                         "content": {
@@ -4967,7 +5783,7 @@
                                 }
                             }
                         },
-                        "description": "No fields supplied, a rating-tag edit, or a name left empty by its category prefix; also a non-numeric id or an unknown gallery (invalid_gallery)"
+                        "description": "No fields supplied, an edit of one of the four canonical rating rows, or a name left empty by its category prefix; also a non-numeric id or an unknown gallery (invalid_gallery)"
                     },
                     "404": {
                         "content": {

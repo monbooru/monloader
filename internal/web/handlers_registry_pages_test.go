@@ -1,0 +1,151 @@
+package web
+
+import (
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func location(t *testing.T, resp *http.Response) string {
+	t.Helper()
+	resp.Body.Close()
+	loc, _ := url.QueryUnescape(resp.Header.Get("Location"))
+	return loc
+}
+
+func TestTheRegistryOptionsTakeOnlyAnHTTPSAddress(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	if loc := location(t, postForm(t, ts, srv, "/registry/options", url.Values{"web_url": {"http://example.org/reg"}, "view": {"rules"}})); !strings.Contains(loc, "an https address") || !strings.HasPrefix(loc, "/registry?view=rules") {
+		t.Errorf("a plain address: %s", loc)
+	}
+	loc := location(t, postForm(t, ts, srv, "/registry/options", url.Values{"web_url": {"https://example.org/reg"}, "install": {"1"}, "check_on_open": {"1"}, "hf_token": {" hf_x "}}))
+	c := srv.cfg.Current().Registry
+	if !strings.Contains(loc, "Options saved") || c.WebURL != "https://example.org/reg" || !c.Install || !c.CheckOnOpen || c.HFToken != "hf_x" {
+		t.Errorf("saved: %s, %+v", loc, c)
+	}
+	postClosed(t, ts, srv, "/registry/options", url.Values{"web_url": {""}})
+	if c := srv.cfg.Current().Registry; c.HFToken != "hf_x" || c.Install || c.WebURL != "" {
+		t.Errorf("a blank token field keeps the token, the switches follow the form: %+v", c)
+	}
+	postClosed(t, ts, srv, "/registry/options", url.Values{"clear_hf_token": {"1"}})
+	if srv.cfg.Current().Registry.HFToken != "" {
+		t.Error("the token is not cleared")
+	}
+}
+
+func TestARefreshEndsWithAReloadOfTheTab(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	if loc := location(t, postForm(t, ts, srv, "/registry/refresh", url.Values{"view": {"sites"}})); loc != "/registry?view=sites" {
+		t.Errorf("refresh goes back to %q", loc)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for srv.reg.View().Refreshing && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	resp, err := http.Get(ts.URL + "/internal/registry-refresh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("HX-Refresh") != "true" {
+		t.Error("the poll does not reload the tab once the refresh ended")
+	}
+	resp, err = http.Get(ts.URL + "/internal/registry-status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("HX-Refresh") != "true" {
+		t.Error("the job poll does not reload the tab with no job")
+	}
+	if resp := postForm(t, ts, srv, "/registry/jobs/41/cancel", url.Values{}); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("cancelling no job: %d", resp.StatusCode)
+	}
+}
+
+func TestASetsDialogSaysHowEachRuleIsUsed(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	if code, _ := get(t, ts, "/rules/sets/names"); code != http.StatusNotFound {
+		t.Errorf("a set not added: %d", code)
+	}
+	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
+	postClosed(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"rename"}, "key": {"blonde"}, "do": {"rename"}, "rename": {"yellow_hair"}})
+	postClosed(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"drop"}, "key": {"gone"}, "do": {"off"}})
+	code, body := get(t, ts, "/rules/sets/names")
+	if code != http.StatusOK {
+		t.Fatalf("dialog: %d", code)
+	}
+	for _, want := range []string{"Names as danbooru spells them", "someone", "yellow_hair", "off by you"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the dialog lacks %q", want)
+		}
+	}
+	_, body = get(t, ts, "/rules/share?set=names")
+	if !strings.Contains(body, "yellow_hair") || strings.Contains(body, "blonde_hair") {
+		t.Error("sharing a set offers its rules with your edits")
+	}
+	if code, _ := get(t, ts, "/rules/share?set=other"); code != http.StatusNotFound {
+		t.Errorf("sharing a set not added: %d", code)
+	}
+}
+
+func TestSharingYourRulesTicksAllButSkips(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	postClosed(t, ts, srv, "/rules", url.Values{
+		"r_match": {"blonde", "gore"}, "r_action": {"rename", "skip"}, "r_target": {"blonde_hair", ""},
+		"r_site": {"", ""}, "r_orig": {"", ""},
+	})
+	rules := srv.yourSetRules()
+	if len(rules) != 2 {
+		t.Fatalf("your rules as a set's: %+v", rules)
+	}
+	for _, r := range rules {
+		if r.Checked == (r.Skip != "") {
+			t.Errorf("%+v: a skip starts unticked, the rest ticked", r)
+		}
+	}
+	code, body := get(t, ts, "/rules/share")
+	if code != http.StatusOK || !strings.Contains(body, "blonde_hair") {
+		t.Errorf("share page: %d", code)
+	}
+}
+
+func TestADefaultSetOfferIsPutAway(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	if loc := location(t, postForm(t, ts, srv, "/rules/defaults/names/dismiss", url.Values{})); loc != "/rules" {
+		t.Errorf("dismiss goes to %q", loc)
+	}
+	postClosed(t, ts, srv, "/rules/defaults/names/dismiss", url.Values{})
+	if got := srv.cfg.Current().Registry.DismissedDefaults; !slices.Equal(got, []string{"names"}) {
+		t.Errorf("dismissed: %v", got)
+	}
+	if resp := postForm(t, ts, srv, "/rules/defaults/Bad%20Name/dismiss", url.Values{}); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a bad name: %d", resp.StatusCode)
+	}
+}
+
+func TestAFieldGoesBackToTheShippedValue(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	shipped, ok := srv.mapper.BuiltinProfile("safebooru")
+	if !ok {
+		t.Fatal("no safebooru")
+	}
+	mine := shipped
+	mine.Example = "https://safebooru.org/index.php?page=post&s=view&id=1"
+	if err := srv.mapper.SaveUserProfile("safebooru", mine); err != nil {
+		t.Fatal(err)
+	}
+	if loc := location(t, postForm(t, ts, srv, "/sites/safebooru/use/example", url.Values{})); loc != "/sites?site=safebooru&update=1" {
+		t.Errorf("goes to %q", loc)
+	}
+	if p, _ := srv.mapper.Lookup("safebooru"); p.Example != shipped.Example {
+		t.Errorf("example is %q, want the shipped %q", p.Example, shipped.Example)
+	}
+	if resp := postForm(t, ts, srv, "/sites/safebooru/use/nofield", url.Values{}); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a field that is not one: %d", resp.StatusCode)
+	}
+}

@@ -10,7 +10,31 @@
     <button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">options</button>
   </div>
   {{if eq .FlashSection "registry"}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}</div>{{end}}
+  {{with .InstallBanner}}<div class="flash flash-warn reg-banner">{{.}}{{if and $.MonbooruWeb (eq (slice . 0 7) "The ins")}} <a href="{{$.MonbooruWeb}}/settings#plugins" target="_blank" rel="noopener">Open monbooru's Settings ↗</a>{{end}}</div>{{end}}
+  <div id="registry-jobs"{{if .Busy}} hx-get="/internal/registry-status" hx-trigger="every 1s" hx-swap="innerHTML"{{end}}>{{template "registry_jobs" (dict "Jobs" .Jobs "Busy" .Busy "CSRF" .CSRFToken)}}</div>
   <div class="search-input-wrap reg-search"><input type="search" id="reg-search" aria-label="Search the registry" placeholder="Search {{.View}} by name or description" autocomplete="off"></div>
+  {{if .AppHeads}}{{$heads := .AppHeads}}
+  <div class="table-scroll">
+  <table class="grid-table registry-table stack-table">
+    <thead><tr><th>Name</th><th>Description</th><th>By</th>{{range $heads}}<th>{{.}}</th>{{end}}</tr></thead>
+    <tbody>
+    {{range .InstallRows}}{{$name := .Name}}
+    <tr id="reg-{{.Name}}" class="reg-row" data-search="{{.Name}} {{.Description}}">
+      <td class="stack-head"><b>{{.Name}}</b>{{if .Pick}} <span class="chip ok" title="Picked by the registry's maintainer">PICK</span>{{end}}{{if .Up}} <span class="status-dim">+{{.Up}}</span>{{end}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="status-dim">source ↗</a>{{end}}</td>
+      <td data-label="Description">{{.Description}}</td>
+      <td data-label="By" class="status-dim">{{.By}}</td>
+      {{range .Cells}}<td data-label="{{.Target}}" class="reg-cell"><span class="actions">
+        {{if .State}}<span class="{{if .Warn}}o-warn{{else}}status-dim{{end}}">{{.State}}</span>{{end}}
+        {{if .Action}}<form method="POST" action="{{.Action}}"{{with .Confirm}} hx-confirm="{{.}}" data-confirm-ok="Install"{{end}}><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{end}}
+      </span></td>{{end}}
+    </tr>
+    {{else}}
+    <tr><td colspan="3" class="status-dim">Nothing here yet.</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
   <div class="table-scroll">
   <table class="grid-table registry-table stack-table">
     <thead><tr><th>Name</th><th>Description</th><th>By</th>{{if eq .View "apps"}}<th>Platform</th><th>For</th>{{end}}<th class="c-act"></th></tr></thead>
@@ -33,6 +57,7 @@
     </tbody>
   </table>
   </div>
+  {{end}}
   <p class="field-hint">Everything here is shared by people using monloader and monbooru. <a href="{{.RegWeb}}" target="_blank" rel="noopener">The registry on GitHub ↗</a></p>
 
   <dialog id="registry-options">
@@ -41,6 +66,10 @@
       <input type="hidden" name="view" value="{{.View}}">
       <p class="dlg-title">Registry options{{template "webui/dialog_x"}}</p>
       <div class="field"><label class="checkbox-inline"><input type="checkbox" name="check_on_open" value="1"{{if .RegCfg.CheckOnOpen}} checked{{end}}> Check for changes when this page opens</label></div>
+      <div class="field"><label class="checkbox-inline"><input type="checkbox" name="install" value="1"{{if .RegCfg.Install}} checked{{end}}> Offer installs into the paired monbooru (taggers, themes and plugins)</label></div>
+      <div class="field"><label for="reg-hf-token">Hugging Face token</label>
+        <input id="reg-hf-token" type="password" name="hf_token" autocomplete="off" placeholder="{{if .RegCfg.HFToken}}(set - leave blank to keep){{else}}(unset){{end}}">
+        <span class="field-hint">For a gated model, sent to huggingface.co alone.{{if .RegCfg.HFToken}} <label class="checkbox-inline"><input type="checkbox" name="clear_hf_token" value="1"> clear it</label>{{end}}</span></div>
       <div class="field"><label for="reg-web-url">The registry's address</label>
         <input id="reg-web-url" type="url" name="web_url" value="{{.RegCfg.WebURL}}" placeholder="{{.RegWeb}}"></div>
       <p class="field-hint">{{if .Reg.Copy.NotRead}}{{.Reg.Copy.NotRead}} file{{if ne .Reg.Copy.NotRead 1}}s{{end}} not read: they fail this version's checks.{{else}}Every file of the list was read.{{end}}</p>

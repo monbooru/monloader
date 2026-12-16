@@ -84,6 +84,7 @@ type Server struct {
 	ptr       ptrEngine
 	sim       simService
 	reg       *registry.Store
+	transfers *registry.Transfers
 
 	gdlMu        sync.Mutex
 	gdlJob       *gdlJob
@@ -253,6 +254,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /registry/refresh", s.settingsForm(s.registryRefresh))
 	mux.HandleFunc("POST /registry/options", s.settingsForm(s.registryOptionsPost))
 	mux.HandleFunc("GET /internal/registry-refresh", s.registryStateFragment)
+	mux.HandleFunc("POST /registry/install", s.settingsForm(s.installPost))
+	mux.HandleFunc("POST /registry/remove", s.settingsForm(s.removePost))
+	mux.HandleFunc("POST /registry/jobs/{id}/cancel", s.settingsForm(s.cancelJob))
+	mux.HandleFunc("GET /internal/registry-status", s.registryStatus)
 	mux.HandleFunc("POST /sites/-/lookup", s.settingsForm(s.saveLookup))
 	mux.HandleFunc("POST /sites/-/lookup/clear-key", s.clearSaucenaoKey)
 	mux.HandleFunc("GET "+folderPickerRoute, s.folderPickerFragment)

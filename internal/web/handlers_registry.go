@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
@@ -20,7 +21,13 @@ import (
 
 const pageRegistry = "registry"
 
-var registryViews = []string{registry.KindRules, registry.KindSites, registry.KindApps}
+// registryViews are the tab's views; taggers while installs are offered.
+func (s *Server) registryViews() []string {
+	if s.cfg.Current().Registry.Install {
+		return []string{registry.KindRules, registry.KindSites, registry.KindThemes, registry.KindTaggers, registry.KindPlugins, registry.KindApps}
+	}
+	return []string{registry.KindRules, registry.KindSites, registry.KindThemes, registry.KindApps}
+}
 
 // releaseRegistry is the copy the release carries, read when none was
 // fetched.
@@ -49,6 +56,8 @@ func (s *Server) registryOptions() registry.Options {
 func (s *Server) openRegistry() {
 	s.reg = registry.OpenStore(filepath.Join(s.stateDir, "registry"), Version, releaseRegistry, s.registryOptions)
 	s.reg.OnNew(s.registryArrived)
+	s.transfers = registry.NewTransfers()
+	registry.Prune(s.downloadDir(), time.Now())
 }
 
 // registryArrived acts on what a refresh brings: a withdrawn set is turned
@@ -103,7 +112,7 @@ type registryRow struct {
 
 func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
 	view := r.URL.Query().Get("view")
-	if !slices.Contains(registryViews, view) {
+	if !slices.Contains(s.registryViews(), view) {
 		view = registry.KindRules
 	}
 	if s.cfg.Current().Registry.CheckOnOpen && s.reg.Due() {
@@ -111,6 +120,9 @@ func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
 	}
 	data := s.base(r, pageRegistry, "Registry - "+s.titleName())
 	s.fillRegistry(data, view)
+	if view == registry.KindThemes || view == registry.KindTaggers || view == registry.KindPlugins {
+		s.fillInstall(r, data, view)
+	}
 	if msg := r.URL.Query().Get("msg"); msg != "" {
 		setFlash(data, pageRegistry, cmp.Or(r.URL.Query().Get("kind"), "ok"), "registry", msg)
 	}
@@ -120,7 +132,7 @@ func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
 func (s *Server) fillRegistry(data map[string]any, view string) {
 	v := s.reg.View()
 	data["View"] = view
-	data["Views"] = registryViews
+	data["Views"] = s.registryViews()
 	data["Reg"] = v
 	data["RegWeb"] = s.registryWeb()
 	data["RegNotice"] = v.Copy.Index.Notice
@@ -279,9 +291,17 @@ func (s *Server) registryOptionsPost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	token := strings.TrimSpace(r.FormValue("hf_token"))
 	err := s.cfg.Update(func(c *config.Config) error {
 		c.Registry.CheckOnOpen = r.FormValue("check_on_open") == "1"
+		c.Registry.Install = r.FormValue("install") == "1"
 		c.Registry.WebURL = web
+		switch {
+		case r.FormValue("clear_hf_token") == "1":
+			c.Registry.HFToken = ""
+		case token != "":
+			c.Registry.HFToken = token
+		}
 		return nil
 	})
 	if err != nil {
@@ -408,4 +428,44 @@ func fieldText(p mapping.Profile, field string) string {
 	default:
 		return s
 	}
+}
+
+func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) {
+	v := s.reg.View()
+	st, banner := s.installState(r.Context())
+	data["InstallBanner"] = banner
+	data["MonbooruWeb"] = s.monbooruWebBase()
+	switch view {
+	case registry.KindThemes:
+		data["AppHeads"] = []string{targetMonloader, targetMonbooru}
+		data["InstallRows"] = sortedInstall(s.themeRows(v, st, banner))
+	case registry.KindTaggers:
+		var heads []string
+		for _, w := range st.Workers {
+			heads = append(heads, w.Name)
+		}
+		if banner == "" && len(heads) == 0 {
+			data["InstallBanner"] = "monbooru has no worker."
+		}
+		data["AppHeads"] = heads
+		data["InstallRows"] = sortedInstall(s.taggerRows(v, st, banner))
+	case registry.KindPlugins:
+		data["AppHeads"] = []string{targetMonbooru}
+		data["InstallRows"] = sortedInstall(s.pluginRows(v, st, banner))
+	}
+	data["Jobs"] = s.transfers.Jobs()
+	data["Busy"] = s.transfers.Busy()
+}
+
+func sortedInstall(rows []installRow) []installRow {
+	slices.SortStableFunc(rows, func(a, b installRow) int {
+		if a.Pick != b.Pick {
+			if a.Pick {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return rows
 }

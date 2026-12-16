@@ -1,0 +1,320 @@
+package registry
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// A Job is one install or removal, (kind, name, target), kept in memory.
+type Job struct {
+	ID      int
+	Kind    string
+	Name    string
+	Target  string
+	State   string
+	Step    string
+	Percent int
+	Reason  string
+	cancel  context.CancelFunc
+}
+
+const (
+	JobQueued  = "queued"
+	JobRunning = "running"
+	JobDone    = "done"
+	JobFailed  = "failed"
+)
+
+// Report moves a running job's step and bar.
+type Report func(step string, percent int)
+
+// Transfers runs one job at a time, the others waiting in click order.
+type Transfers struct {
+	mu     sync.Mutex
+	jobs   []*Job
+	nextID int
+	wake   chan struct{}
+}
+
+func NewTransfers() *Transfers {
+	t := &Transfers{wake: make(chan struct{}, 1)}
+	return t
+}
+
+// Add queues run as the job (kind, name, target); one already queued or
+// running is returned instead, with false.
+func (t *Transfers) Add(kind, name, target string, run func(ctx context.Context, report Report) error) (Job, bool) {
+	t.mu.Lock()
+	for _, j := range t.jobs {
+		if j.Kind == kind && j.Name == name && j.Target == target && (j.State == JobQueued || j.State == JobRunning) {
+			found := *j
+			found.cancel = nil
+			t.mu.Unlock()
+			return found, false
+		}
+	}
+	t.nextID++
+	ctx, cancel := context.WithCancel(context.Background())
+	j := &Job{ID: t.nextID, Kind: kind, Name: name, Target: target, State: JobQueued, cancel: cancel}
+	t.jobs = append(t.jobs, j)
+	waitFor := t.running()
+	added := *j
+	added.cancel = nil
+	t.mu.Unlock()
+	go t.run(ctx, j, waitFor, run)
+	return added, true
+}
+
+// running is the last job not yet ended, which a new one waits on.
+func (t *Transfers) running() *Job {
+	for i := len(t.jobs) - 2; i >= 0; i-- {
+		if s := t.jobs[i].State; s == JobQueued || s == JobRunning {
+			return t.jobs[i]
+		}
+	}
+	return nil
+}
+
+func (t *Transfers) ended(j *Job) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return j.State == JobDone || j.State == JobFailed
+}
+
+func (t *Transfers) run(ctx context.Context, j *Job, after *Job, run func(context.Context, Report) error) {
+	for after != nil && !t.ended(after) {
+		select {
+		case <-ctx.Done():
+		case <-time.After(50 * time.Millisecond):
+			continue
+		}
+		break
+	}
+	t.mu.Lock()
+	if ctx.Err() != nil {
+		j.State, j.Reason = JobFailed, "canceled"
+		t.mu.Unlock()
+		return
+	}
+	j.State = JobRunning
+	t.mu.Unlock()
+	err := run(ctx, func(step string, percent int) {
+		t.mu.Lock()
+		j.Step, j.Percent = step, percent
+		t.mu.Unlock()
+	})
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	switch {
+	case ctx.Err() != nil:
+		j.State, j.Reason = JobFailed, "canceled"
+	case err != nil:
+		j.State, j.Reason = JobFailed, err.Error()
+	default:
+		j.State, j.Step, j.Percent = JobDone, "done", 100
+	}
+	j.cancel()
+}
+
+// Cancel stops a queued or running job.
+func (t *Transfers) Cancel(id int) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	i := slices.IndexFunc(t.jobs, func(j *Job) bool { return j.ID == id })
+	if i < 0 {
+		return false
+	}
+	t.jobs[i].cancel()
+	return true
+}
+
+// Jobs lists the jobs, the ended ones kept so their outcome shows.
+func (t *Transfers) Jobs() []Job {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make([]Job, len(t.jobs))
+	for i, j := range t.jobs {
+		out[i] = *j
+		out[i].cancel = nil
+	}
+	return out
+}
+
+// Busy says whether a job is queued or running.
+func (t *Transfers) Busy() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.ContainsFunc(t.jobs, func(j *Job) bool { return j.State == JobQueued || j.State == JobRunning })
+}
+
+// A Download is a file fetched into dir under its sha256: a part of it
+// left by a cut is resumed, a verified one reused.
+type Download struct {
+	Dir    string
+	Client *http.Client
+	// Token goes to huggingface.co alone, never to where it redirects.
+	Token string
+}
+
+var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// PartAge is how old a file or a part is before a start deletes it.
+const PartAge = 7 * 24 * time.Hour
+
+// Prune deletes the files and parts older than PartAge.
+func Prune(dir string, now time.Time) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > PartAge && sha256Hex.MatchString(strings.TrimSuffix(e.Name(), ".part")) {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
+type hfError struct{ status int }
+
+func (e hfError) Error() string {
+	switch e.status {
+	case http.StatusUnauthorized:
+		return "the token is missing or wrong"
+	case http.StatusForbidden:
+		return "accept the model's terms on Hugging Face first"
+	case http.StatusNotFound:
+		return "the file is gone from Hugging Face"
+	}
+	return fmt.Sprintf("the download answered %d", e.status)
+}
+
+// ErrChecksum is a file whose bytes are not the ones listed.
+var ErrChecksum = errors.New("checksum mismatch")
+
+func (d Download) client() *http.Client {
+	c := d.Client
+	if c == nil {
+		c = &http.Client{}
+	}
+	cp := *c
+	cp.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("too many redirects")
+		}
+		if req.URL.Host != via[0].URL.Host {
+			req.Header.Del("Authorization")
+		}
+		return nil
+	}
+	return &cp
+}
+
+// Fetch brings rawURL to Dir/SHA256, checking its size and sha256.
+func (d Download) Fetch(ctx context.Context, rawURL string, size int64, sum string, report Report) (string, error) {
+	if !sha256Hex.MatchString(sum) || size <= 0 {
+		return "", errors.New("the registry lists no size and sha256 for this file")
+	}
+	if err := os.MkdirAll(d.Dir, 0o755); err != nil {
+		return "", err
+	}
+	dst := filepath.Join(d.Dir, sum)
+	if info, err := os.Stat(dst); err == nil && info.Size() == size {
+		now := time.Now()
+		_ = os.Chtimes(dst, now, now)
+		return dst, nil
+	}
+	part := dst + ".part"
+	h := sha256.New()
+	have := int64(0)
+	if f, err := os.Open(part); err == nil {
+		n, err := io.Copy(h, f)
+		_ = f.Close()
+		if err != nil || n >= size {
+			_ = os.Remove(part)
+			h.Reset()
+		} else {
+			have = n
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return "", err
+	}
+	if d.Token != "" && (req.URL.Host == "huggingface.co") {
+		req.Header.Set("Authorization", "Bearer "+d.Token)
+	}
+	if have > 0 {
+		req.Header.Set("Range", "bytes="+strconv.FormatInt(have, 10)+"-")
+	}
+	resp, err := d.client().Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+	switch {
+	case have > 0 && resp.StatusCode == http.StatusPartialContent && strings.HasPrefix(resp.Header.Get("Content-Range"), "bytes "+strconv.FormatInt(have, 10)+"-"):
+	case resp.StatusCode == http.StatusOK:
+		have = 0
+		h.Reset()
+		flags = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+	case have > 0:
+		_ = resp.Body.Close()
+		_ = os.Remove(part)
+		return d.Fetch(ctx, rawURL, size, sum, report)
+	case req.URL.Host == "huggingface.co":
+		return "", hfError{resp.StatusCode}
+	default:
+		return "", fmt.Errorf("the download answered %s", resp.Status)
+	}
+	f, err := os.OpenFile(part, flags, 0o644)
+	if err != nil {
+		return "", err
+	}
+	w := io.MultiWriter(f, h)
+	buf := make([]byte, 256<<10)
+	for have < size {
+		n, rerr := resp.Body.Read(buf[:min(int64(len(buf)), size-have)])
+		if n > 0 {
+			if _, err := w.Write(buf[:n]); err != nil {
+				_ = f.Close()
+				return "", err
+			}
+			have += int64(n)
+			if report != nil {
+				report("downloading", int(have*100/size))
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			_ = f.Close()
+			return "", rerr
+		}
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	if have != size {
+		return "", fmt.Errorf("the download ended at %d of %d bytes", have, size)
+	}
+	if hex.EncodeToString(h.Sum(nil)) != sum {
+		_ = os.Remove(part)
+		return "", ErrChecksum
+	}
+	return dst, os.Rename(part, dst)
+}

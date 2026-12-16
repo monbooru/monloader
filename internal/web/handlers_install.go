@@ -1,0 +1,552 @@
+package web
+
+import (
+	"archive/tar"
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monbooru/monloader/internal/monbooru"
+	"github.com/monbooru/monloader/internal/registry"
+	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monloader/internal/shared/desktop"
+	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monloader/internal/shared/webui"
+	"github.com/monbooru/monloader/internal/shared/worker"
+)
+
+// freeMargin is the space a download must leave free beside it.
+const freeMargin = 64 << 20
+
+const (
+	targetMonloader = "monloader"
+	targetMonbooru  = "monbooru"
+)
+
+func (s *Server) downloadDir() string { return filepath.Join(s.workRoot, "registry") }
+
+// installState asks the paired monbooru what it holds; banner says why
+// installs cannot go there, empty when they can.
+func (s *Server) installState(ctx context.Context) (monbooru.InstallState, string) {
+	if !s.hasPairedToken(contract.AppMonbooru) {
+		return monbooru.InstallState{}, "No monbooru is paired: installs go to monloader only."
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	st, err := s.client.Install(ctx)
+	switch {
+	case errors.Is(err, monbooru.ErrNoInstall):
+		return st, "Installing needs monbooru v1.26.0."
+	case err != nil:
+		return st, "monbooru does not answer: " + err.Error()
+	case !st.Allowed:
+		return st, "The installs switch is off in monbooru: Settings -> Plugins, monloader's row."
+	}
+	return st, ""
+}
+
+type appCell struct {
+	Target      string
+	State       string
+	Warn        bool
+	Action      string
+	ActionLabel string
+	Confirm     string
+}
+
+type installRow struct {
+	registryRow
+	Cells []appCell
+}
+
+func cssSum(css []byte) string {
+	h := sha256.Sum256(css)
+	return hex.EncodeToString(h[:])
+}
+
+func (s *Server) jobFor(kind, name, target string) (registry.Job, bool) {
+	jobs := s.transfers.Jobs()
+	for i := len(jobs) - 1; i >= 0; i-- {
+		j := jobs[i]
+		if j.Kind == kind && j.Name == name && j.Target == target {
+			return j, true
+		}
+	}
+	return registry.Job{}, false
+}
+
+// jobCell is a job's state in its cell while it is queued or running, or
+// its failure until the next click.
+func (s *Server) jobCell(c *appCell, kind, name string) bool {
+	j, ok := s.jobFor(kind, name, c.Target)
+	if !ok {
+		return false
+	}
+	switch j.State {
+	case registry.JobQueued:
+		c.State = "queued"
+	case registry.JobRunning:
+		c.State = fmt.Sprintf("%s %d%%", j.Step, j.Percent)
+	case registry.JobFailed:
+		c.State, c.Warn = "failed: "+j.Reason, true
+		return false
+	default:
+		return false
+	}
+	c.Action = ""
+	return true
+}
+
+func installAction(kind, name, target, label string) (string, string) {
+	return "/registry/install?" + url.Values{"kind": {kind}, "name": {name}, "target": {target}}.Encode(), label
+}
+
+func removeAction(kind, name, target string) (string, string) {
+	return "/registry/remove?" + url.Values{"kind": {kind}, "name": {name}, "target": {target}}.Encode(), "remove"
+}
+
+func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner string) []installRow {
+	local, _ := webui.ListThemes(builtinThemes, s.themesDir())
+	active := s.themes.ActiveIn(local).Name
+	var rows []installRow
+	for name, t := range v.Copy.Themes {
+		if v.Copy.Index.IsWithdrawn(registry.KindThemes, name) != "" {
+			continue
+		}
+		row := installRow{registryRow: registryRow{Name: name, Description: t.Description, By: t.By, Pick: slices.Contains(v.Copy.Index.Picks.Themes, name), Link: registry.HTTPSLink(t.Source)}}
+		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindThemes, name)
+		want := cssSum([]byte(t.CSS))
+		for _, target := range []string{targetMonloader, targetMonbooru} {
+			c := appCell{Target: target}
+			have, inUse, builtin := "", false, false
+			switch target {
+			case targetMonloader:
+				builtin = slices.ContainsFunc(builtinThemes, func(b webui.Theme) bool { return b.Name == name })
+				if data, err := os.ReadFile(filepath.Join(s.themesDir(), name, "theme.css")); err == nil {
+					have = cssSum(data)
+				}
+				inUse = active == name
+			case targetMonbooru:
+				if banner != "" {
+					c.State = "-"
+					row.Cells = append(row.Cells, c)
+					continue
+				}
+				if i := slices.IndexFunc(st.Themes, func(x monbooru.InstallTheme) bool { return x.Name == name }); i >= 0 {
+					have, inUse, builtin = st.Themes[i].SHA256, st.Themes[i].Active, st.Themes[i].Builtin
+				}
+			}
+			switch {
+			case s.jobCell(&c, registry.KindThemes, name):
+			case builtin:
+				c.State = "built in"
+			case t.Link:
+				c.State = "link"
+			case have == "":
+				c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "install")
+			case inUse:
+				c.State = "in use"
+			case have != want:
+				c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
+			default:
+				c.State = "installed"
+			}
+			row.Cells = append(row.Cells, c)
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func catalogEntry(w monbooru.InstallWorker, name string) (worker.CatalogEntry, bool) {
+	i := slices.IndexFunc(w.Catalog, func(e worker.CatalogEntry) bool { return e.Name == name })
+	if i < 0 {
+		return worker.CatalogEntry{}, false
+	}
+	return w.Catalog[i], true
+}
+
+func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner string) []installRow {
+	var rows []installRow
+	for name, t := range v.Copy.Taggers {
+		if v.Copy.Index.IsWithdrawn(registry.KindTaggers, name) != "" {
+			continue
+		}
+		row := installRow{registryRow: registryRow{Name: name, Description: t.Description, By: t.By, Pick: slices.Contains(v.Copy.Index.Picks.Taggers, name)}}
+		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindTaggers, name)
+		if banner == "" {
+			for _, w := range st.Workers {
+				row.Cells = append(row.Cells, s.taggerCell(w, name))
+			}
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func (s *Server) taggerCell(w monbooru.InstallWorker, name string) appCell {
+	c := appCell{Target: w.Name}
+	if s.jobCell(&c, registry.KindTaggers, name) {
+		return c
+	}
+	entry, listed := catalogEntry(w, name)
+	old := len(w.Catalog) > 0 && !slices.ContainsFunc(w.Catalog, func(e worker.CatalogEntry) bool {
+		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
+	})
+	i := slices.IndexFunc(w.Models, func(m monbooru.InstallModel) bool { return m.Name == name })
+	switch {
+	case i >= 0 && w.Models[i].State == "installed":
+		c.State = "installed"
+		if w.Models[i].Enabled {
+			c.State = "installed, enabled"
+		}
+		if !old {
+			c.Action, c.ActionLabel = removeAction(registry.KindTaggers, name, w.Name)
+		}
+		return c
+	case old || listed && slices.ContainsFunc(entry.Files, func(f worker.CatalogFile) bool { return f.SHA256 == "" }):
+		c.State = "needs monworker v1.1.0"
+		return c
+	case !listed:
+		c.State = "not in this worker's list"
+		return c
+	case w.State == "offline":
+		c.State, c.Warn = "offline", true
+		return c
+	case w.State == "paused":
+		c.State = "paused"
+		return c
+	case !w.Writable && w.State != "asleep":
+		c.State, c.Warn = "read-only", true
+		return c
+	}
+	var size int64
+	for _, f := range entry.Files {
+		size += f.Size
+	}
+	if w.FreeBytes != nil && *w.FreeBytes < size+freeMargin {
+		c.State, c.Warn = "no space", true
+		return c
+	}
+	label := "install"
+	if i >= 0 {
+		c.State, c.Warn = w.Models[i].State, true
+		if w.Models[i].Reason != "" {
+			c.State += " " + w.Models[i].Reason
+		}
+		label = "retry"
+	}
+	c.Action, c.ActionLabel = installAction(registry.KindTaggers, name, w.Name, label)
+	if w.State == "asleep" {
+		c.Confirm = w.Name + " is started for the install and billed while it runs."
+	}
+	return c
+}
+
+func (s *Server) installPost(w http.ResponseWriter, r *http.Request) {
+	kind, name, target := r.FormValue("kind"), r.FormValue("name"), r.FormValue("target")
+	v := s.reg.View()
+	var run func(context.Context, registry.Report) error
+	switch kind {
+	case registry.KindThemes:
+		t, ok := v.Copy.Themes[name]
+		if !ok || t.Link || (target != targetMonloader && target != targetMonbooru) {
+			http.NotFound(w, r)
+			return
+		}
+		run = func(ctx context.Context, report registry.Report) error {
+			return s.installTheme(ctx, name, t, target, report)
+		}
+	case registry.KindPlugins:
+		if _, ok := v.Copy.Plugins[name]; !ok || target != targetMonbooru {
+			http.NotFound(w, r)
+			return
+		}
+		run = func(ctx context.Context, report registry.Report) error { return s.installPlugin(ctx, name, report) }
+	case registry.KindTaggers:
+		if _, ok := v.Copy.Taggers[name]; !ok {
+			http.NotFound(w, r)
+			return
+		}
+		run = func(ctx context.Context, report registry.Report) error {
+			return s.installTagger(ctx, name, target, report)
+		}
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	s.transfers.Add(kind, name, target, run)
+	http.Redirect(w, r, "/registry?view="+url.QueryEscape(kind), http.StatusSeeOther)
+}
+
+func themeFiles(t registry.Theme) map[string][]byte {
+	files := map[string][]byte{"theme.css": []byte(t.CSS)}
+	for f, data := range t.Rest {
+		files[f] = data
+	}
+	return files
+}
+
+func (s *Server) installTheme(ctx context.Context, name string, t registry.Theme, target string, report registry.Report) error {
+	if err := webui.CheckTheme(t.CSS); err != nil {
+		return err
+	}
+	files := themeFiles(t)
+	if target == targetMonloader {
+		report("writing", 50)
+		return writeFolder(s.themesDir(), name, files)
+	}
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, f := range slices.Sorted(func(yield func(string) bool) {
+		for f := range files {
+			if !yield(f) {
+				return
+			}
+		}
+	}) {
+		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: f, Mode: 0o644, Size: int64(len(files[f]))}); err != nil {
+			return err
+		}
+		if _, err := tw.Write(files[f]); err != nil {
+			return err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	report("sending", 50)
+	return s.client.PutTheme(ctx, name, buf.Bytes())
+}
+
+// installTagger fetches the files the worker lists for the model, sends each
+// to monbooru, then asks it to check the model.
+func (s *Server) installTagger(ctx context.Context, name, workerName string, report registry.Report) error {
+	st, banner := s.installState(ctx)
+	if banner != "" {
+		return errors.New(banner)
+	}
+	i := slices.IndexFunc(st.Workers, func(w monbooru.InstallWorker) bool { return w.Name == workerName })
+	if i < 0 {
+		return fmt.Errorf("monbooru has no worker %s", workerName)
+	}
+	entry, ok := catalogEntry(st.Workers[i], name)
+	if !ok {
+		return fmt.Errorf("%s does not list %s", workerName, name)
+	}
+	var size int64
+	for _, f := range entry.Files {
+		size += f.Size
+	}
+	if _, free, err := desktop.DiskUsage(s.workRoot); err == nil && int64(free) < size+freeMargin {
+		return fmt.Errorf("the work folder has %d MiB free, %d MiB are needed", free>>20, (size+freeMargin)>>20)
+	}
+	d := registry.Download{Dir: s.downloadDir()}
+	if entry.Gated {
+		d.Token = s.cfg.Current().Registry.HFToken
+	}
+	for k, f := range entry.Files {
+		path, err := d.Fetch(ctx, f.URL, f.Size, f.SHA256, func(step string, pct int) {
+			report(fmt.Sprintf("downloading %s (%d/%d)", f.Filename, k+1, len(entry.Files)), pct)
+		})
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.Filename, err)
+		}
+		if st.Workers[i].State == "asleep" {
+			report("waking "+workerName, 0)
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		report(fmt.Sprintf("sending %s (%d/%d)", f.Filename, k+1, len(entry.Files)), 0)
+		err = s.client.PutModelFile(ctx, workerName, name, f.Filename, f.Size, file)
+		_ = file.Close()
+		var ie *monbooru.InstallError
+		if errors.As(err, &ie) && ie.Code == "bad_hash" {
+			_ = os.Remove(path)
+			return errors.New("checksum mismatch")
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.Filename, err)
+		}
+	}
+	report("checking", 95)
+	ok, reason, err := s.client.CheckModel(ctx, workerName, name)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New(reason)
+	}
+	logx.Infof("registry: installed %s on %s", name, workerName)
+	return nil
+}
+
+func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
+	kind, name, target := r.FormValue("kind"), r.FormValue("name"), r.FormValue("target")
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	var err error
+	switch {
+	case kind == registry.KindThemes && target == targetMonloader:
+		local, _ := webui.ListThemes(builtinThemes, s.themesDir())
+		switch _, found := webui.FindTheme(local, name); {
+		case !found || slices.ContainsFunc(builtinThemes, func(b webui.Theme) bool { return b.Name == name }):
+			err = fmt.Errorf("no theme %s to remove", name)
+		case s.themes.ActiveIn(local).Name == name:
+			err = fmt.Errorf("%s is the theme in use", name)
+		default:
+			err = os.RemoveAll(filepath.Join(s.themesDir(), name))
+		}
+	case kind == registry.KindThemes && target == targetMonbooru:
+		err = s.client.RemoveTheme(ctx, name)
+	case kind == registry.KindTaggers:
+		err = s.client.RemoveModel(ctx, target, name)
+	case kind == registry.KindPlugins && target == targetMonbooru:
+		err = s.client.RemovePlugin(ctx, name)
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		s.registryFlash(w, r, "err", err.Error())
+		return
+	}
+	http.Redirect(w, r, "/registry?view="+url.QueryEscape(kind), http.StatusSeeOther)
+}
+
+func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request) {
+	var id int
+	if _, err := fmt.Sscan(r.PathValue("id"), &id); err != nil || !s.transfers.Cancel(id) {
+		http.NotFound(w, r)
+		return
+	}
+	http.Redirect(w, r, "/registry?view="+url.QueryEscape(r.FormValue("view")), http.StatusSeeOther)
+}
+
+// registryStatus is the job list the tab polls while a job runs.
+func (s *Server) registryStatus(w http.ResponseWriter, r *http.Request) {
+	if !s.transfers.Busy() {
+		w.Header().Set("HX-Refresh", "true")
+		return
+	}
+	s.render(w, "registry_jobs", map[string]any{"Jobs": s.transfers.Jobs(), "Busy": s.transfers.Busy(), "CSRF": s.csrf(r)})
+}
+
+// writeFolder puts files in dir/name through a temporary folder beside it.
+func writeFolder(dir, name string, files map[string][]byte) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(dir, ".install-"+name+"-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	for f, data := range files {
+		if strings.ContainsAny(f, `/\`) {
+			return fmt.Errorf("%q is not a file name", f)
+		}
+		if err := os.WriteFile(filepath.Join(tmp, f), data, 0o644); err != nil {
+			return err
+		}
+	}
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		return err
+	}
+	dst := filepath.Join(dir, name)
+	old := dst + ".old"
+	_ = os.RemoveAll(old)
+	if _, err := os.Stat(dst); err == nil {
+		if err := os.Rename(dst, old); err != nil {
+			return err
+		}
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Rename(old, dst)
+		return err
+	}
+	return os.RemoveAll(old)
+}
+
+// pluginRows are the copy's plugins against what monbooru holds and what its
+// release lists: a plugin not in Go, or not built, is its repository link.
+func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner string) []installRow {
+	var rows []installRow
+	for name, p := range v.Copy.Plugins {
+		if v.Copy.Index.IsWithdrawn(registry.KindPlugins, name) != "" {
+			continue
+		}
+		row := installRow{registryRow: registryRow{Name: name, Description: p.Description, By: p.By, Pick: slices.Contains(v.Copy.Index.Picks.Plugins, name),
+			Link: registry.HTTPSLink(cmp.Or(p.Source, p.Repo))}}
+		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindPlugins, name)
+		c := appCell{Target: targetMonbooru}
+		i := slices.IndexFunc(st.Plugins, func(x monbooru.InstallPlugin) bool { return x.Name == name })
+		_, listed := st.ListedPlugins[name]
+		switch {
+		case banner != "":
+			c.State = "-"
+		case s.jobCell(&c, registry.KindPlugins, name):
+		case i >= 0:
+			c.State = st.Plugins[i].State
+			switch c.State {
+			case "waiting":
+				c.State = "waiting for approval"
+			case "failing":
+				c.State, c.Warn = "failing "+st.Plugins[i].Reason, true
+			}
+			if st.Plugins[i].State != "running" {
+				c.Action, c.ActionLabel = removeAction(registry.KindPlugins, name, targetMonbooru)
+			}
+		case !p.Installable():
+			c.State = "repository link"
+		case !listed:
+			c.State = "not in this monbooru's release"
+		default:
+			c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "install")
+			c.Confirm = fmt.Sprintf("%s asks for %s and adds %s. It is installed, not started: Enable it on monbooru's Settings -> Plugins.", name, strings.Join(p.Asks, ", "), p.Adds)
+		}
+		row.Cells = []appCell{c}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// installPlugin fetches the asset monbooru's release lists for the
+// plugin and sends it; monbooru checks it against the same list.
+func (s *Server) installPlugin(ctx context.Context, name string, report registry.Report) error {
+	st, banner := s.installState(ctx)
+	if banner != "" {
+		return errors.New(banner)
+	}
+	a, ok := st.ListedPlugins[name]
+	if !ok {
+		return fmt.Errorf("%s is not in this monbooru's release", name)
+	}
+	if _, free, err := desktop.DiskUsage(s.workRoot); err == nil && int64(free) < a.Size+freeMargin {
+		return fmt.Errorf("the work folder has %d MiB free, %d MiB are needed", free>>20, (a.Size+freeMargin)>>20)
+	}
+	path, err := registry.Download{Dir: s.downloadDir()}.Fetch(ctx, a.URL, a.Size, a.SHA256, report)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	report("sending", 90)
+	return s.client.PutPlugin(ctx, name, a.Size, f)
+}

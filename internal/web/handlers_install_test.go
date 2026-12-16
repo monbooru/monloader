@@ -1,0 +1,292 @@
+package web
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/monbooru"
+	"github.com/monbooru/monloader/internal/registry"
+	"github.com/monbooru/monloader/internal/shared/worker"
+)
+
+const okCSS = ":root { --bg: #101010; --fg: #eeeeee; }\n"
+
+func installTree(t *testing.T) fstest.MapFS {
+	tree := registryTree(t, "", "")
+	tree["themes/mine/theme.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Mine", "by": "someone", "source": "https://github.com/x/mine"}`)}
+	tree["themes/mine/theme.css"] = &fstest.MapFile{Data: []byte(okCSS)}
+	tree["themes/mine/LICENSE"] = &fstest.MapFile{Data: []byte("x")}
+	tree["themes/elsewhere/theme.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Elsewhere", "by": "someone", "source": "https://github.com/x/elsewhere"}`)}
+	tree["taggers/wd-swinv2/model.json"] = &fstest.MapFile{Data: []byte(`{"version": 1, "description": "WD", "by": "someone", "files": [{"url": "https://huggingface.co/x/y/resolve/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/model.onnx", "filename": "model.onnx", "size": 5, "sha256": "` + strings.Repeat("a", 64) + `"}], "gated": false, "default_threshold": 0.35}`)}
+	return tree
+}
+
+type installMonbooru struct {
+	mu     sync.Mutex
+	st     monbooru.InstallState
+	status int
+	got    []string
+	body   map[string][]byte
+}
+
+func (f *installMonbooru) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case r.URL.Path == "/api/v1/install" && f.status != 0:
+		w.WriteHeader(f.status)
+	case r.URL.Path == "/api/v1/install":
+		_ = json.NewEncoder(w).Encode(f.st)
+	case strings.HasPrefix(r.URL.Path, "/api/v1/install/"):
+		data, _ := io.ReadAll(r.Body)
+		f.got = append(f.got, r.Method+" "+r.URL.Path)
+		if f.body == nil {
+			f.body = map[string][]byte{}
+		}
+		f.body[r.URL.Path] = data
+		if strings.HasSuffix(r.URL.Path, "/check") {
+			_, _ = w.Write([]byte(`{"ok": true}`))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func installWeb(t *testing.T, fake *installMonbooru) (*Server, *httptest.Server) {
+	t.Helper()
+	mb := httptest.NewServer(fake)
+	t.Cleanup(mb.Close)
+	old := releaseRegistry
+	releaseRegistry = installTree(t)
+	t.Cleanup(func() { releaseRegistry = old })
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
+	srv.reg.Reread()
+	return srv, newTestServer(t, srv)
+}
+
+func cellOf(body, row string) string {
+	i := strings.Index(body, `id="reg-`+row+`"`)
+	if i < 0 {
+		return ""
+	}
+	j := strings.Index(body[i:], "</tr>")
+	return body[i : i+j]
+}
+
+func TestThemesInstallIntoMonloaderAndShowEachAppsState(t *testing.T) {
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []monbooru.InstallTheme{{Name: "dark", Builtin: true}}}}
+	srv, ts := installWeb(t, fake)
+	_, body := get(t, ts, "/registry?view=themes")
+	if row := cellOf(body, "mine"); strings.Count(row, ">install<") != 2 {
+		t.Fatalf("mine offers no install to each app: %s", row)
+	}
+	if row := cellOf(body, "elsewhere"); strings.Contains(row, ">install<") || !strings.Contains(row, "link") || !strings.Contains(row, "https://github.com/x/elsewhere") {
+		t.Errorf("a link theme: %s", row)
+	}
+	postClosed(t, ts, srv, "/registry/install?kind=themes&name=mine&target=monloader", url.Values{})
+	postClosed(t, ts, srv, "/registry/install?kind=themes&name=mine&target=monbooru", url.Values{})
+	for i := 0; i < 100 && srv.transfers.Busy(); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if data, err := os.ReadFile(filepath.Join(srv.themesDir(), "mine", "theme.css")); err != nil || string(data) != okCSS {
+		t.Fatalf("monloader's copy: %v", err)
+	}
+	_, body = get(t, ts, "/settings")
+	if !strings.Contains(body, ">mine<") {
+		t.Error("the theme is not in monloader's picker")
+	}
+	fake.mu.Lock()
+	if len(fake.got) != 1 || fake.got[0] != "PUT /api/v1/install/themes/mine" {
+		t.Errorf("monbooru got %v", fake.got)
+	}
+	fake.mu.Unlock()
+	mustUpdate(t, srv, func(c *config.Config) { c.Server.Theme = "mine" })
+	resp := postForm(t, ts, srv, "/registry/remove?kind=themes&name=mine&target=monloader", url.Values{})
+	resp.Body.Close()
+	if loc, _ := url.QueryUnescape(resp.Header.Get("Location")); !strings.Contains(loc, "the theme in use") {
+		t.Errorf("removing the theme in use: %s", loc)
+	}
+}
+
+func TestATaggersCellReadsEveryStateOfTheWorker(t *testing.T) {
+	sum := strings.Repeat("a", 64)
+	cat := func(hash string) []worker.CatalogEntry {
+		return []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: "https://huggingface.co/x/model.onnx", Filename: "model.onnx", Size: 5, SHA256: hash}}}}
+	}
+	small := int64(1)
+	workers := []monbooru.InstallWorker{
+		{Name: "installed", State: "online", Writable: true, Catalog: cat(sum), Models: []monbooru.InstallModel{{Name: "wd-swinv2", State: "installed", Enabled: true}}},
+		{Name: "partial", State: "online", Writable: true, Catalog: cat(sum), Models: []monbooru.InstallModel{{Name: "wd-swinv2", State: "partial"}}},
+		{Name: "failing", State: "online", Writable: true, Catalog: cat(sum), Models: []monbooru.InstallModel{{Name: "wd-swinv2", State: "failing", Reason: "tagged nothing"}}},
+		{Name: "fresh", State: "online", Writable: true, Catalog: cat(sum)},
+		{Name: "full", State: "online", Writable: true, FreeBytes: &small, Catalog: cat(sum)},
+		{Name: "readonly", State: "online", Catalog: cat(sum)},
+		{Name: "off", State: "offline", Catalog: cat(sum)},
+		{Name: "held", State: "paused", Catalog: cat(sum)},
+		{Name: "sleepy", State: "asleep", Catalog: cat(sum)},
+		{Name: "old", State: "online", Writable: true, Catalog: cat("")},
+		{Name: "oldlist", State: "online", Writable: true, Catalog: []worker.CatalogEntry{{Name: "joytag", Files: []worker.CatalogFile{{Filename: "model.onnx"}}}}},
+		{Name: "oldkept", State: "online", Writable: true, Catalog: cat(""), Models: []monbooru.InstallModel{{Name: "wd-swinv2", State: "installed"}}},
+		{Name: "other", State: "online", Writable: true},
+	}
+	srv, ts := installWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: workers}})
+	_ = srv
+	_, body := get(t, ts, "/registry?view=taggers")
+	row := cellOf(body, "wd-swinv2")
+	for name, want := range map[string]string{
+		"installed": "installed, enabled", "partial": ">retry<", "failing": "failing tagged nothing", "fresh": ">install<",
+		"full": "no space", "readonly": "read-only", "off": "offline", "held": "paused", "sleepy": "is started for the install and billed while it runs",
+		"old": "needs monworker v1.1.0", "oldlist": "needs monworker v1.1.0", "oldkept": "installed", "other": "not in this worker&#39;s list",
+	} {
+		i := strings.Index(row, `data-label="`+name+`"`)
+		if i < 0 {
+			t.Errorf("no cell for %s", name)
+			continue
+		}
+		cell := row[i:]
+		if j := strings.Index(cell, "</td>"); j >= 0 {
+			cell = cell[:j]
+		}
+		if !strings.Contains(cell, want) {
+			t.Errorf("%s: %q lacks %q", name, cell, want)
+		}
+		if name == "oldkept" && strings.Contains(cell, "/registry/remove") {
+			t.Errorf("a worker without the remove route offers [x]: %q", cell)
+		}
+	}
+}
+
+func TestTheBannersSayWhyNothingInstalls(t *testing.T) {
+	for want, fake := range map[string]*installMonbooru{
+		"Installing needs monbooru v1.26.0": {status: http.StatusNotFound},
+		"The installs switch is off":        {st: monbooru.InstallState{Allowed: false}},
+		"monbooru has no worker":            {st: monbooru.InstallState{Allowed: true}},
+	} {
+		_, ts := installWeb(t, fake)
+		if _, body := get(t, ts, "/registry?view=taggers"); !strings.Contains(body, want) {
+			t.Errorf("no banner %q", want)
+		}
+	}
+}
+
+func TestATaggerIsDownloadedSentAndChecked(t *testing.T) {
+	weights := []byte("hello")
+	h := sha256.Sum256(weights)
+	sum := hex.EncodeToString(h[:])
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(weights) }))
+	t.Cleanup(files.Close)
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: files.URL + "/model.onnx", Filename: "model.onnx", Size: 5, SHA256: sum}}}}}}}}
+	srv, ts := installWeb(t, fake)
+	postClosed(t, ts, srv, "/registry/install?kind=taggers&name=wd-swinv2&target=local", url.Values{})
+	for i := 0; i < 200 && srv.transfers.Busy(); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	jobs := srv.transfers.Jobs()
+	if len(jobs) != 1 || jobs[0].State != registry.JobDone {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.got) != 2 || fake.got[0] != "PUT /api/v1/install/workers/local/models/wd-swinv2/files/model.onnx" || !strings.HasSuffix(fake.got[1], "/check") {
+		t.Errorf("monbooru got %v", fake.got)
+	}
+	if string(fake.body["/api/v1/install/workers/local/models/wd-swinv2/files/model.onnx"]) != "hello" {
+		t.Error("the file sent is not the one downloaded")
+	}
+	if _, err := os.Stat(filepath.Join(srv.downloadDir(), sum)); err != nil {
+		t.Error("the verified file is not kept for a second install")
+	}
+}
+
+func pluginFile(name, lang string) []byte {
+	return []byte(`{"format": 1, "description": "` + name + `", "by": "someone", "source": "https://github.com/x/` + name + `", "language": "` + lang + `", "contract": 1, "monbooru": "v1.22.1", "asks": ["read", "write"], "adds": "two buttons", "repo": "https://github.com/x/` + name + `", "path": "p", "commit": "` + strings.Repeat("a", 40) + `", "assets": {"linux_amd64": {"url": "https://github.com/monbooru/registry/releases/download/plugin-` + name + `-aaaaaaaaaaaa/` + name + `.tar.gz", "size": 5, "sha256": "` + strings.Repeat("b", 64) + `"}}}`)
+}
+
+func TestAPluginsCellReadsEveryState(t *testing.T) {
+	tree := installTree(t)
+	names := []string{"fresh", "idle", "busy", "halted", "broken", "pending", "unlisted"}
+	for _, n := range names {
+		tree["plugins/"+n+".json"] = &fstest.MapFile{Data: pluginFile(n, "go")}
+	}
+	tree["plugins/scripted.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "scripted", "by": "someone", "source": "https://github.com/x/scripted", "language": "python", "contract": 1, "monbooru": "v1.22.1", "asks": ["read"], "adds": "a tag cloud"}`)}
+	listed := map[string]monbooru.ListedPlugin{}
+	for _, n := range names[:6] {
+		listed[n] = monbooru.ListedPlugin{URL: "https://github.com/x/" + n + ".tar.gz", Size: 5, SHA256: strings.Repeat("b", 64)}
+	}
+	st := monbooru.InstallState{Allowed: true, ListedPlugins: listed, Plugins: []monbooru.InstallPlugin{
+		{Name: "idle", State: "installed"}, {Name: "busy", State: "running"}, {Name: "halted", State: "stopped"},
+		{Name: "broken", State: "failing", Reason: "exits at once"}, {Name: "pending", State: "waiting"},
+	}}
+	mb := httptest.NewServer(&installMonbooru{st: st})
+	t.Cleanup(mb.Close)
+	old := releaseRegistry
+	releaseRegistry = tree
+	t.Cleanup(func() { releaseRegistry = old })
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
+	srv.reg.Reread()
+	ts := newTestServer(t, srv)
+	_, body := get(t, ts, "/registry?view=plugins")
+	for name, want := range map[string]string{
+		"fresh": "two buttons. It is installed, not started", "idle": "installed", "busy": "running", "halted": "stopped",
+		"broken": "failing exits at once", "pending": "waiting for approval", "unlisted": "not in this monbooru&#39;s release", "scripted": "repository link",
+	} {
+		if row := cellOf(body, name); !strings.Contains(row, want) {
+			t.Errorf("%s: %q lacks %q", name, row, want)
+		}
+	}
+	if row := cellOf(body, "busy"); strings.Contains(row, ">remove<") {
+		t.Error("a running plugin offers remove")
+	}
+	if row := cellOf(body, "scripted"); strings.Contains(row, ">install<") || !strings.Contains(row, "https://github.com/x/scripted") {
+		t.Errorf("a plugin that is not Go: %s", row)
+	}
+}
+
+func TestAPluginIsFetchedAndSent(t *testing.T) {
+	asset := []byte("tarball")
+	h := sha256.Sum256(asset)
+	sum := hex.EncodeToString(h[:])
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(asset) }))
+	t.Cleanup(files.Close)
+	tree := installTree(t)
+	tree["plugins/simple-edit.json"] = &fstest.MapFile{Data: pluginFile("simple-edit", "go")}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, ListedPlugins: map[string]monbooru.ListedPlugin{"simple-edit": {URL: files.URL + "/a.tar.gz", Size: int64(len(asset)), SHA256: sum}}}}
+	mb := httptest.NewServer(fake)
+	t.Cleanup(mb.Close)
+	old := releaseRegistry
+	releaseRegistry = tree
+	t.Cleanup(func() { releaseRegistry = old })
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	srv.reg.Reread()
+	ts := newTestServer(t, srv)
+	postClosed(t, ts, srv, "/registry/install?kind=plugins&name=simple-edit&target=monbooru", url.Values{})
+	for i := 0; i < 100 && srv.transfers.Busy(); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.got) != 1 || fake.got[0] != "PUT /api/v1/install/plugins/simple-edit" || string(fake.body["/api/v1/install/plugins/simple-edit"]) != "tarball" {
+		t.Errorf("monbooru got %v", fake.got)
+	}
+}
