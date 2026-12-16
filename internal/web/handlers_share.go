@@ -2,11 +2,13 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
@@ -89,7 +91,38 @@ func (s *Server) shareSite(w http.ResponseWriter, r *http.Request) {
 type shareRule struct {
 	registry.Rule
 	Text    string
+	Where   string
 	Checked bool
+}
+
+// sharePick is a list of rules to tick, each with where it applies.
+type sharePick struct {
+	Title, Field string
+	Rules        []shareRule
+	Ticked       int
+	SkipNote     bool
+}
+
+func newSharePick(title, field string, rules []shareRule) sharePick {
+	p := sharePick{Title: title, Field: field, Rules: rules}
+	for _, r := range rules {
+		if r.Checked {
+			p.Ticked++
+		} else if r.Skip != "" {
+			p.SkipNote = true
+		}
+	}
+	return p
+}
+
+func ruleWhere(r mapping.SetRule) string {
+	switch {
+	case r.Tagger != "":
+		return "tagger " + r.Tagger
+	case r.Site != "":
+		return r.Site
+	}
+	return "all sites"
 }
 
 // yourSetRules are your rules as a set's: renames, drops and category drops
@@ -118,15 +151,32 @@ func (s *Server) yourSetRules() []shareRule {
 		} else if row.Site == config.SitePTR {
 			continue
 		}
-		out = append(out, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Checked: rule.Skip == ""})
+		out = append(out, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)), Checked: rule.Skip == ""})
 	}
 	return out
+}
+
+// yourShareRules are your rules, then your tagger mappings in monbooru;
+// note says why the mappings are missing, when they are.
+func (s *Server) yourShareRules(ctx context.Context) (rules []shareRule, note string) {
+	rules = s.yourSetRules()
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	mappings, err := s.client.TaggerRules(ctx)
+	if err != nil {
+		return rules, "Your tagger mappings in monbooru are not listed: " + err.Error()
+	}
+	for _, m := range mappings {
+		rule := registry.Rule{Tagger: m.Tagger, Label: m.Label, Category: m.Category, Rename: m.Name, Drop: m.Category == ""}
+		rules = append(rules, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)) + ", from monbooru", Checked: true})
+	}
+	return rules, ""
 }
 
 func (s *Server) editedSetRules(name string) []shareRule {
 	var out []shareRule
 	for _, rule := range s.mapper.SetRulesEdited(name) {
-		out = append(out, shareRule{Rule: registry.Rule(rule), Text: ruleText(rule), Checked: true})
+		out = append(out, shareRule{Rule: registry.Rule(rule), Text: ruleText(rule), Where: ruleWhere(rule), Checked: true})
 	}
 	return out
 }
@@ -134,8 +184,9 @@ func (s *Server) editedSetRules(name string) []shareRule {
 func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 	set := r.URL.Query().Get("set")
 	data := s.base(r, pageRules, "Share rules - "+s.titleName())
-	rules := s.yourSetRules()
+	rules, note := s.yourShareRules(r.Context())
 	if set != "" {
+		note = ""
 		if !slices.ContainsFunc(s.cfg.Current().RuleSets, func(rs config.RuleSet) bool { return rs.Name == set }) {
 			http.NotFound(w, r)
 			return
@@ -144,7 +195,8 @@ func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 	}
 	v := s.reg.View()
 	data["Set"] = set
-	data["ShareRules"] = rules
+	data["ShareRules"] = newSharePick("Rules", "rule", rules)
+	data["TaggerNote"] = note
 	data["Credit"] = s.cfg.Current().Registry.Credit
 	data["Description"] = v.Copy.Rules[set].Description
 	data["RegWeb"] = s.registryWeb()
@@ -155,7 +207,7 @@ func (s *Server) shareRulesBuild(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.FormValue("name"))
 	desc, by, base := strings.TrimSpace(r.FormValue("description")), strings.TrimSpace(r.FormValue("by")), r.FormValue("set")
 	s.saveCredit(by)
-	all := s.yourSetRules()
+	all, _ := s.yourShareRules(r.Context())
 	if base != "" {
 		all = s.editedSetRules(base)
 	}

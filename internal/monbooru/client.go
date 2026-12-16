@@ -374,6 +374,23 @@ func (c *Client) getOK(ctx context.Context, endpoint string) ([]byte, error) {
 	return body, nil
 }
 
+// TaggerRules are monbooru's tagger mappings as a rule set's tagger rules;
+// none from a monbooru older than v1.26.0.
+func (c *Client) TaggerRules(ctx context.Context) ([]contract.TaggerRule, error) {
+	resp, body, err := c.do(ctx, http.MethodGet, c.base()+"/api/v1/tagger/rules", "", nil, c.token())
+	if err != nil {
+		return nil, transportError(ctx, err)
+	}
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
+		return nil, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, &outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: apiErrMessage(body, resp.Status)}
+	}
+	var out contract.TaggerRules
+	return out.Rules, json.Unmarshal(body, &out)
+}
+
 // A similarity lookup uploads the thumbnail, so the original never leaves
 // the LAN.
 func (c *Client) FetchThumbnail(ctx context.Context, imageID int64, gallery string) ([]byte, error) {

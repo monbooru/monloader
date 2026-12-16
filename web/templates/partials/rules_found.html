@@ -11,4 +11,11 @@
     <td>{{if .Used}}<span class="o-created">used</span>{{else}}<span class="status-dim">not used: {{.NotUsed}}</span>{{end}}</td></tr>{{end}}
   </tbody></table></div>
 {{else}}<p class="field-hint">No rule of yours names {{.Tag}}. <button type="button" class="btn-link-accent" data-rule-for="{{.Tag}}" data-rule-site="{{.Site}}">[+ add a rule for it]</button></p>{{end}}
-{{end}}{{end}}
+{{end}}
+{{with .Taggers}}<p class="field-hint">Tagger rules apply in monbooru, when it tags:</p>
+<div class="table-scroll"><table class="grid-table rules-found">
+  <thead><tr><th>Tagger rule</th><th>Where</th><th></th></tr></thead>
+  <tbody>{{range .}}
+  <tr{{if not .NotUsed}} class="on"{{end}}><td>{{.Text}}</td><td>{{.Where}}</td>
+    <td>{{with .NotUsed}}<span class="status-dim">not used: {{.}}</span>{{else}}{{template "tagger_now" (dict "Paired" $.Paired "Link" .Link)}}{{end}}</td></tr>{{end}}
+  </tbody></table></div>{{end}}{{end}}

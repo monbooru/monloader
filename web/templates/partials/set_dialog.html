@@ -1,5 +1,7 @@
+{{define "tagger_now"}}{{if not .Paired}}<span class="status-dim">not sent: monbooru is not paired</span>{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener" class="tagger-now">in monbooru ↗</a>{{else}}<span class="o-created">in monbooru</span>{{end}}{{end}}
 {{define "set_dialog"}}
 <p class="dlg-title">Set <strong>{{.Name}}</strong>{{if not .On}} <span class="status-dim">off</span>{{end}}{{template "webui/dialog_x"}}</p>
+{{if .Taggers}}<p class="field-hint">Tagger rules apply in monbooru, when it tags.</p>{{end}}
 {{if .Description}}<p class="field-hint">{{.Description}}{{with .By}} · by {{.}}{{end}}</p>{{end}}
 {{with .Problem}}<div class="flash flash-warn">Not read: {{.}}. Jobs go on without it.</div>{{end}}
 <div class="table-scroll"><table class="grid-table set-rules stack-table">
@@ -8,7 +10,7 @@
   <tr{{if .Off}} class="lk-off"{{end}}>
     <td class="stack-head">{{if .Changed}}<s class="status-dim">{{.Text}}</s> {{.Edit}} <span class="status-dim">(yours)</span>{{else}}{{.Text}}{{end}}</td>
     <td class="status-dim" data-label="Sites">{{if .Tagger}}tagger {{.Tagger}}{{else if .Site}}{{.Site}}{{else}}all{{end}}</td>
-    <td data-label="Now">{{if .Use}}<span class="status-dim">{{.Use}}</span>{{else}}<span class="o-created">used</span>{{end}}</td>
+    <td data-label="Now">{{if .Use}}<span class="status-dim">{{.Use}}</span>{{else if .Tagger}}{{template "tagger_now" (dict "Paired" $.Paired "Link" .Link)}}{{else}}<span class="o-created">used</span>{{end}}</td>
     <td class="c-act"><form method="POST" action="/rules/sets/{{$.Name}}/edit" class="set-edit">
       <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="site" value="{{.EditSite}}"><input type="hidden" name="key" value="{{.Key}}">
       {{if and .Tag (not .Off)}}<input type="text" name="rename" aria-label="Rename {{.Tag}} to" placeholder="rename to" value="{{.Rename}}" class="set-rename"><button type="submit" name="do" value="rename" class="chip do">rename</button><button type="submit" name="do" value="drop" class="chip do">drop</button>{{end}}

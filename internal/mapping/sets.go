@@ -246,6 +246,34 @@ func (m *Mapper) SetTaggerRules() []SetTaggerRule {
 	return out
 }
 
+// TaggerFound is a set's tagger rule for a label, with why monbooru does
+// not apply it, empty when it does.
+type TaggerFound struct {
+	SetTaggerRule
+	NotUsed string
+}
+
+// FindTaggerRules lists the tagger rules of the sets that are on for one
+// label, in the sets' order: monbooru applies the first for each tagger.
+func (m *Mapper) FindTaggerRules(label string) []TaggerFound {
+	label = normalizeName(label)
+	var out []TaggerFound
+	first := map[string]string{}
+	for _, r := range m.SetTaggerRules() {
+		if label == "" || normalizeName(r.Label) != label {
+			continue
+		}
+		f := TaggerFound{SetTaggerRule: r}
+		if set, ok := first[r.Tagger]; ok {
+			f.NotUsed = "set " + set + " is above it"
+		} else {
+			first[r.Tagger] = r.Set
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
 // SetSites names every site a rule of a set that is on names.
 func (m *Mapper) SetSites() []string {
 	var out []string
@@ -258,6 +286,21 @@ func (m *Mapper) SetSites() []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// SetRuleCounts counts the site rules of the sets that are on, tagger
+// rules aside: all of them, and those of each site they name.
+func (m *Mapper) SetRuleCounts() (int, map[string]int) {
+	all, bySite := 0, map[string]int{}
+	for _, set := range m.ruleSets() {
+		for _, r := range set.rules {
+			all++
+			if r.Site != "" {
+				bySite[r.Site]++
+			}
+		}
+	}
+	return all, bySite
 }
 
 func (m *Mapper) setSkips(site string) []blacklistRule {

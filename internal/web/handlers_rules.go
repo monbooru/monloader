@@ -9,6 +9,7 @@ import (
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/shared/contract"
 )
 
 type ruleRow struct {
@@ -256,8 +257,10 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.refreshSiteLists()
-	s.finishSave(w, r, nil)
+	s.redirectFlash(w, r, "ok", rulesSaved)
 }
+
+const rulesSaved = "Saved. New downloads get these rules; a metadata refresh applies them to what is already in monbooru."
 
 // A site's rules live in its profile file, so a rule for a site with none
 // starts one from the profile in use.
@@ -280,6 +283,42 @@ func (s *Server) ruleSiteOptions() []string {
 		names[site.Name] = true
 	}
 	return slices.Sorted(maps.Keys(names))
+}
+
+type siteChoice struct {
+	Name  string
+	Count int
+}
+
+// ruleChooser is what Rules for offers: the sites with rules of their own,
+// yours or those of a set that is on, with their counts, then the others.
+type ruleChooser struct {
+	Total int
+	Own   []siteChoice
+	Other []string
+}
+
+func (s *Server) ruleChooser(rows []ruleRow) ruleChooser {
+	total, counts := s.mapper.SetRuleCounts()
+	c := ruleChooser{Total: total}
+	for _, row := range rows {
+		if row.Comment || row.Match == "" {
+			continue
+		}
+		c.Total++
+		if row.Site != "" {
+			counts[row.Site]++
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(counts)) {
+		c.Own = append(c.Own, siteChoice{Name: name, Count: counts[name]})
+	}
+	for _, name := range s.ruleSiteOptions() {
+		if counts[name] == 0 {
+			c.Other = append(c.Other, name)
+		}
+	}
+	return c
 }
 
 func (s *Server) ruleCategoryOptions(r *http.Request, rows []ruleRow) []string {
@@ -312,5 +351,19 @@ func (s *Server) testRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.customCategories(r)
-	s.render(w, "rules_found", map[string]any{"Found": s.mapper.FindRules(q, site), "Typed": q})
+	var taggers []taggerRow
+	for _, f := range s.mapper.FindTaggerRules(q) {
+		taggers = append(taggers, taggerRow{
+			Text: ruleText(f.SetRule), Where: "tagger " + f.Tagger + ", set " + f.Set,
+			Link: s.taggerLink(f.Tagger, f.Label), NotUsed: f.NotUsed,
+		})
+	}
+	s.render(w, "rules_found", map[string]any{
+		"Found": s.mapper.FindRules(q, site), "Typed": q,
+		"Taggers": taggers, "Paired": s.hasPairedToken(contract.AppMonbooru),
+	})
+}
+
+type taggerRow struct {
+	Text, Where, Link, NotUsed string
 }

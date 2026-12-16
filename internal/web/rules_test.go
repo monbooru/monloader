@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/monbooru/monloader/internal/config"
 )
@@ -78,7 +79,7 @@ func TestRulesSaveWritesEachRowWhereItLived(t *testing.T) {
 		[4]string{"rename", "", "orphan", ""},
 	))
 	resp.Body.Close()
-	if got := resp.Header.Get("Location"); got != "/rules?kind=ok&section=rules&msg=Saved.#rules" {
+	if got := resp.Header.Get("Location"); got != "/rules?kind=ok&section=rules&msg="+url.QueryEscape(rulesSaved)+"#rules" {
 		t.Fatalf("save went to %q", got)
 	}
 	cfg := srv.cfg.Current()
@@ -231,7 +232,84 @@ func TestMonbooruLinksToASitesRulesLandOnRules(t *testing.T) {
 		t.Fatalf("Location = %q", got)
 	}
 	_, body := get(t, ts, "/rules?q=x&site=e621")
-	if !strings.Contains(body, `<option value="e621" selected>e621</option>`) || !strings.Contains(body, `hx-trigger="load, submit"`) || !strings.Contains(body, `name="q" id="rules-q"`) || !strings.Contains(body, `value="x"></div>`) {
+	if !strings.Contains(body, `id="rules-for" value="e621"`) || !strings.Contains(body, `<span class="rl-pick-name">e621</span>`) || !strings.Contains(body, `hx-trigger="load, submit"`) || !strings.Contains(body, `name="q" id="rules-q"`) || !strings.Contains(body, `value="x"></div>`) {
 		t.Errorf("the page should open on e621 with x tested, got %q", truncate(body))
+	}
+}
+
+func TestRulesForPutsTheSitesWithRulesFirstWithTheirCounts(t *testing.T) {
+	tree := registryTree(t, "", "")
+	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "x", "by": "x", "base": "", "rules": [{"tag": "a", "drop": true, "site": "danbooru"}, {"tag": "b", "drop": true}, {"tagger": "wd-swinv2", "label": "monochrome", "category": "medium"}]}`)}
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
+	postClosed(t, ts, srv, "/rules", rulesForm(
+		[4]string{"skip", "feral", "", "e621"},
+		[4]string{"drop", "c", "", "e621"},
+		[4]string{"drop", "d", "", "danbooru"},
+		[4]string{"drop", "tagme", "", ""},
+		[4]string{"comment", "# a note", "", ""},
+	))
+	c := srv.ruleChooser(srv.ruleRows())
+	if c.Total != 6 {
+		t.Errorf("total = %d, want your 4 rules and the set's 2 site rules", c.Total)
+	}
+	if want := []siteChoice{{"danbooru", 2}, {"e621", 2}}; !slices.Equal(c.Own, want) {
+		t.Errorf("with rules = %+v, want %+v", c.Own, want)
+	}
+	if slices.Contains(c.Other, "danbooru") || slices.Contains(c.Other, "e621") || !slices.Contains(c.Other, "gelbooru") || !slices.IsSorted(c.Other) {
+		t.Errorf("other sites = %v", c.Other)
+	}
+	postClosed(t, ts, srv, "/rules/sets/tg/off", url.Values{})
+	if c := srv.ruleChooser(srv.ruleRows()); c.Total != 4 || !slices.Equal(c.Own, []siteChoice{{"danbooru", 1}, {"e621", 2}}) {
+		t.Errorf("with the set off = %d %+v", c.Total, c.Own)
+	}
+
+	_, body := get(t, ts, "/rules?site=e621")
+	for _, want := range []string{
+		`<span class="n">4 rules</span>`, `With rules of their own`,
+		`data-site="e621"><span>e621</span><span class="n">2 rules</span>`, `data-site="danbooru"><span>danbooru</span><span class="n">1 rule</span>`,
+		`class="rl-opt other" data-site="gelbooru"`,
+		`<optgroup label="With rules"><option>danbooru</option><option selected>e621</option></optgroup>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if own, other := strings.Index(body, "With rules of their own"), strings.Index(body, "Other sites"); own < 0 || own > other {
+		t.Error("the sites with rules should come before the others")
+	}
+}
+
+func TestRulesHelpIsByActionAndTheOrderIsSaidOnce(t *testing.T) {
+	_, ts := serveWeb(t, "")
+	_, body := get(t, ts, "/rules")
+	for _, want := range []string{
+		`data-action="rename">Gives the tag a new name.`, `data-action="drop">Leaves the tag off the post.`,
+		`data-action="category">Leaves off every tag in this category.`, `data-action="skip">Does not download a post that has all these tags.`,
+		"an exact tag beats one with a *, and list 1 beats the sets.",
+	} {
+		if !strings.Contains(html.UnescapeString(body), want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	for _, gone := range []string{"The first rename or drop that matches a tag wins", "One * stands for any text"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("the page still says %q", gone)
+		}
+	}
+}
+
+func TestASavedRuleSaysARefreshAppliesIt(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	pairMB(t, srv)
+	resp := postForm(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
+	resp.Body.Close()
+	_, body := get(t, ts, resp.Header.Get("Location"))
+	if !strings.Contains(body, `id="rules-flash">Saved. New downloads get these rules; a metadata refresh applies them to what is already in monbooru.</div>`) {
+		t.Errorf("the flash after a save: %q", truncate(body))
+	}
+	if strings.Contains(body, "rl-next") || strings.Contains(body, "implications") {
+		t.Error("the line about monbooru's tag pages is still there")
 	}
 }

@@ -15,24 +15,43 @@
   {{if .Flash}}<div class="flash flash-{{.FlashKind}}" id="rules-flash">{{.Flash}}</div>{{end}}
   {{template "set_lines" .}}
   <div class="rl-bar">
-    <span class="field-hint">The first rename or drop that matches a tag wins. Any skip rule that matches skips the post.</span>
-    <label class="rl-for">Rules for <select id="rules-for" aria-label="Rules for">
-      <option value=""{{if not .RulesFor}} selected{{end}}>every site</option>
-      {{range .RuleSites}}<option value="{{.}}"{{if eq . $.RulesFor}} selected{{end}}>{{.}}</option>{{end}}
-    </select></label>
+    <div class="rl-for"><span id="rules-for-label">Rules for</span>
+      <input type="hidden" id="rules-for" value="{{.RulesFor}}">
+      <button type="button" class="rl-pick" id="rules-for-pick" aria-labelledby="rules-for-label rules-for-pick" aria-haspopup="true" aria-expanded="false"><span class="rl-pick-name">{{with .RulesFor}}{{.}}{{else}}every site{{end}}</span></button>
+      <div class="rl-pop" id="rules-for-pop" hidden>
+        <input type="search" aria-label="Find a site" placeholder="Find a site" autocomplete="off">
+        <div class="rl-opts">
+          <button type="button" class="rl-opt" data-site=""><span>every site</span><span class="n">{{.RuleChooser.Total}} rule{{if ne .RuleChooser.Total 1}}s{{end}}</span></button>
+          {{with .RuleChooser.Own}}<div class="rl-grp"><div class="rl-grp-h">With rules of their own</div>
+            {{range .}}<button type="button" class="rl-opt" data-site="{{.Name}}"><span>{{.Name}}</span><span class="n">{{.Count}} rule{{if ne .Count 1}}s{{end}}</span></button>{{end}}
+          </div>{{end}}
+          <div class="rl-grp"><div class="rl-grp-h">Other sites</div>
+            {{range .RuleChooser.Other}}<button type="button" class="rl-opt other" data-site="{{.}}"><span>{{.}}</span></button>{{end}}
+          </div>
+          <p class="rl-none" hidden>No site has that name.</p>
+        </div>
+      </div>
+    </div>
+    <span class="rl-links"><a href="/registry?view=rules">Rule sets in the registry</a> · <a href="/rules/share">Share your rules</a></span>
   </div>
   <form method="POST" action="/rules" id="rules">
     <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     <div class="rlist">
       <div class="rl-h"><span class="ord">1</span><span class="nm"><b>Your rules</b><span class="sub" id="rules-count"></span></span></div>
       <div class="rl-body" id="rules-rows">
-        <template id="rules-new">{{template "rule_row" (dict "Row" newRuleRow "Sites" .RuleSites "Cats" .RuleCategories)}}</template>
+        <template id="rules-new">{{template "rule_row" (dict "Row" newRuleRow "Sites" .RuleChooser "Cats" .RuleCategories)}}</template>
+        <template id="rules-hints">
+          <span class="ur-hint" data-action="rename">Gives the tag a new name. A <code>*</code> in the tag matches any text, and a <code>*</code> in the new name puts that text back. Start the new name with a category and a colon to move it there: <code>meta:*</code>.</span>
+          <span class="ur-hint" data-action="drop">Leaves the tag off the post. The post still downloads. A <code>*</code> matches any text.</span>
+          <span class="ur-hint" data-action="category">Leaves off every tag in this category. The post still downloads.</span>
+          <span class="ur-hint" data-action="skip">Does not download a post that has all these tags. Put a space between tags; <code>-tag</code> means the post does not have it.</span>
+        </template>
         <template id="rules-cats"><select name="r_match" aria-label="Category">{{range .RuleCategories}}<option>{{.}}</option>{{end}}</select></template>
-        {{range .Rules}}{{template "rule_row" (dict "Row" . "Sites" $.RuleSites "Cats" $.RuleCategories)}}{{end}}
+        <div class="ur-cols" aria-hidden="true"><span>Tag</span><span>Action</span><span>Becomes</span><span>Site</span></div>
+        {{range .Rules}}{{template "rule_row" (dict "Row" . "Sites" $.RuleChooser "Cats" $.RuleCategories)}}{{end}}
         <div class="ur-foot">
           <button type="button" class="btn-link-accent" id="rules-add">[+ add rule]</button>
           <button type="submit">Save rules</button>
-          <span class="field-hint">One * stands for any text. Skip post takes several tags: all must be on the post, -tag means absent.</span>
         </div>
       </div>
     </div>
@@ -54,9 +73,8 @@
       <form method="POST" action="/rules/sets/{{.Name}}/add"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">add</button></form>
       <form method="POST" action="/rules/defaults/{{.Name}}/dismiss"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="btn-link-accent">[not now]</button></form></div>{{end}}
   </div>{{end}}
-  <p class="field-hint rl-sets-hint">{{if .SetBlocks}}Your rules come first, then each set in this order: the first rule that matches a tag wins. {{end}}<a href="/registry?view=rules">Rule sets in the registry</a> · <a href="/rules/share">Share your rules</a></p>
+  <p class="field-hint rl-sets-hint">When two rules name the same tag, a site's rule beats one for all sites, an exact tag beats one with a *, and list 1 beats the sets.</p>
   <dialog id="set-dialog"><div id="set-dialog-body"></div></dialog>
-  <p class="rl-next">Rules apply to what is downloaded from now on; a metadata refresh applies them again. Then, in monbooru: {{if .MonbooruURL}}<a href="{{.MonbooruURL}}/tags" target="_blank" rel="noopener">aliases · rejected · implications ↗</a>{{else}}aliases · rejected · implications{{end}}</p>
 </main>
 </div>
 {{template "footer" .}}

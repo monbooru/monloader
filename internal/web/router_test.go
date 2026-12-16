@@ -1313,7 +1313,7 @@ func TestTheMovedSettingsAddressesRedirect(t *testing.T) {
 func TestASaveOnAMovedPageFlashesOnIt(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	for path, want := range map[string]string{
-		"/rules":               "/rules?kind=ok&section=rules&msg=Saved.#rules",
+		"/rules":               "/rules?kind=ok&section=rules&msg=" + url.QueryEscape(rulesSaved) + "#rules",
 		"/sites/-/lookup":      "/sites?kind=ok&section=lookup&msg=Saved.#lookup",
 		"/sites/-/host-labels": "/sites?kind=ok&section=sites&msg=Saved.#sites",
 	} {

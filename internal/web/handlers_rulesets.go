@@ -12,6 +12,7 @@ import (
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monloader/internal/sets"
+	"github.com/monbooru/monloader/internal/shared/contract"
 )
 
 type setBlock struct {
@@ -218,6 +219,17 @@ type setRuleRow struct {
 	Off, Changed    bool
 	Rename          string
 	Kind, Key       string
+	Link            string
+}
+
+// taggerLink is where monbooru shows what a tagger does with a label,
+// empty when monbooru's address is not known.
+func (s *Server) taggerLink(tagger, label string) string {
+	base := s.monbooruWebBase()
+	if base == "" {
+		return ""
+	}
+	return base + "/settings?tagger=" + url.QueryEscape(tagger) + "&panel=mappings&q=" + url.QueryEscape(label)
 }
 
 func (s *Server) setDialog(w http.ResponseWriter, r *http.Request) {
@@ -230,8 +242,13 @@ func (s *Server) setDialog(w http.ResponseWriter, r *http.Request) {
 	}
 	ref := cfg.RuleSets[i]
 	var rows []setRuleRow
+	taggers := false
 	for _, rule := range s.mapper.SetRules(name) {
 		row := setRuleRow{SetRule: rule, Text: ruleText(rule), Kind: rule.EditKind(), Key: rule.EditKey(), Rename: rule.Rename}
+		if rule.Tagger != "" {
+			row.Link = s.taggerLink(rule.Tagger, rule.Label)
+			taggers = true
+		}
 		if j := slices.IndexFunc(ref.Edits, func(e config.RuleEdit) bool {
 			return e.Kind == rule.EditKind() && e.Site == rule.EditSite() && e.Key == rule.EditKey()
 		}); j >= 0 {
@@ -266,6 +283,7 @@ func (s *Server) setDialog(w http.ResponseWriter, r *http.Request) {
 		"Name": name, "On": ref.On, "Rows": rows, "CSRF": s.csrf(r),
 		"Description": v.Copy.Rules[name].Description, "By": v.Copy.Rules[name].By,
 		"Problem": s.mapper.SetProblem(name),
+		"Taggers": taggers, "Paired": s.hasPairedToken(contract.AppMonbooru),
 	}
 	s.render(w, "set_dialog", data)
 }

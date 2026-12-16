@@ -40,6 +40,8 @@ type installMonbooru struct {
 	status int
 	got    []string
 	body   map[string][]byte
+
+	taggerRules string
 }
 
 func (f *installMonbooru) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +52,8 @@ func (f *installMonbooru) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(f.status)
 	case r.URL.Path == "/api/v1/install":
 		_ = json.NewEncoder(w).Encode(f.st)
+	case r.URL.Path == "/api/v1/tagger/rules":
+		_, _ = w.Write([]byte(f.taggerRules))
 	case strings.HasPrefix(r.URL.Path, "/api/v1/install/"):
 		data, _ := io.ReadAll(r.Body)
 		f.got = append(f.got, r.Method+" "+r.URL.Path)
@@ -315,5 +319,23 @@ func TestAnInstalledThemeCanBeRemovedFromEachApp(t *testing.T) {
 	postClosed(t, ts, srv, "/registry/remove?kind=themes&name=bare&target=monloader", url.Values{})
 	if _, err := os.Stat(filepath.Join(srv.themesDir(), "bare.css")); !os.IsNotExist(err) {
 		t.Errorf("a theme that is one .css file stays after its remove: %v", err)
+	}
+}
+
+func TestTheShareListsYourTaggerMappingsFromMonbooru(t *testing.T) {
+	fake := &installMonbooru{taggerRules: `{"rules":[{"set":"","tagger":"wd-swinv2","label":"monochrome","category":"medium"},{"set":"","tagger":"wd-swinv2","label":"watermark"}]}`}
+	srv, ts := installWeb(t, fake)
+	_, body := get(t, ts, "/rules/share")
+	for _, want := range []string{"label monochrome to medium", "drop label watermark", "tagger wd-swinv2, from monbooru"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the share page lacks %q", want)
+		}
+	}
+	resp := postForm(t, ts, srv, "/rules/share", url.Values{"name": {"mine"}, "description": {"Mine"}, "by": {"me"}, "rule": {"0", "1"}})
+	file := readBody(t, resp)
+	for _, want := range []string{`&#34;tagger&#34;: &#34;wd-swinv2&#34;, &#34;label&#34;: &#34;monochrome&#34;, &#34;category&#34;: &#34;medium&#34;`, `&#34;label&#34;: &#34;watermark&#34;, &#34;drop&#34;: true`} {
+		if !strings.Contains(file, want) {
+			t.Errorf("the built file lacks %s:\n%s", want, file)
+		}
 	}
 }

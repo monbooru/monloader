@@ -355,10 +355,10 @@ document.addEventListener("keydown", function (e) {
   if (!rows) {
     return;
   }
-  var pick = document.getElementById("rules-for");
+  var holder = document.getElementById("rules-for");
   var box = document.getElementById("rules-box");
   function filter() {
-    var site = pick.value;
+    var site = holder.value;
     var all = rows.querySelectorAll(".ur:not(.ur-comment)");
     var shown = 0;
     rows.querySelectorAll(".ur").forEach(function (row) {
@@ -392,7 +392,7 @@ document.addEventListener("keydown", function (e) {
   function addRow(tag, site) {
     var row = document.getElementById("rules-new").content.firstElementChild.cloneNode(true);
     rows.insertBefore(row, rows.querySelector(".ur-foot"));
-    var s = site || pick.value;
+    var s = site || holder.value;
     row.querySelector('select[name="r_site"]').value = s;
     row.dataset.site = s;
     var match = row.querySelector('[name="r_match"]');
@@ -400,10 +400,30 @@ document.addEventListener("keydown", function (e) {
     (tag ? row.querySelector('select[name="r_action"]') : match).focus();
     filter();
   }
+  // The help follows the row last focused, not the [x] or the focus leaving,
+  // so the rows below never move under a click.
+  function showHint(row) {
+    var old = rows.querySelector(".ur > .ur-hint");
+    if (old) {
+      old.remove();
+    }
+    var action = row.querySelector('select[name="r_action"]').value;
+    var hint = document.getElementById("rules-hints").content.querySelector('[data-action="' + action + '"]');
+    if (hint) {
+      row.appendChild(hint.cloneNode(true));
+    }
+  }
+  rows.addEventListener("focusin", function (e) {
+    var row = e.target.closest(".ur");
+    if (row && !row.classList.contains("ur-comment") && !e.target.closest(".ur-del") && !row.querySelector(":scope > .ur-hint")) {
+      showHint(row);
+    }
+  });
   rows.addEventListener("change", function (e) {
     var row = e.target.closest(".ur");
     if (e.target.name === "r_action") {
       setAction(row);
+      showHint(row);
     } else if (e.target.name === "r_site") {
       row.dataset.site = e.target.value;
       filter();
@@ -424,15 +444,94 @@ document.addEventListener("keydown", function (e) {
       addRow(btn.dataset.ruleFor, btn.dataset.ruleSite);
     }
   });
-  pick.addEventListener("change", function () {
+
+  var pick = document.getElementById("rules-for-pick");
+  var pop = document.getElementById("rules-for-pop");
+  var find = pop.querySelector('input[type="search"]');
+  var opts = Array.prototype.slice.call(pop.querySelectorAll(".rl-opt"));
+  function visible() {
+    return opts.filter(function (o) { return !o.hidden; });
+  }
+  function narrow() {
+    var q = find.value.trim().toLowerCase();
+    opts.forEach(function (o) {
+      o.hidden = q !== "" && o.firstElementChild.textContent.toLowerCase().indexOf(q) < 0;
+      o.classList.toggle("cur", o.dataset.site === holder.value);
+    });
+    pop.querySelectorAll(".rl-grp").forEach(function (g) {
+      g.hidden = !g.querySelector(".rl-opt:not([hidden])");
+    });
+    pop.querySelector(".rl-none").hidden = visible().length > 0;
+  }
+  function close(back) {
+    pop.hidden = true;
+    pick.setAttribute("aria-expanded", "false");
+    if (back) {
+      pick.focus();
+    }
+  }
+  function choose(site) {
+    holder.value = site;
+    pick.querySelector(".rl-pick-name").textContent = site || "every site";
     var url = new URL(location.href);
-    if (pick.value) {
-      url.searchParams.set("site", pick.value);
+    if (site) {
+      url.searchParams.set("site", site);
     } else {
       url.searchParams.delete("site");
     }
     history.replaceState(null, "", url);
     filter();
+    close(true);
+  }
+  pick.addEventListener("click", function () {
+    if (!pop.hidden) {
+      close(false);
+      return;
+    }
+    pop.hidden = false;
+    pick.setAttribute("aria-expanded", "true");
+    find.value = "";
+    narrow();
+    find.focus();
+  });
+  find.addEventListener("input", narrow);
+  pop.addEventListener("click", function (e) {
+    var opt = e.target.closest(".rl-opt");
+    if (opt) {
+      choose(opt.dataset.site);
+    }
+  });
+  pop.addEventListener("keydown", function (e) {
+    var list = visible();
+    var at = list.indexOf(document.activeElement);
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close(true);
+    } else if (e.key === "Enter" && e.target === find) {
+      e.preventDefault();
+      if (list.length) {
+        choose(list[0].dataset.site);
+      }
+    } else if (e.key === "ArrowDown" && list.length) {
+      e.preventDefault();
+      list[Math.min(at + 1, list.length - 1)].focus();
+    } else if (e.key === "ArrowUp" && at >= 0) {
+      e.preventDefault();
+      (at === 0 ? find : list[at - 1]).focus();
+    } else if (e.key.length === 1 && e.target !== find && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      find.focus();
+    }
+  });
+  document.addEventListener("click", function (e) {
+    if (!pop.hidden && !e.target.closest(".rl-for")) {
+      close(false);
+    }
+  });
+  document.addEventListener("focusin", function (e) {
+    if (!pop.hidden && !e.target.closest(".rl-for")) {
+      close(false);
+    }
   });
   filter();
 })();
@@ -463,6 +562,23 @@ document.addEventListener("DOMContentLoaded", function () {
 
 onClick(".update-site", function (btn) {
   htmx.ajax("GET", "/sites/" + encodeURIComponent(btn.dataset.site) + "/update", "#site-dialog-body");
+});
+
+function countTicked(pick) {
+  pick.querySelector(".share-ticked").textContent = pick.querySelectorAll('input[type="checkbox"]:checked').length;
+}
+onClick(".share-pick [data-tick]", function (btn) {
+  var pick = btn.closest(".share-pick");
+  pick.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
+    box.checked = btn.dataset.tick === "all";
+  });
+  countTicked(pick);
+});
+document.addEventListener("change", function (e) {
+  var pick = e.target.closest && e.target.closest(".share-pick");
+  if (pick) {
+    countTicked(pick);
+  }
 });
 
 onClick(".share-propose", function (btn) {

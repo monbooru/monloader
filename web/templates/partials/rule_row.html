@@ -14,7 +14,8 @@
   <span class="ur-target"><input type="{{if eq $r.Action "rename"}}text{{else}}hidden{{end}}" name="r_target" aria-label="New name" value="{{$r.Target}}"></span>
   <select name="r_site" aria-label="Site">
     <option value=""{{if not $r.Site}} selected{{end}}>all sites</option>
-    {{range $.Sites}}<option{{if eq . $r.Site}} selected{{end}}>{{.}}</option>{{end}}
+    {{with $.Sites.Own}}<optgroup label="With rules">{{range .}}<option{{if eq .Name $r.Site}} selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{end}}
+    <optgroup label="Other sites">{{range $.Sites.Other}}<option{{if eq . $r.Site}} selected{{end}}>{{.}}</option>{{end}}</optgroup>
   </select>
   <input type="hidden" name="r_orig" value="{{$r.Orig}}">
   <button type="button" class="rm ur-del" title="Remove this rule">[x]</button>

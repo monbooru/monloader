@@ -965,6 +965,31 @@
                     }
                 },
                 "type": "object"
+            },
+            "TaggerRule": {
+                "properties": {
+                    "category": {
+                        "description": "A built-in category the label goes to; absent drops the label",
+                        "type": "string"
+                    },
+                    "label": {
+                        "description": "The model's label it routes",
+                        "type": "string"
+                    },
+                    "name": {
+                        "description": "The tag name it becomes; absent keeps the label",
+                        "type": "string"
+                    },
+                    "set": {
+                        "description": "Always empty: the rule is this install's, not a set's",
+                        "type": "string"
+                    },
+                    "tagger": {
+                        "description": "The tagger the rule is for",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
             }
         },
         "securitySchemes": {
@@ -3989,6 +4014,120 @@
                 "summary": "Read what monloader may install here"
             }
         },
+        "/install/plugins/{name}": {
+            "put": {
+                "operationId": "installPlugin",
+                "parameters": [
+                    {
+                        "description": "The plugin's name, as the registry names it",
+                        "in": "path",
+                        "name": "name",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Unpacked into the plugins folder through a temporary folder, the top folder taken off; not enabled"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: a non-numeric name"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "running: the plugin runs; read_only: the plugins folder cannot be written"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The archive is over 64 MiB"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "not_listed: no asset of this release for this platform; hash_mismatch: not the listed archive; bad_archive: a link, a path leaving the folder, a name twice, or over 256 MiB unpacked"
+                    }
+                },
+                "summary": "Install a plugin this release lists"
+            }
+        },
+        "/install/plugins/{name}/remove": {
+            "post": {
+                "operationId": "removePlugin",
+                "parameters": [
+                    {
+                        "description": "The plugin's folder name",
+                        "in": "path",
+                        "name": "name",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The folder is gone"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: a non-numeric name"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No such plugin folder"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "running: stop it first"
+                    }
+                },
+                "summary": "Remove an installed plugin"
+            }
+        },
         "/install/themes/{name}": {
             "put": {
                 "operationId": "installTheme",
@@ -4858,6 +4997,32 @@
                     }
                 },
                 "summary": "Declare a relation"
+            }
+        },
+        "/tagger/rules": {
+            "get": {
+                "operationId": "listTaggerRules",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "rules": {
+                                            "items": {
+                                                "$ref": "#/components/schemas/TaggerRule"
+                                            },
+                                            "type": "array"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "Every tagger's mappings (Settings -> Auto-Tagger -> Configure -> mappings) in the taggers' order, each tagger's by label, leaving out what a rule set may not hold: a rule on a rating label, into rating, or into a category that is not built in"
+                    }
+                },
+                "summary": "List your mappings as rule set rules"
             }
         },
         "/taggers": {

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/monbooru/monloader/internal/config"
 )
 
 func location(t *testing.T, resp *http.Response) string {
@@ -186,5 +188,72 @@ func TestASetsTaggerRuleShowsItsTaggerAndTurnsOff(t *testing.T) {
 	}
 	if _, body := get(t, ts, "/rules/sets/tg"); !strings.Contains(body, "off by you") {
 		t.Error("the dialog does not say the rule is off")
+	}
+}
+
+func TestTheSharePageSaysWhereEachRuleApplies(t *testing.T) {
+	tree := registryTree(t, "", "")
+	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Tagger names", "by": "someone", "base": "", "rules": [{"tag": "tagme", "drop": true}, {"tag": "x", "drop": true, "site": "danbooru"}, {"tagger": "wd-swinv2", "label": "english_text", "category": "meta"}]}`)}
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	_, body := get(t, ts, "/rules/share")
+	if !strings.Contains(body, `<p class="share-empty">You have no rule to share yet. <a href="/rules">Back to Rules</a></p>`) || strings.Contains(body, "Build the file") {
+		t.Errorf("with no rule, only a line and a link: %q", truncate(body))
+	}
+	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
+	_, body = get(t, ts, "/rules/share?set=tg")
+	for _, want := range []string{
+		`<h2 class="share-title">Share set tg</h2>`,
+		`<span class="what">drop tagme</span><span class="where">all sites</span>`,
+		`<span class="what">drop x</span><span class="where">danbooru</span>`,
+		`<span class="what">label english_text to meta</span><span class="where">tagger wd-swinv2</span>`,
+		`<span class="share-ticked">3</span> of 3 ticked</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the share page lacks %q", want)
+		}
+	}
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "a", "", ""}, [4]string{"skip", "gore", "", ""}))
+	_, body = get(t, ts, "/rules/share")
+	if !strings.Contains(body, `<h2 class="share-title">Share your rules</h2>`) || !strings.Contains(body, `<span class="share-ticked">1</span> of 2 ticked · skip rules start unticked`) {
+		t.Errorf("your rules: %q", truncate(body))
+	}
+}
+
+func TestASetsTaggerRuleSaysItAppliesInMonbooru(t *testing.T) {
+	tree := registryTree(t, "", "")
+	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Tagger names", "by": "someone", "base": "", "rules": [{"tag": "tagme", "drop": true}, {"tagger": "wd-swinv2", "label": "english_text", "category": "meta"}]}`)}
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
+	_, body := get(t, ts, "/rules/sets/tg")
+	for _, want := range []string{"Tagger rules apply in monbooru, when it tags.", "not sent: monbooru is not paired", `<span class="o-created">used</span>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("unpaired, the dialog lacks %q", want)
+		}
+	}
+	box := func() string {
+		return readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"english_text"}}))
+	}
+	if body := box(); !strings.Contains(body, "<td>label english_text to meta</td><td>tagger wd-swinv2, set tg</td>") || !strings.Contains(body, "not sent: monbooru is not paired") {
+		t.Errorf("the box lacks the set's tagger rule: %q", truncate(body))
+	}
+
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "http://booru.example/" })
+	link := `<a href="http://booru.example/settings?tagger=wd-swinv2&amp;panel=mappings&amp;q=english_text" target="_blank" rel="noopener" class="tagger-now">in monbooru ↗</a>`
+	if _, body := get(t, ts, "/rules/sets/tg"); !strings.Contains(body, link) {
+		t.Errorf("paired, the dialog lacks the link: %q", truncate(body))
+	}
+	if body := box(); !strings.Contains(body, link) {
+		t.Errorf("paired, the box lacks the link: %q", truncate(body))
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "" })
+	if _, body := get(t, ts, "/rules/sets/tg"); !strings.Contains(body, `<span class="o-created">in monbooru</span>`) {
+		t.Error("paired with no known address, the rule should still say where it applies")
+	}
+	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
+	if _, body := get(t, ts, "/rules/sets/names"); strings.Contains(body, "Tagger rules apply") {
+		t.Error("a set with no tagger rule has no word on monbooru")
 	}
 }

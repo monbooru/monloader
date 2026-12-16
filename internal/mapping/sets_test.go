@@ -2,6 +2,7 @@ package mapping
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -252,6 +253,39 @@ func TestTheRulesAnswerNamesTheSetAndReadsItAsAnOlderMonbooruWould(t *testing.T)
 	}
 	if got := m.SetSites(); !slices.Equal(got, []string{"danbooru", "e621"}) {
 		t.Errorf("set sites = %v", got)
+	}
+}
+
+func TestALabelFindsTheTaggerRulesOfTheSetsThatAreOn(t *testing.T) {
+	m := setsMapper(t, nil,
+		testSet{name: "first", rules: []SetRule{{Tagger: "wd-swinv2", Label: "english_text", Category: "meta"}, {Tag: "english_text", Drop: true}}},
+		testSet{name: "second", rules: []SetRule{{Tagger: "wd-swinv2", Label: "english_text", Drop: true}, {Tagger: "camie", Label: "english_text", Category: "meta", Rename: "text"}}},
+		testSet{name: "third", off: true, rules: []SetRule{{Tagger: "wd-swinv2", Label: "english_text", Category: "general"}}})
+	got := m.FindTaggerRules("English Text")
+	if len(got) != 3 {
+		t.Fatalf("found %+v", got)
+	}
+	for i, want := range []struct{ set, tagger, notUsed string }{
+		{"first", "wd-swinv2", ""}, {"second", "wd-swinv2", "set first is above it"}, {"second", "camie", ""},
+	} {
+		if got[i].Set != want.set || got[i].Tagger != want.tagger || got[i].NotUsed != want.notUsed {
+			t.Errorf("row %d = %+v, want %+v", i, got[i], want)
+		}
+	}
+	if got := m.FindTaggerRules("text"); len(got) != 0 {
+		t.Errorf("a label no rule names: %+v", got)
+	}
+}
+
+func TestSetRuleCountsLeaveOutTaggerRulesAndSetsThatAreOff(t *testing.T) {
+	cfg := config.Default()
+	m := setsMapper(t, cfg,
+		testSet{name: "first", rules: []SetRule{{Tag: "blonde", Rename: "blonde_hair"}, {Category: "meta", Drop: true, Site: "danbooru"}, {Skip: "gore", Site: "e621"}, {Tagger: "wd-swinv2", Label: "english_text", Category: "meta"}}},
+		testSet{name: "second", rules: []SetRule{{Tag: "x", Drop: true, Site: "danbooru"}}},
+		testSet{name: "third", off: true, rules: []SetRule{{Tag: "y", Drop: true, Site: "yandere"}}})
+	all, bySite := m.SetRuleCounts()
+	if all != 4 || !maps.Equal(bySite, map[string]int{"danbooru": 2, "e621": 1}) {
+		t.Errorf("counts = %d %v", all, bySite)
 	}
 }
 

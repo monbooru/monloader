@@ -120,12 +120,11 @@ func (s *Server) rulesData(r *http.Request) map[string]any {
 		rows = postedRuleRows(r)
 	}
 	data["Rules"] = rows
-	data["RuleSites"] = s.ruleSiteOptions()
+	data["RuleChooser"] = s.ruleChooser(rows)
 	data["RuleCategories"] = s.ruleCategoryOptions(r, rows)
 	data["RulesFor"] = r.URL.Query().Get("site")
 	data["RulesQ"] = r.URL.Query().Get("q")
 	s.fillSets(data)
-	data["MonbooruURL"] = s.monbooruWebBase()
 	data["Draft"] = map[string]string{}
 	return data
 }
