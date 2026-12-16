@@ -21,6 +21,7 @@ import (
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/shared/desktop"
+	"github.com/monbooru/monloader/internal/shared/fsx"
 	"github.com/monbooru/monloader/internal/shared/logx"
 	"github.com/monbooru/monloader/internal/shared/webui"
 	"github.com/monbooru/monloader/internal/shared/worker"
@@ -146,7 +147,7 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 					row.Cells = append(row.Cells, c)
 					continue
 				}
-				if i := slices.IndexFunc(st.Themes, func(x monbooru.InstallTheme) bool { return x.Name == name }); i >= 0 {
+				if i := slices.IndexFunc(st.Themes, func(x contract.InstallTheme) bool { return x.Name == name }); i >= 0 {
 					have, inUse, builtin = st.Themes[i].SHA256, st.Themes[i].Active, st.Themes[i].Builtin
 				}
 			}
@@ -189,6 +190,9 @@ func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner st
 			continue
 		}
 		row := installRow{registryRow: registryRow{Name: name, Description: t.Description, By: t.By, Pick: slices.Contains(v.Copy.Index.Picks.Taggers, name)}}
+		for _, f := range t.Files {
+			row.Size += f.Size
+		}
 		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindTaggers, name)
 		if banner == "" {
 			for _, w := range st.Workers {
@@ -209,9 +213,9 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string) appCell {
 	old := len(w.Catalog) > 0 && !slices.ContainsFunc(w.Catalog, func(e worker.CatalogEntry) bool {
 		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
 	})
-	i := slices.IndexFunc(w.Models, func(m monbooru.InstallModel) bool { return m.Name == name })
+	i := slices.IndexFunc(w.Models, func(m contract.InstallModel) bool { return m.Name == name })
 	switch {
-	case i >= 0 && w.Models[i].State == "installed":
+	case i >= 0 && w.Models[i].State == contract.InstallInstalled:
 		c.State = "installed"
 		if w.Models[i].Enabled {
 			c.State = "installed, enabled"
@@ -229,13 +233,13 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string) appCell {
 	case !listed:
 		c.State = "not in this worker's list"
 		return c
-	case w.State == "offline":
+	case w.State == contract.WorkerOffline:
 		c.State, c.Warn = "offline", true
 		return c
-	case w.State == "paused":
+	case w.State == contract.WorkerPaused:
 		c.State = "paused"
 		return c
-	case !w.Writable && w.State != "asleep":
+	case !w.Writable && w.State != contract.WorkerAsleep:
 		c.State, c.Warn = "read-only", true
 		return c
 	}
@@ -256,7 +260,7 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string) appCell {
 		label = "retry"
 	}
 	c.Action, c.ActionLabel = installAction(registry.KindTaggers, name, w.Name, label)
-	if w.State == "asleep" {
+	if w.State == contract.WorkerAsleep {
 		c.Confirm = w.Name + " is started for the install and billed while it runs."
 	}
 	return c
@@ -371,7 +375,7 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 		if err != nil {
 			return fmt.Errorf("%s: %w", f.Filename, err)
 		}
-		if st.Workers[i].State == "asleep" {
+		if st.Workers[i].State == contract.WorkerAsleep {
 			report("waking "+workerName, 0)
 		}
 		file, err := os.Open(path)
@@ -447,40 +451,19 @@ func (s *Server) registryStatus(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "registry_jobs", map[string]any{"Jobs": s.transfers.Jobs(), "Busy": s.transfers.Busy(), "CSRF": s.csrf(r), "View": r.URL.Query().Get("view")})
 }
 
-// writeFolder puts files in dir/name through a temporary folder beside it.
+// writeFolder puts files in dir/name, a reader never seeing half of it.
 func writeFolder(dir, name string, files map[string][]byte) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.MkdirTemp(dir, ".install-"+name+"-")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	for f, data := range files {
-		if strings.ContainsAny(f, `/\`) {
-			return fmt.Errorf("%q is not a file name", f)
+	return fsx.ReplaceDir(filepath.Join(dir, name), func(tmp string) error {
+		for f, data := range files {
+			if strings.ContainsAny(f, `/\`) {
+				return fmt.Errorf("%q is not a file name", f)
+			}
+			if err := os.WriteFile(filepath.Join(tmp, f), data, 0o644); err != nil {
+				return err
+			}
 		}
-		if err := os.WriteFile(filepath.Join(tmp, f), data, 0o644); err != nil {
-			return err
-		}
-	}
-	if err := os.Chmod(tmp, 0o755); err != nil {
-		return err
-	}
-	dst := filepath.Join(dir, name)
-	old := dst + ".old"
-	_ = os.RemoveAll(old)
-	if _, err := os.Stat(dst); err == nil {
-		if err := os.Rename(dst, old); err != nil {
-			return err
-		}
-	}
-	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.Rename(old, dst)
-		return err
-	}
-	return os.RemoveAll(old)
+		return nil
+	})
 }
 
 // pluginRows are the copy's plugins against what monbooru holds and what its
@@ -495,7 +478,7 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			Link: registry.HTTPSLink(cmp.Or(p.Source, p.Repo))}}
 		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindPlugins, name)
 		c := appCell{Target: targetMonbooru}
-		i := slices.IndexFunc(st.Plugins, func(x monbooru.InstallPlugin) bool { return x.Name == name })
+		i := slices.IndexFunc(st.Plugins, func(x contract.InstallPlugin) bool { return x.Name == name })
 		_, listed := st.ListedPlugins[name]
 		switch {
 		case banner != "":
@@ -504,12 +487,12 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 		case i >= 0:
 			c.State = st.Plugins[i].State
 			switch c.State {
-			case "waiting":
+			case contract.InstallWaiting:
 				c.State = "waiting for approval"
-			case "failing":
+			case contract.InstallFailing:
 				c.State, c.Warn = "failing "+st.Plugins[i].Reason, true
 			}
-			if st.Plugins[i].State != "running" {
+			if st.Plugins[i].State != contract.InstallRunning {
 				c.Remove, c.RemoveConfirm = removeAction(registry.KindPlugins, name, targetMonbooru), "Remove plugin "+name+" from monbooru?"
 			}
 		case !p.Installable():

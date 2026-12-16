@@ -1022,6 +1022,26 @@ func TestOpenAPIContract(t *testing.T) {
 			}
 		}
 	}
+	for schema, typ := range map[string]reflect.Type{
+		"InstallState":  reflect.TypeFor[InstallState](),
+		"InstallWorker": reflect.TypeFor[InstallWorker](),
+		"InstallTheme":  reflect.TypeFor[contract.InstallTheme](),
+		"InstallPlugin": reflect.TypeFor[contract.InstallPlugin](),
+		"PluginAsset":   reflect.TypeFor[contract.PluginAsset](),
+		"InstallModel":  reflect.TypeFor[contract.InstallModel](),
+		"InstallCheck":  reflect.TypeFor[contract.InstallCheck](),
+	} {
+		s, ok := spec.Components.Schemas[schema]
+		if !ok {
+			t.Errorf("openapi schema %q missing (monbooru contract drift)", schema)
+			continue
+		}
+		for _, name := range jsonNames(typ) {
+			if _, ok := s.Properties[name]; !ok {
+				t.Errorf("openapi %s.%s missing - the install view reads it", schema, name)
+			}
+		}
+	}
 	for _, p := range []string{
 		"/", "/images", "/galleries", "/images/{id}", "/images/{id}/thumbnail",
 		"/images/{id}/enrich", "/images/{id}/fetch-status", "/images/{id}/file",

@@ -649,6 +649,166 @@
                 },
                 "type": "object"
             },
+            "InstallCheck": {
+                "properties": {
+                    "ok": {
+                        "type": "boolean"
+                    },
+                    "reason": {
+                        "description": "Why the check failed",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "ok"
+                ],
+                "type": "object"
+            },
+            "InstallModel": {
+                "properties": {
+                    "enabled": {
+                        "type": "boolean"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "reason": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "enum": [
+                            "installed",
+                            "partial",
+                            "failing"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "InstallPlugin": {
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "reason": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "enum": [
+                            "installed",
+                            "waiting",
+                            "running",
+                            "stopped",
+                            "failing"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "InstallState": {
+                "properties": {
+                    "allowed": {
+                        "description": "false while installs are off on monloader's row; nothing else is sent then",
+                        "type": "boolean"
+                    },
+                    "listed_plugins": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/PluginAsset"
+                        },
+                        "description": "The plugins this release lists for this platform, by name",
+                        "type": "object"
+                    },
+                    "platform": {
+                        "description": "GOOS_GOARCH, the key of a plugin's assets",
+                        "type": "string"
+                    },
+                    "plugins": {
+                        "items": {
+                            "$ref": "#/components/schemas/InstallPlugin"
+                        },
+                        "type": "array"
+                    },
+                    "themes": {
+                        "items": {
+                            "$ref": "#/components/schemas/InstallTheme"
+                        },
+                        "type": "array"
+                    },
+                    "version": {
+                        "type": "string"
+                    },
+                    "workers": {
+                        "items": {
+                            "$ref": "#/components/schemas/InstallWorker"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": [
+                    "allowed"
+                ],
+                "type": "object"
+            },
+            "InstallTheme": {
+                "properties": {
+                    "active": {
+                        "type": "boolean"
+                    },
+                    "builtin": {
+                        "type": "boolean"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "sha256": {
+                        "description": "Of an installed theme's theme.css",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "InstallWorker": {
+                "properties": {
+                    "catalog": {
+                        "description": "The worker's own /v1/catalog",
+                        "items": {
+                            "type": "object"
+                        },
+                        "type": "array"
+                    },
+                    "free_bytes": {
+                        "description": "When the worker says",
+                        "type": "integer"
+                    },
+                    "models": {
+                        "items": {
+                            "$ref": "#/components/schemas/InstallModel"
+                        },
+                        "type": "array"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "enum": [
+                            "online",
+                            "offline",
+                            "paused",
+                            "asleep"
+                        ],
+                        "type": "string"
+                    },
+                    "version": {
+                        "type": "string"
+                    },
+                    "writable": {
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
             "MergeSummary": {
                 "description": "What a duplicate push or enrich folded into the existing image. The merge reconciles the source's own tag slice to the pushed set; tags owned by the operator, the auto-tagger, or another source are never touched. Tags pushed without a source are only added, and tags_added counts them too.",
                 "properties": {
@@ -784,6 +944,20 @@
                     },
                     "token": {
                         "description": "The issued token, on the first poll after approval only",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "PluginAsset": {
+                "properties": {
+                    "sha256": {
+                        "type": "string"
+                    },
+                    "size": {
+                        "type": "integer"
+                    },
+                    "url": {
                         "type": "string"
                     }
                 },
@@ -3994,7 +4168,7 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "object"
+                                    "$ref": "#/components/schemas/InstallState"
                                 }
                             }
                         },
@@ -4280,7 +4454,7 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "object"
+                                    "$ref": "#/components/schemas/InstallCheck"
                                 }
                             }
                         },

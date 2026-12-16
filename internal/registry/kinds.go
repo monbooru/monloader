@@ -14,6 +14,7 @@ import (
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/shared/webui"
+	"github.com/monbooru/monloader/internal/shared/worker"
 )
 
 // Options carry what a file is checked against beyond itself.
@@ -447,9 +448,6 @@ func (c *checker) taggerRule(r Rule, o Options) {
 	}
 }
 
-var themeImages = []string{"logo.png", "favicon.png", "mascot-hello.png", "mascot-lost.png", "mascot-panic.png",
-	"mascot-sleep.png", "mascot-sleep-head.png", "mascot-sparkle.png", "mascot-sparkle-head.png"}
-
 var pngMagic = []byte("\x89PNG\r\n\x1a\n")
 
 type Theme struct {
@@ -497,7 +495,7 @@ func ParseTheme(name string, files map[string][]byte, o Options) (Theme, []Probl
 			}
 		case f == "LICENSE":
 			t.Rest[f] = data
-		case slices.Contains(themeImages, f):
+		case slices.Contains(webui.ThemeFiles(), f):
 			if !bytes.HasPrefix(data, pngMagic) {
 				fc.add(CodeThemeImage, "not a PNG")
 			} else if len(data) > maxImage {
@@ -524,21 +522,8 @@ func ParseTheme(name string, files map[string][]byte, o Options) (Theme, []Probl
 	return t, c.problems
 }
 
-type TaggerFile struct {
-	URL      string `json:"url"`
-	Filename string `json:"filename"`
-	Size     int64  `json:"size"`
-	SHA256   string `json:"sha256"`
-}
-
 type Tagger struct {
-	Version           int                `json:"version"`
-	Description       string             `json:"description"`
-	By                string             `json:"by"`
-	Files             []TaggerFile       `json:"files"`
-	Gated             bool               `json:"gated"`
-	DefaultThreshold  float64            `json:"default_threshold"`
-	DefaultThresholds map[string]float64 `json:"default_thresholds,omitempty"`
+	worker.ModelFile
 	// Extra holds the tagger's other files, read as JSON only.
 	Extra map[string][]byte `json:"-"`
 }

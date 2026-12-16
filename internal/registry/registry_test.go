@@ -16,6 +16,7 @@ import (
 	"testing/fstest"
 
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/shared/worker"
 )
 
 const (
@@ -54,9 +55,9 @@ func validTree(t *testing.T) fstest.MapFS {
 	}}
 	SortRules(names.Rules)
 	noai := RuleSet{Format: 1, Description: "No AI", By: "a-contributor", Rules: []Rule{{Skip: "ai_generated"}, {Skip: "rating:e -artist:*", Site: "safebooru"}}}
-	tagger := Tagger{Version: 1, Description: "A tagger", By: "SmilingWolf", Files: []TaggerFile{
+	tagger := Tagger{ModelFile: worker.ModelFile{Version: 1, Description: "A tagger", By: "SmilingWolf", Files: []worker.CatalogFile{
 		{URL: "https://huggingface.co/SmilingWolf/wd-swinv2-tagger-v3/resolve/" + rev + "/model.onnx", Filename: "model.onnx", Size: 467460978, SHA256: sha},
-	}, DefaultThreshold: 0.35}
+	}, DefaultThreshold: 0.35}}
 	plugin := Plugin{Format: 1, Description: "Rotate and crop", By: "leqwin", Source: "https://github.com/monbooru/registry/tree/main/examples/simple-edit",
 		Language: "go", Contract: 1, Monbooru: "v1.22.1", Asks: []string{"read", "write"}, Adds: "an Edit button",
 		Repo: "https://github.com/monbooru/registry", Path: "examples/simple-edit", Commit: pcom,
@@ -193,7 +194,7 @@ func fixtures(t *testing.T) map[string]func(fstest.MapFS) {
 		CodeThemeLink:    func(m fstest.MapFS) { put(m, "themes/elsewhere/logo.png", png) },
 		CodeTaggerURL:    func(m fstest.MapFS) { set(m, "taggers/wd/model.json", "/resolve/"+rev+"/", "/resolve/main/") },
 		CodeTaggerFile:   func(m fstest.MapFS) { put(m, "taggers/wd/run.sh", []byte("x")) },
-		CodeTaggerFiles:  func(m fstest.MapFS) { set(m, "taggers/wd/model.json", `"size": 467460978`, `"size": 0`) },
+		CodeTaggerFiles:  func(m fstest.MapFS) { set(m, "taggers/wd/model.json", `"size": 467460978`, `"size": -1`) },
 		CodePluginLang: func(m fstest.MapFS) {
 			set(m, "plugins/py-plugin.json", `"adds": "a page"`, `"adds": "a page",`+"\n"+`  "repo": "https://github.com/someone/py-plugin"`)
 		},
@@ -352,7 +353,7 @@ func TestOnlineChecksSizesCommitsAndLinks(t *testing.T) {
 	cp, _ := Read(validTree(t), opts(t))
 	small := sha256.Sum256([]byte("tag,count\n"))
 	wd := cp.Taggers["wd"]
-	wd.Files = append(wd.Files, TaggerFile{URL: strings.Replace(wd.Files[0].URL, "model.onnx", "tags.csv", 1), Filename: "tags.csv", Size: 10, SHA256: hex.EncodeToString(small[:])})
+	wd.Files = append(wd.Files, worker.CatalogFile{URL: strings.Replace(wd.Files[0].URL, "model.onnx", "tags.csv", 1), Filename: "tags.csv", Size: 10, SHA256: hex.EncodeToString(small[:])})
 	cp.Taggers["wd"] = wd
 	ps := Online(context.Background(), cp, client)
 	if got := codes(ps); !slices.Equal(got, []string{CodeAppField}) {
@@ -360,7 +361,7 @@ func TestOnlineChecksSizesCommitsAndLinks(t *testing.T) {
 	}
 	f := cp.Taggers["wd"].Files[0]
 	f.Size++
-	cp.Taggers["wd"] = Tagger{Version: 1, Files: []TaggerFile{f}}
+	cp.Taggers["wd"] = Tagger{ModelFile: worker.ModelFile{Version: 1, Files: []worker.CatalogFile{f}}}
 	cp.Apps = nil
 	cp.Plugins["simple-edit"] = Plugin{Language: "go", Repo: "https://github.com/monbooru/registry", Commit: strings.Repeat("f", 40)}
 	if got := codes(Online(context.Background(), cp, client)); !slices.Equal(got, []string{CodePluginCommit, CodeTaggerFiles}) {
@@ -441,5 +442,15 @@ func TestASetCarriesRulesForATaggersLabels(t *testing.T) {
 		if _, ps := Read(tree, opts(t)); len(ps) == 0 {
 			t.Errorf("%+v is taken", bad)
 		}
+	}
+}
+
+func TestATaggerCarriesEveryFieldTheWorkerReads(t *testing.T) {
+	m := worker.ModelFile{Version: 1, Description: "A tagger", By: "someone", Files: []worker.CatalogFile{
+		{URL: "https://huggingface.co/a/b/resolve/" + rev + "/model.onnx", Filename: "model.onnx", Size: 5, SHA256: sha},
+	}, DefaultThreshold: 0.35, DefaultTopK: map[string]int{"general": 40}}
+	tg, ps := ParseTagger("wd", map[string][]byte{"model.json": indent(m)}, Options{})
+	if len(ps) != 0 || tg.DefaultTopK["general"] != 40 {
+		t.Errorf("problems %v, default_top_k %v", ps, tg.DefaultTopK)
 	}
 }

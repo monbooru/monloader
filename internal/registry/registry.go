@@ -13,6 +13,9 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monloader/internal/shared/webui"
 )
 
 const Format = 1
@@ -133,15 +136,19 @@ var (
 	nameShort = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 	devices   = regexp.MustCompile(`^(con|nul|aux|prn|com[1-9]|lpt[1-9])$`)
 	reserved  = map[string][]string{
-		KindSites:   {"ptr", "iqdb", "saucenao"},
-		KindPlugins: {"monbooru", "monloader", "api", "default"},
+		KindSites: {"ptr", "iqdb", "saucenao"},
 	}
 )
 
 // ValidName is the pattern a receiver checks before it builds a path from a
 // name: taggers and plugins are folders monworker and monbooru accept.
 func ValidName(kind, name string) bool {
-	if kind == KindTaggers || kind == KindPlugins {
+	switch kind {
+	case KindPlugins:
+		return contract.ValidPluginName(name)
+	case KindThemes:
+		return webui.ValidThemeName(name)
+	case KindTaggers:
 		return nameShort.MatchString(name)
 	}
 	return nameLong.MatchString(name)
@@ -153,7 +160,7 @@ func checkName(kind, name string) (code, msg string) {
 		return CodeName, fmt.Sprintf("%q is not a name: lower-case letters, digits and . _ -, starting with a letter or a digit", name)
 	case devices.MatchString(strings.SplitN(name, ".", 2)[0]):
 		return CodeNameDevice, fmt.Sprintf("%q is a Windows device name", name)
-	case slices.Contains(reserved[kind], name):
+	case slices.Contains(reserved[kind], name), kind == KindPlugins && contract.ReservedPluginName(name):
 		return CodeNameReserved, fmt.Sprintf("%q is reserved", name)
 	}
 	return "", ""

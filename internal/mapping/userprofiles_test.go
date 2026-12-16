@@ -3,10 +3,12 @@ package mapping
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/shared/contract"
 )
 
 func newMapperDir(t *testing.T, cfg *config.Config, dir string) *Mapper {
@@ -216,5 +218,12 @@ func TestCheckTagRulesStar(t *testing.T) {
 		case want != "" && (err == nil || !strings.Contains(err.Error(), want)):
 			t.Errorf("%q -> %q: err = %v, want %q", rule[0], rule[1], err, want)
 		}
+	}
+}
+
+func TestTheTagCategoriesAreMonboorusBuiltinsButRating(t *testing.T) {
+	want := slices.DeleteFunc(slices.Clone(contract.BuiltinCategories), func(c string) bool { return c == "rating" })
+	if got := slices.Sorted(slices.Values(TagCategories)); !slices.Equal(got, slices.Sorted(slices.Values(want))) {
+		t.Errorf("TagCategories %v, monbooru's built-ins but rating %v", TagCategories, want)
 	}
 }

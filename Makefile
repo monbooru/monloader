@@ -22,7 +22,7 @@ coverage:
 MONBOORU_PLUGINS ?= ../monbooru-plugins
 REGISTRY_REF ?= refs/heads/main
 REGISTRY := web/plugins
-REGISTRY_PATHS := themes/light
+REGISTRY_PATHS := themes/light/theme.css
 
 plugins-check:
 	@tmp=$$(mktemp -d); git -C $(MONBOORU_PLUGINS) archive -o $$tmp/r.tar $(REGISTRY_REF) $(REGISTRY_PATHS) && mkdir $$tmp/r && tar -x -C $$tmp/r -f $$tmp/r.tar && diff -r $$tmp/r $(REGISTRY); s=$$?; rm -rf $$tmp; exit $$s

@@ -97,6 +97,7 @@ func withdrawnOf(cp registry.Copy, kind string) map[string]string {
 
 type registryRow struct {
 	Name, Title, Description, By string
+	Size                         int64
 	Pick                         bool
 	Up, Stars                    int
 	VoteURL                      string

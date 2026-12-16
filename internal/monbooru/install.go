@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/shared/worker"
 )
 
@@ -31,61 +32,32 @@ func (e *InstallError) Error() string {
 	return e.Msg
 }
 
-type InstallTheme struct {
-	Name    string `json:"name"`
-	Builtin bool   `json:"builtin"`
-	Active  bool   `json:"active"`
-	SHA256  string `json:"sha256"`
-}
-
-type InstallPlugin struct {
-	Name   string `json:"name"`
-	State  string `json:"state"`
-	Reason string `json:"reason"`
-}
-
-type ListedPlugin struct {
-	URL    string `json:"url"`
-	Size   int64  `json:"size"`
-	SHA256 string `json:"sha256"`
-}
-
-type InstallModel struct {
-	Name    string `json:"name"`
-	State   string `json:"state"`
-	Reason  string `json:"reason"`
-	Enabled bool   `json:"enabled"`
-}
-
 type InstallWorker struct {
-	Name      string                `json:"name"`
-	State     string                `json:"state"`
-	Version   string                `json:"version"`
-	FreeBytes *int64                `json:"free_bytes"`
-	Writable  bool                  `json:"writable"`
-	Catalog   []worker.CatalogEntry `json:"catalog"`
-	Models    []InstallModel        `json:"models"`
+	Name      string                  `json:"name"`
+	State     string                  `json:"state"`
+	Version   string                  `json:"version"`
+	FreeBytes *int64                  `json:"free_bytes"`
+	Writable  bool                    `json:"writable"`
+	Catalog   []worker.CatalogEntry   `json:"catalog"`
+	Models    []contract.InstallModel `json:"models"`
 }
 
 // InstallState is monbooru's GET /api/v1/install.
 type InstallState struct {
-	Allowed       bool                    `json:"allowed"`
-	Version       string                  `json:"version"`
-	Platform      string                  `json:"platform"`
-	Themes        []InstallTheme          `json:"themes"`
-	Plugins       []InstallPlugin         `json:"plugins"`
-	ListedPlugins map[string]ListedPlugin `json:"listed_plugins"`
-	Workers       []InstallWorker         `json:"workers"`
+	Allowed       bool                            `json:"allowed"`
+	Version       string                          `json:"version"`
+	Platform      string                          `json:"platform"`
+	Themes        []contract.InstallTheme         `json:"themes"`
+	Plugins       []contract.InstallPlugin        `json:"plugins"`
+	ListedPlugins map[string]contract.PluginAsset `json:"listed_plugins"`
+	Workers       []InstallWorker                 `json:"workers"`
 }
 
 func installError(resp *http.Response, body []byte) error {
 	if resp.StatusCode/100 == 2 {
 		return nil
 	}
-	var e struct {
-		Error string `json:"error"`
-		Code  string `json:"code"`
-	}
+	var e contract.Error
 	_ = json.Unmarshal(body, &e)
 	return &InstallError{Status: resp.StatusCode, Code: e.Code, Msg: e.Error}
 }
@@ -158,10 +130,7 @@ func (c *Client) CheckModel(ctx context.Context, workerName, model string) (ok b
 	if err != nil {
 		return false, "", err
 	}
-	var ans struct {
-		OK     bool   `json:"ok"`
-		Reason string `json:"reason"`
-	}
+	var ans contract.InstallCheck
 	if err := json.Unmarshal(data, &ans); err != nil {
 		return false, "", err
 	}

@@ -506,6 +506,7 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .reg-view.active { border-bottom-color: var(--accent); color: var(--fg); }
 .reg-state { margin-left: auto; }
 .reg-search { margin-bottom: 8px; }
+.reg-size { white-space: nowrap; }
 .reg-job { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .reg-meter { display: inline-block; width: 160px; height: 8px; border: 1px solid var(--border); }
 .reg-meter > span { display: block; height: 100%; background: var(--accent); }

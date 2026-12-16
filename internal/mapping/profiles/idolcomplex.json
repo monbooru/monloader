@@ -5,6 +5,7 @@
   "md5_search_template": "https://idol.sankakucomplex.com/?tags=md5:{md5}",
   "auth": "cookies",
   "example": "https://www.idolcomplex.com/posts/6ea43jg5M3v",
+  "hosts": ["idol.sankakucomplex.com"],
   "needs_tags": true,
   "has_notes": true
 }

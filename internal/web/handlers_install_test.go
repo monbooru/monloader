@@ -23,6 +23,7 @@ import (
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
+	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/shared/worker"
 )
 
@@ -99,7 +100,7 @@ func cellOf(body, row string) string {
 }
 
 func TestThemesInstallIntoMonloaderAndShowEachAppsState(t *testing.T) {
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []monbooru.InstallTheme{{Name: "dark", Builtin: true}}}}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []contract.InstallTheme{{Name: "dark", Builtin: true}}}}
 	srv, ts := installWeb(t, fake)
 	_, body := get(t, ts, "/registry?view=themes")
 	if row := cellOf(body, "mine"); strings.Count(row, ">install<") != 2 {
@@ -140,9 +141,9 @@ func TestATaggersCellReadsEveryStateOfTheWorker(t *testing.T) {
 	}
 	small := int64(1)
 	workers := []monbooru.InstallWorker{
-		{Name: "installed", State: "online", Writable: true, Catalog: cat(sum), Models: []monbooru.InstallModel{{Name: "wd-swinv2", State: "installed", Enabled: true}}},
-		{Name: "partial", State: "online", Writable: true, Catalog: cat(sum), Models: []monbooru.InstallModel{{Name: "wd-swinv2", State: "partial"}}},
-		{Name: "failing", State: "online", Writable: true, Catalog: cat(sum), Models: []monbooru.InstallModel{{Name: "wd-swinv2", State: "failing", Reason: "tagged nothing"}}},
+		{Name: "installed", State: "online", Writable: true, Catalog: cat(sum), Models: []contract.InstallModel{{Name: "wd-swinv2", State: "installed", Enabled: true}}},
+		{Name: "partial", State: "online", Writable: true, Catalog: cat(sum), Models: []contract.InstallModel{{Name: "wd-swinv2", State: "partial"}}},
+		{Name: "failing", State: "online", Writable: true, Catalog: cat(sum), Models: []contract.InstallModel{{Name: "wd-swinv2", State: "failing", Reason: "tagged nothing"}}},
 		{Name: "fresh", State: "online", Writable: true, Catalog: cat(sum)},
 		{Name: "full", State: "online", Writable: true, FreeBytes: &small, Catalog: cat(sum)},
 		{Name: "readonly", State: "online", Catalog: cat(sum)},
@@ -151,13 +152,16 @@ func TestATaggersCellReadsEveryStateOfTheWorker(t *testing.T) {
 		{Name: "sleepy", State: "asleep", Catalog: cat(sum)},
 		{Name: "old", State: "online", Writable: true, Catalog: cat("")},
 		{Name: "oldlist", State: "online", Writable: true, Catalog: []worker.CatalogEntry{{Name: "joytag", Files: []worker.CatalogFile{{Filename: "model.onnx"}}}}},
-		{Name: "oldkept", State: "online", Writable: true, Catalog: cat(""), Models: []monbooru.InstallModel{{Name: "wd-swinv2", State: "installed"}}},
+		{Name: "oldkept", State: "online", Writable: true, Catalog: cat(""), Models: []contract.InstallModel{{Name: "wd-swinv2", State: "installed"}}},
 		{Name: "other", State: "online", Writable: true},
 	}
 	srv, ts := installWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: workers}})
 	_ = srv
 	_, body := get(t, ts, "/registry?view=taggers")
 	row := cellOf(body, "wd-swinv2")
+	if !strings.Contains(row, `WD <span class="status-dim reg-size">· 5 B</span>`) {
+		t.Errorf("the row does not say what the files weigh: %s", row)
+	}
 	for name, want := range map[string]string{
 		"installed": "installed, enabled", "partial": ">retry<", "failing": "failing tagged nothing", "fresh": ">install<",
 		"full": "no space", "readonly": "read-only", "off": "offline", "held": "paused", "sleepy": "is started for the install and billed while it runs",
@@ -239,11 +243,11 @@ func TestAPluginsCellReadsEveryState(t *testing.T) {
 		tree["plugins/"+n+".json"] = &fstest.MapFile{Data: pluginFile(n, "go")}
 	}
 	tree["plugins/scripted.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "scripted", "by": "someone", "source": "https://github.com/x/scripted", "language": "python", "contract": 1, "monbooru": "v1.22.1", "asks": ["read"], "adds": "a tag cloud"}`)}
-	listed := map[string]monbooru.ListedPlugin{}
+	listed := map[string]contract.PluginAsset{}
 	for _, n := range names[:6] {
-		listed[n] = monbooru.ListedPlugin{URL: "https://github.com/x/" + n + ".tar.gz", Size: 5, SHA256: strings.Repeat("b", 64)}
+		listed[n] = contract.PluginAsset{URL: "https://github.com/x/" + n + ".tar.gz", Size: 5, SHA256: strings.Repeat("b", 64)}
 	}
-	st := monbooru.InstallState{Allowed: true, ListedPlugins: listed, Plugins: []monbooru.InstallPlugin{
+	st := monbooru.InstallState{Allowed: true, ListedPlugins: listed, Plugins: []contract.InstallPlugin{
 		{Name: "idle", State: "installed"}, {Name: "busy", State: "running"}, {Name: "halted", State: "stopped"},
 		{Name: "broken", State: "failing", Reason: "exits at once"}, {Name: "pending", State: "waiting"},
 	}}
@@ -282,7 +286,7 @@ func TestAPluginIsFetchedAndSent(t *testing.T) {
 	t.Cleanup(files.Close)
 	tree := installTree(t)
 	tree["plugins/simple-edit.json"] = &fstest.MapFile{Data: pluginFile("simple-edit", "go")}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, ListedPlugins: map[string]monbooru.ListedPlugin{"simple-edit": {URL: files.URL + "/a.tar.gz", Size: int64(len(asset)), SHA256: sum}}}}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, ListedPlugins: map[string]contract.PluginAsset{"simple-edit": {URL: files.URL + "/a.tar.gz", Size: int64(len(asset)), SHA256: sum}}}}
 	mb := httptest.NewServer(fake)
 	t.Cleanup(mb.Close)
 	old := releaseRegistry
@@ -304,7 +308,7 @@ func TestAPluginIsFetchedAndSent(t *testing.T) {
 }
 
 func TestAnInstalledThemeCanBeRemovedFromEachApp(t *testing.T) {
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []monbooru.InstallTheme{{Name: "dark", Builtin: true}, {Name: "mine", SHA256: cssSum([]byte(okCSS))}}}}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []contract.InstallTheme{{Name: "dark", Builtin: true}, {Name: "mine", SHA256: cssSum([]byte(okCSS))}}}}
 	srv, ts := installWeb(t, fake)
 	postClosed(t, ts, srv, "/registry/install?kind=themes&name=mine&target=monloader", url.Values{})
 	for i := 0; i < 100 && srv.transfers.Busy(); i++ {
@@ -429,5 +433,22 @@ func TestAnEndedInstallAndARemoveSayHowTheyWent(t *testing.T) {
 	}
 	if _, body := get(t, ts, loc.String()); !strings.Contains(body, `data-canonical-url="/registry?view=themes"`) {
 		t.Error("the flash's address leaves the view")
+	}
+}
+
+func TestWritingAFolderLeavesOneNamedAfterItAndOld(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"blue.old", "blue", "blue"} {
+		if err := writeFolder(dir, name, map[string][]byte{"theme.css": []byte(name)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"blue", "blue.old"} {
+		if data, err := os.ReadFile(filepath.Join(dir, name, "theme.css")); err != nil || string(data) != name {
+			t.Errorf("%s/theme.css = %q, %v", name, data, err)
+		}
+	}
+	if err := writeFolder(dir, "x", map[string][]byte{"../y": nil}); err == nil {
+		t.Error("a file name with a separator was written")
 	}
 }
