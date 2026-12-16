@@ -245,12 +245,24 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .site-search { margin: 12px 0 10px; }
 .site-search .search-input-wrap input { background: var(--bg-input); }
 .site-search:has(.search-table) .search-input-wrap input { border-bottom: none; }
+.site-search:has(.search-table) .search-input-wrap input:focus { outline: 0; }
 .search-table { background: var(--bg-input); }
+.site-search .search-table { border: 1px solid var(--border); border-top: 0; }
+.site-search:has(input:focus) .search-table { border-color: var(--link); }
+.site-search .search-table tbody tr:last-child td { border-bottom: 0; }
 .search-table th:nth-child(1), .search-table td:nth-child(1) { width: 20%; }
 .search-table th:nth-child(2), .search-table td:nth-child(2) { width: auto; }
 .search-table th:nth-child(3), .search-table td:nth-child(3) { width: 14%; }
 .search-table th:nth-child(4), .search-table td:nth-child(4) { width: 14%; }
 .search-table th:nth-child(5), .search-table td:nth-child(5) { width: 80px; }
+@media (min-width: 601px) {
+  .site-search .search-table th:first-child, .site-search .search-table td:first-child { padding-left: 26px; }
+  .site-search .search-table th:last-child, .site-search .search-table td:last-child { padding-right: 10px; }
+}
+@media (max-width: 600px) {
+  .site-search .search-table tr { border: 0; border-bottom: 1px solid var(--border); margin: 0; }
+  .site-search .search-table tr:last-child { border-bottom: 0; }
+}
 .sites-group { font-size: 12px; color: var(--fg-dim); margin: 14px 0 4px; }
 .chain-table th:nth-child(1), .chain-table td:nth-child(1) { width: 30px; text-align: center; }
 .chain-table th:nth-child(2), .chain-table td:nth-child(2) { width: 15%; }
@@ -290,6 +302,8 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 
 .dialog-panel .field > input[type=text], .dialog-panel .field > input[type=password],
 .dialog-panel .field > select, .dialog-panel .field > textarea { max-width: none; }
+.sd-propose-row { display: flex; gap: 8px; align-items: stretch; }
+.sd-propose-row .chip { height: auto; }
 .export-block {
   padding: 8px 10px;
   max-height: 50vh;
@@ -298,6 +312,7 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .maprows { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
 .maprow { display: flex; gap: 8px; align-items: center; }
 .maprow input, .maprow select { max-width: 240px; }
+.maprow input { min-width: 0; }
 .maprow .field-hint { white-space: nowrap; }
 .maprow-del { color: var(--fg-dim); }
 .maprow:has(.hint-warn) { flex-wrap: wrap; }
@@ -411,12 +426,13 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .chip-pad { display: inline-block; width: 92px; }
 .sites-table .site-actions .actions { display: inline-flex; flex-wrap: nowrap; gap: 6px; align-items: center; }
 .sites-table .site-actions form { display: inline; margin: 0; }
-.sites-below { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 0 40px; margin-top: 18px; }
+.sites-below { display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 1fr); gap: 0 40px; margin-top: 18px; }
 .sites-below .sites-group .field-hint { font-weight: normal; margin-left: 8px; }
 .lookup-numbers { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; font-size: 13px; }
 .lookup-numbers input[type=number] { width: 8ch; height: 24px; box-sizing: border-box; }
 .lookup-numbers .settings-actions { grid-column: 1 / -1; }
 .lookup-numbers label { white-space: nowrap; }
+.lookup-numbers .field-hint { white-space: nowrap; }
 .sites-below .settings-actions { text-align: left; }
 .sites-below .settings-actions button { min-width: 150px; height: 28px; box-sizing: border-box; }
 @media (max-width: 900px) { .sites-below { grid-template-columns: minmax(0, 1fr); gap: 18px 0; } }
