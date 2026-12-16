@@ -30,7 +30,7 @@ func regSite(t *testing.T, name, example string) []byte {
 	if example != "" {
 		p.Example = example
 	}
-	return registry.WrittenSite(registry.SiteFromProfile(p, name+" profile", "someone"))
+	return registry.WrittenSite(registry.SiteFromProfile(p, name+" profile"))
 }
 
 func registryTree(t *testing.T, withdrawn, notice string) fstest.MapFS {
@@ -166,19 +166,19 @@ func TestASiteIsUpdatedOrAddedFromTheCopy(t *testing.T) {
 func TestSharingBuildsACheckedFileAndAShortAddressOrTheClipboard(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
 	srv.reg.Reread()
-	resp := postForm(t, ts, srv, "/sites/danbooru/share", url.Values{"share_description": {"Danbooru"}, "share_by": {"me"}})
+	resp := postForm(t, ts, srv, "/sites/danbooru/share", url.Values{"share_description": {"Danbooru"}})
 	body := readBody(t, resp)
 	p, _ := srv.mapper.Lookup("danbooru")
 	p.TagRules = nil
-	want := string(registry.WrittenSite(registry.SiteFromProfile(p, "Danbooru", "me")))
+	want := string(registry.WrittenSite(registry.SiteFromProfile(p, "Danbooru")))
 	if !strings.Contains(body, "Ready to share") || !strings.Contains(body, html.EscapeString(want)) {
 		t.Errorf("site share: %s", truncate(body))
 	}
 	if !strings.Contains(body, "/new/main/sites?filename=danbooru.json&amp;value=") || strings.Contains(body, "data-clip") {
 		t.Error("a short site file is filled into GitHub's new-file page")
 	}
-	if srv.cfg.Current().Registry.Credit != "me" {
-		t.Error("the credit is not kept")
+	if srv.cfg.Current().Registry.Credit != "" {
+		t.Error("a site's share keeps a credit")
 	}
 	if u, clip := srv.shareURL("sites", "x", []byte(strings.Repeat("a", maxPrefill)), false); !clip || strings.Contains(u, "value=") {
 		t.Errorf("a long file: %s %v", u, clip)
@@ -193,6 +193,9 @@ func TestSharingBuildsACheckedFileAndAShortAddressOrTheClipboard(t *testing.T) {
 	body = readBody(t, resp)
 	if !strings.Contains(body, "Ready to share") || !strings.Contains(body, "data-clip") || !strings.Contains(body, "/new/main/rules?filename=mine.json") {
 		t.Errorf("rules share: %s", truncate(body))
+	}
+	if srv.cfg.Current().Registry.Credit != "me" {
+		t.Error("the credit is not kept")
 	}
 }
 

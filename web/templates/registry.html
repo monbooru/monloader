@@ -37,13 +37,13 @@
   {{else}}
   <div class="table-scroll">
   <table class="grid-table registry-table stack-table">
-    <thead><tr><th>Name</th><th>Description</th><th>By</th>{{if eq .View "apps"}}<th>Platform</th><th>For</th>{{end}}<th class="c-act"></th></tr></thead>
+    <thead><tr><th>Name</th><th>Description</th>{{if ne .View "sites"}}<th>By</th>{{end}}{{if eq .View "apps"}}<th>Platform</th><th>For</th>{{end}}<th class="c-act"></th></tr></thead>
     <tbody>
     {{range .Rows}}
     <tr id="reg-{{.Name}}" class="reg-row{{if .Newer}} lk-off{{end}}" data-search="{{.Name}} {{.Title}} {{.Description}}">
       <td class="stack-head"><b>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</b>{{if .Pick}} <span class="chip ok" title="Picked by the registry's maintainer">PICK</span>{{end}}{{if .Up}} {{if .VoteURL}}<a href="{{.VoteURL}}" target="_blank" rel="noopener" class="status-dim" title="Thumbs-up on its pull request">+{{.Up}}</a>{{else}}<span class="status-dim">+{{.Up}}</span>{{end}}{{end}}{{if .Stars}} <span class="status-dim" title="Stars of its repository">★{{.Stars}}</span>{{end}}</td>
       <td data-label="Description">{{if .Title}}<b>{{.Title}}</b> {{end}}{{.Description}}</td>
-      <td data-label="By" class="status-dim">{{.By}}</td>
+      {{if ne $.View "sites"}}<td data-label="By" class="status-dim">{{.By}}</td>{{end}}
       {{if eq $.View "apps"}}<td data-label="Platform">{{.Platform}}</td><td data-label="For" class="status-dim">{{.For}}</td>{{end}}
       <td class="c-act"><span class="actions">
         {{if .State}}<span class="{{if .Warn}}o-warn{{else}}status-dim{{end}}">{{.State}}</span>{{end}}

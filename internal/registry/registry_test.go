@@ -36,7 +36,7 @@ func shipped(t *testing.T) map[string]mapping.Profile {
 }
 
 func site(t *testing.T, name string) []byte {
-	return WrittenSite(SiteFromProfile(shipped(t)[name], "A site", "leqwin"))
+	return WrittenSite(SiteFromProfile(shipped(t)[name], "A site"))
 }
 
 func validTree(t *testing.T) fstest.MapFS {
@@ -166,6 +166,7 @@ func fixtures(t *testing.T) map[string]func(fstest.MapFS) {
 		CodeSiteSecret: func(m fstest.MapFS) { set(m, "sites/safebooru.json", `tags=md5:{md5}"`, `tags=md5:{md5}&api_key=abc"`) },
 		CodeRuleShape:  func(m fstest.MapFS) { rules(m, Rule{Tag: "x", Rename: "y", Drop: true}) },
 		CodeRuleSite:   func(m fstest.MapFS) { rules(m, Rule{Tag: "x", Rename: "y", Site: "nowhere"}) },
+		CodeRuleTagger: func(m fstest.MapFS) { rules(m, Rule{Tagger: "nowhere", Label: "x", Category: "meta"}) },
 		CodeRuleTag:    func(m fstest.MapFS) { rules(m, Rule{Tag: "a*b*c", Rename: "y"}) },
 		CodeRuleStar:   func(m fstest.MapFS) { rules(m, Rule{Tag: "a*", Rename: "b*"}) },
 		CodeRuleRating: func(m fstest.MapFS) { rules(m, Rule{Tag: "rating:explicit", Rename: "rating:questionable"}) },
@@ -384,12 +385,61 @@ func TestASiteReadsAsItsShippedProfile(t *testing.T) {
 		if len(p.TagRules) > 0 || name == "idolcomplex" {
 			continue
 		}
-		s, ps := ParseSite(name, WrittenSite(SiteFromProfile(p, "x", "x")), Options{Reader: true, Own: own})
+		s, ps := ParseSite(name, WrittenSite(SiteFromProfile(p, "x")), Options{Reader: true, Own: own})
 		if len(ps) > 0 {
 			t.Fatalf("%s: %v", name, ps)
 		}
 		if got := s.Profile(); !reflect.DeepEqual(got, p) {
 			t.Errorf("%s reads as %+v, want %+v", name, got, p)
+		}
+	}
+}
+
+func TestASiteFileNamesNoAuthor(t *testing.T) {
+	own := shipped(t)
+	file := WrittenSite(SiteFromProfile(own["danbooru"], "Danbooru"))
+	if strings.Contains(string(file), `"by"`) {
+		t.Fatalf("a site is written with a by:\n%s", file)
+	}
+	withBy := []byte(strings.Replace(string(file), `"description": "Danbooru",`, `"description": "Danbooru",`+"\n"+`  "by": "someone",`, 1))
+	if _, ps := ParseSite("danbooru", withBy, Options{Own: own}); len(ps) == 0 {
+		t.Error("the check takes a site that names an author")
+	}
+	if _, ps := ParseSite("danbooru", withBy, Options{Reader: true, Own: own}); len(ps) > 0 {
+		t.Errorf("a reader refuses a site that still names an author: %v", ps)
+	}
+}
+
+func TestASetCarriesRulesForATaggersLabels(t *testing.T) {
+	ok := []Rule{
+		{Tagger: "wd", Label: "monochrome", Category: "medium"},
+		{Tagger: "wd", Label: "sketch", Category: "meta", Rename: "sketch_medium"},
+		{Tagger: "wd", Label: "watermark", Drop: true},
+	}
+	tree := validTree(t)
+	tree["rules/extra.json"] = &fstest.MapFile{Data: WrittenRuleSet(RuleSet{Format: 1, Description: "Extra", By: "x", Rules: ok})}
+	cp, ps := Read(tree, opts(t))
+	if len(ps) > 0 {
+		t.Fatalf("valid tagger rules refused: %v", ps)
+	}
+	if got := cp.Rules["extra"].Rules; !slices.Equal(got, ok) {
+		t.Errorf("read back as %+v", got)
+	}
+	for _, bad := range []Rule{
+		{Tagger: "wd", Label: "x"},
+		{Tagger: "wd", Label: "x", Rename: "y"},
+		{Tagger: "wd", Label: "x", Category: "meta", Drop: true},
+		{Tagger: "wd", Label: "x", Category: "meta", Site: "safebooru"},
+		{Tagger: "wd", Label: "x", Category: "rating"},
+		{Tagger: "wd", Label: "explicit", Drop: true},
+		{Tagger: "wd", Label: "questionable", Category: "general"},
+		{Tagger: "wd", Label: "x", Category: "meta", Rename: "artist:y"},
+		{Label: "x", Category: "meta"},
+	} {
+		tree := validTree(t)
+		tree["rules/extra.json"] = &fstest.MapFile{Data: WrittenRuleSet(RuleSet{Format: 1, Description: "Extra", By: "x", Rules: []Rule{bad}})}
+		if _, ps := Read(tree, opts(t)); len(ps) == 0 {
+			t.Errorf("%+v is taken", bad)
 		}
 	}
 }

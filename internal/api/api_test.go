@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -156,13 +158,18 @@ func serveMonbooru(t *testing.T, cfg *config.Config, mb MonbooruLister) *httptes
 
 func serveFull(t *testing.T, cfg *config.Config, ptrService PTRService, proc queue.Processor, mb MonbooruLister) (*httptest.Server, *sitestate.Tracker) {
 	t.Helper()
+	return serveProfiles(t, cfg, ptrService, proc, mb, "")
+}
+
+func serveProfiles(t *testing.T, cfg *config.Config, ptrService PTRService, proc queue.Processor, mb MonbooruLister, profiles string) (*httptest.Server, *sitestate.Tracker) {
+	t.Helper()
 	if ptrService == nil {
 		ptrService = disabledPTR()
 	}
 	q := queue.New(proc, 1, 100)
 	q.SetLookupBudget(cfg.Lookup.ScheduledDailyBudget)
 	q.Start()
-	mapper, err := mapping.New(config.NewProvider(cfg), "")
+	mapper, err := mapping.New(config.NewProvider(cfg), profiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1679,4 +1686,35 @@ func TestTagRulesBatchAnswersEachNameInOrder(t *testing.T) {
 	wantCode(t, "POST", srv.URL+"/api/v1/rules", `{"names":[{"tag":" "}]}`, 400, "invalid_request")
 	many := strings.Repeat(`{"tag":"a"},`, 50) + `{"tag":"a"}`
 	wantCode(t, "POST", srv.URL+"/api/v1/rules", `{"names":[`+many+`]}`, 400, "invalid_request")
+}
+
+func TestTaggerRulesListTheSetsThatAreOnInOrder(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, rules string) {
+		if err := os.MkdirAll(filepath.Join(root, "rules"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		data := `{"format": 1, "description": "x", "by": "x", "base": "", "rules": [` + rules + `]}`
+		if err := os.WriteFile(filepath.Join(root, "rules", name+".json"), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("first", `{"tagger": "wd-swinv2", "label": "monochrome", "category": "medium"}, {"tag": "a", "rename": "b"}`)
+	write("second", `{"tagger": "wd-swinv2", "label": "sketch", "category": "meta", "rename": "sketch_medium"}, {"tagger": "joytag", "label": "photo", "drop": true}`)
+	write("off", `{"tagger": "joytag", "label": "x", "drop": true}`)
+	cfg := testCfg("")
+	cfg.RuleSets = []config.RuleSet{{Name: "first", On: true}, {Name: "off"}, {Name: "second", On: true}}
+	srv, _ := serveProfiles(t, cfg, nil, fakeProc{}, nil, filepath.Join(root, "profiles"))
+	body := wantJSON(t, "GET", srv.URL+"/api/v1/rules/taggers", "", 200)
+	got, _ := json.Marshal(body["rules"])
+	want := `[{"category":"medium","label":"monochrome","set":"first","tagger":"wd-swinv2"},` +
+		`{"category":"meta","label":"sketch","name":"sketch_medium","set":"second","tagger":"wd-swinv2"},` +
+		`{"label":"photo","set":"second","tagger":"joytag"}]`
+	if string(got) != want {
+		t.Errorf("rules = %s\nwant %s", got, want)
+	}
+	empty := wantJSON(t, "GET", serveCfg(t, testCfg("")).URL+"/api/v1/rules/taggers", "", 200)
+	if rules, ok := empty["rules"].([]any); !ok || len(rules) != 0 {
+		t.Errorf("no set: %v, want an empty list", empty["rules"])
+	}
 }

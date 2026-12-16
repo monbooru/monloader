@@ -150,7 +150,6 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 	}
 	data := map[string]any{
 		"Category":           name,
-		"Credit":             s.cfg.Current().Registry.Credit,
 		"PTR":                name == config.SitePTR,
 		"Profile":            p,
 		"Custom":             s.mapper.CustomProfile(name),

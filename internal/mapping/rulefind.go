@@ -199,6 +199,16 @@ func (m *Mapper) setRuleShadow(set string, rule SetRule, tag, site string) strin
 // when it does.
 func (m *Mapper) SetRuleUse(set string, rule SetRule) string {
 	switch {
+	case rule.Tagger != "":
+		for _, t := range m.SetTaggerRules() {
+			if t.Tagger == rule.Tagger && t.Label == rule.Label {
+				if t.Set != set {
+					return "set " + t.Set + " is above it"
+				}
+				break
+			}
+		}
+		return ""
 	case rule.Tag != "":
 		return m.setRuleShadow(set, rule, rule.Tag, rule.Site)
 	case rule.Category != "":

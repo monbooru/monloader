@@ -700,6 +700,16 @@ func (h *Handler) endpoints() []endpoint {
 			Handler: h.tagRules,
 		},
 		{
+			Method: "GET", Path: "/api/v1/rules/taggers",
+			Summary: "The rule sets' rules for auto-taggers", OperationID: "taggerRules",
+			Description: "The tagger rules of the rule sets that are on, in the sets' order, your edits applied: " +
+				"monbooru applies the first rule for a tagger's label, between the tagger's stock rules and your mappings.",
+			Responses: []response{
+				{Status: "200", Description: "Every tagger rule of the sets that are on", Ref: "TaggerRules"},
+			},
+			Handler: h.taggerRules,
+		},
+		{
 			Method: "POST", Path: "/api/v1/rules", ReadScope: true,
 			Summary: "What each site does with several tags", OperationID: "tagRulesBatch",
 			Description: "The GET answer for each name given, in order, read against one list of sites.",
@@ -927,6 +937,16 @@ var apiSchemas = []apiSchema{
 		{Name: "configured", Type: "boolean", Description: "Carries user-set site data or a custom profile (the settings tables' visibility rule)"},
 		{Name: "custom_profile", Type: "boolean", Description: "A user profile file overrides the shipped mapping"},
 		{Name: "auth", Type: "string", Description: "none, api_optional, api_required, username_password, cookies, oauth"},
+	}},
+	{Name: "TaggerRules", Props: []prop{
+		{Name: "rules", Type: "array", Items: &prop{Ref: "TaggerRule"}},
+	}},
+	{Name: "TaggerRule", Props: []prop{
+		{Name: "set", Type: "string", Description: "The rule set it comes from"},
+		{Name: "tagger", Type: "string", Description: "The auto-tagger's name, a folder of the registry's taggers/"},
+		{Name: "label", Type: "string", Description: "The label as the tagger sends it"},
+		{Name: "category", Type: "string", Description: "The category the label goes to; absent for a drop"},
+		{Name: "name", Type: "string", Description: "The tag name the label takes; absent to keep the label"},
 	}},
 	{Name: "TagRules", Props: []prop{
 		{Name: "tag", Type: "string"},

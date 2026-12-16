@@ -81,7 +81,7 @@ type Report struct {
 
 func ruleOf(rules []mapping.SetRule, e config.RuleEdit) (mapping.SetRule, bool) {
 	i := slices.IndexFunc(rules, func(r mapping.SetRule) bool {
-		return r.EditKind() == e.Kind && r.Site == e.Site && r.EditKey() == e.Key
+		return r.EditKind() == e.Kind && r.EditSite() == e.Site && r.EditKey() == e.Key
 	})
 	if i < 0 {
 		return mapping.SetRule{}, false

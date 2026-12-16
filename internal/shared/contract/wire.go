@@ -263,6 +263,21 @@ type TagRulesBatch struct {
 	Results []TagRules `json:"results"`
 }
 
+// TaggerRule is a rule set's rule for an auto-tagger's label, as
+// monbooru's label rules spell it: Category empty is a drop.
+type TaggerRule struct {
+	Set      string `json:"set"`
+	Tagger   string `json:"tagger"`
+	Label    string `json:"label"`
+	Category string `json:"category,omitempty"`
+	Name     string `json:"name,omitempty"`
+}
+
+// TaggerRules come in the sets' order: the first rule for a label applies.
+type TaggerRules struct {
+	Rules []TaggerRule `json:"rules"`
+}
+
 type EnrichRequest struct {
 	PostFields
 	SourceMD5  string  `json:"source_md5,omitempty"`

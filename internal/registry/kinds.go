@@ -9,8 +9,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/shared/webui"
 )
 
@@ -23,6 +25,8 @@ type Options struct {
 	Own map[string]mapping.Profile
 	// Sites are the names a rule's site may take, beside ptr.
 	Sites map[string]bool
+	// Taggers are the names a rule's tagger may take.
+	Taggers map[string]bool
 	// Home is the registry's web address, under which a plugin's
 	// assets are released.
 	Home string
@@ -33,7 +37,6 @@ const DefaultHome = "https://github.com/monbooru/registry"
 type Site struct {
 	Format            int               `json:"format"`
 	Description       string            `json:"description"`
-	By                string            `json:"by"`
 	Family            string            `json:"family"`
 	Kind              string            `json:"kind"`
 	PostURL           string            `json:"post_url_template"`
@@ -74,9 +77,9 @@ func (s Site) Profile() mapping.Profile {
 }
 
 // SiteFromProfile is the written form of a shipped profile moved to the registry.
-func SiteFromProfile(p mapping.Profile, description, by string) Site {
+func SiteFromProfile(p mapping.Profile, description string) Site {
 	return Site{
-		Format: Format, Description: description, By: by, Family: p.Family, Kind: p.Kind, PostURL: p.PostURL,
+		Format: Format, Description: description, Family: p.Family, Kind: p.Kind, PostURL: p.PostURL,
 		MD5Search: p.MD5Search, OlderTag: p.OlderTag, Auth: p.Auth, Example: p.Example, Hosts: p.Hosts,
 		CategoryOverrides: p.CategoryOverrides, RatingOverrides: p.RatingOverrides, DefaultRating: p.DefaultRating,
 		NeedsTags: p.NeedsTags, HasNotes: p.HasNotes, Options: p.Options,
@@ -111,7 +114,7 @@ func ParseSite(name string, data []byte, o Options) (Site, []Problem) {
 	if !c.decode(&s) || !c.format(s.Format) {
 		return s, c.problems
 	}
-	c.common(s.Description, s.By)
+	c.describe(s.Description)
 	c.written(WrittenSite(s))
 	if !slices.Contains(mapping.ProfileKinds, s.Kind) {
 		c.addAt(`"kind"`, CodeSiteKind, "kind %q: booru, manga or other", s.Kind)
@@ -190,6 +193,8 @@ func (c *checker) siteOptions(name string, options map[string]any, o Options) {
 }
 
 type Rule struct {
+	Tagger   string `json:"tagger,omitempty"`
+	Label    string `json:"label,omitempty"`
 	Tag      string `json:"tag,omitempty"`
 	Category string `json:"category,omitempty"`
 	Rename   string `json:"rename,omitempty"`
@@ -208,6 +213,8 @@ type RuleSet struct {
 
 func (r Rule) kindOrder() int {
 	switch {
+	case r.Tagger != "":
+		return 3
 	case r.Tag != "":
 		return 0
 	case r.Category != "":
@@ -216,7 +223,12 @@ func (r Rule) kindOrder() int {
 	return 2
 }
 
-func (r Rule) text() string { return r.Tag + r.Category + r.Skip }
+func (r Rule) text() string {
+	if r.Tagger != "" {
+		return r.Tagger + " " + r.Label
+	}
+	return r.Tag + r.Category + r.Skip
+}
 
 func compareRules(a, b Rule) int {
 	if a.Site != b.Site {
@@ -229,7 +241,8 @@ func compareRules(a, b Rule) int {
 }
 
 // SortRules puts rules in their written order: by site, all sites first,
-// then tag rules, category drops and skips, then by their text.
+// then tag rules, category drops, skips and tagger rules, then by their
+// text.
 func SortRules(rules []Rule) { slices.SortStableFunc(rules, compareRules) }
 
 // WrittenRuleSet writes one rule per line.
@@ -253,6 +266,10 @@ func WrittenRuleSet(s RuleSet) []byte {
 			kb, _ := json.Marshal(k)
 			vb := indent(v)
 			parts = append(parts, string(kb)+": "+strings.TrimSuffix(string(vb), "\n"))
+		}
+		if r.Tagger != "" {
+			add("tagger", r.Tagger)
+			add("label", r.Label)
 		}
 		if r.Tag != "" {
 			add("tag", r.Tag)
@@ -322,7 +339,7 @@ func ParseRuleSet(name string, data []byte, o Options) (RuleSet, []Problem) {
 		}
 		seen[key] = true
 		if i > 0 && compareRules(s.Rules[i-1], r) > 0 && !c.reader {
-			c.addAt(ruleText(r), CodeRuleOrder, "the rules are sorted by site, then tag, category and skip, then by their text")
+			c.addAt(ruleText(r), CodeRuleOrder, "the rules are sorted by site, then tag, category, skip and tagger rules, then by their text")
 		}
 	}
 	return s, c.problems
@@ -335,6 +352,10 @@ func ruleText(r Rule) string {
 
 func (c *checker) rule(r Rule, o Options) {
 	at := ruleText(r)
+	if r.Tagger != "" || r.Label != "" {
+		c.taggerRule(r, o)
+		return
+	}
 	shapes := 0
 	if r.Tag != "" && r.Rename != "" && !r.Drop {
 		shapes++
@@ -393,6 +414,35 @@ func (c *checker) rule(r Rule, o Options) {
 			if cat := categoryOf(tok); cat != "" && !builtinCategory(cat) {
 				c.addAt(at, CodeRuleCategory, "%q: a set names only the nine built-in categories", tok)
 			}
+		}
+	}
+}
+
+// taggerRule checks a rule for an auto-tagger's label: a category, a
+// category and a new name, or a drop, as monbooru's label rules take them.
+func (c *checker) taggerRule(r Rule, o Options) {
+	at := ruleText(r)
+	move := r.Category != "" && !r.Drop
+	drop := r.Drop && r.Category == "" && r.Rename == ""
+	if r.Tagger == "" || r.Label == "" || r.Tag != "" || r.Skip != "" || r.Site != "" || move == drop {
+		c.addAt(at, CodeRuleShape, "a tagger's rule is a label with a category, a category and a rename, or a drop")
+		return
+	}
+	if !ValidName(KindTaggers, r.Tagger) || (o.Taggers != nil && !o.Taggers[r.Tagger]) {
+		c.addAt(at, CodeRuleTagger, "tagger %q: a folder of taggers/", r.Tagger)
+	}
+	if strings.ContainsAny(r.Label, "\r\n") || utf8.RuneCountInString(r.Label) > maxLabel {
+		c.addAt(at, CodeRuleTagger, "label %q: one line of at most %d characters", r.Label, maxLabel)
+	}
+	if contract.RatingRank(r.Label) >= 0 {
+		c.addAt(at, CodeRuleRating, "label %q: a set's rule never touches a rating", r.Label)
+	}
+	if r.Category != "" && !builtinCategory(r.Category) {
+		c.addAt(at, CodeRuleCategory, "category %q: a set names only the nine built-in categories", r.Category)
+	}
+	if r.Rename != "" {
+		if err := mapping.CheckTagRules(map[string]string{"label": r.Rename}); err != nil || strings.Contains(r.Rename, "*") || categoryOf(r.Rename) != "" {
+			c.addAt(at, CodeRuleTag, "rename %q: a tag name, its category given apart", r.Rename)
 		}
 	}
 }

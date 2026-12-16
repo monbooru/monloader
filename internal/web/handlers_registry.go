@@ -225,7 +225,7 @@ func (s *Server) registrySiteRows(v registry.View) []registryRow {
 		if v.Copy.Index.IsWithdrawn(registry.KindSites, name) != "" {
 			continue
 		}
-		row := registryRow{Name: name, Description: site.Description, By: site.By}
+		row := registryRow{Name: name, Description: site.Description}
 		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindSites, name)
 		shipped, ok := s.mapper.BuiltinProfile(name)
 		switch {
@@ -374,7 +374,7 @@ func (s *Server) siteUpdateDialog(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, row)
 	}
-	s.render(w, "site_update", map[string]any{"Name": name, "Rows": rows, "CSRF": s.csrf(r), "Description": site.Description, "By": site.By})
+	s.render(w, "site_update", map[string]any{"Name": name, "Rows": rows, "CSRF": s.csrf(r), "Description": site.Description})
 }
 
 // siteUpdate makes the registry's profile the site's shipped one; for a

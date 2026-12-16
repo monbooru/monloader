@@ -35,6 +35,7 @@ const (
 	maxRules       = 5000
 	maxDescription = 120
 	maxBy          = 60
+	maxLabel       = 200
 )
 
 // A Problem is one refusal: its code names the rule of the specification
@@ -86,6 +87,7 @@ const (
 	CodeRuleOrder     = "rule-order"
 	CodeRuleCount     = "rule-count"
 	CodeRuleBase      = "rule-base"
+	CodeRuleTagger    = "rule-tagger"
 	CodeThemeFile     = "theme-file"
 	CodeThemeLicense  = "theme-license"
 	CodeThemeCSS      = "theme-css"
@@ -117,7 +119,7 @@ var Codes = []string{
 	CodeDescription, CodeBy, CodeAddress, CodeWrittenForm, CodeSize, CodeStray,
 	CodeSiteProfile, CodeSiteKind, CodeSiteExample, CodeSiteOptions, CodeSiteEval, CodeSiteHost, CodeSiteSecret,
 	CodeRuleShape, CodeRuleSite, CodeRuleTag, CodeRuleStar, CodeRuleRating, CodeRuleCategory, CodeRuleSkip,
-	CodeRuleSame, CodeRuleOrder, CodeRuleCount, CodeRuleBase,
+	CodeRuleSame, CodeRuleOrder, CodeRuleCount, CodeRuleBase, CodeRuleTagger,
 	CodeThemeFile, CodeThemeLicense, CodeThemeCSS, CodeThemeImage, CodeThemeLink,
 	CodeTaggerURL, CodeTaggerFile, CodeTaggerFiles,
 	CodePluginLang, CodePluginSource, CodePluginCommit, CodePluginAsset, CodePluginVersion, CodePluginAsks,
@@ -229,11 +231,14 @@ func (c *checker) format(n int) bool {
 	return true
 }
 
-func (c *checker) common(description, by string) {
-	switch {
-	case description == "" || strings.ContainsAny(description, "\r\n") || utf8.RuneCountInString(description) > maxDescription:
+func (c *checker) describe(description string) {
+	if description == "" || strings.ContainsAny(description, "\r\n") || utf8.RuneCountInString(description) > maxDescription {
 		c.addAt(`"description"`, CodeDescription, "the description is one line of 1 to %d characters", maxDescription)
 	}
+}
+
+func (c *checker) common(description, by string) {
+	c.describe(description)
 	if by == "" || strings.ContainsAny(by, "\r\n") || utf8.RuneCountInString(by) > maxBy {
 		c.addAt(`"by"`, CodeBy, "\"by\" is a name of 1 to %d characters", maxBy)
 	}

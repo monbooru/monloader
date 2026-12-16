@@ -49,6 +49,16 @@ func (h *Handler) tagRulesBatch(w http.ResponseWriter, r *http.Request) {
 	contract.WriteJSON(w, http.StatusOK, contract.TagRulesBatch{Results: results})
 }
 
+// taggerRules are the tagger rules of the rule sets that are on, for
+// monbooru to lay between a tagger's stock rules and your mappings.
+func (h *Handler) taggerRules(w http.ResponseWriter, r *http.Request) {
+	out := contract.TaggerRules{Rules: []contract.TaggerRule{}}
+	for _, t := range h.mapper.SetTaggerRules() {
+		out.Rules = append(out.Rules, contract.TaggerRule{Set: t.Set, Tagger: t.Tagger, Label: t.Label, Category: t.Category, Name: t.Rename})
+	}
+	contract.WriteJSON(w, http.StatusOK, out)
+}
+
 // The sites listed are the ones the settings tables show and the ones the
 // history and the watches reached, then the PTR.
 func (h *Handler) rulesSites() ([]string, map[string]bool) {

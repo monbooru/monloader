@@ -165,6 +165,12 @@ func editText(e config.RuleEdit) string {
 
 func ruleText(r mapping.SetRule) string {
 	switch {
+	case r.Tagger != "" && r.Drop:
+		return "drop label " + r.Label
+	case r.Tagger != "" && r.Rename != "":
+		return "label " + r.Label + " to " + r.Category + ":" + r.Rename
+	case r.Tagger != "":
+		return "label " + r.Label + " to " + r.Category
 	case r.Skip != "":
 		return "skip " + r.Skip
 	case r.Category != "":
@@ -227,7 +233,7 @@ func (s *Server) setDialog(w http.ResponseWriter, r *http.Request) {
 	for _, rule := range s.mapper.SetRules(name) {
 		row := setRuleRow{SetRule: rule, Text: ruleText(rule), Kind: rule.EditKind(), Key: rule.EditKey(), Rename: rule.Rename}
 		if j := slices.IndexFunc(ref.Edits, func(e config.RuleEdit) bool {
-			return e.Kind == rule.EditKind() && e.Site == rule.Site && e.Key == rule.EditKey()
+			return e.Kind == rule.EditKind() && e.Site == rule.EditSite() && e.Key == rule.EditKey()
 		}); j >= 0 {
 			e := ref.Edits[j]
 			switch {
@@ -272,7 +278,7 @@ func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 	rename := strings.TrimSpace(r.FormValue("rename"))
 	rules := s.mapper.SetRules(name)
 	if !slices.ContainsFunc(rules, func(rule mapping.SetRule) bool {
-		return rule.EditKind() == kind && rule.Site == site && rule.EditKey() == key
+		return rule.EditKind() == kind && rule.EditSite() == site && rule.EditKey() == key
 	}) {
 		http.NotFound(w, r)
 		return

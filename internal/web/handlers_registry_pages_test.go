@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -147,5 +148,43 @@ func TestAFieldGoesBackToTheShippedValue(t *testing.T) {
 	}
 	if resp := postForm(t, ts, srv, "/sites/safebooru/use/nofield", url.Values{}); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("a field that is not one: %d", resp.StatusCode)
+	}
+}
+
+func TestOnlyTheSitesViewHasNoAuthorColumn(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	for view, want := range map[string]bool{"sites": false, "rules": true, "apps": true} {
+		if _, body := get(t, ts, "/registry?view="+view); strings.Contains(body, "<th>By</th>") != want {
+			t.Errorf("%s view: a By column is %v, want %v", view, !want, want)
+		}
+	}
+	_, body := get(t, ts, "/sites/safebooru/dialog")
+	if !strings.Contains(body, `name="share_description"`) || strings.Contains(body, `name="share_by"`) {
+		t.Error("sharing a site still asks for a by")
+	}
+}
+
+func TestASetsTaggerRuleShowsItsTaggerAndTurnsOff(t *testing.T) {
+	tree := registryTree(t, "", "")
+	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Tagger names", "by": "someone", "base": "", "rules": [{"tagger": "wd-swinv2", "label": "monochrome", "category": "medium"}]}`)}
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
+	if got := srv.mapper.SetTaggerRules(); len(got) != 1 || got[0].Label != "monochrome" {
+		t.Fatalf("after add: %+v", got)
+	}
+	_, body := get(t, ts, "/rules/sets/tg")
+	for _, want := range []string{"label monochrome to medium", "tagger wd-swinv2", `name="site" value="wd-swinv2"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the dialog lacks %q", want)
+		}
+	}
+	postClosed(t, ts, srv, "/rules/sets/tg/edit", url.Values{"kind": {"tagger"}, "site": {"wd-swinv2"}, "key": {"monochrome"}, "do": {"off"}})
+	if got := srv.mapper.SetTaggerRules(); len(got) != 0 {
+		t.Errorf("a rule turned off is still sent: %+v", got)
+	}
+	if _, body := get(t, ts, "/rules/sets/tg"); !strings.Contains(body, "off by you") {
+		t.Error("the dialog does not say the rule is off")
 	}
 }

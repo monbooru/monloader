@@ -136,7 +136,7 @@
       <textarea id="sd-export-json" hidden readonly>{{.ExportJSON}}</textarea>
     </div>
     {{if not .PTR}}<div class="field sd-propose"><label>Propose it to the registry</label>
-      <div class="sd-propose-row"><input type="text" name="share_description" aria-label="Description" maxlength="120" placeholder="one line on the site"><input type="text" name="share_by" aria-label="By" maxlength="60" placeholder="by" value="{{.Credit}}">
+      <div class="sd-propose-row"><input type="text" name="share_description" aria-label="Description" maxlength="120" placeholder="one line on the site">
       <button type="button" class="chip do" hx-post="/sites/{{.Category}}/share" hx-target="#sd-share-result" hx-swap="innerHTML">check</button></div>
       <div id="sd-share-result"></div></div>{{end}}
   </div>

@@ -10,11 +10,16 @@ import (
 	"sync"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/shared/contract"
 )
 
 // SetRule is one rule of a set's file: tag and rename, tag and drop,
-// category and drop, or skip, for all sites or the one in Site.
+// category and drop, or skip, for all sites or the one in Site; or, with
+// Tagger, an auto-tagger's label to a category, a category and a name, or
+// dropped, which monbooru applies.
 type SetRule struct {
+	Tagger   string `json:"tagger,omitempty"`
+	Label    string `json:"label,omitempty"`
 	Tag      string `json:"tag,omitempty"`
 	Category string `json:"category,omitempty"`
 	Rename   string `json:"rename,omitempty"`
@@ -26,6 +31,8 @@ type SetRule struct {
 // EditKind is the kind of rule an edit names.
 func (r SetRule) EditKind() string {
 	switch {
+	case r.Tagger != "":
+		return "tagger"
 	case r.Skip != "":
 		return "skip"
 	case r.Category != "":
@@ -36,11 +43,27 @@ func (r SetRule) EditKind() string {
 	return "rename"
 }
 
-func (r SetRule) EditKey() string { return r.Tag + r.Category + r.Skip }
+func (r SetRule) EditKey() string {
+	if r.Tagger != "" {
+		return r.Label
+	}
+	return r.Tag + r.Category + r.Skip
+}
 
+// EditSite is where an edit of the rule applies: its site, or its tagger.
+func (r SetRule) EditSite() string {
+	if r.Tagger != "" {
+		return r.Tagger
+	}
+	return r.Site
+}
+
+// A loaded set keeps its tagger rules apart: monloader applies none of
+// them, so its site rules are read without them.
 type loadedSet struct {
 	name    string
 	rules   []SetRule
+	taggers []SetRule
 	problem string
 }
 
@@ -74,7 +97,15 @@ func (m *Mapper) ruleSets() []loadedSet {
 	state := map[string]string{}
 	for _, ref := range refs {
 		s := loadedSet{name: ref.Name}
-		s.rules, s.problem = readSetCopy(m.setsDir, ref)
+		all, problem := readSetCopy(m.setsDir, ref)
+		s.problem = problem
+		for _, r := range all {
+			if r.Tagger != "" {
+				s.taggers = append(s.taggers, r)
+			} else {
+				s.rules = append(s.rules, r)
+			}
+		}
 		state[ref.Name] = s.problem
 		if ref.On && s.problem == "" {
 			sets = append(sets, s)
@@ -128,7 +159,7 @@ func readSetCopy(dir string, ref config.RuleSet) ([]SetRule, string) {
 
 func applyEdits(r SetRule, edits []config.RuleEdit) (SetRule, bool) {
 	i := slices.IndexFunc(edits, func(e config.RuleEdit) bool {
-		return e.Kind == r.EditKind() && e.Site == r.Site && e.Key == r.EditKey()
+		return e.Kind == r.EditKind() && e.Site == r.EditSite() && e.Key == r.EditKey()
 	})
 	if i < 0 {
 		return r, true
@@ -137,6 +168,7 @@ func applyEdits(r SetRule, edits []config.RuleEdit) (SetRule, bool) {
 	switch {
 	case e.Off:
 		return r, false
+	case r.Tagger != "":
 	case r.Tag != "" && e.Drop:
 		r.Rename, r.Drop = "", true
 	case r.Tag != "" && e.Rename != "":
@@ -149,6 +181,11 @@ func applyEdits(r SetRule, edits []config.RuleEdit) (SetRule, bool) {
 // should a copy be edited by hand: a set never touches a rating.
 func validSetRule(r SetRule) bool {
 	switch {
+	case r.Tagger != "":
+		move := r.Category != "" && !r.Drop && slices.Contains(TagCategories, r.Category) &&
+			(r.Rename == "" || CheckTagRules(map[string]string{"label": r.Rename}) == nil)
+		drop := r.Drop && r.Category == "" && r.Rename == ""
+		return r.Label != "" && contract.RatingRank(r.Label) < 0 && r.Tag == "" && r.Skip == "" && r.Site == "" && move != drop
 	case r.Tag != "":
 		return !strings.HasPrefix(r.Tag, "rating:") && !strings.HasPrefix(r.Rename, "rating:") &&
 			CheckTagRules(map[string]string{r.Tag: r.Rename}) == nil
@@ -188,6 +225,25 @@ func (m *Mapper) setDrops(site string) (drops []string, from map[string]string) 
 		}
 	}
 	return drops, from
+}
+
+// SetTaggerRule is a tagger rule of a set that is on, named by its set.
+type SetTaggerRule struct {
+	Set string
+	SetRule
+}
+
+// SetTaggerRules are the tagger rules of the sets that are on, in the
+// sets' order, your edits applied: monbooru applies the first rule for a
+// tagger's label.
+func (m *Mapper) SetTaggerRules() []SetTaggerRule {
+	var out []SetTaggerRule
+	for _, set := range m.ruleSets() {
+		for _, r := range set.taggers {
+			out = append(out, SetTaggerRule{Set: set.name, SetRule: r})
+		}
+	}
+	return out
 }
 
 // SetSites names every site a rule of a set that is on names.

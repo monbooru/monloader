@@ -297,3 +297,34 @@ func TestTheRulesBoxNamesTheSetsAndWhichRuleWins(t *testing.T) {
 		}
 	}
 }
+
+func TestTaggerRulesComeInTheSetsOrderAndLeaveTheSitesAlone(t *testing.T) {
+	m := setsMapper(t, nil,
+		testSet{name: "first", rules: []SetRule{
+			{Tagger: "wd-swinv2", Label: "monochrome", Category: "medium"},
+			{Tagger: "wd-swinv2", Label: "meta", Category: "general"},
+			{Tagger: "joytag", Label: "photo", Drop: true},
+		}, edits: []config.RuleEdit{{Kind: "tagger", Site: "joytag", Key: "photo", Off: true}}},
+		testSet{name: "off", off: true, rules: []SetRule{{Tagger: "wd-swinv2", Label: "x", Drop: true}}},
+		testSet{name: "second", rules: []SetRule{
+			{Tagger: "wd-swinv2", Label: "monochrome", Category: "meta", Rename: "bw"},
+			{Tagger: "wd-swinv2", Label: "bad", Category: "rating"},
+			{Tagger: "wd-swinv2", Label: "explicit", Drop: true},
+		}},
+	)
+	var got []string
+	for _, r := range m.SetTaggerRules() {
+		got = append(got, r.Set+" "+r.Tagger+" "+r.Label+" "+r.Category+" "+r.Rename)
+	}
+	want := []string{"first wd-swinv2 monochrome medium ", "first wd-swinv2 meta general ", "second wd-swinv2 monochrome meta bw"}
+	if !slices.Equal(got, want) {
+		t.Errorf("tagger rules = %q, want %q", got, want)
+	}
+	if why := m.SetRuleUse("second", SetRule{Tagger: "wd-swinv2", Label: "monochrome", Category: "meta", Rename: "bw"}); why != "set first is above it" {
+		t.Errorf("a later set's rule for the same label: %q", why)
+	}
+	assertTags(t, m.Map(danbooruPost("monochrome", "meta", "photo")).Tags, "monochrome", "meta", "photo")
+	if drops, _ := m.setDrops("danbooru"); len(drops) > 0 {
+		t.Errorf("a tagger rule's category reads as a dropped category: %v", drops)
+	}
+}

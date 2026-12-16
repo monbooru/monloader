@@ -77,10 +77,8 @@ func (s *Server) shareSite(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	desc, by := strings.TrimSpace(r.FormValue("share_description")), strings.TrimSpace(r.FormValue("share_by"))
-	s.saveCredit(by)
 	p.TagRules = nil
-	file := registry.WrittenSite(registry.SiteFromProfile(p, desc, by))
+	file := registry.WrittenSite(registry.SiteFromProfile(p, strings.TrimSpace(r.FormValue("share_description"))))
 	_, ps := registry.ParseSite(name, file, s.checkOptions())
 	_, exists := s.reg.View().Copy.Sites[name]
 	res := shareResult{File: string(file), Problems: problemTexts(ps), Kind: registry.KindSites, Name: name}

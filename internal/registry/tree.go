@@ -126,6 +126,13 @@ func Read(fsys fs.FS, o Options) (Copy, []Problem) {
 	}
 	ro := o
 	ro.Sites = sites
+	ro.Taggers = maps.Clone(o.Taggers)
+	for name := range names[KindTaggers] {
+		if ro.Taggers == nil {
+			ro.Taggers = map[string]bool{}
+		}
+		ro.Taggers[name] = true
+	}
 	var fileProblems []Problem
 	for _, e := range entries {
 		var ps []Problem
