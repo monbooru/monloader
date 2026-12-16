@@ -94,7 +94,6 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 	}
 	data["GDLPanel"] = s.gdlPanel(s.csrf(r))
 	data["Themes"] = s.themes.Cluster()
-	data["ThemesDir"] = s.themesDir()
 	ptrStatus := s.ptr.Status()
 	data["PTRDiskBytes"] = ptrStatus.DiskBytes
 	data["PTREnabled"] = ptrStatus.Enabled

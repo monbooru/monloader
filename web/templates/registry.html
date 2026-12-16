@@ -26,6 +26,7 @@
       {{range .Cells}}<td data-label="{{.Target}}" class="reg-cell"><span class="actions">
         {{if .State}}<span class="{{if .Warn}}o-warn{{else}}status-dim{{end}}">{{.State}}</span>{{end}}
         {{if .Action}}<form method="POST" action="{{.Action}}"{{with .Confirm}} hx-confirm="{{.}}" data-confirm-ok="Install"{{end}}><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{end}}
+        {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted."><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">remove</button></form>{{end}}
       </span></td>{{end}}
     </tr>
     {{else}}
@@ -69,7 +70,7 @@
       <div class="field"><label class="checkbox-inline"><input type="checkbox" name="install" value="1"{{if .RegCfg.Install}} checked{{end}}> Offer installs into the paired monbooru (taggers, themes and plugins)</label></div>
       <div class="field"><label for="reg-hf-token">Hugging Face token</label>
         <input id="reg-hf-token" type="password" name="hf_token" autocomplete="off" placeholder="{{if .RegCfg.HFToken}}(set - leave blank to keep){{else}}(unset){{end}}">
-        <span class="field-hint">For a gated model, sent to huggingface.co alone.{{if .RegCfg.HFToken}} <label class="checkbox-inline"><input type="checkbox" name="clear_hf_token" value="1"> clear it</label>{{end}}</span></div>
+        <div class="field-hint">For a gated model, sent to huggingface.co alone.{{if .RegCfg.HFToken}} <label class="checkbox-inline"><input type="checkbox" name="clear_hf_token" value="1"> clear it</label>{{end}}</div></div>
       <div class="field"><label for="reg-web-url">The registry's address</label>
         <input id="reg-web-url" type="url" name="web_url" value="{{.RegCfg.WebURL}}" placeholder="{{.RegWeb}}"></div>
       <p class="field-hint">{{if .Reg.Copy.NotRead}}{{.Reg.Copy.NotRead}} file{{if ne .Reg.Copy.NotRead 1}}s{{end}} not read: they fail this version's checks.{{else}}Every file of the list was read.{{end}}</p>

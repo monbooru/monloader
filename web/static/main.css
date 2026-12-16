@@ -306,6 +306,10 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .maprow-del:hover { color: var(--error); }
 
 .site-last { color: var(--fg-dim); font-size: 12px; }
+.test-ok { color: var(--success); }
+.test-warn { color: var(--warning); }
+.test-err { color: var(--error); }
+.sites-table td.site-state > span { display: inline-block; width: 14ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; }
 
 .ptr-shell { padding: 8px 0 32px; }
 .ptr-state { font-size: 14px; }

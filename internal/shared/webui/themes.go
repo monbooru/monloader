@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +40,8 @@ type Themes struct {
 type ThemeCluster struct {
 	Names  []string
 	Active string
+	// Removable are the installed themes that may go: not bundled, not in use.
+	Removable map[string]bool
 }
 
 func (ts *Themes) List() []Theme {
@@ -68,10 +71,20 @@ func (ts *Themes) ActiveIn(themes []Theme) Theme {
 func (ts *Themes) Cluster() ThemeCluster {
 	themes := ts.List()
 	names := make([]string, 0, len(themes))
+	active := cmp.Or(ts.ActiveIn(themes).Name, ts.Builtin[0].Name)
+	removable := map[string]bool{}
 	for _, t := range themes {
 		names = append(names, t.Name)
+		if !t.Builtin && t.Name != active && !slices.ContainsFunc(ts.Builtin, func(b Theme) bool { return b.Name == t.Name }) {
+			removable[t.Name] = true
+		}
 	}
-	return ThemeCluster{Names: names, Active: cmp.Or(ts.ActiveIn(themes).Name, ts.Builtin[0].Name)}
+	return ThemeCluster{Names: names, Active: active, Removable: removable}
+}
+
+// Remove deletes an installed theme, never a bundled one or the one in use.
+func (ts *Themes) Remove(name string) error {
+	return RemoveTheme(ts.Builtin, ts.Dir(), name, cmp.Or(ts.ActiveIn(ts.List()).Name, ts.Builtin[0].Name))
 }
 
 func (ts *Themes) Scheme(t Theme) string { return ThemeScheme(t, ts.FS, ts.Own) }

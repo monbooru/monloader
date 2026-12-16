@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"html"
 	"maps"
 	"net/http"
 	"os"
@@ -768,13 +767,5 @@ func (s *Server) probeVerdict(name string, status gdl.ProbeStatus) (kind, msg st
 }
 
 func siteState(w http.ResponseWriter, kind, msg, detail string, lastReached time.Time) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if detail != "" {
-		fmt.Fprintf(w, `<span class="flash-%s" title="%s">%s</span>`, kind, html.EscapeString(detail), html.EscapeString(msg))
-	} else {
-		fmt.Fprintf(w, `<span class="flash-%s">%s</span>`, kind, html.EscapeString(msg))
-	}
-	if !lastReached.IsZero() {
-		fmt.Fprintf(w, ` <span class="site-last" title="last reached %s">%s</span>`, stampLocal(lastReached), humanSince(lastReached))
-	}
+	writeTestResult(w, []stateLine{{kind, msg, detail}}, lastReached)
 }

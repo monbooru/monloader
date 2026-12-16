@@ -179,6 +179,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /theme.favicon", s.themes.ServeFavicon)
 	mux.HandleFunc("GET /theme.mascot/{face}", s.themes.ServeMascot)
 	mux.HandleFunc("POST /settings/theme", s.settingsThemePost)
+	mux.HandleFunc("POST /settings/theme/remove", s.settingsThemeRemovePost)
 	// Browsers request /favicon.ico whatever the page links.
 	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.themes.FaviconURL(s.themes.Active()), http.StatusFound)

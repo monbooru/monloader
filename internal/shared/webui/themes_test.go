@@ -1,10 +1,12 @@
 package webui
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -110,5 +112,42 @@ func TestThemesCacheOnlyAnInstalledThemesFile(t *testing.T) {
 	ts.ServeLogo(w, httptest.NewRequest(http.MethodGet, "/theme.logo", nil))
 	if w.Code != http.StatusNotFound {
 		t.Errorf("a theme without a logo answers %d", w.Code)
+	}
+}
+
+func TestRemoveThemeDeletesAFolderOrACSSFileButNotABundledOrActiveOne(t *testing.T) {
+	dir := t.TempDir()
+	builtins := []Theme{{Name: "dark", Builtin: true}, {Name: "light", Builtin: true}}
+	for _, p := range []string{"folder/theme.css", "light/theme.css", "inuse/theme.css"} {
+		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(":root{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bare.css"), []byte(":root{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]error{"dark": ErrThemeBundled, "light": ErrThemeBundled, "inuse": ErrThemeInUse, "nope": ErrThemeMissing} {
+		if err := RemoveTheme(builtins, dir, name, "inuse"); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", name, err, want)
+		}
+	}
+	for _, name := range []string{"bare", "folder"} {
+		if err := RemoveTheme(builtins, dir, name, "inuse"); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	themes, _ := ListThemes(builtins, dir)
+	var names []string
+	for _, th := range themes {
+		names = append(names, th.Name)
+	}
+	if !slices.Equal(names, []string{"dark", "light", "inuse"}) {
+		t.Errorf("left %v, want the bundled ones and the one in use", names)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "light", "theme.css")); err != nil {
+		t.Error("the installed copy named light is gone")
 	}
 }

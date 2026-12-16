@@ -3,6 +3,7 @@ package webui
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -115,6 +116,32 @@ func FindTheme(themes []Theme, name string) (t Theme, found bool) {
 		}
 	}
 	return themes[0], false
+}
+
+var (
+	ErrThemeBundled = errors.New("a bundled theme cannot be removed")
+	ErrThemeInUse   = errors.New("the theme in use cannot be removed")
+	ErrThemeMissing = errors.New("no installed theme of that name")
+)
+
+// RemoveTheme deletes an installed theme: its folder, or its .css file. A
+// theme named like a bundled one and the theme in use stay.
+func RemoveTheme(builtins []Theme, dir, name, active string) error {
+	switch {
+	case slices.ContainsFunc(builtins, func(b Theme) bool { return b.Name == name }):
+		return ErrThemeBundled
+	case name == active:
+		return ErrThemeInUse
+	}
+	themes, _ := ListThemes(builtins, dir)
+	t, found := FindTheme(themes, name)
+	if name == "" || !found || t.Builtin {
+		return ErrThemeMissing
+	}
+	if folder := filepath.Join(dir, name); filepath.Dir(t.Path) == folder {
+		return os.RemoveAll(folder)
+	}
+	return os.Remove(t.Path)
 }
 
 // SeedFile records the bytes each file was seeded with: a copy still holding

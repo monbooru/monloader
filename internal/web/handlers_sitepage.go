@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monbooru/monloader/internal/config"
@@ -282,26 +283,38 @@ func (s *Server) testSource(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	lines := []stateLine{s.probeSite(ctx, name)}
-	reached := lines[0].kind == "ok"
 	if site := s.cfg.Current().FindSite(name); site != nil && site.LookupOrder > 0 && s.mapper.LookupURL(name, "") != "" {
 		l := s.lookupSiteTest(ctx, name)
 		l.msg = "lookup " + l.msg
 		lines = append(lines, l)
 	}
+	writeTestResult(w, lines, s.siteState.LastReached(name))
+}
+
+func writeTestResult(w http.ResponseWriter, lines []stateLine, lastReached time.Time) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	for i, l := range lines {
-		if i > 0 {
-			fmt.Fprint(w, ` <span class="status-dim">·</span> `)
+	worst := lines[0]
+	said := make([]string, 0, len(lines)+1)
+	for _, l := range lines {
+		if testRank(l.kind) > testRank(worst.kind) {
+			worst = l
 		}
 		if l.detail != "" {
-			fmt.Fprintf(w, `<span class="flash-%s" title="%s">%s</span>`, l.kind, html.EscapeString(l.detail), html.EscapeString(l.msg))
+			said = append(said, l.msg+": "+l.detail)
 		} else {
-			fmt.Fprintf(w, `<span class="flash-%s">%s</span>`, l.kind, html.EscapeString(l.msg))
+			said = append(said, l.msg)
 		}
 	}
-	if last := s.siteState.LastReached(name); reached && !last.IsZero() {
-		fmt.Fprintf(w, ` <span class="site-last" title="last reached %s">%s</span>`, stampLocal(last), humanSince(last))
+	if worst.kind == "ok" && !lastReached.IsZero() {
+		said = append(said, "last reached "+stampLocal(lastReached))
+		fmt.Fprintf(w, `<span class="site-last" title="%s">%s</span>`, html.EscapeString(strings.Join(said, " · ")), humanSince(lastReached))
+		return
 	}
+	fmt.Fprintf(w, `<span class="test-%s" title="%s">%s</span>`, worst.kind, html.EscapeString(strings.Join(said, " · ")), html.EscapeString(worst.msg))
+}
+
+func testRank(kind string) int {
+	return slices.Index([]string{"ok", "warn", "err"}, kind)
 }
 
 func (s *Server) probeSite(ctx context.Context, name string) stateLine {

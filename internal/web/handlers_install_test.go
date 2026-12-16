@@ -290,3 +290,30 @@ func TestAPluginIsFetchedAndSent(t *testing.T) {
 		t.Errorf("monbooru got %v", fake.got)
 	}
 }
+
+func TestAnInstalledThemeCanBeRemovedFromEachApp(t *testing.T) {
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []monbooru.InstallTheme{{Name: "dark", Builtin: true}, {Name: "mine", SHA256: cssSum([]byte(okCSS))}}}}
+	srv, ts := installWeb(t, fake)
+	postClosed(t, ts, srv, "/registry/install?kind=themes&name=mine&target=monloader", url.Values{})
+	for i := 0; i < 100 && srv.transfers.Busy(); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	_, body := get(t, ts, "/registry?view=themes")
+	row := cellOf(body, "mine")
+	if strings.Count(row, "/registry/remove?kind=themes") != 2 || !strings.Contains(row, `hx-confirm="Remove theme mine from monloader?"`) {
+		t.Fatalf("an installed theme offers no remove in each app: %s", row)
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Server.Theme = "mine" })
+	_, body = get(t, ts, "/registry?view=themes")
+	if row := cellOf(body, "mine"); strings.Count(row, "/registry/remove?kind=themes") != 1 || !strings.Contains(row, "in use") {
+		t.Errorf("the theme in use offers a remove: %s", row)
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Server.Theme = "" })
+	if err := os.WriteFile(filepath.Join(srv.themesDir(), "bare.css"), []byte(okCSS), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	postClosed(t, ts, srv, "/registry/remove?kind=themes&name=bare&target=monloader", url.Values{})
+	if _, err := os.Stat(filepath.Join(srv.themesDir(), "bare.css")); !os.IsNotExist(err) {
+		t.Errorf("a theme that is one .css file stays after its remove: %v", err)
+	}
+}

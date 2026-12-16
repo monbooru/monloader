@@ -63,6 +63,9 @@ type appCell struct {
 	Action      string
 	ActionLabel string
 	Confirm     string
+	// Remove takes out what is installed, after RemoveConfirm.
+	Remove        string
+	RemoveConfirm string
 }
 
 type installRow struct {
@@ -112,8 +115,8 @@ func installAction(kind, name, target, label string) (string, string) {
 	return "/registry/install?" + url.Values{"kind": {kind}, "name": {name}, "target": {target}}.Encode(), label
 }
 
-func removeAction(kind, name, target string) (string, string) {
-	return "/registry/remove?" + url.Values{"kind": {kind}, "name": {name}, "target": {target}}.Encode(), "remove"
+func removeAction(kind, name, target string) string {
+	return "/registry/remove?" + url.Values{"kind": {kind}, "name": {name}, "target": {target}}.Encode()
 }
 
 func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner string) []installRow {
@@ -159,8 +162,10 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 				c.State = "in use"
 			case have != want:
 				c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
+				c.Remove, c.RemoveConfirm = removeAction(registry.KindThemes, name, target), "Remove theme "+name+" from "+target+"?"
 			default:
 				c.State = "installed"
+				c.Remove, c.RemoveConfirm = removeAction(registry.KindThemes, name, target), "Remove theme "+name+" from "+target+"?"
 			}
 			row.Cells = append(row.Cells, c)
 		}
@@ -212,7 +217,10 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string) appCell {
 			c.State = "installed, enabled"
 		}
 		if !old {
-			c.Action, c.ActionLabel = removeAction(registry.KindTaggers, name, w.Name)
+			c.Remove, c.RemoveConfirm = removeAction(registry.KindTaggers, name, w.Name), "Remove "+name+" from "+w.Name+"?"
+			if w.Models[i].Enabled {
+				c.RemoveConfirm = "Remove " + name + " from " + w.Name + "? When no other worker holds it, monbooru turns it off."
+			}
 		}
 		return c
 	case old || listed && slices.ContainsFunc(entry.Files, func(f worker.CatalogFile) bool { return f.SHA256 == "" }):
@@ -401,14 +409,8 @@ func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch {
 	case kind == registry.KindThemes && target == targetMonloader:
-		local, _ := webui.ListThemes(builtinThemes, s.themesDir())
-		switch _, found := webui.FindTheme(local, name); {
-		case !found || slices.ContainsFunc(builtinThemes, func(b webui.Theme) bool { return b.Name == name }):
-			err = fmt.Errorf("no theme %s to remove", name)
-		case s.themes.ActiveIn(local).Name == name:
-			err = fmt.Errorf("%s is the theme in use", name)
-		default:
-			err = os.RemoveAll(filepath.Join(s.themesDir(), name))
+		if err = s.themes.Remove(name); err != nil {
+			err = fmt.Errorf("could not remove %s: %w", name, err)
 		}
 	case kind == registry.KindThemes && target == targetMonbooru:
 		err = s.client.RemoveTheme(ctx, name)
@@ -508,7 +510,7 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 				c.State, c.Warn = "failing "+st.Plugins[i].Reason, true
 			}
 			if st.Plugins[i].State != "running" {
-				c.Action, c.ActionLabel = removeAction(registry.KindPlugins, name, targetMonbooru)
+				c.Remove, c.RemoveConfirm = removeAction(registry.KindPlugins, name, targetMonbooru), "Remove plugin "+name+" from monbooru?"
 			}
 		case !p.Installable():
 			c.State = "repository link"

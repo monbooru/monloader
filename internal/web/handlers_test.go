@@ -1019,11 +1019,8 @@ func TestTestSiteButton(t *testing.T) {
 
 	resp := postForm(t, ts, srv, "/sites/danbooru/test", url.Values{})
 	got := readBody(t, resp)
-	if !strings.Contains(got, `flash-ok">ok<`) {
-		t.Errorf("site probe should report ok in the row state cell, got %q", got)
-	}
-	if !strings.Contains(got, "site-last") || !strings.Contains(got, "just now") {
-		t.Errorf("a successful probe should show the last-reached time, got %q", got)
+	if !strings.HasPrefix(got, `<span class="site-last" title="ok · lookup ok · last reached `) || !strings.HasSuffix(got, `">just now</span>`) {
+		t.Errorf("a successful probe should show the last-reached time, with ok in its title, got %q", got)
 	}
 	if srv.siteState.LastReached("danbooru").IsZero() {
 		t.Error("a successful probe should record the danbooru reach")
@@ -1035,7 +1032,7 @@ func TestTestSiteButton(t *testing.T) {
 	}
 
 	resp2 := postForm(t, ts, srv, "/sites/nhentai/test", url.Values{})
-	if got := readBody(t, resp2); !strings.Contains(got, `flash-ok">ok<`) {
+	if got := readBody(t, resp2); !strings.Contains(got, `title="ok · last reached `) {
 		t.Errorf("profile example should let the probe run, got %q", got)
 	}
 }
@@ -1051,7 +1048,7 @@ func TestTestSiteStateWords(t *testing.T) {
 	if got := probe("e926", gdl.ProbeResult{Status: gdl.ProbeBlocked, Detail: "Cloudflare challenge (403 Forbidden)"}); !strings.Contains(got, ">blocked<") {
 		t.Errorf("cloudflare probe should read blocked, got %q", got)
 	}
-	if got := probe("e926", gdl.ProbeResult{Status: gdl.ProbeRateLimited, Detail: "429 Too Many Requests"}); !strings.Contains(got, `flash-warn`) || !strings.Contains(got, ">rate limited<") {
+	if got := probe("e926", gdl.ProbeResult{Status: gdl.ProbeRateLimited, Detail: "429 Too Many Requests"}); !strings.Contains(got, `<span class="test-warn" title="rate limited: 429 Too Many Requests">rate limited</span>`) {
 		t.Errorf("a rate-limited probe should read as the lookup Test does, got %q", got)
 	}
 	if got := probe("sankaku", gdl.ProbeResult{Status: gdl.ProbeFailed, Detail: "invalid id"}); !strings.Contains(got, "needs cookies") {
@@ -1063,6 +1060,29 @@ func TestTestSiteStateWords(t *testing.T) {
 	postForm(t, ts, srv, "/sites/gelbooru", url.Values{"api_key": {"WRONGKEY"}}).Body.Close()
 	if got := probe("gelbooru", gdl.ProbeResult{Status: gdl.ProbeAuthRequired, Detail: "401 Unauthorized"}); !strings.Contains(got, "auth rejected") {
 		t.Errorf("api-key site with a rejected key should read auth rejected, got %q", got)
+	}
+}
+
+func TestTestSiteAnswersOneSpan(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+
+	answers := map[string]string{}
+	srv.runner = fakeRunner{probe: gdl.ProbeResult{Status: gdl.ProbeBlocked, Detail: "Cloudflare challenge (403 Forbidden)"}}
+	answers["blocked"] = readBody(t, postForm(t, ts, srv, "/sites/e926/test", url.Values{}))
+	srv.runner = fakeRunner{}
+	answers["ok"] = readBody(t, postForm(t, ts, srv, "/sites/danbooru/test", url.Values{}))
+	srv.runner = &stubMetaRunner{err: &outcome.CodedError{Code: outcome.ErrCodeAuthRequired, Msg: "401"}}
+	answers["lookup rejected"] = readBody(t, postForm(t, ts, srv, "/sites/danbooru/test", url.Values{}))
+	srv.sim = &stubSim{res: similarity.Result{DailyRemaining: 94}}
+	answers["service"] = readBody(t, postForm(t, ts, srv, "/sites/saucenao/test", url.Values{}))
+
+	for name, got := range answers {
+		if strings.Contains(got, "flash-") || strings.Count(got, "<span") != 1 {
+			t.Errorf("%s: the answer should be one span with no flash class, got %q", name, got)
+		}
+	}
+	if got := answers["lookup rejected"]; !strings.Contains(got, `class="test-warn"`) || !strings.Contains(got, ">lookup auth rejected<") {
+		t.Errorf("a rejected lookup should read as the worst line, got %q", got)
 	}
 }
 
@@ -2019,7 +2039,7 @@ func TestLookupTestButton(t *testing.T) {
 	}
 	mr := &stubMetaRunner{err: &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: "no post metadata"}}
 	srv.runner = mr
-	if body := post("danbooru"); !strings.Contains(body, ">lookup ok<") {
+	if body := post("danbooru"); !strings.Contains(body, "ok · lookup ok · last reached") {
 		t.Errorf("danbooru md5 test = %q, want ok on a clean miss", body)
 	}
 	sum := md5.Sum(similarity.ProbeImage())

@@ -269,3 +269,40 @@ func TestTheHeadDeclaresTheActiveThemesColorScheme(t *testing.T) {
 		}
 	}
 }
+
+func TestThePickerRemovesAnInstalledThemeButNotTheBundledOrTheOneInUse(t *testing.T) {
+	srv := serverWith(t, noopProc{})
+	installTheme(t, srv, map[string]string{"midnight.css": ":root{--bg:#000}", "dusk.css": ":root{--bg:#111}"})
+	srv.cfg.Current().Server.Theme = "dusk"
+	ts := newTestServer(t, srv)
+	_, body := get(t, ts, "/settings")
+	if !strings.Contains(body, `title="Remove theme midnight"`) {
+		t.Error("no [x] beside an installed theme")
+	}
+	for _, name := range []string{"dark", "light", "dusk"} {
+		if strings.Contains(body, `title="Remove theme `+name+`"`) {
+			t.Errorf("an [x] beside %s", name)
+		}
+	}
+	resp := postClosed(t, ts, srv, "/settings/theme/remove", url.Values{"theme": {"midnight"}})
+	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("HX-Refresh") != "true" {
+		t.Errorf("remove = %d, refresh %q", resp.StatusCode, resp.Header.Get("HX-Refresh"))
+	}
+	if _, err := os.Stat(filepath.Join(srv.themesDir(), "midnight.css")); !os.IsNotExist(err) {
+		t.Errorf("midnight.css is still there: %v", err)
+	}
+	for _, name := range []string{"dusk", "dark"} {
+		resp := postForm(t, ts, srv, "/settings/theme/remove", url.Values{"theme": {name}})
+		if body := readBody(t, resp); resp.Header.Get("HX-Retarget") != "#theme-flash" || !strings.Contains(body, "Could not remove "+name) {
+			t.Errorf("removing %s: retarget %q, body %q", name, resp.Header.Get("HX-Retarget"), body)
+		}
+	}
+}
+
+func TestTheThemesSectionLinksTheRegistry(t *testing.T) {
+	ts := newTestServer(t, serverWith(t, noopProc{}))
+	_, body := get(t, ts, "/settings")
+	if !strings.Contains(body, `href="/registry?view=themes"`) || strings.Contains(body, "put its folder in") {
+		t.Error("the Themes section still names the folder, or links no Registry")
+	}
+}

@@ -286,8 +286,8 @@ details summary:hover { color: var(--fg); }
 .settings-actions { text-align: right; margin-top: 12px; }
 .field { margin-bottom: 8px; }
 .field label { display: block; font-size: 12px; color: var(--fg-dim); margin-bottom: 2px; }
-.field input[type="text"], .field input[type="number"], .field input[type="password"] { width: 100%; max-width: 300px; }
-dialog .field input[type="text"], dialog .field input[type="number"] { max-width: 360px; }
+.field input[type="text"], .field input[type="number"], .field input[type="password"], .field input[type="url"] { width: 100%; max-width: 300px; }
+dialog .field input[type="text"], dialog .field input[type="number"], dialog .field input[type="password"], dialog .field input[type="url"] { max-width: 360px; }
 #settings-page .field { margin-bottom: 16px; }
 #settings-page .field > label { color: var(--fg); }
 #settings-page .field > label.label-off { color: var(--fg-dim); }
@@ -603,6 +603,8 @@ a.btn-sm:hover { text-decoration: none; }
   color: var(--link); font: inherit; cursor: pointer;
 }
 .theme-cluster button:hover { text-decoration: underline; }
+.theme-cluster .theme-remove { color: var(--fg-dim); font-size: 12px; margin-left: 2px; }
+.theme-cluster .theme-remove:hover { color: var(--error); text-decoration: none; }
 
 #shortcuts-help { width: min(1000px, 92vw); max-height: calc(100vh - 4rem); }
 #shortcuts-help h4 { margin: 0 0 3px 0; font-size: 11px; color: var(--fg-dim); font-weight: normal; text-transform: uppercase; letter-spacing: 0.05em; }
