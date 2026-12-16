@@ -38,15 +38,13 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: The registry tree is monbooru-plugins'
+      - name: The registry copy is the pinned registry's
         env:
-          PLUGINS_COMMIT: 9d275a40de0054130ed269831b5f5e811571b33b
+          PLUGINS_COMMIT: 1fba6b5581ded0231104156af36a34ef2d5df17f
         run: |
           git init --quiet /tmp/monbooru-plugins
           git -C /tmp/monbooru-plugins fetch --quiet --depth 1 https://github.com/monbooru/monbooru-plugins.git "$PLUGINS_COMMIT"
-          mkdir /tmp/registry
-          git -C /tmp/monbooru-plugins archive FETCH_HEAD themes/light | tar -x -C /tmp/registry
-          diff -r /tmp/registry web/plugins
+          make plugins-check MONBOORU_PLUGINS=/tmp/monbooru-plugins REGISTRY_REF=FETCH_HEAD
 
       - name: The site table is the pin's
         run: |
