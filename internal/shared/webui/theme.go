@@ -28,6 +28,20 @@ type Theme struct {
 
 var Faces = []string{"hello", "lost", "sleep", "panic", "sparkle", "sparkle-head", "sleep-head"}
 
+var themeName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,39}$`)
+
+// ValidThemeName is the registry's rule for a theme folder's name.
+func ValidThemeName(name string) bool { return themeName.MatchString(name) }
+
+// ThemeFiles are the files a theme folder may hold.
+func ThemeFiles() []string {
+	out := []string{"theme.css", "theme.json", "LICENSE", "logo.png", "favicon.png"}
+	for _, face := range Faces {
+		out = append(out, "mascot-"+face+".png")
+	}
+	return out
+}
+
 type Note struct {
 	Warn bool
 	Text string
@@ -45,6 +59,9 @@ func ListThemes(builtins []Theme, dir string) ([]Theme, []Note) {
 	}
 	var notes []Note
 	for _, it := range items {
+		if strings.HasPrefix(it.Name(), ".") {
+			continue
+		}
 		folder := it.IsDir()
 		if !folder && it.Type()&os.ModeSymlink != 0 {
 			fi, err := os.Stat(filepath.Join(dir, it.Name()))

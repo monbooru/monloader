@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -50,6 +51,19 @@ func TestListThemesTakesBothShapesAfterTheBuiltins(t *testing.T) {
 	}
 	if got[3].Logo != "" || got[3].Builtin {
 		t.Errorf("bare css form = %+v", got[3])
+	}
+}
+
+func TestListThemesSkipsWhatAnInstallLeftBehind(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		".install-blue-123/theme.css": ":root{--bg:#00f}",
+		".old-blue/theme.css":         ":root{--bg:#00e}",
+		".hidden.css":                 ":root{--bg:#001}",
+		"blue/theme.css":              ":root{--bg:#00d}",
+	})
+	if got, _ := ListThemes(nil, dir); names(got) != "blue" {
+		t.Errorf("themes = %s, want blue alone", names(got))
 	}
 }
 
@@ -301,5 +315,20 @@ func TestSheetSchemeReadsTheRootRule(t *testing.T) {
 		if got := SheetScheme([]byte(tc.sheet), "fallback"); got != tc.want {
 			t.Errorf("%q: %q, want %q", tc.sheet, got, tc.want)
 		}
+	}
+}
+
+func TestAThemeFolderHoldsItsSheetItsLicenceAndEveryFace(t *testing.T) {
+	files := ThemeFiles()
+	for _, want := range []string{"theme.css", "theme.json", "LICENSE", "logo.png", "favicon.png", "mascot-sleep-head.png"} {
+		if !slices.Contains(files, want) {
+			t.Errorf("ThemeFiles lacks %s", want)
+		}
+	}
+	if len(files) != 5+len(Faces) {
+		t.Errorf("ThemeFiles = %v", files)
+	}
+	if !ValidThemeName("old_steam") || !ValidThemeName("a.b") || ValidThemeName(".old-x") || ValidThemeName("Dark") {
+		t.Error("ValidThemeName does not follow the registry's rule")
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -315,5 +316,19 @@ func TestClientSendsAndRemovesAModelThroughTheFake(t *testing.T) {
 	}
 	if err := c.DeleteModel(ctx, "wd"); !errors.As(err, &se) || se.Status != http.StatusNotFound {
 		t.Errorf("removing a model twice: %v", err)
+	}
+}
+
+func TestAModelFileReadsAsItsCatalogEntry(t *testing.T) {
+	data := []byte(`{"version": 1, "description": "A tagger", "by": "someone", "files": [{"url": "https://x/m.onnx", "filename": "model.onnx", "size": 5, "sha256": "ab"}], "gated": true, "default_threshold": 0.35, "default_thresholds": {"character": 0.5}, "default_top_k": {"general": 40}}`)
+	var m ModelFile
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	got := m.Entry("wd")
+	want := CatalogEntry{Name: "wd", Description: "A tagger", Files: []CatalogFile{{URL: "https://x/m.onnx", Filename: "model.onnx", Size: 5, SHA256: "ab"}},
+		Gated: true, DefaultThreshold: 0.35, DefaultThresholds: map[string]float64{"character": 0.5}, DefaultTopK: map[string]int{"general": 40}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Entry = %+v, want %+v", got, want)
 	}
 }

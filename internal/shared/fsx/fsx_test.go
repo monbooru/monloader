@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -139,5 +140,51 @@ func TestSanitizeFilenameFoldsWindowsSetOnEveryOS(t *testing.T) {
 		if got := SanitizeFilename(in); got != want {
 			t.Errorf("SanitizeFilename(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestReplaceDirSwapsTheFolderAndLeavesItsNeighbours(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"x", "x.old"} {
+		if err := os.MkdirAll(filepath.Join(dir, n), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, n, "a"), []byte(n), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ReplaceDir(filepath.Join(dir, "x"), func(tmp string) error {
+		return os.WriteFile(filepath.Join(tmp, "b"), []byte("new"), 0o644)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(dir)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if want := []string{"x", "x.old"}; !slices.Equal(names, want) {
+		t.Errorf("folder holds %v, want %v", names, want)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "x", "a")); !os.IsNotExist(err) {
+		t.Errorf("x/a survived the swap: %v", err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "x.old", "a")); string(data) != "x.old" {
+		t.Errorf("x.old/a = %q", data)
+	}
+}
+
+func TestReplaceDirKeepsTheOldFolderWhenTheFillFails(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "x")
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceDir(dst, func(string) error { return errors.New("no") }); err == nil {
+		t.Fatal("a failed fill reported success")
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 || entries[0].Name() != "x" {
+		t.Errorf("folder holds %v, want x alone", entries)
 	}
 }

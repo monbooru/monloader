@@ -49,3 +49,14 @@ func TestHealthLeavesOutWhatASideDoesNotHave(t *testing.T) {
 		t.Errorf("health = %s", got)
 	}
 }
+
+func TestAPluginNameIsShortAndPlain(t *testing.T) {
+	for name, want := range map[string]bool{"simple-edit": true, "a_b2": true, "x.y": false, "Upper": false, "-x": false, strings.Repeat("a", 33): false} {
+		if got := ValidPluginName(name); got != want {
+			t.Errorf("ValidPluginName(%q) = %v", name, got)
+		}
+	}
+	if !ReservedPluginName(AppMonloader) || ReservedPluginName("simple-edit") {
+		t.Error("the reserved names are not the apps' and the routes'")
+	}
+}

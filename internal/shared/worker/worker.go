@@ -158,6 +158,23 @@ type CatalogFile struct {
 	SHA256   string `json:"sha256,omitempty"`
 }
 
+// ModelFile is a tagger's model.json, in the registry's written form.
+type ModelFile struct {
+	Version           int                `json:"version"`
+	Description       string             `json:"description"`
+	By                string             `json:"by"`
+	Files             []CatalogFile      `json:"files"`
+	Gated             bool               `json:"gated"`
+	DefaultThreshold  float64            `json:"default_threshold"`
+	DefaultThresholds map[string]float64 `json:"default_thresholds,omitempty"`
+	DefaultTopK       map[string]int     `json:"default_top_k,omitempty"`
+}
+
+func (m ModelFile) Entry(name string) CatalogEntry {
+	return CatalogEntry{Name: name, Description: m.Description, Files: m.Files, Gated: m.Gated,
+		DefaultThreshold: m.DefaultThreshold, DefaultThresholds: m.DefaultThresholds, DefaultTopK: m.DefaultTopK}
+}
+
 type TagRequest struct {
 	Models   []string  `json:"models"`
 	Priority string    `json:"priority"`

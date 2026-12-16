@@ -103,3 +103,36 @@ func FoldFilename(s string) string {
 	}
 	return b.String()
 }
+
+// ReplaceDir fills a new folder beside dst and swaps it in, so a reader
+// never sees half of one. Both stand-ins are dot names, which no install
+// can take.
+func ReplaceDir(dst string, fill func(dir string) error) error {
+	parent, name := filepath.Dir(dst), filepath.Base(dst)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(parent, ".install-"+name+"-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	if err := fill(tmp); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		return err
+	}
+	old := filepath.Join(parent, ".old-"+name)
+	_ = os.RemoveAll(old)
+	if _, err := os.Stat(dst); err == nil {
+		if err := os.Rename(dst, old); err != nil {
+			return err
+		}
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Rename(old, dst)
+		return err
+	}
+	return os.RemoveAll(old)
+}
