@@ -1,3 +1,3 @@
 {{define "registry_jobs"}}{{range .Jobs}}{{if or (eq .State "queued") (eq .State "running")}}<div class="reg-job"><b>{{.Name}}</b> <span class="status-dim">to {{.Target}}</span> <span class="reg-job-step">{{if eq .State "queued"}}queued{{else}}{{.Step}}{{end}}</span>
-  {{if eq .State "running"}}<span class="reg-meter"><span style="width: {{.Percent}}%"></span></span> <span class="status-dim">{{.Percent}}%</span>{{end}}
+  {{if eq .State "running"}}<div class="meter reg-meter"><div class="meter-fill" style="width:{{.Percent}}%"></div></div> <span class="status-dim">{{.Percent}}%</span>{{end}}
   <form method="POST" action="/registry/jobs/{{.ID}}/cancel" class="inline-form"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="view" value="{{$.View}}"><button type="submit" class="rm" title="Cancel">[x]</button></form></div>{{end}}{{end}}{{end}}

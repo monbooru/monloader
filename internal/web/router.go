@@ -85,6 +85,8 @@ type Server struct {
 	sim       simService
 	reg       *registry.Store
 	transfers *registry.Transfers
+	// fetches is the client of an install's download, nil for the default.
+	fetches *http.Client
 
 	gdlMu        sync.Mutex
 	gdlJob       *gdlJob

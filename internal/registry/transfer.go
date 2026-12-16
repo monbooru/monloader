@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -72,47 +73,47 @@ func (t *Transfers) Add(kind, name, target string, run func(ctx context.Context,
 	ctx, cancel := context.WithCancel(context.Background())
 	j := &Job{ID: t.nextID, Kind: kind, Name: name, Target: target, State: JobQueued, cancel: cancel}
 	t.jobs = append(t.jobs, j)
-	waitFor := t.running()
 	added := *j
 	added.cancel = nil
 	t.mu.Unlock()
-	go t.run(ctx, j, waitFor, run)
+	go t.run(ctx, j, run)
 	return added, true
 }
 
-// running is the last job not yet ended, which a new one waits on.
-func (t *Transfers) running() *Job {
-	for i := len(t.jobs) - 2; i >= 0; i-- {
-		if s := t.jobs[i].State; s == JobQueued || s == JobRunning {
-			return t.jobs[i]
-		}
-	}
-	return nil
-}
-
-func (t *Transfers) ended(j *Job) bool {
+// start makes j the running job once every job before it has ended.
+func (t *Transfers) start(ctx context.Context, j *Job) (started, canceled bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return j.State == JobDone || j.State == JobFailed || j.State == JobCanceled
+	if ctx.Err() != nil {
+		j.State = JobCanceled
+		return false, true
+	}
+	for _, o := range t.jobs {
+		if o == j {
+			break
+		}
+		if o.State == JobQueued || o.State == JobRunning {
+			return false, false
+		}
+	}
+	j.State = JobRunning
+	return true, false
 }
 
-func (t *Transfers) run(ctx context.Context, j *Job, after *Job, run func(context.Context, Report) error) {
-	for after != nil && !t.ended(after) {
+func (t *Transfers) run(ctx context.Context, j *Job, run func(context.Context, Report) error) {
+	for {
+		started, canceled := t.start(ctx, j)
+		if canceled {
+			return
+		}
+		if started {
+			break
+		}
 		select {
 		case <-ctx.Done():
 		case <-time.After(50 * time.Millisecond):
-			continue
 		}
-		break
 	}
-	t.mu.Lock()
-	if ctx.Err() != nil {
-		j.State = JobCanceled
-		t.mu.Unlock()
-		return
-	}
-	j.State = JobRunning
-	t.mu.Unlock()
 	err := run(ctx, func(step string, percent int) {
 		t.mu.Lock()
 		j.Step, j.Percent = step, percent
@@ -218,18 +219,41 @@ func (e hfError) Error() string {
 	return fmt.Sprintf("the download answered %d", e.status)
 }
 
+// TaggerFileURL passes the one address a tagger's file is fetched from,
+// the one the checker requires: a Hugging Face file at a revision.
+func TaggerFileURL(raw string) bool { return hfURL.MatchString(raw) }
+
+// PluginAssetURL passes an https file released under one of homes.
+func PluginAssetURL(raw string, homes ...string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || strings.Contains(u.Path, "..") {
+		return false
+	}
+	return slices.ContainsFunc(homes, func(home string) bool {
+		return strings.HasPrefix(home, "https://") && strings.HasPrefix(raw, strings.TrimRight(home, "/")+"/releases/download/")
+	})
+}
+
 // ErrChecksum is a file whose bytes are not the ones listed.
 var ErrChecksum = errors.New("checksum mismatch")
+
+// downloadHeaderWait is how long a download waits for an answer's headers.
+var downloadHeaderWait = 30 * time.Second
 
 func (d Download) client() *http.Client {
 	c := d.Client
 	if c == nil {
-		c = &http.Client{}
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.ResponseHeaderTimeout = downloadHeaderWait
+		c = &http.Client{Transport: tr}
 	}
 	cp := *c
 	cp.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
 			return errors.New("too many redirects")
+		}
+		if via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
+			return errors.New("the download redirects off https")
 		}
 		if req.URL.Host != via[0].URL.Host {
 			req.Header.Del("Authorization")
@@ -288,7 +312,7 @@ func (d Download) Fetch(ctx context.Context, rawURL string, size int64, sum stri
 		have = 0
 		h.Reset()
 		flags = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
-	case have > 0:
+	case have > 0 && (resp.StatusCode == http.StatusPartialContent || resp.StatusCode == http.StatusRequestedRangeNotSatisfiable):
 		_ = resp.Body.Close()
 		_ = os.Remove(part)
 		return d.Fetch(ctx, rawURL, size, sum, report)

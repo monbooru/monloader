@@ -8,7 +8,7 @@
     <form hx-post="/rules/share" hx-target="#share-result" hx-swap="innerHTML" class="share-form">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
       <input type="hidden" name="set" value="{{.Set}}">
-      <div class="field"><label for="share-name">Name</label><input id="share-name" type="text" name="name" pattern="[a-z0-9][a-z0-9._\-]{0,39}" value="{{.ShareName}}" placeholder="lowercase, digits, . _ -" required></div>
+      <div class="field"><label for="share-name">Name</label><input id="share-name" type="text" name="name" pattern="[a-z0-9]([a-z0-9._\-]{0,38}[a-z0-9_\-])?" value="{{.ShareName}}" placeholder="lowercase, digits, . _ -" required></div>
       <div class="field"><label for="share-desc">Description</label><input id="share-desc" type="text" name="description" maxlength="120" value="{{.Description}}" required></div>
       <div class="field"><label for="share-by">By</label><input id="share-by" type="text" name="by" maxlength="60" value="{{.Credit}}" placeholder="the name shown with it" required></div>
       {{template "share_pick" .ShareRules}}

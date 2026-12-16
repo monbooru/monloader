@@ -262,7 +262,7 @@ func TestTheShareNameIsCheckedInTheBrowserAndTheCheckReadsWithoutAPath(t *testin
 	srv, ts := registryServer(t, registryTree(t, "", ""))
 	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
-	if _, body := get(t, ts, "/rules/share"); !strings.Contains(body, `pattern="[a-z0-9][a-z0-9._\-]{0,39}"`) {
+	if _, body := get(t, ts, "/rules/share"); !strings.Contains(body, `pattern="[a-z0-9]([a-z0-9._\-]{0,38}[a-z0-9_\-])?"`) {
 		t.Errorf("the name's pattern breaks under the v flag: %q", truncate(body))
 	}
 	body := readBody(t, postForm(t, ts, srv, "/rules/share", url.Values{"name": {"Bad Name"}, "description": {"x"}, "by": {"me"}, "rule": {"0"}}))
@@ -340,5 +340,20 @@ func TestTheRegistrySearchHasALineForNoMatch(t *testing.T) {
 		if _, body := get(t, ts, "/registry?view="+view); !strings.Contains(body, `<p class="field-hint reg-none" hidden>Nothing matches.</p>`) {
 			t.Errorf("the %s view has no line for a search that matches nothing", view)
 		}
+	}
+}
+
+func TestASetsRenameIsNormalizedAsYourRulesAre(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
+	postClosed(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"rename"}, "key": {"blonde"}, "do": {"rename"}, "rename": {"  Yellow Hair "}})
+	if edits := srv.cfg.Current().RuleSets[0].Edits; len(edits) != 1 || edits[0].Rename != "yellow_hair" {
+		t.Errorf("edits = %+v", edits)
+	}
+	resp := postForm(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"rename"}, "key": {"blonde"}, "do": {"rename"}, "rename": {"   "}})
+	resp.Body.Close()
+	if edits := srv.cfg.Current().RuleSets[0].Edits; len(edits) != 1 || edits[0].Rename != "yellow_hair" {
+		t.Errorf("an empty rename changed the edit: %+v", edits)
 	}
 }

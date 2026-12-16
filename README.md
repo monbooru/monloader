@@ -95,7 +95,7 @@ Download a build for your system from the [releases](https://github.com/monbooru
 - **lite** expects gallery-dl to be installed.
 - **bundled** brings its own gallery-dl.
 
-Beside the portable archives, Windows builds also ship as an installer, Linux bundled builds as an AppImage and as a Flatpak, and Arch has the `monloader` AUR package.
+Beside the portable archives, Windows builds also ship as an installer, Linux bundled builds as an AppImage and as a Flatpak.
 
 ### Pair it with monbooru
 

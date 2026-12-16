@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -202,6 +203,21 @@ func TestTheBannersSayWhyNothingInstalls(t *testing.T) {
 	}
 }
 
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func toLocal(srv *httptest.Server) *http.Client {
+	u, _ := url.Parse(srv.URL)
+	return &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		r = r.Clone(r.Context())
+		r.URL.Scheme, r.URL.Host = u.Scheme, u.Host
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+}
+
+const hfFile = "https://huggingface.co/x/y/resolve/0123456789abcdef0123456789abcdef01234567/model.onnx"
+
 func TestATaggerIsDownloadedSentAndChecked(t *testing.T) {
 	weights := []byte("hello")
 	h := sha256.Sum256(weights)
@@ -209,8 +225,9 @@ func TestATaggerIsDownloadedSentAndChecked(t *testing.T) {
 	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(weights) }))
 	t.Cleanup(files.Close)
 	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
-		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: files.URL + "/model.onnx", Filename: "model.onnx", Size: 5, SHA256: sum}}}}}}}}
+		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: sum}}}}}}}}
 	srv, ts := installWeb(t, fake)
+	srv.fetches = toLocal(files)
 	postClosed(t, ts, srv, "/registry/install?kind=taggers&name=wd-swinv2&target=local", url.Values{})
 	for i := 0; i < 200 && srv.transfers.Busy(); i++ {
 		time.Sleep(20 * time.Millisecond)
@@ -286,7 +303,7 @@ func TestAPluginIsFetchedAndSent(t *testing.T) {
 	t.Cleanup(files.Close)
 	tree := installTree(t)
 	tree["plugins/simple-edit.json"] = &fstest.MapFile{Data: pluginFile("simple-edit", "go")}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, ListedPlugins: map[string]contract.PluginAsset{"simple-edit": {URL: files.URL + "/a.tar.gz", Size: int64(len(asset)), SHA256: sum}}}}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, ListedPlugins: map[string]contract.PluginAsset{"simple-edit": {URL: registry.DefaultHome + "/releases/download/plugin-simple-edit-aaaaaaaaaaaa/a.tar.gz", Size: int64(len(asset)), SHA256: sum}}}}
 	mb := httptest.NewServer(fake)
 	t.Cleanup(mb.Close)
 	old := releaseRegistry
@@ -295,6 +312,7 @@ func TestAPluginIsFetchedAndSent(t *testing.T) {
 	srv := newWebServer(t, mb.URL, "")
 	pairMB(t, srv)
 	srv.reg.Reread()
+	srv.fetches = toLocal(files)
 	ts := newTestServer(t, srv)
 	postClosed(t, ts, srv, "/registry/install?kind=plugins&name=simple-edit&target=monbooru", url.Values{})
 	for i := 0; i < 100 && srv.transfers.Busy(); i++ {
@@ -450,5 +468,73 @@ func TestWritingAFolderLeavesOneNamedAfterItAndOld(t *testing.T) {
 	}
 	if err := writeFolder(dir, "x", map[string][]byte{"../y": nil}); err == nil {
 		t.Error("a file name with a separator was written")
+	}
+}
+
+func TestAnInstallFetchesOnlyFromTheHostsItExpects(t *testing.T) {
+	var asked atomic.Int32
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked.Add(1) }))
+	t.Cleanup(files.Close)
+	sum := strings.Repeat("a", 64)
+	tagger := func(u string) monbooru.InstallState {
+		return monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+			Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: u, Filename: "model.onnx", Size: 5, SHA256: sum}}}}}}}
+	}
+	for _, u := range []string{files.URL + "/model.onnx", "http://huggingface.co/x/y/resolve/0123456789abcdef0123456789abcdef01234567/model.onnx", "https://evil.example/x/y/resolve/0123456789abcdef0123456789abcdef01234567/model.onnx"} {
+		srv, ts := installWeb(t, &installMonbooru{st: tagger(u)})
+		postClosed(t, ts, srv, "/registry/install?kind=taggers&name=wd-swinv2&target=local", url.Values{})
+		for i := 0; i < 100 && srv.transfers.Busy(); i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if jobs := srv.transfers.Jobs(); len(jobs) != 1 || !strings.Contains(jobs[0].Reason, "is not a Hugging Face file") {
+			t.Errorf("%s: %+v", u, jobs)
+		}
+	}
+	for _, u := range []string{files.URL + "/a.tar.gz", "http://github.com/monbooru/registry/releases/download/p/a.tar.gz", "https://github.com/someone/else/releases/download/p/a.tar.gz", registry.DefaultHome + "/releases/download/../../../x/a.tar.gz"} {
+		if registry.PluginAssetURL(u, registry.DefaultHome) {
+			t.Errorf("%s passes", u)
+		}
+	}
+	if asked.Load() != 0 {
+		t.Error("an address off the expected hosts was fetched")
+	}
+}
+
+func TestWithInstallsNotOfferedATaggerOrAPluginPostIsRefused(t *testing.T) {
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+		Models: []contract.InstallModel{{Name: "wd-swinv2", State: "installed"}}}}}}
+	srv, ts := installWeb(t, fake)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Install = false })
+	for _, path := range []string{
+		"/registry/install?kind=taggers&name=wd-swinv2&target=local",
+		"/registry/remove?kind=taggers&name=wd-swinv2&target=local",
+		"/registry/install?kind=plugins&name=simple-edit&target=monbooru",
+		"/registry/remove?kind=plugins&name=simple-edit&target=monbooru",
+	} {
+		if resp := postClosed(t, ts, srv, path, url.Values{}); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s answered %d", path, resp.StatusCode)
+		}
+	}
+	if jobs := srv.transfers.Jobs(); len(jobs) != 0 {
+		t.Errorf("jobs = %+v", jobs)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.got) != 0 {
+		t.Errorf("monbooru got %v", fake.got)
+	}
+}
+
+func TestAThemeInUseIsOfferedItsUpdateAndNoRemove(t *testing.T) {
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []contract.InstallTheme{{Name: "mine", SHA256: cssSum([]byte("old")), Active: true}}}}
+	srv, ts := installWeb(t, fake)
+	if err := writeFolder(srv.themesDir(), "mine", map[string][]byte{"theme.css": []byte(":root { --bg: #000000; }\n")}); err != nil {
+		t.Fatal(err)
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Server.Theme = "mine" })
+	_, body := get(t, ts, "/registry?view=themes")
+	row := cellOf(body, "mine")
+	if strings.Count(row, ">update<") != 2 || strings.Count(row, "in use") != 2 || strings.Contains(row, "/registry/remove?") {
+		t.Errorf("an outdated theme in use: %s", row)
 	}
 }

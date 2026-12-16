@@ -281,3 +281,31 @@ func TestANewCopyIsInUseBeforeItsStatsAnswer(t *testing.T) {
 		t.Error("the stats were never asked")
 	}
 }
+
+func TestTheStatsAreAskedAgainWhenTheArchiveIsUnchanged(t *testing.T) {
+	var asked atomic.Int32
+	stats := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := asked.Add(1)
+		_ = json.NewEncoder(w).Encode(Stats{Format: 1, At: time.Now(), Votes: map[string]Vote{"rules/names": {Up: int(n)}}})
+	}))
+	t.Cleanup(stats.Close)
+	rs := serveRegistry(t)
+	tree := validTree(t)
+	var x Index
+	_ = json.Unmarshal(tree["registry.json"].Data, &x)
+	x.Stats = stats.URL + "/stats.json"
+	tree["registry.json"] = &fstest.MapFile{Data: WrittenIndex(x)}
+	var packed []tarEntry
+	for p, f := range tree {
+		packed = append(packed, tarEntry{name: "registry-main/" + p, data: f.Data})
+	}
+	rs.archive.Store(tarball(t, packed...))
+	o := Options{Reader: true, Own: shipped(t), Home: stats.URL}
+	s := OpenStore(t.TempDir(), "v1.16.0", nil, func() Options { return o })
+	s.client = stats.Client()
+	s.RefreshNow(rs.URL)
+	s.RefreshNow(rs.URL)
+	if n := asked.Load(); n != 2 || s.View().Votes["rules/names"].Up != 2 {
+		t.Errorf("stats asked %d times, votes %+v", n, s.View().Votes)
+	}
+}

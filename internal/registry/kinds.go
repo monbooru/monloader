@@ -388,8 +388,9 @@ func (c *checker) rule(r Rule, o Options) {
 			return
 		}
 		for _, t := range []string{r.Tag, r.Rename} {
-			if strings.Contains(t, "*") && len([]rune(strings.ReplaceAll(t, "*", ""))) < 3 {
-				c.addAt(at, CodeRuleStar, "%q: in a set a * needs three other characters beside it", t)
+			name := strings.TrimPrefix(t, categoryPrefix.FindString(t))
+			if strings.Contains(name, "*") && len([]rune(strings.ReplaceAll(name, "*", ""))) < 3 {
+				c.addAt(at, CodeRuleStar, "%q: in a set a * needs three other characters of the name beside it", t)
 			}
 			if strings.HasPrefix(t, "rating:") {
 				c.addAt(at, CodeRuleRating, "%q: a set's rule never touches a rating", t)

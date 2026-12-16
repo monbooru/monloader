@@ -385,3 +385,32 @@ func TestWithNoSiteChosenARuleForOneSiteIsNotUsed(t *testing.T) {
 		}
 	}
 }
+
+func TestTheTraceAndCategoryKeptReadTheSets(t *testing.T) {
+	m := setsMapper(t, nil, testSet{name: "tidy", rules: []SetRule{
+		{Tag: "old", Rename: "new"},
+		{Tag: "gone", Drop: true},
+		{Category: "meta", Drop: true},
+	}})
+	post := danbooruPost("old", "gone")
+	post["tags_meta"] = []any{"highres"}
+	tr := m.Trace(post)
+	bySource := map[string]TraceRow{}
+	for _, r := range tr.Rows {
+		bySource[r.Listed] = r
+	}
+	for _, name := range []string{"old", "gone"} {
+		if got := bySource[name].RuleSet; got != "tidy" {
+			t.Errorf("%s: rule set %q", name, got)
+		}
+	}
+	if r := bySource["highres"]; r.Unchecked != "meta" || r.UncheckedSet != "tidy" {
+		t.Errorf("highres: %+v", r)
+	}
+	if got := m.TagRules("meta", "highres", nil); got.CategoryKept {
+		t.Error("category_kept ignores a set's drop for all sites")
+	}
+	if got := m.TagRules("general", "old", nil); !got.CategoryKept {
+		t.Error("category_kept drops general")
+	}
+}

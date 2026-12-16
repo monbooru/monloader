@@ -17,18 +17,20 @@ type TraceRead struct {
 // MapDropped and RuleDropped end a row early; Sent is empty when the tag never
 // reaches monbooru.
 type TraceRow struct {
-	Field       string
-	Listed      string
-	Category    string
-	Mapped      string
-	MapDropped  bool
-	Ruled       string
-	RuleDropped bool
-	RuleGlobal  bool
-	RuleSite    string
-	Reads       []TraceRead
-	Unchecked   string
-	Sent        string
+	Field        string
+	Listed       string
+	Category     string
+	Mapped       string
+	MapDropped   bool
+	Ruled        string
+	RuleDropped  bool
+	RuleGlobal   bool
+	RuleSite     string
+	RuleSet      string
+	Reads        []TraceRead
+	Unchecked    string
+	UncheckedSet string
+	Sent         string
 }
 
 // Only a listing's first post is worth a link: a post or a bare file is
@@ -71,22 +73,31 @@ func (m *Mapper) Trace(meta map[string]any) PostTrace {
 		t.Rows = append(t.Rows, r)
 	}
 	tagRules := m.rulesFor(category, profile)
+	own := m.cfg.Current().DropCategoriesFor(category)
+	_, dropSets := m.setDrops(category)
 	m.eachTag(category, profile, meta, func(field, s string) {
 		source := normalizeTag(s)
-		after, _, list := tagRules.match(source)
+		after, _, list, set := tagRules.matchSet(source)
 		mapped := splitPostTag(source)
-		r := TraceRow{Field: field, Listed: mapped.name, Category: mapped.category, Mapped: source, Ruled: after, RuleDropped: after == "" && source != "", RuleGlobal: list == contract.ListGlobal}
+		r := TraceRow{Field: field, Listed: mapped.name, Category: mapped.category, Mapped: source, Ruled: after, RuleDropped: after == "" && source != "", RuleGlobal: list == contract.ListGlobal, RuleSet: set}
 		if list == contract.ListSite {
 			r.RuleSite = category
 		}
 		if after != "" {
 			r.Unchecked = droppedCategory(drop, after)
+			if r.Unchecked != "" && !slices.Contains(own, r.Unchecked) {
+				r.UncheckedSet = dropSets[r.Unchecked]
+			}
 		}
 		if sentTag(drop, after) {
 			r.Sent = after
 		}
 		if r.Unchecked != "" && r.Unchecked != mapped.category {
-			t.Warnings = append(t.Warnings, fmt.Sprintf("tag rule %s -> %s: %s is unchecked in Rules, so this tag never reaches monbooru", source, after, r.Unchecked))
+			why := r.Unchecked + " is unchecked in Rules"
+			if r.UncheckedSet != "" {
+				why = "set " + r.UncheckedSet + " drops " + r.Unchecked
+			}
+			t.Warnings = append(t.Warnings, fmt.Sprintf("tag rule %s -> %s: %s, so this tag never reaches monbooru", source, after, why))
 		}
 		row(r, blacklistReads(tagRules, s))
 	}, func(field, s string) {

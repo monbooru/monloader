@@ -40,8 +40,24 @@ func walk(fsys fs.FS) ([]entry, []byte, []Problem) {
 	stray := func(p, why string) {
 		problems = append(problems, Problem{Path: p, Code: CodeStray, Msg: why})
 	}
-	index, _ := fs.ReadFile(fsys, "registry.json")
+	top := map[string]fs.FileMode{}
+	root, _ := fs.ReadDir(fsys, ".")
+	for _, d := range root {
+		top[d.Name()] = d.Type()
+	}
+	var index []byte
+	if t, ok := top["registry.json"]; ok && !t.IsRegular() {
+		stray("registry.json", "not a plain file")
+	} else if ok {
+		index, _ = fs.ReadFile(fsys, "registry.json")
+	}
 	for _, kind := range Kinds {
+		if t, ok := top[kind]; !ok {
+			continue
+		} else if !t.IsDir() {
+			stray(kind, "not a plain folder")
+			continue
+		}
 		dirs, err := fs.ReadDir(fsys, kind)
 		if err != nil {
 			continue
@@ -201,11 +217,20 @@ func (o Options) statsHosts() []string {
 	return hosts
 }
 
-// files lists every regular file of a tree, with its content.
+// files lists every regular file of a tree with its content, and every
+// link with its target, never read through.
 func files(fsys fs.FS) map[string][]byte {
 	out := map[string][]byte{}
 	_ = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			target, _ := fs.ReadLink(fsys, p)
+			out[p] = []byte("link to " + target)
+			return nil
+		}
+		if !d.Type().IsRegular() {
 			return nil
 		}
 		if data, err := fs.ReadFile(fsys, p); err == nil {
@@ -226,7 +251,8 @@ type Change struct {
 
 // PullRequest checks head against base as main's workflow does: a
 // contributor changes one file of one kind, never the maintainer's paths,
-// and the problems reported are the changed files' own.
+// and the problems reported are the changed files' own and any the change
+// brings to another file; one base already had is left out.
 func PullRequest(base, head fs.FS, author, maintainer string, o Options) (Change, []Problem) {
 	before, after := files(base), files(head)
 	var ch Change
@@ -264,14 +290,14 @@ func PullRequest(base, head fs.FS, author, maintainer string, o Options) (Change
 			problems = append(problems, Problem{Path: ch.Paths[0], Code: CodeOneFile, Msg: "a pull request changes one file, or one theme's folder: " + strings.Join(slices.Sorted(maps.Keys(units)), ", ")})
 		}
 	}
-	cpBase, _ := Read(base, o)
+	cpBase, had := Read(base, o)
 	cpHead, all := Read(head, o)
 	changed := map[string]bool{}
 	for _, p := range ch.Paths {
 		changed[unit(p)] = true
 	}
 	for _, p := range all {
-		if changed[unit(p.Path)] {
+		if changed[unit(p.Path)] || !slices.ContainsFunc(had, func(h Problem) bool { return h.Path == p.Path && h.Code == p.Code && h.Msg == p.Msg }) {
 			problems = append(problems, p)
 		}
 	}

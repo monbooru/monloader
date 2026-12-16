@@ -14,6 +14,9 @@ import (
 func (m *Mapper) TagRules(category, name string, sites []string) contract.TagRules {
 	tag := normalizeTag(contract.TagForm(category, name))
 	drop := m.cfg.Current().Tags.DropCategories
+	if sets, _ := m.setDrops(""); len(sets) > 0 {
+		drop = slices.Concat(drop, sets)
+	}
 	out := contract.TagRules{Tag: name, Category: category, CategoryKept: !categoryDropped(drop, tag), Sites: []contract.TagRule{}}
 	if tag == "" {
 		return out
@@ -80,8 +83,6 @@ func (m *Mapper) TagRules(category, name string, sites []string) contract.TagRul
 			r.RenamedFromGlobal = append(r.RenamedFromGlobal, renamedInto(l.global, via(contract.ListGlobal), category, tag)...)
 		}
 		r.RenamedFrom, r.RenamedFromGlobal = uniq(r.RenamedFrom), uniq(r.RenamedFromGlobal)
-		// monbooru v1.25 folds the sites that read as global into one lane,
-		// drawn from the first one's kept.
 		if r.RuleList == "" && r.Kept != m.keptForAllSites(tag) {
 			r.RuleList = contract.ListSite
 			r.RenamedFrom, r.RenamedFromGlobal = uniq(slices.Concat(r.RenamedFrom, r.RenamedFromGlobal)), nil

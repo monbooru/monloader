@@ -161,6 +161,9 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 				c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "install")
 			case inUse:
 				c.State = "in use"
+				if have != want {
+					c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
+				}
 			case have != want:
 				c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
 				c.Remove, c.RemoveConfirm = removeAction(registry.KindThemes, name, target), "Remove theme "+name+" from "+target+"?"
@@ -268,6 +271,10 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string) appCell {
 
 func (s *Server) installPost(w http.ResponseWriter, r *http.Request) {
 	kind, name, target := r.FormValue("kind"), r.FormValue("name"), r.FormValue("target")
+	if !slices.Contains(s.registryViews(), kind) {
+		http.NotFound(w, r)
+		return
+	}
 	v := s.reg.View()
 	var run func(context.Context, registry.Report) error
 	switch kind {
@@ -364,7 +371,12 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 	if _, free, err := desktop.DiskUsage(s.workRoot); err == nil && int64(free) < size+freeMargin {
 		return fmt.Errorf("the work folder has %d MiB free, %d MiB are needed", free>>20, (size+freeMargin)>>20)
 	}
-	d := registry.Download{Dir: s.downloadDir()}
+	for _, f := range entry.Files {
+		if !registry.TaggerFileURL(f.URL) {
+			return fmt.Errorf("%s: %s is not a Hugging Face file", f.Filename, f.URL)
+		}
+	}
+	d := registry.Download{Dir: s.downloadDir(), Client: s.fetches}
 	if entry.Gated {
 		d.Token = s.cfg.Current().Registry.HFToken
 	}
@@ -386,7 +398,7 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 		err = s.client.PutModelFile(ctx, workerName, name, f.Filename, f.Size, file)
 		_ = file.Close()
 		var ie *monbooru.InstallError
-		if errors.As(err, &ie) && ie.Code == "bad_hash" {
+		if errors.As(err, &ie) && ie.Code == worker.CodeBadHash {
 			_ = os.Remove(path)
 			return errors.New("checksum mismatch")
 		}
@@ -408,6 +420,10 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 
 func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
 	kind, name, target := r.FormValue("kind"), r.FormValue("name"), r.FormValue("target")
+	if !slices.Contains(s.registryViews(), kind) {
+		http.NotFound(w, r)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	var err error
@@ -520,10 +536,13 @@ func (s *Server) installPlugin(ctx context.Context, name string, report registry
 	if !ok {
 		return fmt.Errorf("%s is not in this monbooru's release", name)
 	}
+	if !registry.PluginAssetURL(a.URL, s.registryWeb(), registry.DefaultHome) {
+		return fmt.Errorf("%s is not a release download of the registry", a.URL)
+	}
 	if _, free, err := desktop.DiskUsage(s.workRoot); err == nil && int64(free) < a.Size+freeMargin {
 		return fmt.Errorf("the work folder has %d MiB free, %d MiB are needed", free>>20, (a.Size+freeMargin)>>20)
 	}
-	path, err := registry.Download{Dir: s.downloadDir()}.Fetch(ctx, a.URL, a.Size, a.SHA256, report)
+	path, err := registry.Download{Dir: s.downloadDir(), Client: s.fetches}.Fetch(ctx, a.URL, a.Size, a.SHA256, report)
 	if err != nil {
 		return err
 	}

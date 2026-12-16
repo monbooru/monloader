@@ -173,3 +173,95 @@ func TestPruneDeletesWhatIsOverSevenDaysOld(t *testing.T) {
 		t.Error("the fresh file went")
 	}
 }
+
+func TestACanceledQueuedJobDoesNotLetTheNextOneRunBesideTheRunningOne(t *testing.T) {
+	tr := NewTransfers()
+	var started atomic.Int32
+	release := make(chan struct{})
+	block := func(ctx context.Context, report Report) error {
+		started.Add(1)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return nil
+	}
+	tr.Add("taggers", "a", "w1", block)
+	b, _ := tr.Add("taggers", "a", "w2", block)
+	tr.Add("taggers", "a", "w3", block)
+	time.Sleep(100 * time.Millisecond)
+	tr.Cancel(b.ID)
+	time.Sleep(200 * time.Millisecond)
+	if n := started.Load(); n != 1 {
+		t.Errorf("%d jobs run at once", n)
+	}
+	close(release)
+	for i := 0; i < 100 && tr.Busy(); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := started.Load(); n != 2 {
+		t.Errorf("%d jobs ran", n)
+	}
+}
+
+func TestADownloadDoesNotFollowARedirectOffHTTPS(t *testing.T) {
+	var asked atomic.Bool
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Store(true)
+		_, _ = w.Write([]byte("weights"))
+	}))
+	t.Cleanup(plain.Close)
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, plain.URL+"/file", http.StatusFound)
+	}))
+	t.Cleanup(secure.Close)
+	d := Download{Dir: t.TempDir(), Client: secure.Client()}
+	if _, err := d.Fetch(context.Background(), secure.URL, 7, sum([]byte("weights")), nil); err == nil || asked.Load() {
+		t.Errorf("err %v, the http host asked %v", err, asked.Load())
+	}
+}
+
+func TestAPartIsKeptWhenTheHostIsBusy(t *testing.T) {
+	data := bytes.Repeat([]byte("monbooru"), 512)
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
+		d := Download{Dir: t.TempDir()}
+		s := sum(data)
+		part := filepath.Join(d.Dir, s+".part")
+		_ = os.WriteFile(part, data[:1000], 0o644)
+		if _, err := d.Fetch(context.Background(), srv.URL, int64(len(data)), s, nil); err == nil {
+			t.Errorf("%d: no error", status)
+		}
+		if got, err := os.ReadFile(part); err != nil || len(got) != 1000 {
+			t.Errorf("%d: the part went: %v", status, err)
+		}
+		srv.Close()
+	}
+}
+
+func TestADownloadGivesUpOnAHostThatSendsNoHeaders(t *testing.T) {
+	old := downloadHeaderWait
+	downloadHeaderWait = 100 * time.Millisecond
+	t.Cleanup(func() { downloadHeaderWait = old })
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() { close(release); srv.Close() })
+	done := make(chan error, 1)
+	go func() {
+		_, err := Download{Dir: t.TempDir()}.Fetch(context.Background(), srv.URL, 5, sum([]byte("hello")), nil)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("no error")
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the download still waits for headers")
+	}
+}

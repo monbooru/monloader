@@ -295,12 +295,16 @@ func (s *Server) setDialog(w http.ResponseWriter, r *http.Request) {
 func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	kind, site, key := r.FormValue("kind"), r.FormValue("site"), r.FormValue("key")
-	rename := strings.TrimSpace(r.FormValue("rename"))
+	rename := mapping.NormalizeRuleTarget(r.FormValue("rename"))
 	rules := s.mapper.SetRules(name)
 	if !slices.ContainsFunc(rules, func(rule mapping.SetRule) bool {
 		return rule.EditKind() == kind && rule.EditSite() == site && rule.EditKey() == key
 	}) {
 		http.NotFound(w, r)
+		return
+	}
+	if r.FormValue("do") == "rename" && rename == "" {
+		s.setBack(w, r, "err", "A rename needs a tag name.")
 		return
 	}
 	if rename != "" && mapping.CheckTagRules(map[string]string{key: rename}) != nil {

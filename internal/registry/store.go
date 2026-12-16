@@ -217,20 +217,20 @@ func (s *Store) refresh(archiveURL, etag string) {
 	s.meta.Version = s.version
 	m := s.meta
 	hooks := slices.Clone(s.onNew)
+	statsURL := s.copy.Index.Stats
 	s.mu.Unlock()
 	if data, err := json.MarshalIndent(m, "", "  "); err == nil {
 		_ = fsx.WriteFile(filepath.Join(s.dir, "meta.json"), append(data, '\n'))
 	}
-	if !fresh {
+	if fresh {
+		for _, f := range hooks {
+			f(cp)
+		}
+	}
+	if statsURL == "" {
 		return
 	}
-	for _, f := range hooks {
-		f(cp)
-	}
-	if cp.Index.Stats == "" {
-		return
-	}
-	if st := s.fetchStats(ctx, cp.Index.Stats); st != nil {
+	if st := s.fetchStats(ctx, statsURL); st != nil {
 		s.mu.Lock()
 		s.stats = *st
 		s.mu.Unlock()
@@ -379,6 +379,9 @@ func (m memFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	seen := map[string]bool{}
 	var out []fs.DirEntry
 	prefix := name + "/"
+	if name == "." {
+		prefix = ""
+	}
 	for p, data := range m {
 		rest, ok := strings.CutPrefix(p, prefix)
 		if !ok {

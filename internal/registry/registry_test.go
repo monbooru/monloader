@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -452,5 +455,77 @@ func TestATaggerCarriesEveryFieldTheWorkerReads(t *testing.T) {
 	tg, ps := ParseTagger("wd", map[string][]byte{"model.json": indent(m)}, Options{})
 	if len(ps) != 0 || tg.DefaultTopK["general"] != 40 {
 		t.Errorf("problems %v, default_top_k %v", ps, tg.DefaultTopK)
+	}
+}
+
+func TestAPullRequestReportsWhatItBreaksInAFileItDidNotTouch(t *testing.T) {
+	base := validTree(t)
+	base["apps/broken.json"] = &fstest.MapFile{Data: []byte("{")}
+	head := maps.Clone(base)
+	delete(head, "taggers/wd/model.json")
+	delete(head, "taggers/wd/dispatch_default.json")
+	_, ps := PullRequest(base, head, "leqwin", "leqwin", opts(t))
+	if got := codes(ps); !slices.Equal(got, []string{CodeIndexPick}) {
+		t.Errorf("codes = %v", ps)
+	}
+}
+
+func TestTheStarRuleCountsTheNameNotItsCategory(t *testing.T) {
+	for tag, want := range map[string]bool{"artist:ab*": true, "meta:x*y": true, "artist:abc*": false, "copyright:*_(cosplay)": false} {
+		_, ps := ParseRuleSet("extra", WrittenRuleSet(RuleSet{Format: 1, Description: "Extra", By: "x", Rules: []Rule{{Tag: tag, Drop: true}}}), opts(t))
+		if got := slices.Contains(codes(ps), CodeRuleStar); got != want {
+			t.Errorf("%s: refused %v, problems %v", tag, got, ps)
+		}
+	}
+}
+
+func TestTheCheckerReadsNoFileThroughALink(t *testing.T) {
+	outside, dir := t.TempDir(), t.TempDir()
+	for p, f := range validTree(t) {
+		target := filepath.Join(dir, filepath.FromSlash(p))
+		if strings.HasPrefix(p, "sites/") || p == "registry.json" {
+			target = filepath.Join(outside, filepath.FromSlash(p))
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, f.Data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{"sites", "registry.json"} {
+		if err := os.Symlink(filepath.Join(outside, p), filepath.Join(dir, p)); err != nil {
+			t.Skip(err)
+		}
+	}
+	cp, ps := Read(os.DirFS(dir), opts(t))
+	if len(cp.Sites) != 0 || cp.Index.Format != 0 {
+		t.Errorf("read through a link: %d sites, index %+v", len(cp.Sites), cp.Index)
+	}
+	var stray []string
+	for _, p := range ps {
+		if p.Code == CodeStray {
+			stray = append(stray, p.Path)
+		}
+	}
+	if slices.Sort(stray); !slices.Equal(stray, []string{"registry.json", "sites"}) {
+		t.Errorf("stray = %v, problems %v", stray, ps)
+	}
+	if got := files(os.DirFS(dir))["registry.json"]; bytes.Equal(got, validTree(t)["registry.json"].Data) {
+		t.Error("a pull request's files read through a link")
+	}
+}
+
+func TestANameDoesNotEndInADot(t *testing.T) {
+	for _, kind := range []string{KindSites, KindRules, KindThemes, KindApps} {
+		if ValidName(kind, "names.") || !ValidName(kind, "names.v2") {
+			t.Errorf("%s: a trailing dot passes or an inner one fails", kind)
+		}
+	}
+	tree := validTree(t)
+	tree["rules/extra..json"] = tree["rules/noai.json"]
+	_, ps := Read(tree, opts(t))
+	if got := codes(ps); !slices.Equal(got, []string{CodeName}) {
+		t.Errorf("codes = %v", ps)
 	}
 }
