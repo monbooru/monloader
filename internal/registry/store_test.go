@@ -4,6 +4,11 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +20,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/monbooru/monloader/internal/shared/manifest"
 )
 
 type tarEntry struct {
@@ -307,5 +314,166 @@ func TestTheStatsAreAskedAgainWhenTheArchiveIsUnchanged(t *testing.T) {
 	s.RefreshNow(rs.URL)
 	if n := asked.Load(); n != 2 || s.View().Votes["rules/names"].Up != 2 {
 		t.Errorf("stats asked %d times, votes %+v", n, s.View().Votes)
+	}
+}
+
+func signManifest(t *testing.T, priv ed25519.PrivateKey, at time.Time, files map[string][]byte, withdrawn ...manifest.Withdrawn) (body, sig []byte) {
+	t.Helper()
+	m := manifest.Manifest{Format: 1, At: at, Files: map[string]string{}, Withdrawn: withdrawn}
+	for p, data := range files {
+		sum := sha256.Sum256(data)
+		m.Files[p] = hex.EncodeToString(sum[:])
+	}
+	body, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body, []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(priv, body)) + "\n")
+}
+
+type signedServer struct {
+	*httptest.Server
+	body, sig atomic.Value
+}
+
+func serveSigned(t *testing.T) *signedServer {
+	t.Helper()
+	ss := &signedServer{}
+	ss.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/monbooru/registry/signed/manifest.json":
+			_, _ = w.Write(ss.body.Load().([]byte))
+		case "/monbooru/registry/signed/manifest.sig":
+			_, _ = w.Write(ss.sig.Load().([]byte))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(ss.Close)
+	return ss
+}
+
+func TestTheSignedBranchIsReadOnlyForARegistryOnGitHub(t *testing.T) {
+	for home, want := range map[string]string{
+		DefaultHome:                           "https://raw.githubusercontent.com/monbooru/registry/signed/",
+		"https://github.com/someone/fork/":    "https://raw.githubusercontent.com/someone/fork/signed/",
+		"https://forge.example/x/registry":    "",
+		"https://github.com/monbooru":         "",
+		"http://github.com/monbooru/registry": "",
+	} {
+		if got := SignedBase("https://raw.githubusercontent.com", home); got != want {
+			t.Errorf("%s: %q, want %q", home, got, want)
+		}
+	}
+}
+
+func TestASignedManifestIsKeptOnlyWhenItChecks(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	_, other, _ := ed25519.GenerateKey(rand.Reader)
+	tree := validTree(t)
+	rs := serveRegistry(t)
+	rs.archive.Store(tarball(t, treeEntries(tree)...))
+	ss := serveSigned(t)
+	entry := map[string][]byte{
+		"plugins/simple-edit.json":         tree["plugins/simple-edit.json"].Data,
+		"taggers/wd/model.json":            tree["taggers/wd/model.json"].Data,
+		"taggers/wd/dispatch_default.json": tree["taggers/wd/dispatch_default.json"].Data,
+	}
+	at := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	good, goodSig := signManifest(t, priv, at, entry)
+	ss.body.Store(good)
+	ss.sig.Store(goodSig)
+	dir := t.TempDir()
+	signing := func() Signing { return Signing{Base: SignedBase(ss.URL, DefaultHome), Key: pub} }
+	s := OpenStore(dir, "v1.16.0", nil, storeOpts(t))
+	s.Sign(signing)
+	if v := s.View(); v.Signed.Manifest != nil {
+		t.Fatal("a manifest is held before any refresh")
+	}
+	s.RefreshNow(rs.URL)
+	v := s.View()
+	if !bytes.Equal(v.Signed.Manifest, good) || !v.Manifest.At.Equal(at) {
+		t.Fatalf("a good manifest is not kept: %s", v.Signed.Manifest)
+	}
+	if b, ok := v.Bundle(KindPlugins, "simple-edit"); !ok || len(b.Files) != 1 || !bytes.Equal(b.Files["plugins/simple-edit.json"], entry["plugins/simple-edit.json"]) {
+		t.Errorf("the plugin's bundle: %v %v", ok, b.Files)
+	}
+	if b, ok := v.Bundle(KindTaggers, "wd"); !ok || len(b.Files) != 2 || b.Files["taggers/wd/dispatch_default.json"] == nil {
+		t.Errorf("the tagger's bundle: %v %v", ok, b.Files)
+	}
+	if _, ok := v.Bundle(KindPlugins, "py-plugin"); ok {
+		t.Error("an entry the manifest does not list has a bundle")
+	}
+
+	for name, serve := range map[string]func() ([]byte, []byte){
+		"another key": func() ([]byte, []byte) { return signManifest(t, other, at.Add(time.Hour), entry) },
+		"older":       func() ([]byte, []byte) { return signManifest(t, priv, at.Add(-time.Hour), entry) },
+		"tampered": func() ([]byte, []byte) {
+			body, sig := signManifest(t, priv, at.Add(time.Hour), entry)
+			return bytes.Replace(body, []byte(`"format":1`), []byte(`"format":1 `), 1), sig
+		},
+		"no signature": func() ([]byte, []byte) {
+			body, _ := signManifest(t, priv, at.Add(time.Hour), entry)
+			return body, []byte("x")
+		},
+	} {
+		body, sig := serve()
+		ss.body.Store(body)
+		ss.sig.Store(sig)
+		s.RefreshNow(rs.URL)
+		if v := s.View(); !bytes.Equal(v.Signed.Manifest, good) {
+			t.Errorf("%s: the last good manifest is not the one held", name)
+		}
+		if data, _ := os.ReadFile(filepath.Join(dir, "manifest.json")); !bytes.Equal(data, good) {
+			t.Errorf("%s: the manifest on disk changed", name)
+		}
+	}
+
+	again := OpenStore(dir, "v1.16.0", nil, storeOpts(t))
+	again.Sign(signing)
+	if !bytes.Equal(again.View().Signed.Manifest, good) {
+		t.Error("a start does not read the manifest on disk")
+	}
+	otherKey := OpenStore(dir, "v1.16.0", nil, storeOpts(t))
+	otherKey.Sign(func() Signing { return Signing{Key: other.Public().(ed25519.PublicKey)} })
+	if otherKey.View().Signed.Manifest != nil {
+		t.Error("a manifest on disk is held without checking")
+	}
+}
+
+func TestABundleNeedsEveryFileOfTheEntryListedAsItIs(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	tree := validTree(t)
+	cp, _ := Read(tree, Options{Reader: true, Own: shipped(t)})
+	model := tree["taggers/wd/model.json"].Data
+	dispatch := tree["taggers/wd/dispatch_default.json"].Data
+	plugin := tree["plugins/simple-edit.json"].Data
+	view := func(files map[string][]byte, withdrawn ...manifest.Withdrawn) View {
+		body, sig := signManifest(t, priv, time.Now(), files, withdrawn...)
+		signed := manifest.Signed{Manifest: body, Signature: strings.TrimSpace(string(sig))}
+		m, err := manifest.Verify(pub, signed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return View{Copy: cp, Signed: signed, Manifest: m}
+	}
+	all := map[string][]byte{"taggers/wd/model.json": model, "taggers/wd/dispatch_default.json": dispatch, "plugins/simple-edit.json": plugin}
+	if _, ok := view(all).Bundle(KindTaggers, "wd"); !ok {
+		t.Error("every file listed")
+	}
+	if _, ok := view(map[string][]byte{"taggers/wd/model.json": model}).Bundle(KindTaggers, "wd"); ok {
+		t.Error("a file of the copy the manifest does not list")
+	}
+	if _, ok := view(map[string][]byte{"taggers/wd/model.json": model, "taggers/wd/dispatch_default.json": dispatch, "taggers/wd/profile_default.json": dispatch}).Bundle(KindTaggers, "wd"); ok {
+		t.Error("a file the manifest lists and the copy lacks")
+	}
+	if _, ok := view(map[string][]byte{"plugins/simple-edit.json": append([]byte(" "), plugin...)}).Bundle(KindPlugins, "simple-edit"); ok {
+		t.Error("other bytes than the copy's")
+	}
+	if _, ok := view(all, manifest.Withdrawn{Kind: KindPlugins, Name: "simple-edit"}).Bundle(KindPlugins, "simple-edit"); ok {
+		t.Error("a withdrawn plugin")
+	}
+	if _, ok := (View{Copy: cp}).Bundle(KindPlugins, "simple-edit"); ok {
+		t.Error("no manifest held")
 	}
 }

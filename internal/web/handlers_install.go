@@ -23,6 +23,7 @@ import (
 	"github.com/monbooru/monloader/internal/shared/desktop"
 	"github.com/monbooru/monloader/internal/shared/fsx"
 	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monloader/internal/shared/manifest"
 	"github.com/monbooru/monloader/internal/shared/webui"
 	"github.com/monbooru/monloader/internal/shared/worker"
 )
@@ -178,6 +179,23 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 	return rows
 }
 
+// withdrawn is an entry registry.json or the signed manifest withdraws.
+func withdrawn(v registry.View, kind, name string) bool {
+	return v.Copy.Index.IsWithdrawn(kind, name) != "" || v.Manifest.IsWithdrawn(kind, name)
+}
+
+// sendBundle passes the signed manifest before an install, when one held
+// lists the entry; a monbooru without the route installs from its lists.
+func (s *Server) sendBundle(ctx context.Context, b manifest.Bundle, held bool) error {
+	if !held {
+		return nil
+	}
+	if err := s.client.PutManifest(ctx, b); err != nil && !errors.Is(err, monbooru.ErrNoManifest) {
+		return err
+	}
+	return nil
+}
+
 func catalogEntry(w monbooru.InstallWorker, name string) (worker.CatalogEntry, bool) {
 	i := slices.IndexFunc(w.Catalog, func(e worker.CatalogEntry) bool { return e.Name == name })
 	if i < 0 {
@@ -189,7 +207,7 @@ func catalogEntry(w monbooru.InstallWorker, name string) (worker.CatalogEntry, b
 func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner string) []installRow {
 	var rows []installRow
 	for name, t := range v.Copy.Taggers {
-		if v.Copy.Index.IsWithdrawn(registry.KindTaggers, name) != "" {
+		if withdrawn(v, registry.KindTaggers, name) {
 			continue
 		}
 		row := installRow{registryRow: registryRow{Name: name, Description: t.Description, By: t.By, Pick: slices.Contains(v.Copy.Index.Picks.Taggers, name)}}
@@ -198,8 +216,13 @@ func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner st
 		}
 		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindTaggers, name)
 		if banner == "" {
+			var signed *worker.CatalogEntry
+			if _, held := v.Bundle(registry.KindTaggers, name); held && st.Signed {
+				e := t.Entry(name)
+				signed = &e
+			}
 			for _, w := range st.Workers {
-				row.Cells = append(row.Cells, s.taggerCell(w, name))
+				row.Cells = append(row.Cells, s.taggerCell(w, name, signed))
 			}
 		}
 		rows = append(rows, row)
@@ -207,12 +230,17 @@ func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner st
 	return rows
 }
 
-func (s *Server) taggerCell(w monbooru.InstallWorker, name string) appCell {
+// taggerCell reads the worker's list, else signed: the registry's entry when
+// monbooru takes what the manifest lists.
+func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worker.CatalogEntry) appCell {
 	c := appCell{Target: w.Name}
 	if s.jobCell(&c, registry.KindTaggers, name) {
 		return c
 	}
 	entry, listed := catalogEntry(w, name)
+	if !listed && signed != nil {
+		entry, listed = *signed, true
+	}
 	old := len(w.Catalog) > 0 && !slices.ContainsFunc(w.Catalog, func(e worker.CatalogEntry) bool {
 		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
 	})
@@ -360,7 +388,15 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 	if i < 0 {
 		return fmt.Errorf("monbooru has no worker %s", workerName)
 	}
+	v := s.reg.View()
+	if v.Manifest.IsWithdrawn(registry.KindTaggers, name) {
+		return fmt.Errorf("%s: %w", name, manifest.ErrWithdrawn)
+	}
+	bundle, held := v.Bundle(registry.KindTaggers, name)
 	entry, ok := catalogEntry(st.Workers[i], name)
+	if t, inCopy := v.Copy.Taggers[name]; !ok && held && st.Signed && inCopy {
+		entry, ok = t.Entry(name), true
+	}
 	if !ok {
 		return fmt.Errorf("%s does not list %s", workerName, name)
 	}
@@ -375,6 +411,9 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 		if !registry.TaggerFileURL(f.URL) {
 			return fmt.Errorf("%s: %s is not a Hugging Face file", f.Filename, f.URL)
 		}
+	}
+	if err := s.sendBundle(ctx, bundle, held); err != nil {
+		return err
 	}
 	d := registry.Download{Dir: s.downloadDir(), Client: s.fetches}
 	if entry.Gated {
@@ -487,7 +526,7 @@ func writeFolder(dir, name string, files map[string][]byte) error {
 func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner string) []installRow {
 	var rows []installRow
 	for name, p := range v.Copy.Plugins {
-		if v.Copy.Index.IsWithdrawn(registry.KindPlugins, name) != "" {
+		if withdrawn(v, registry.KindPlugins, name) {
 			continue
 		}
 		row := installRow{registryRow: registryRow{Name: name, Description: p.Description, By: p.By, Pick: slices.Contains(v.Copy.Index.Picks.Plugins, name),
@@ -496,6 +535,8 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 		c := appCell{Target: targetMonbooru}
 		i := slices.IndexFunc(st.Plugins, func(x contract.InstallPlugin) bool { return x.Name == name })
 		_, listed := st.ListedPlugins[name]
+		_, held := v.Bundle(registry.KindPlugins, name)
+		_, built := p.Assets[st.Platform]
 		switch {
 		case banner != "":
 			c.State = "-"
@@ -513,8 +554,10 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			}
 		case !p.Installable():
 			c.State = "repository link"
-		case !listed:
+		case !listed && (!held || !st.Signed):
 			c.State = "not in this monbooru's release"
+		case !listed && !built:
+			c.State = "no build for " + st.Platform
 		default:
 			c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "install")
 			c.Confirm = fmt.Sprintf("%s asks for %s and adds %s. It is installed, not started: Enable it on monbooru's Settings -> Plugins.", name, strings.Join(p.Asks, ", "), p.Adds)
@@ -526,13 +569,24 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 }
 
 // installPlugin fetches the asset monbooru's release lists for the
-// plugin and sends it; monbooru checks it against the same list.
+// plugin, else the registry's when monbooru takes what the signed manifest
+// lists, and sends it; monbooru checks it against the same list.
 func (s *Server) installPlugin(ctx context.Context, name string, report registry.Report) error {
 	st, banner := s.installState(ctx)
 	if banner != "" {
 		return errors.New(banner)
 	}
+	v := s.reg.View()
+	if v.Manifest.IsWithdrawn(registry.KindPlugins, name) {
+		return fmt.Errorf("%s: %w", name, manifest.ErrWithdrawn)
+	}
+	bundle, held := v.Bundle(registry.KindPlugins, name)
 	a, ok := st.ListedPlugins[name]
+	if !ok && held && st.Signed {
+		var asset registry.Asset
+		asset, ok = v.Copy.Plugins[name].Assets[st.Platform]
+		a = contract.PluginAsset(asset)
+	}
 	if !ok {
 		return fmt.Errorf("%s is not in this monbooru's release", name)
 	}
@@ -541,6 +595,9 @@ func (s *Server) installPlugin(ctx context.Context, name string, report registry
 	}
 	if _, free, err := desktop.DiskUsage(s.workRoot); err == nil && int64(free) < a.Size+freeMargin {
 		return fmt.Errorf("the work folder has %d MiB free, %d MiB are needed", free>>20, (a.Size+freeMargin)>>20)
+	}
+	if err := s.sendBundle(ctx, bundle, held); err != nil {
+		return err
 	}
 	path, err := registry.Download{Dir: s.downloadDir(), Client: s.fetches}.Fetch(ctx, a.URL, a.Size, a.SHA256, report)
 	if err != nil {

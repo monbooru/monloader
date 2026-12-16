@@ -332,3 +332,32 @@ func TestAModelFileReadsAsItsCatalogEntry(t *testing.T) {
 		t.Errorf("Entry = %+v, want %+v", got, want)
 	}
 }
+
+func TestClientSendsTheRegistryBundleThroughTheFake(t *testing.T) {
+	f, c := fakeServer(t)
+	ctx := context.Background()
+	var se *StatusError
+	if err := c.PutRegistry(ctx, []byte(`{}`)); !errors.As(err, &se) || se.Status != http.StatusNotFound {
+		t.Errorf("a worker without the route: %v", err)
+	}
+	var got []byte
+	f.Mu.Lock()
+	f.Registry = func(b []byte) error {
+		if string(b) == "bad" {
+			return errors.New("the registry's signature does not match")
+		}
+		got = b
+		f.Catalog = append(f.Catalog, CatalogEntry{Name: "new"})
+		return nil
+	}
+	f.Mu.Unlock()
+	if err := c.PutRegistry(ctx, []byte(`{"files":{}}`)); err != nil || string(got) != `{"files":{}}` {
+		t.Fatalf("put: %v, got %q", err, got)
+	}
+	if cat, err := c.Catalog(ctx); err != nil || len(cat) != 1 || cat[0].Name != "new" {
+		t.Errorf("catalog after the bundle = %+v, %v", cat, err)
+	}
+	if err := c.PutRegistry(ctx, []byte("bad")); !errors.As(err, &se) || se.Status != http.StatusUnprocessableEntity || se.Code != CodeBadManifest {
+		t.Errorf("a refused bundle: %v", err)
+	}
+}

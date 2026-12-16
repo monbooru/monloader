@@ -17,6 +17,7 @@ import (
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monloader/internal/sets"
 	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monloader/internal/shared/manifest"
 )
 
 const pageRegistry = "registry"
@@ -32,6 +33,13 @@ func (s *Server) registryViews() []string {
 // releaseRegistry is the copy the release carries, read when none was
 // fetched.
 var releaseRegistry fs.FS
+
+// signedHost serves the registry's signed branch, registryKey checks what
+// it signs; both are strings so a build can name others.
+var (
+	signedHost  = "https://raw.githubusercontent.com"
+	registryKey = manifest.RegistryKey
+)
 
 func (s *Server) registryArchive() string {
 	return cmp.Or(s.cfg.Current().Registry.ArchiveURL, registry.DefaultArchive)
@@ -56,6 +64,13 @@ func (s *Server) registryOptions() registry.Options {
 func (s *Server) openRegistry() {
 	s.reg = registry.OpenStore(filepath.Join(s.stateDir, "registry"), Version, releaseRegistry, s.registryOptions)
 	s.reg.OnNew(s.registryArrived)
+	key, err := manifest.ParseKey(registryKey)
+	if err != nil {
+		logx.Warnf("registry: the signing key: %v", err)
+	}
+	s.reg.Sign(func() registry.Signing {
+		return registry.Signing{Base: registry.SignedBase(signedHost, s.registryWeb()), Key: key}
+	})
 	s.transfers = registry.NewTransfers()
 	registry.Prune(s.downloadDir(), time.Now())
 }

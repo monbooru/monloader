@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -201,6 +202,11 @@ func serveWeb(t *testing.T, password string) (*Server, *httptest.Server) {
 	t.Helper()
 	srv := stubbedServer(t, password)
 	return srv, newTestServer(t, srv)
+}
+
+func TestMain(m *testing.M) {
+	signedHost = "http://127.0.0.1:1"
+	os.Exit(m.Run())
 }
 
 func scratchConfig(t *testing.T) *config.Config {

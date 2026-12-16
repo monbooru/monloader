@@ -21,7 +21,7 @@
     <tbody>
     {{range .InstallRows}}{{$name := .Name}}
     <tr id="reg-{{.Name}}" class="reg-row" data-search="{{.Name}} {{.Description}}">
-      <td class="stack-head"><b>{{.Name}}</b>{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{if .Up}} <span class="status-dim">+{{.Up}}</span>{{end}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="status-dim">source ↗</a>{{end}}</td>
+      <td class="stack-head"><b>{{.Name}}</b>{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes" .}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="status-dim">source ↗</a>{{end}}</td>
       <td data-label="Description">{{.Description}}{{if .Size}} <span class="status-dim reg-size">· {{humanBytes .Size}}</span>{{end}}</td>
       <td data-label="By" class="status-dim">{{.By}}</td>
       {{range .Cells}}<td data-label="{{.Target}}" class="reg-cell"><span class="actions">
@@ -43,7 +43,7 @@
     <tbody>
     {{range .Rows}}
     <tr id="reg-{{.Name}}" class="reg-row{{if .Newer}} lk-off{{end}}" data-search="{{.Name}} {{.Title}} {{.Description}}">
-      <td class="stack-head"><b>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</b>{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{if .Up}} {{if .VoteURL}}<a href="{{.VoteURL}}" target="_blank" rel="noopener" class="status-dim" title="Thumbs-up on its pull request">+{{.Up}}</a>{{else}}<span class="status-dim">+{{.Up}}</span>{{end}}{{end}}{{if .Stars}} <span class="status-dim" title="Stars of its repository">★{{.Stars}}</span>{{end}}</td>
+      <td class="stack-head"><b>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</b>{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes" .}}</td>
       <td data-label="Description">{{if .Title}}<b>{{.Title}}</b> {{end}}{{.Description}}{{if .Size}} <span class="status-dim reg-size">· {{humanBytes .Size}}</span>{{end}}</td>
       {{if ne $.View "sites"}}<td data-label="By" class="status-dim">{{.By}}</td>{{end}}
       {{if eq $.View "apps"}}<td data-label="Platform">{{.Platform}}</td><td data-label="For" class="status-dim">{{.For}}</td>{{end}}

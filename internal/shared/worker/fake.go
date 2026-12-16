@@ -29,6 +29,9 @@ type Fake struct {
 	// Puts lists each file kept as "model/file", Deletes each model removed.
 	Puts    []string
 	Deletes []string
+	// Registry answers a PUT of the registry's bundle under Mu, and may
+	// change Catalog; nil is a worker without the route. An error is a 422.
+	Registry func(bundle []byte) error
 }
 
 func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +88,17 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			resp.Results = append(resp.Results, ms)
 		}
 		writeJSON(w, resp)
+	case r.Method == http.MethodPut && r.URL.Path == PathRegistry && f.Registry != nil:
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+			return
+		}
+		if err := f.Registry(body); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, CodeBadManifest, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, PathModels+"/"):
 		model, file, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, PathModels+"/"), "/files/")
 		f.put(w, r, model, file)

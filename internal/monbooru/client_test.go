@@ -1048,7 +1048,7 @@ func TestOpenAPIContract(t *testing.T) {
 		"/health", "/pair/request", "/pair/status", "/pair/remove", "/tags/resolve", "/categories",
 		"/install", "/install/themes/{name}", "/install/themes/{name}/remove",
 		"/install/workers/{worker}/models/{model}/files/{file}", "/install/workers/{worker}/models/{model}/check",
-		"/install/workers/{worker}/models/{model}/remove", "/install/plugins/{name}", "/tagger/rules",
+		"/install/workers/{worker}/models/{model}/remove", "/install/plugins/{name}", "/install/manifest", "/tagger/rules",
 	} {
 		if _, ok := spec.Paths[p]; !ok {
 			t.Errorf("openapi path %q missing", p)

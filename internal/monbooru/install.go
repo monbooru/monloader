@@ -11,12 +11,17 @@ import (
 	"net/url"
 
 	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monloader/internal/shared/manifest"
 	"github.com/monbooru/monloader/internal/shared/worker"
 )
 
 // ErrNoInstall is a monbooru released before installs: its answer to
 // GET /api/v1/install is 404.
 var ErrNoInstall = errors.New("installing needs monbooru v1.26.0")
+
+// ErrNoManifest is a monbooru released before the signed manifest: its
+// answer to PUT /api/v1/install/manifest is 404.
+var ErrNoManifest = errors.New("this monbooru takes no signed manifest")
 
 // InstallError is monbooru's refusal of an install call, as it sent it.
 type InstallError struct {
@@ -44,7 +49,10 @@ type InstallWorker struct {
 
 // InstallState is monbooru's GET /api/v1/install.
 type InstallState struct {
-	Allowed       bool                            `json:"allowed"`
+	Allowed bool `json:"allowed"`
+	// Signed is a monbooru that installs what the registry's signed
+	// manifest lists, beyond its release's own lists.
+	Signed        bool                            `json:"signed"`
 	Version       string                          `json:"version"`
 	Platform      string                          `json:"platform"`
 	Themes        []contract.InstallTheme         `json:"themes"`
@@ -107,6 +115,21 @@ func (c *Client) installCall(ctx context.Context, method, contentType string, bo
 		return nil, err
 	}
 	return data, installError(resp, data)
+}
+
+// PutManifest passes the signed manifest and the registry files of the
+// entry about to be installed.
+func (c *Client) PutManifest(ctx context.Context, b manifest.Bundle) error {
+	data, err := json.Marshal(b)
+	if err != nil {
+		return err
+	}
+	_, err = c.installCall(ctx, http.MethodPut, "application/json", bytes.NewReader(data), int64(len(data)), "manifest")
+	var ie *InstallError
+	if errors.As(err, &ie) && ie.Status == http.StatusNotFound {
+		return ErrNoManifest
+	}
+	return err
 }
 
 func (c *Client) PutTheme(ctx context.Context, name string, tarball []byte) error {

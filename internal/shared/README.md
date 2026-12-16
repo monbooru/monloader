@@ -10,4 +10,5 @@ Packages monbooru, monloader and monworker carry at `internal/shared/` in each t
 - `apitoken` - the named bearer tokens that open `/api/v1`.
 - `fsx` - the atomic and durable file writes.
 - `worker` - what monbooru and monworker exchange over monworker's `/v1`: the descriptions, the tag call, a client and a fake worker for tests.
+- `manifest` - the registry's signed manifest: its key, the check of a bundle an install carries.
 - `webui` - the frontend both apps share: htmx, fonts, the base `base.css` and `base.js` served at `/static/shared/`, the `webui/*` templates, the theme tokens the shared files read, and the theme folder loader.

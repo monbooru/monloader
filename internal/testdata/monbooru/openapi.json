@@ -730,6 +730,10 @@
                         },
                         "type": "array"
                     },
+                    "signed": {
+                        "description": "true when it installs what the registry's signed manifest lists, beyond this release's own lists",
+                        "type": "boolean"
+                    },
                     "themes": {
                         "items": {
                             "$ref": "#/components/schemas/InstallTheme"
@@ -4186,6 +4190,55 @@
                     }
                 },
                 "summary": "Read what monloader may install here"
+            }
+        },
+        "/install/manifest": {
+            "put": {
+                "operationId": "installManifest",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "files": {
+                                        "additionalProperties": {
+                                            "description": "The file's bytes, base64",
+                                            "type": "string"
+                                        },
+                                        "description": "The registry files of the entry about to be installed, by their path in the registry",
+                                        "type": "object"
+                                    },
+                                    "manifest": {
+                                        "description": "manifest.json of the registry's signed branch, base64",
+                                        "type": "string"
+                                    },
+                                    "signature": {
+                                        "description": "manifest.sig, the ed25519 signature of the manifest, base64",
+                                        "type": "string"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Checked and held for the install that follows"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The signature, a file's hash, a withdrawn entry or a manifest older than one already accepted"
+                    }
+                },
+                "summary": "Pass the registry's signed manifest before an install"
             }
         },
         "/install/plugins/{name}": {

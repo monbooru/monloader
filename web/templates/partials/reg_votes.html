@@ -1,0 +1,1 @@
+{{define "reg_votes"}}{{if .VoteURL}} <a href="{{.VoteURL}}" target="_blank" rel="noopener" class="status-dim" title="Thumbs-up on its pull request">+{{.Up}}</a>{{else if .Up}} <span class="status-dim">+{{.Up}}</span>{{end}}{{if .Stars}} <span class="status-dim" title="Stars of its repository">★{{.Stars}}</span>{{end}}{{end}}

@@ -1,8 +1,12 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -25,6 +29,7 @@ import (
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monloader/internal/shared/manifest"
 	"github.com/monbooru/monloader/internal/shared/worker"
 )
 
@@ -48,6 +53,9 @@ type installMonbooru struct {
 	body   map[string][]byte
 
 	taggerRules string
+
+	manifestStatus int
+	manifestAnswer string
 }
 
 func (f *installMonbooru) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +75,11 @@ func (f *installMonbooru) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.body = map[string][]byte{}
 		}
 		f.body[r.URL.Path] = data
+		if r.URL.Path == "/api/v1/install/manifest" && f.manifestStatus != 0 {
+			w.WriteHeader(f.manifestStatus)
+			_, _ = w.Write([]byte(f.manifestAnswer))
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/check") {
 			_, _ = w.Write([]byte(`{"ok": true}`))
 			return
@@ -536,5 +549,253 @@ func TestAThemeInUseIsOfferedItsUpdateAndNoRemove(t *testing.T) {
 	row := cellOf(body, "mine")
 	if strings.Count(row, ">update<") != 2 || strings.Count(row, "in use") != 2 || strings.Contains(row, "/registry/remove?") {
 		t.Errorf("an outdated theme in use: %s", row)
+	}
+}
+
+func holdManifest(t *testing.T, srv *Server, files map[string][]byte, withdrawn ...manifest.Withdrawn) {
+	t.Helper()
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	m := manifest.Manifest{Format: 1, At: time.Now().UTC(), Files: map[string]string{}, Withdrawn: withdrawn}
+	for p, data := range files {
+		sum := sha256.Sum256(data)
+		m.Files[p] = hex.EncodeToString(sum[:])
+	}
+	body, _ := json.Marshal(m)
+	dir := filepath.Join(srv.stateDir, "registry")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "manifest.json"), body, 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "manifest.sig"), []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(priv, body))), 0o644)
+	srv.reg.Sign(func() registry.Signing { return registry.Signing{Key: pub} })
+	if srv.reg.View().Signed.Manifest == nil {
+		t.Fatal("the manifest is not held")
+	}
+}
+
+func pluginBuilt(name string, data []byte) []byte {
+	sum := sha256.Sum256(data)
+	return []byte(strings.Replace(string(pluginFile(name, "go")), `"size": 5, "sha256": "`+strings.Repeat("b", 64)+`"`,
+		`"size": `+strconv.Itoa(len(data))+`, "sha256": "`+hex.EncodeToString(sum[:])+`"`, 1))
+}
+
+func signedWeb(t *testing.T, fake *installMonbooru, tree fstest.MapFS) (*Server, *httptest.Server) {
+	t.Helper()
+	mb := httptest.NewServer(fake)
+	t.Cleanup(mb.Close)
+	old := releaseRegistry
+	releaseRegistry = tree
+	t.Cleanup(func() { releaseRegistry = old })
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
+	srv.reg.Reread()
+	return srv, newTestServer(t, srv)
+}
+
+func TestASignedEntryIsOfferedBeyondMonboorusOwnLists(t *testing.T) {
+	tree := installTree(t)
+	tree["plugins/extra.json"] = &fstest.MapFile{Data: pluginFile("extra", "go")}
+	other := []worker.CatalogEntry{{Name: "joytag", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("c", 64)}}}}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Platform: "linux_amd64",
+		Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true, Catalog: other}}}}
+	srv, ts := signedWeb(t, fake, tree)
+	signedTo := func(on bool, platform string) {
+		fake.mu.Lock()
+		fake.st.Signed, fake.st.Platform = on, platform
+		fake.mu.Unlock()
+	}
+	cells := func() (plugin, tagger string) {
+		_, body := get(t, ts, "/registry?view=plugins")
+		plugin = cellOf(body, "extra")
+		_, body = get(t, ts, "/registry?view=taggers")
+		return plugin, cellOf(body, "wd-swinv2")
+	}
+	offered := func(when string, want bool) {
+		t.Helper()
+		plugin, tagger := cells()
+		if got := strings.Contains(plugin, ">install<"); got != want {
+			t.Errorf("%s: plugin offered %v: %s", when, got, plugin)
+		}
+		if got := strings.Contains(tagger, ">install<"); got != want {
+			t.Errorf("%s: tagger offered %v: %s", when, got, tagger)
+		}
+	}
+
+	signedTo(true, "linux_amd64")
+	offered("no manifest held", false)
+	if plugin, tagger := cells(); !strings.Contains(plugin, "not in this monbooru&#39;s release") || !strings.Contains(tagger, "not in this worker&#39;s list") {
+		t.Errorf("without a manifest the cells read as before: %s / %s", plugin, tagger)
+	}
+	holdManifest(t, srv, map[string][]byte{"plugins/extra.json": tree["plugins/extra.json"].Data, "taggers/wd-swinv2/model.json": tree["taggers/wd-swinv2/model.json"].Data})
+	signedTo(false, "linux_amd64")
+	offered("a monbooru without signed", false)
+	signedTo(true, "linux_amd64")
+	offered("signed and listed", true)
+	signedTo(true, "windows_arm64")
+	if plugin, _ := cells(); !strings.Contains(plugin, "no build for windows_arm64") || strings.Contains(plugin, ">install<") {
+		t.Errorf("a platform with no build: %s", plugin)
+	}
+
+	signedTo(true, "linux_amd64")
+	holdManifest(t, srv, map[string][]byte{"plugins/extra.json": []byte("{}\n"), "taggers/wd-swinv2/model.json": tree["taggers/wd-swinv2/model.json"].Data})
+	if plugin, _ := cells(); strings.Contains(plugin, ">install<") {
+		t.Errorf("a plugin listed with other bytes than the copy's is offered: %s", plugin)
+	}
+	holdManifest(t, srv, map[string][]byte{"taggers/wd-swinv2/model.json": tree["taggers/wd-swinv2/model.json"].Data},
+		manifest.Withdrawn{Kind: registry.KindPlugins, Name: "extra"})
+	if plugin, _ := cells(); plugin != "" {
+		t.Errorf("a plugin the manifest withdraws is listed: %s", plugin)
+	}
+}
+
+func waitJobs(t *testing.T, srv *Server) []registry.Job {
+	t.Helper()
+	for i := 0; i < 200 && srv.transfers.Busy(); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	return srv.transfers.Jobs()
+}
+
+func sentBundle(t *testing.T, fake *installMonbooru) manifest.Bundle {
+	t.Helper()
+	var b manifest.Bundle
+	if err := json.Unmarshal(fake.body["/api/v1/install/manifest"], &b); err != nil {
+		t.Fatalf("the bundle: %v", err)
+	}
+	return b
+}
+
+func TestTheBundleGoesBeforeAPluginAndBeforeATaggersFirstFile(t *testing.T) {
+	asset, weights := []byte("tarball"), []byte("hello")
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".tar.gz") {
+			_, _ = w.Write(asset)
+			return
+		}
+		_, _ = w.Write(weights)
+	}))
+	t.Cleanup(files.Close)
+	h := sha256.Sum256(weights)
+	tree := installTree(t)
+	tree["plugins/extra.json"] = &fstest.MapFile{Data: pluginBuilt("extra", asset)}
+	tree["taggers/wd-swinv2/model.json"] = &fstest.MapFile{Data: []byte(`{"version": 1, "description": "WD", "by": "someone", "files": [{"url": "` + hfFile + `", "filename": "model.onnx", "size": 5, "sha256": "` + hex.EncodeToString(h[:]) + `"}], "gated": false, "default_threshold": 0.35}`)}
+	tree["taggers/wd-swinv2/dispatch_default.json"] = &fstest.MapFile{Data: []byte("{}\n")}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64",
+		Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true}}}}
+	srv, ts := signedWeb(t, fake, tree)
+	srv.fetches = toLocal(files)
+	listed := map[string][]byte{
+		"plugins/extra.json":                      tree["plugins/extra.json"].Data,
+		"taggers/wd-swinv2/model.json":            tree["taggers/wd-swinv2/model.json"].Data,
+		"taggers/wd-swinv2/dispatch_default.json": tree["taggers/wd-swinv2/dispatch_default.json"].Data,
+	}
+	holdManifest(t, srv, listed)
+
+	postClosed(t, ts, srv, "/registry/install?kind=plugins&name=extra&target=monbooru", url.Values{})
+	if jobs := waitJobs(t, srv); len(jobs) != 1 || jobs[0].State != registry.JobDone {
+		t.Fatalf("plugin job: %+v", jobs)
+	}
+	fake.mu.Lock()
+	if want := []string{"PUT /api/v1/install/manifest", "PUT /api/v1/install/plugins/extra"}; !slices.Equal(fake.got, want) {
+		t.Errorf("monbooru got %v", fake.got)
+	}
+	if b := sentBundle(t, fake); len(b.Files) != 1 || !bytes.Equal(b.Files["plugins/extra.json"], listed["plugins/extra.json"]) || !bytes.Equal(b.Manifest, srv.reg.View().Signed.Manifest) || b.Signature == "" {
+		t.Errorf("the plugin's bundle: %d files, %s", len(b.Files), b.Manifest)
+	}
+	if string(fake.body["/api/v1/install/plugins/extra"]) != "tarball" {
+		t.Error("the asset sent is not the registry's")
+	}
+	fake.got = nil
+	fake.mu.Unlock()
+
+	postClosed(t, ts, srv, "/registry/install?kind=taggers&name=wd-swinv2&target=local", url.Values{})
+	if jobs := waitJobs(t, srv); jobs[len(jobs)-1].State != registry.JobDone {
+		t.Fatalf("tagger job: %+v", jobs[len(jobs)-1])
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if want := []string{"PUT /api/v1/install/manifest", "PUT /api/v1/install/workers/local/models/wd-swinv2/files/model.onnx", "POST /api/v1/install/workers/local/models/wd-swinv2/check"}; !slices.Equal(fake.got, want) {
+		t.Errorf("monbooru got %v", fake.got)
+	}
+	if b := sentBundle(t, fake); len(b.Files) != 2 || !bytes.Equal(b.Files["taggers/wd-swinv2/model.json"], listed["taggers/wd-swinv2/model.json"]) || b.Files["taggers/wd-swinv2/dispatch_default.json"] == nil {
+		t.Errorf("the tagger's bundle: %v", b.Files)
+	}
+}
+
+func TestAMonbooruWithoutTheRouteInstallsAndARefusalFailsTheJob(t *testing.T) {
+	asset := []byte("tarball")
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(asset) }))
+	t.Cleanup(files.Close)
+	sum := sha256.Sum256(asset)
+	tree := installTree(t)
+	tree["plugins/simple-edit.json"] = &fstest.MapFile{Data: pluginBuilt("simple-edit", asset)}
+	fake := &installMonbooru{manifestStatus: http.StatusNotFound, st: monbooru.InstallState{Allowed: true, Platform: "linux_amd64",
+		ListedPlugins: map[string]contract.PluginAsset{"simple-edit": {URL: registry.DefaultHome + "/releases/download/plugin-simple-edit-aaaaaaaaaaaa/a.tar.gz", Size: int64(len(asset)), SHA256: hex.EncodeToString(sum[:])}}}}
+	srv, ts := signedWeb(t, fake, tree)
+	srv.fetches = toLocal(files)
+	holdManifest(t, srv, map[string][]byte{"plugins/simple-edit.json": tree["plugins/simple-edit.json"].Data})
+
+	postClosed(t, ts, srv, "/registry/install?kind=plugins&name=simple-edit&target=monbooru", url.Values{})
+	if jobs := waitJobs(t, srv); jobs[len(jobs)-1].State != registry.JobDone {
+		t.Fatalf("after a 404 the install does not carry on: %+v", jobs[len(jobs)-1])
+	}
+	fake.mu.Lock()
+	if want := []string{"PUT /api/v1/install/manifest", "PUT /api/v1/install/plugins/simple-edit"}; !slices.Equal(fake.got, want) {
+		t.Errorf("monbooru got %v", fake.got)
+	}
+	fake.got = nil
+	fake.manifestStatus, fake.manifestAnswer = http.StatusUnprocessableEntity, `{"error": "the registry's manifest is older than one already seen", "code": "manifest_older"}`
+	fake.mu.Unlock()
+
+	postClosed(t, ts, srv, "/registry/install?kind=plugins&name=simple-edit&target=monbooru", url.Values{})
+	j := waitJobs(t, srv)
+	if last := j[len(j)-1]; last.State != registry.JobFailed || last.Reason != "the registry's manifest is older than one already seen" {
+		t.Errorf("a refusal: %+v", last)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if want := []string{"PUT /api/v1/install/manifest"}; !slices.Equal(fake.got, want) {
+		t.Errorf("after a refusal monbooru got %v", fake.got)
+	}
+}
+
+func TestAVoteLinkShowsEvenAtZero(t *testing.T) {
+	tree := installTree(t)
+	tree["plugins/extra.json"] = &fstest.MapFile{Data: pluginFile("extra", "go")}
+	mb := httptest.NewServer(&installMonbooru{st: monbooru.InstallState{Allowed: true}})
+	t.Cleanup(mb.Close)
+	old := releaseRegistry
+	releaseRegistry = tree
+	t.Cleanup(func() { releaseRegistry = old })
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
+	dir := filepath.Join(srv.stateDir, "registry")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "meta.json"), []byte(`{"version": "`+Version+`"}`), 0o644)
+	stats, _ := json.Marshal(registry.Stats{Format: 1, At: time.Now(), Votes: map[string]registry.Vote{
+		"rules/names":   {URL: "https://github.com/monbooru/registry/pull/5"},
+		"apps/sender":   {Up: 2, Stars: 7},
+		"plugins/extra": {Stars: 3, URL: "https://github.com/monbooru/registry/pull/9"},
+	}})
+	_ = os.WriteFile(filepath.Join(dir, "stats.json"), stats, 0o644)
+	srv.openRegistry()
+	ts := newTestServer(t, srv)
+
+	_, body := get(t, ts, "/registry?view=rules")
+	if row := cellOf(body, "names"); !strings.Contains(row, `<a href="https://github.com/monbooru/registry/pull/5" target="_blank" rel="noopener" class="status-dim" title="Thumbs-up on its pull request">+0</a>`) {
+		t.Errorf("a set with no thumbs-up yet has no vote link: %s", row)
+	}
+	if row := cellOf(body, "old"); strings.Contains(row, "+0") {
+		t.Errorf("a set with no stats shows a vote: %s", row)
+	}
+	_, body = get(t, ts, "/registry?view=apps")
+	if row := cellOf(body, "sender"); !strings.Contains(row, `<span class="status-dim">+2</span>`) || !strings.Contains(row, "★7") || strings.Contains(row, "Thumbs-up") {
+		t.Errorf("votes with no link: %s", row)
+	}
+	_, body = get(t, ts, "/registry?view=plugins")
+	if row := cellOf(body, "extra"); !strings.Contains(row, `href="https://github.com/monbooru/registry/pull/9"`) || !strings.Contains(row, ">+0</a>") || !strings.Contains(row, "★3") {
+		t.Errorf("an install row's votes: %s", row)
 	}
 }

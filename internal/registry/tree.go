@@ -24,6 +24,9 @@ type Copy struct {
 	// Raw holds a site's or a rule set's file as read, by kind/name: an
 	// update copies it as it is.
 	Raw map[string][]byte
+	// Files holds a tagger's or a plugin's files as read, by their path in
+	// the tree, as the signed manifest names them.
+	Files map[string][]byte
 }
 
 type entry struct {
@@ -118,7 +121,7 @@ func Read(fsys fs.FS, o Options) (Copy, []Problem) {
 	cp := Copy{
 		Sites: map[string]Site{}, Rules: map[string]RuleSet{}, Themes: map[string]Theme{},
 		Taggers: map[string]Tagger{}, Plugins: map[string]Plugin{}, Apps: map[string]App{},
-		Newer: map[string][]string{}, Raw: map[string][]byte{},
+		Newer: map[string][]string{}, Raw: map[string][]byte{}, Files: map[string][]byte{},
 	}
 	sites := maps.Clone(o.Sites)
 	if sites == nil {
@@ -174,11 +177,15 @@ func Read(fsys fs.FS, o Options) (Copy, []Problem) {
 			var t Tagger
 			if t, ps = ParseTagger(e.name, e.files, ro); clean(ps) {
 				cp.Taggers[e.name] = t
+				for f, data := range e.files {
+					cp.Files[e.kind+"/"+e.name+"/"+f] = data
+				}
 			}
 		case KindPlugins:
 			var p Plugin
 			if p, ps = ParsePlugin(e.name, e.data, ro); clean(ps) {
 				cp.Plugins[e.name] = p
+				cp.Files[e.kind+"/"+e.name+".json"] = e.data
 			}
 		case KindApps:
 			var a App

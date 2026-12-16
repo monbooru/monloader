@@ -24,6 +24,9 @@ const (
 	PathModels  = "/v1/models"
 	PathCatalog = "/v1/catalog"
 	PathTag     = "/v1/tag"
+	// PathRegistry takes the registry's signed manifest with a tagger's
+	// registry files, for a tagger the worker's release does not list.
+	PathRegistry = "/v1/registry"
 )
 
 func PathLabels(model string) string { return PathModels + "/" + model + "/labels" }
@@ -232,6 +235,11 @@ const (
 	CodeInUse        = "in_use"
 	CodeBadHash      = "bad_hash"
 	CodeNoSpace      = "no_space"
+	// The registry's bundle: its signature, format or a file does not
+	// check, it is older than one the worker took, or it withdraws the tagger.
+	CodeBadManifest   = "bad_manifest"
+	CodeOlderManifest = "older_manifest"
+	CodeWithdrawn     = "withdrawn"
 )
 
 // 0 when the spec is not one a call may carry.

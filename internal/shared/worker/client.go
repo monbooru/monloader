@@ -112,6 +112,18 @@ func (c *Client) PutModelFile(ctx context.Context, model, file string, size int6
 	return err
 }
 
+// PutRegistry sends bundle, the JSON of the registry's signed manifest and
+// a tagger's registry files; a worker without the route answers 404.
+func (c *Client) PutRegistry(ctx context.Context, bundle []byte) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.url(PathRegistry), bytes.NewReader(bundle))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	_, err = c.do(req, nil)
+	return err
+}
+
 func (c *Client) DeleteModel(ctx context.Context, model string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.url(PathModel(url.PathEscape(model))), nil)
 	if err != nil {

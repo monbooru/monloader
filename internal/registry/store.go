@@ -5,12 +5,14 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -20,6 +22,8 @@ import (
 	"time"
 
 	"github.com/monbooru/monloader/internal/shared/fsx"
+	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monloader/internal/shared/manifest"
 )
 
 const (
@@ -62,6 +66,66 @@ type View struct {
 	Err         string
 	Refreshing  bool
 	Votes       map[string]Vote
+	// Signed is the registry's signed manifest held, Manifest its reading;
+	// both are zero when none is held.
+	Signed   manifest.Signed
+	Manifest manifest.Manifest
+}
+
+// Bundle is what an install of kind/name passes along: the manifest held
+// and the copy's files of the entry, when it lists each of them with these
+// bytes and no other, and does not withdraw it.
+func (v View) Bundle(kind, name string) (manifest.Bundle, bool) {
+	if v.Signed.Manifest == nil || v.Manifest.IsWithdrawn(kind, name) {
+		return manifest.Bundle{}, false
+	}
+	of := func(p string) bool {
+		if kind == KindPlugins {
+			return p == kind+"/"+name+".json"
+		}
+		return strings.HasPrefix(p, kind+"/"+name+"/")
+	}
+	files := map[string][]byte{}
+	for p, data := range v.Copy.Files {
+		if of(p) {
+			files[p] = data
+		}
+	}
+	if len(files) == 0 {
+		return manifest.Bundle{}, false
+	}
+	for p := range v.Manifest.Files {
+		if of(p) && files[p] == nil {
+			return manifest.Bundle{}, false
+		}
+	}
+	for p, data := range files {
+		if v.Manifest.Check(p, data) != nil {
+			return manifest.Bundle{}, false
+		}
+	}
+	return manifest.Bundle{Signed: v.Signed, Files: files}, true
+}
+
+// Signing says where a refresh reads the registry's signed manifest, a
+// folder ending in /, and the key that checks it; an empty Base reads none.
+type Signing struct {
+	Base string
+	Key  ed25519.PublicKey
+}
+
+// SignedBase is the folder of the signed branch on raw for a registry on
+// github.com, empty for one elsewhere.
+func SignedBase(raw, home string) string {
+	u, err := url.Parse(home)
+	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.User != nil {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return ""
+	}
+	return strings.TrimRight(raw, "/") + "/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1]) + "/signed/"
 }
 
 // Store keeps the registry's copy: the archive last fetched by this
@@ -83,6 +147,9 @@ type Store struct {
 	err        string
 	refreshing bool
 	onNew      []func(Copy)
+	signing    func() Signing
+	signed     manifest.Signed
+	listed     manifest.Manifest
 }
 
 // OpenStore reads what is on disk in dir. A copy another version fetched
@@ -104,7 +171,7 @@ func OpenStore(dir, version string, release fs.FS, opts func() Options) *Store {
 			_ = json.Unmarshal(data, &s.stats)
 		}
 	} else {
-		for _, f := range []string{"registry.tar.gz", "stats.json", "meta.json"} {
+		for _, f := range []string{"registry.tar.gz", "stats.json", "meta.json", "manifest.json", "manifest.sig"} {
 			_ = os.Remove(filepath.Join(dir, f))
 		}
 	}
@@ -128,6 +195,26 @@ func (s *Store) OnNew(f func(Copy)) {
 	s.mu.Unlock()
 }
 
+// Sign sets where a refresh reads the signed manifest, and takes the one on
+// disk when it checks with the key.
+func (s *Store) Sign(f func() Signing) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.signing = f
+	data, err := os.ReadFile(filepath.Join(s.dir, "manifest.json"))
+	if err != nil {
+		return
+	}
+	sig, err := os.ReadFile(filepath.Join(s.dir, "manifest.sig"))
+	if err != nil {
+		return
+	}
+	signed := manifest.Signed{Manifest: data, Signature: strings.TrimSpace(string(sig))}
+	if m, err := manifest.Verify(f().Key, signed); err == nil {
+		s.signed, s.listed = signed, m
+	}
+}
+
 // Reread parses the copy again, after what it is checked against changed.
 func (s *Store) Reread() {
 	s.mu.Lock()
@@ -146,7 +233,7 @@ func (s *Store) Reread() {
 func (s *Store) View() View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v := View{Copy: s.copy, FromRelease: !s.fromDisk, FetchedAt: s.meta.FetchedAt, Err: s.err, Refreshing: s.refreshing}
+	v := View{Copy: s.copy, FromRelease: !s.fromDisk, FetchedAt: s.meta.FetchedAt, Err: s.err, Refreshing: s.refreshing, Signed: s.signed, Manifest: s.listed}
 	if s.stats.Format == 1 && s.now().Sub(s.stats.At) <= votesTimeout {
 		v.Votes = s.stats.Votes
 	}
@@ -218,6 +305,10 @@ func (s *Store) refresh(archiveURL, etag string) {
 	m := s.meta
 	hooks := slices.Clone(s.onNew)
 	statsURL := s.copy.Index.Stats
+	var signing Signing
+	if s.signing != nil {
+		signing = s.signing()
+	}
 	s.mu.Unlock()
 	if data, err := json.MarshalIndent(m, "", "  "); err == nil {
 		_ = fsx.WriteFile(filepath.Join(s.dir, "meta.json"), append(data, '\n'))
@@ -227,13 +318,15 @@ func (s *Store) refresh(archiveURL, etag string) {
 			f(cp)
 		}
 	}
-	if statsURL == "" {
-		return
+	if statsURL != "" {
+		if st := s.fetchStats(ctx, statsURL); st != nil {
+			s.mu.Lock()
+			s.stats = *st
+			s.mu.Unlock()
+		}
 	}
-	if st := s.fetchStats(ctx, statsURL); st != nil {
-		s.mu.Lock()
-		s.stats = *st
-		s.mu.Unlock()
+	if signing.Base != "" {
+		s.fetchManifest(ctx, signing)
 	}
 }
 
@@ -267,21 +360,33 @@ func (s *Store) fetchArchive(ctx context.Context, archiveURL, etag string) (fres
 	return true, data, resp.Header.Get("ETag"), nil
 }
 
-func (s *Store) fetchStats(ctx context.Context, address string) *Stats {
+// fetchSmall reads a file of at most 1 MiB.
+func (s *Store) fetchSmall(ctx context.Context, address string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil
+		return nil, fmt.Errorf("%s answered %s", address, resp.Status)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxStats+1))
-	if err != nil || len(data) > maxStats {
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxStats {
+		return nil, fmt.Errorf("%s is larger than %d MiB", address, maxStats>>20)
+	}
+	return data, nil
+}
+
+func (s *Store) fetchStats(ctx context.Context, address string) *Stats {
+	data, err := s.fetchSmall(ctx, address)
+	if err != nil {
 		return nil
 	}
 	var st Stats
@@ -296,6 +401,42 @@ func (s *Store) fetchStats(ctx context.Context, address string) *Stats {
 		return nil
 	}
 	return &st
+}
+
+// fetchManifest keeps the signed manifest when it checks with the key and
+// is not older than the one held; else the one held stays.
+func (s *Store) fetchManifest(ctx context.Context, sg Signing) {
+	data, err := s.fetchSmall(ctx, sg.Base+"manifest.json")
+	if err != nil {
+		logx.Infof("registry: no signed manifest: %v", err)
+		return
+	}
+	sig, err := s.fetchSmall(ctx, sg.Base+"manifest.sig")
+	if err != nil {
+		logx.Infof("registry: no signed manifest: %v", err)
+		return
+	}
+	signed := manifest.Signed{Manifest: data, Signature: strings.TrimSpace(string(sig))}
+	m, err := manifest.Verify(sg.Key, signed)
+	if err == nil {
+		s.mu.Lock()
+		held := s.listed.At
+		s.mu.Unlock()
+		err = m.NotOlder(held)
+	}
+	if err == nil {
+		err = fsx.WriteFile(filepath.Join(s.dir, "manifest.json"), data)
+	}
+	if err == nil {
+		err = fsx.WriteFile(filepath.Join(s.dir, "manifest.sig"), sig)
+	}
+	if err != nil {
+		logx.Warnf("registry: dropped the signed manifest: %v", err)
+		return
+	}
+	s.mu.Lock()
+	s.signed, s.listed = signed, m
+	s.mu.Unlock()
 }
 
 func (s *Store) save(data []byte, etag string) error {
