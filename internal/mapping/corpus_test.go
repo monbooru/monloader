@@ -126,3 +126,28 @@ func TestMappingCorpus(t *testing.T) {
 		})
 	}
 }
+
+func TestTheShippedProfilesLoadAsPinned(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "profiles.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want map[string]Profile
+	if err := json.Unmarshal(b, &want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		for name := range want {
+			if !reflect.DeepEqual(got[name], want[name]) {
+				t.Errorf("%s loads as %+v, pinned %+v", name, got[name], want[name])
+			}
+		}
+		if len(got) != len(want) {
+			t.Errorf("%d profiles, pinned %d", len(got), len(want))
+		}
+	}
+}

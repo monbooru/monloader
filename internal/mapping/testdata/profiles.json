@@ -1,0 +1,577 @@
+{
+ "8muses": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://comics.8muses.com/porn/album/Hentai-and-Manga-English/Oda-Non",
+  "default_rating": "explicit"
+ },
+ "aibooru": {
+  "family": "danbooru",
+  "kind": "booru",
+  "post_url_template": "https://aibooru.online/posts/{id}",
+  "md5_search_template": "https://aibooru.online/posts?tags=md5:{md5}",
+  "auth": "api_optional",
+  "example": "https://aibooru.online/posts/12345",
+  "hosts": [
+   "aibooru.download"
+  ]
+ },
+ "allporncomic": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://allporncomic.com/porncomic/i-see-you-my-hero-academia-area/",
+  "default_rating": "explicit"
+ },
+ "atfbooru": {
+  "family": "danbooru",
+  "kind": "booru",
+  "post_url_template": "https://booru.allthefallen.moe/posts/{id}",
+  "md5_search_template": "https://booru.allthefallen.moe/posts?tags=md5:{md5}",
+  "auth": "api_optional",
+  "example": "https://booru.allthefallen.moe/posts/1536822"
+ },
+ "bluesky": {
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "https://bsky.app/profile/{author[handle]}/post/{post_id}",
+  "auth": "username_password",
+  "example": "https://bsky.app/profile/bsky.app/post/3mz4cvlf7z22v",
+  "hosts": [
+   "cdn.bsky.app",
+   "bsky.network"
+  ],
+  "options": {
+   "metadata": [
+    "facets"
+   ]
+  }
+ },
+ "booruvar": {
+  "family": "danbooru",
+  "kind": "booru",
+  "post_url_template": "https://booru.borvar.art/posts/{id}",
+  "md5_search_template": "https://booru.borvar.art/posts?tags=md5:{md5}",
+  "auth": "api_optional",
+  "example": "https://booru.borvar.art/posts/1487"
+ },
+ "civitai": {
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "https://civitai.red/images/{id}",
+  "auth": "api_optional",
+  "example": "https://civitai.red/images/9173928",
+  "hosts": [
+   "civitai.com",
+   "image.civitai.com",
+   "image-b2.civitai.com"
+  ],
+  "rating_overrides": {
+   "1": "general",
+   "16": "explicit",
+   "2": "sensitive",
+   "32": "explicit",
+   "4": "questionable",
+   "8": "explicit",
+   "mature": "questionable",
+   "none": "general",
+   "soft": "sensitive",
+   "x": "explicit"
+  },
+  "options": {
+   "metadata": [
+    "tags"
+   ]
+  }
+ },
+ "danbooru": {
+  "family": "danbooru",
+  "kind": "booru",
+  "post_url_template": "https://danbooru.donmai.us/posts/{id}",
+  "md5_search_template": "https://danbooru.donmai.us/posts?tags=md5:{md5}",
+  "auth": "api_optional",
+  "example": "https://danbooru.donmai.us/posts/11514474",
+  "hosts": [
+   "donmai.us",
+   "donmai.moe"
+  ]
+ },
+ "derpibooru": {
+  "family": "philomena",
+  "kind": "booru",
+  "post_url_template": "https://derpibooru.org/images/{id}",
+  "auth": "api_optional",
+  "example": "https://derpibooru.org/images/3830400"
+ },
+ "deviantart": {
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "",
+  "auth": "oauth",
+  "example": "https://www.deviantart.com/koveck/art/Doodle-596115494",
+  "options": {
+   "keywords": {
+    "post_url": "{url}"
+   },
+   "keywords-eval": true
+  }
+ },
+ "dynastyscans": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://dynasty-scans.com/series/yuru_yuri",
+  "category_overrides": {
+   "group": "meta"
+  }
+ },
+ "e621": {
+  "family": "e621",
+  "kind": "booru",
+  "post_url_template": "https://e621.net/posts/{id}",
+  "md5_search_template": "https://e621.net/posts?tags=md5:{md5}",
+  "auth": "api_optional",
+  "example": "https://e621.net/posts/6451436",
+  "hosts": [
+   "e621.anthro.fr"
+  ]
+ },
+ "e926": {
+  "family": "e621",
+  "kind": "booru",
+  "post_url_template": "https://e926.net/posts/{id}",
+  "md5_search_template": "https://e926.net/posts?tags=md5:{md5}",
+  "auth": "api_optional",
+  "example": "https://e926.net/posts/6451436"
+ },
+ "exhentai": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "cookies",
+  "example": "https://e-hentai.org/g/3971214/21dcd8fd0f/",
+  "hosts": [
+   "exhentai.org"
+  ],
+  "default_rating": "explicit"
+ },
+ "fantia": {
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "",
+  "auth": "cookies",
+  "example": "https://fantia.jp/posts/1166373",
+  "rating_overrides": {
+   "adult": "explicit"
+  }
+ },
+ "furaffinity": {
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "https://www.furaffinity.net/view/{id}/",
+  "auth": "cookies",
+  "example": "https://www.furaffinity.net/view/21835115/",
+  "rating_overrides": {
+   "adult": "explicit",
+   "mature": "questionable"
+  }
+ },
+ "furbooru": {
+  "family": "philomena",
+  "kind": "booru",
+  "post_url_template": "https://furbooru.org/images/{id}",
+  "auth": "api_optional",
+  "example": "https://furbooru.org/images/96784"
+ },
+ "gelbooru": {
+  "family": "gelbooru_v02",
+  "kind": "booru",
+  "post_url_template": "https://gelbooru.com/index.php?page=post\u0026s=view\u0026id={id}",
+  "md5_search_template": "https://gelbooru.com/index.php?page=post\u0026s=list\u0026tags=md5:{md5}",
+  "older_tag": "id:\u003c{id}",
+  "auth": "api_required",
+  "example": "https://gelbooru.com/index.php?page=post\u0026s=view\u0026id=14215005"
+ },
+ "hentai2read": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://hentai2read.com/aki_sora/",
+  "default_rating": "explicit"
+ },
+ "hentaihere": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://hentaihere.com/m/S12345/1/1/",
+  "default_rating": "explicit"
+ },
+ "hentainexus": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://hentainexus.com/view/12345",
+  "default_rating": "explicit"
+ },
+ "hitomi": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://hitomi.la/galleries/867789.html",
+  "default_rating": "explicit"
+ },
+ "hypnohub": {
+  "family": "gelbooru_v02",
+  "kind": "booru",
+  "post_url_template": "https://hypnohub.net/index.php?page=post\u0026s=view\u0026id={id}",
+  "md5_search_template": "https://hypnohub.net/index.php?page=post\u0026s=list\u0026tags=md5:{md5}",
+  "auth": "none",
+  "example": "https://hypnohub.net/index.php?page=post\u0026s=view\u0026id=273231"
+ },
+ "idolcomplex": {
+  "family": "generic",
+  "kind": "booru",
+  "post_url_template": "https://www.idolcomplex.com/posts/{id}",
+  "md5_search_template": "https://idol.sankakucomplex.com/?tags=md5:{md5}",
+  "auth": "cookies",
+  "example": "https://www.idolcomplex.com/posts/6ea43jg5M3v",
+  "needs_tags": true,
+  "has_notes": true
+ },
+ "imhentai": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://imhentai.xxx/gallery/1671802/",
+  "default_rating": "explicit"
+ },
+ "kaliscan": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://kaliscan.me/manga/1-one-piece"
+ },
+ "konachan": {
+  "family": "moebooru",
+  "kind": "booru",
+  "post_url_template": "https://konachan.com/post/show/{id}",
+  "md5_search_template": "https://konachan.com/post?tags=md5:{md5}",
+  "auth": "none",
+  "example": "https://konachan.com/post/show/404703",
+  "hosts": [
+   "konachan.net"
+  ]
+ },
+ "leftybooru": {
+  "family": "generic",
+  "kind": "booru",
+  "post_url_template": "https://lefty.pictures/post/view/{id}",
+  "auth": "none",
+  "example": "https://lefty.pictures/post/view/100"
+ },
+ "lolibooru": {
+  "family": "moebooru",
+  "kind": "booru",
+  "post_url_template": "https://lolibooru.moe/post/show/{id}",
+  "md5_search_template": "https://lolibooru.moe/post?tags=md5:{md5}",
+  "auth": "none",
+  "example": "https://lolibooru.moe/post/show/281305/"
+ },
+ "mangadex": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://mangadex.org/title/e3e2c204-ccc4-4061-b9e0-526a8b47d652",
+  "category_overrides": {
+   "group": "meta"
+  },
+  "rating_overrides": {
+   "erotica": "questionable",
+   "pornographic": "explicit"
+  }
+ },
+ "mangafox": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://fanfox.net/manga/one_piece/"
+ },
+ "mangafreak": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://ww2.mangafreak.me/Read1_Onepunch_Man_1"
+ },
+ "mangahere": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://www.mangahere.cc/manga/berserk/"
+ },
+ "mangakakalot": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://www.mangakakalot.gg/manga/zhuansheng-monv-yang-chengle-sheng-dian-qishi"
+ },
+ "manganato": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://www.manganato.gg/manga/i-became-a-munchkin-skill-thief"
+ },
+ "mangapark": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://mangapark.net/title/MANGA/12345-en-ch.01"
+ },
+ "mangaread": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://www.mangaread.org/manga/one-piece/"
+ },
+ "mangareader": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://mangareader.to/read/MANGA-123/en/chapter-123"
+ },
+ "mangatown": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://www.mangatown.com/manga/berserk/"
+ },
+ "natomanga": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://www.natomanga.com/manga/zhuansheng-monv-yang-chengle-sheng-dian-qishi"
+ },
+ "nelomanga": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://www.nelomanga.net/manga/i-became-a-munchkin-skill-thief"
+ },
+ "newgrounds": {
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "",
+  "auth": "username_password",
+  "example": "https://www.newgrounds.com/art/view/tomfulp/ryu-is-hawt",
+  "rating_overrides": {
+   "a": "explicit",
+   "e": "general",
+   "m": "questionable",
+   "t": "sensitive"
+  }
+ },
+ "nhentai": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "https://nhentai.net/g/{id}/",
+  "auth": "none",
+  "example": "https://nhentai.net/g/12345/",
+  "default_rating": "explicit"
+ },
+ "paheal": {
+  "family": "generic",
+  "kind": "booru",
+  "post_url_template": "https://rule34.paheal.net/post/view/{id}",
+  "auth": "none",
+  "example": "https://rule34.paheal.net/post/view/7335390",
+  "default_rating": "explicit"
+ },
+ "pixiv": {
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "https://www.pixiv.net/artworks/{id}",
+  "auth": "oauth",
+  "example": "https://www.pixiv.net/artworks/93122368",
+  "rating_overrides": {
+   "r-18": "explicit",
+   "r-18g": "explicit"
+  }
+ },
+ "ponybooru": {
+  "family": "philomena",
+  "kind": "booru",
+  "post_url_template": "https://ponybooru.org/images/{id}",
+  "auth": "api_optional",
+  "example": "https://ponybooru.org/images/4045276"
+ },
+ "realbooru": {
+  "family": "gelbooru_v02",
+  "kind": "booru",
+  "post_url_template": "https://realbooru.com/index.php?page=post\u0026s=view\u0026id={id}",
+  "md5_search_template": "https://realbooru.com/index.php?page=post\u0026s=list\u0026tags=md5:{md5}",
+  "auth": "none",
+  "example": "https://realbooru.com/index.php?page=post\u0026s=view\u0026id=994177"
+ },
+ "rule34": {
+  "family": "gelbooru_v02",
+  "kind": "booru",
+  "post_url_template": "https://rule34.xxx/index.php?page=post\u0026s=view\u0026id={id}",
+  "md5_search_template": "https://rule34.xxx/index.php?page=post\u0026s=list\u0026tags=md5:{md5}",
+  "auth": "api_required",
+  "example": "https://rule34.xxx/index.php?page=post\u0026s=view\u0026id=17052960"
+ },
+ "rule34us": {
+  "family": "gelbooru_v02",
+  "kind": "booru",
+  "post_url_template": "https://rule34.us/index.php?r=posts/view\u0026id={id}",
+  "auth": "none",
+  "example": "https://rule34.us/index.php?r=posts/view\u0026id=12921013",
+  "default_rating": "explicit"
+ },
+ "safebooru": {
+  "family": "gelbooru_v02",
+  "kind": "booru",
+  "post_url_template": "https://safebooru.org/index.php?page=post\u0026s=view\u0026id={id}",
+  "md5_search_template": "https://safebooru.org/index.php?page=post\u0026s=list\u0026tags=md5:{md5}",
+  "auth": "none",
+  "example": "https://safebooru.org/index.php?page=post\u0026s=view\u0026id=6828308",
+  "rating_overrides": {
+   "q": "general"
+  }
+ },
+ "sakugabooru": {
+  "family": "moebooru",
+  "kind": "booru",
+  "post_url_template": "https://www.sakugabooru.com/post/show/{id}",
+  "md5_search_template": "https://www.sakugabooru.com/post?tags=md5:{md5}",
+  "auth": "none",
+  "example": "https://www.sakugabooru.com/post/show/307545"
+ },
+ "sankaku": {
+  "family": "generic",
+  "kind": "booru",
+  "post_url_template": "https://sankaku.app/posts/{id}",
+  "md5_search_template": "https://chan.sankakucomplex.com/?tags=md5:{md5}",
+  "auth": "cookies",
+  "example": "https://sankaku.app/it/posts/vkr3EelGKMZ",
+  "hosts": [
+   "chan.sankakucomplex.com",
+   "beta.sankakucomplex.com"
+  ],
+  "needs_tags": true,
+  "has_notes": true
+ },
+ "schalenetwork": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://niyaniya.moe/g/27077/e060957a4842",
+  "default_rating": "explicit"
+ },
+ "simplyhentai": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://www.simply-hentai.com/puella-magi-madoka-magica/hangyaku-no-hanafuda-monogatari-english",
+  "default_rating": "explicit"
+ },
+ "tbib": {
+  "family": "gelbooru_v02",
+  "kind": "booru",
+  "post_url_template": "https://tbib.org/index.php?page=post\u0026s=view\u0026id={id}",
+  "md5_search_template": "https://tbib.org/index.php?page=post\u0026s=list\u0026tags=md5:{md5}",
+  "auth": "none",
+  "example": "https://tbib.org/index.php?page=post\u0026s=view\u0026id=28057363"
+ },
+ "tcbscans": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://tcbonepiecechapters.com/chapters/123/MANGA-chapter-123"
+ },
+ "tmohentai": {
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "auth": "none",
+  "example": "https://tmohentai.com/contents/12345a67b89c0",
+  "default_rating": "explicit"
+ },
+ "twibooru": {
+  "family": "philomena",
+  "kind": "booru",
+  "post_url_template": "https://twibooru.org/{id}",
+  "auth": "none",
+  "example": "https://twibooru.org/3784387"
+ },
+ "twitter": {
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "https://x.com/{author[name]}/status/{tweet_id}",
+  "auth": "cookies",
+  "example": "https://x.com/supernaturepics/status/604341487988576256",
+  "hosts": [
+   "twitter.com",
+   "twimg.com"
+  ],
+  "options": {
+   "keywords": {
+    "source": ""
+   }
+  }
+ },
+ "weasyl": {
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "https://www.weasyl.com/submission/{submitid}",
+  "auth": "api_optional",
+  "example": "https://www.weasyl.com/submission/2622914"
+ },
+ "xbooru": {
+  "family": "gelbooru_v02",
+  "kind": "booru",
+  "post_url_template": "https://xbooru.com/index.php?page=post\u0026s=view\u0026id={id}",
+  "md5_search_template": "https://xbooru.com/index.php?page=post\u0026s=list\u0026tags=md5:{md5}",
+  "auth": "none",
+  "example": "https://xbooru.com/index.php?page=post\u0026s=view\u0026id=1254724"
+ },
+ "yandere": {
+  "family": "moebooru",
+  "kind": "booru",
+  "post_url_template": "https://yande.re/post/show/{id}",
+  "md5_search_template": "https://yande.re/post?tags=md5:{md5}",
+  "auth": "none",
+  "example": "https://yande.re/post/show/1211519"
+ },
+ "zerochan": {
+  "family": "generic",
+  "kind": "booru",
+  "post_url_template": "https://www.zerochan.net/{id}",
+  "auth": "none",
+  "example": "https://www.zerochan.net/4693893"
+ }
+}

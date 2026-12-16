@@ -2,7 +2,10 @@ package registry
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -47,9 +50,15 @@ func Online(ctx context.Context, cp Copy, client *http.Client) []Problem {
 			}
 			size, _ := strconv.ParseInt(resp.Header.Get("X-Linked-Size"), 10, 64)
 			sum := strings.Trim(resp.Header.Get("X-Linked-Etag"), `"`)
-			if size == 0 && sum == "" {
-				size = resp.ContentLength
-				sum = strings.Trim(resp.Header.Get("ETag"), `"`)
+			// A file kept in git, not in large-file storage, carries its git
+			// id there instead: it is small, so it is hashed whole.
+			if !hex64.MatchString(sum) {
+				size, sum, err = download(ctx, client, f.URL)
+				if err != nil {
+					p.Msg = fmt.Sprintf("%s: %v", f.Filename, err)
+					problems = append(problems, p)
+					continue
+				}
 			}
 			if size != f.Size || sum != f.SHA256 {
 				p.Msg = fmt.Sprintf("%s: Hugging Face states %d bytes and sha256 %s, the file says %d and %s", f.Filename, size, sum, f.Size, f.SHA256)
@@ -81,6 +90,34 @@ func Online(ctx context.Context, cp Copy, client *http.Client) []Problem {
 		}
 	}
 	return problems
+}
+
+const maxHashed = 64 << 20
+
+func download(ctx context.Context, client *http.Client, raw string) (int64, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	if err != nil {
+		return 0, "", err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, "", fmt.Errorf("answers %s", resp.Status)
+	}
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(resp.Body, maxHashed+1))
+	if err != nil {
+		return 0, "", err
+	}
+	if n > maxHashed {
+		return 0, "", fmt.Errorf("over %d MiB with no sha256 stated", maxHashed>>20)
+	}
+	return n, hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // Annotation is a problem in GitHub's workflow command form; the text

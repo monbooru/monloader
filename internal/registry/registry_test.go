@@ -2,6 +2,8 @@ package registry
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"net/http"
@@ -323,6 +325,11 @@ func TestOnlineChecksSizesCommitsAndLinks(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked = append(asked, r.Host+r.URL.Path)
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/tags.csv") && r.Method == http.MethodHead:
+			w.Header().Set("X-Linked-Etag", `"0123456789abcdef0123456789abcdef01234567"`)
+			w.WriteHeader(http.StatusTemporaryRedirect)
+		case strings.HasSuffix(r.URL.Path, "/tags.csv"):
+			_, _ = w.Write([]byte("tag,count\n"))
 		case strings.Contains(r.URL.Path, "/resolve/"):
 			w.Header().Set("X-Linked-Size", "467460978")
 			w.Header().Set("X-Linked-Etag", `"`+sha+`"`)
@@ -341,6 +348,10 @@ func TestOnlineChecksSizesCommitsAndLinks(t *testing.T) {
 		return http.DefaultTransport.RoundTrip(r)
 	})}
 	cp, _ := Read(validTree(t), opts(t))
+	small := sha256.Sum256([]byte("tag,count\n"))
+	wd := cp.Taggers["wd"]
+	wd.Files = append(wd.Files, TaggerFile{URL: strings.Replace(wd.Files[0].URL, "model.onnx", "tags.csv", 1), Filename: "tags.csv", Size: 10, SHA256: hex.EncodeToString(small[:])})
+	cp.Taggers["wd"] = wd
 	ps := Online(context.Background(), cp, client)
 	if got := codes(ps); !slices.Equal(got, []string{CodeAppField}) {
 		t.Errorf("codes = %v, want only the app whose link answers 404: %v", got, ps)
