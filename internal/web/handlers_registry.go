@@ -125,6 +125,7 @@ func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
 	}
 	if msg := r.URL.Query().Get("msg"); msg != "" {
 		setFlash(data, pageRegistry, cmp.Or(r.URL.Query().Get("kind"), "ok"), "registry", msg)
+		data["CanonicalURL"] = "/registry?view=" + view
 	}
 	s.render(w, pageRegistry, data)
 }
@@ -312,8 +313,11 @@ func (s *Server) registryOptionsPost(w http.ResponseWriter, r *http.Request) {
 	s.registryFlash(w, r, "ok", "Options saved.")
 }
 
+// registryFlash goes back to the view the form names, or for an install
+// or a remove to its kind's.
 func (s *Server) registryFlash(w http.ResponseWriter, r *http.Request, kind, msg string) {
-	http.Redirect(w, r, "/registry?view="+url.QueryEscape(r.FormValue("view"))+"&kind="+kind+"&msg="+url.QueryEscape(msg), http.StatusSeeOther)
+	view := cmp.Or(r.FormValue("view"), r.FormValue("kind"))
+	http.Redirect(w, r, "/registry?view="+url.QueryEscape(view)+"&kind="+kind+"&msg="+url.QueryEscape(msg), http.StatusSeeOther)
 }
 
 type fieldRow struct {
@@ -433,6 +437,7 @@ func fieldText(p mapping.Profile, field string) string {
 func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) {
 	v := s.reg.View()
 	st, banner := s.installState(r.Context())
+	data["Install"] = true
 	data["InstallBanner"] = banner
 	data["MonbooruWeb"] = s.monbooruWebBase()
 	switch view {
@@ -441,11 +446,13 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) 
 		data["InstallRows"] = sortedInstall(s.themeRows(v, st, banner))
 	case registry.KindTaggers:
 		var heads []string
-		for _, w := range st.Workers {
-			heads = append(heads, w.Name)
-		}
-		if banner == "" && len(heads) == 0 {
-			data["InstallBanner"] = "monbooru has no worker."
+		if banner == "" {
+			for _, w := range st.Workers {
+				heads = append(heads, w.Name)
+			}
+			if len(heads) == 0 {
+				data["InstallBanner"] = "monbooru has no worker."
+			}
 		}
 		data["AppHeads"] = heads
 		data["InstallRows"] = sortedInstall(s.taggerRows(v, st, banner))
@@ -455,7 +462,18 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) 
 	}
 	data["Jobs"] = s.transfers.Jobs()
 	data["Busy"] = s.transfers.Busy()
+	var ended []endedLine
+	for _, j := range s.transfers.Ended() {
+		if j.State == registry.JobDone {
+			ended = append(ended, endedLine{"ok", "Installed " + j.Name + " in " + j.Target + "."})
+		} else {
+			ended = append(ended, endedLine{"err", "Could not install " + j.Name + " in " + j.Target + ": " + strings.TrimSuffix(j.Reason, ".") + "."})
+		}
+	}
+	data["Ended"] = ended
 }
+
+type endedLine struct{ Kind, Msg string }
 
 func sortedInstall(rows []installRow) []installRow {
 	slices.SortStableFunc(rows, func(a, b installRow) int {

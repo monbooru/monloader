@@ -257,3 +257,88 @@ func TestASetsTaggerRuleSaysItAppliesInMonbooru(t *testing.T) {
 		t.Error("a set with no tagger rule has no word on monbooru")
 	}
 }
+
+func TestTheShareNameIsCheckedInTheBrowserAndTheCheckReadsWithoutAPath(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
+	if _, body := get(t, ts, "/rules/share"); !strings.Contains(body, `pattern="[a-z0-9][a-z0-9._\-]{0,39}"`) {
+		t.Errorf("the name's pattern breaks under the v flag: %q", truncate(body))
+	}
+	body := readBody(t, postForm(t, ts, srv, "/rules/share", url.Values{"name": {"Bad Name"}, "description": {"x"}, "by": {"me"}, "rule": {"0"}}))
+	if !strings.Contains(body, "<li>&#34;Bad Name&#34; is not a name") || strings.Contains(body, ".json:") {
+		t.Errorf("the check names the file: %q", truncate(body))
+	}
+}
+
+func TestASetWithNoRuleTickedIsNotReadyToShare(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
+	body := readBody(t, postForm(t, ts, srv, "/rules/share", url.Values{"name": {"empty"}, "description": {"x"}, "by": {"me"}}))
+	if !strings.Contains(body, "Not ready to share:<ul><li>tick at least one rule</li>") || strings.Contains(body, "Ready to share.") || strings.Contains(body, "share-propose") {
+		t.Errorf("an empty set: %q", truncate(body))
+	}
+}
+
+func TestSharingASetFillsItsNameOnlyForItsAuthor(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
+	nameField := func() string {
+		_, body := get(t, ts, "/rules/share?set=names")
+		i := strings.Index(body, `id="share-name"`)
+		if i < 0 {
+			t.Fatalf("no name field: %q", truncate(body))
+		}
+		return body[i : i+strings.Index(body[i:], ">")]
+	}
+	if got := nameField(); !strings.Contains(got, `value=""`) || !strings.Contains(got, "placeholder=") {
+		t.Errorf("someone else's set: %s", got)
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Credit = "someone" })
+	if got := nameField(); !strings.Contains(got, `value="names"`) {
+		t.Errorf("your own set: %s", got)
+	}
+}
+
+func TestASetsDialogOffersDropOnlyWhenItChangesTheRule(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
+	offersDrop := func(key string) bool {
+		_, body := get(t, ts, "/rules/sets/names")
+		for _, row := range strings.Split(body, "<tr")[1:] {
+			if strings.Contains(row, `name="key" value="`+key+`"`) {
+				return strings.Contains(row, `name="do" value="drop"`)
+			}
+		}
+		t.Fatalf("no row for %s", key)
+		return false
+	}
+	if !offersDrop("blonde") || offersDrop("gone") {
+		t.Error("drop is offered on the rule that drops, or not on the rename")
+	}
+	edit := func(kind, key, do, rename string) {
+		postClosed(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {kind}, "key": {key}, "do": {do}, "rename": {rename}})
+	}
+	edit("rename", "blonde", "drop", "")
+	edit("drop", "gone", "rename", "went")
+	if offersDrop("blonde") || !offersDrop("gone") {
+		t.Error("after the edits, drop follows what the rule does now")
+	}
+	edit("drop", "gone", "drop", "went")
+	if edits := srv.cfg.Current().RuleSets[0].Edits; len(edits) != 1 || edits[0].Key != "blonde" {
+		t.Errorf("dropping a rule that drops is the registry's rule again: %+v", edits)
+	}
+}
+
+func TestTheRegistrySearchHasALineForNoMatch(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	for _, view := range []string{"rules", "sites", "apps"} {
+		if _, body := get(t, ts, "/registry?view="+view); !strings.Contains(body, `<p class="field-hint reg-none" hidden>Nothing matches.</p>`) {
+			t.Errorf("the %s view has no line for a search that matches nothing", view)
+		}
+	}
+}

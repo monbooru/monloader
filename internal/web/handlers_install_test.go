@@ -1,15 +1,19 @@
 package web
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -184,8 +188,12 @@ func TestTheBannersSayWhyNothingInstalls(t *testing.T) {
 		"monbooru has no worker":            {st: monbooru.InstallState{Allowed: true}},
 	} {
 		_, ts := installWeb(t, fake)
-		if _, body := get(t, ts, "/registry?view=taggers"); !strings.Contains(body, want) {
+		_, body := get(t, ts, "/registry?view=taggers")
+		if !strings.Contains(body, want) {
 			t.Errorf("no banner %q", want)
+		}
+		if row := cellOf(body, "wd-swinv2"); !strings.Contains(row, "WD") || !strings.Contains(row, "someone") || strings.Contains(row, ">install<") {
+			t.Errorf("under %q the tagger is not listed alone: %q", want, row)
 		}
 	}
 }
@@ -337,5 +345,89 @@ func TestTheShareListsYourTaggerMappingsFromMonbooru(t *testing.T) {
 		if !strings.Contains(file, want) {
 			t.Errorf("the built file lacks %s:\n%s", want, file)
 		}
+	}
+}
+
+func TestTheShareFromMonbooruTicksOnlyItsMappings(t *testing.T) {
+	fake := &installMonbooru{taggerRules: `{"rules":[{"set":"","tagger":"wd-swinv2","label":"monochrome","category":"medium"}]}`}
+	srv, ts := installWeb(t, fake)
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
+	ticked := func(body string) []string {
+		var out []string
+		for _, part := range strings.Split(body, `<label class="share-rule">`)[1:] {
+			if strings.Contains(part[:strings.Index(part, ">")], " checked") {
+				out = append(out, part[strings.Index(part, `class="what">`)+13:strings.Index(part, "</span>")])
+			}
+		}
+		return out
+	}
+	_, body := get(t, ts, "/rules/share")
+	if got := ticked(body); !slices.Equal(got, []string{"drop tagme", "label monochrome to medium"}) {
+		t.Errorf("your share ticks %v", got)
+	}
+	_, body = get(t, ts, "/rules/share?from=monbooru")
+	if got := ticked(body); !slices.Equal(got, []string{"label monochrome to medium"}) {
+		t.Errorf("from monbooru ticks %v", got)
+	}
+	if !strings.Contains(body, `<span class="share-ticked">1</span> of 2 ticked · only your tagger mappings from monbooru start ticked`) {
+		t.Errorf("the count line: %q", truncate(body))
+	}
+}
+
+func TestACanceledInstallGoesBackToItsPlainCell(t *testing.T) {
+	sum := strings.Repeat("a", 64)
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: "https://huggingface.co/x/model.onnx", Filename: "model.onnx", Size: 5, SHA256: sum}}}}}}}}
+	srv, ts := installWeb(t, fake)
+	job, _ := srv.transfers.Add(registry.KindTaggers, "wd-swinv2", "local", func(ctx context.Context, report registry.Report) error {
+		report("downloading", 10)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	for i := 0; i < 100 && srv.transfers.Jobs()[0].State != registry.JobRunning; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	_, body := get(t, ts, "/registry?view=taggers")
+	if !strings.Contains(body, `/registry/jobs/`+strconv.Itoa(job.ID)+`/cancel`) || !strings.Contains(body, `name="view" value="taggers"`) {
+		t.Fatalf("the cancel form does not come back to the view: %s", truncate(body))
+	}
+	resp := postForm(t, ts, srv, "/registry/jobs/"+strconv.Itoa(job.ID)+"/cancel", url.Values{"view": {"taggers"}})
+	resp.Body.Close()
+	if loc := resp.Header.Get("Location"); loc != "/registry?view=taggers" {
+		t.Errorf("a cancel goes to %q", loc)
+	}
+	for i := 0; i < 100 && srv.transfers.Busy(); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	_, body = get(t, ts, "/registry?view=taggers")
+	if row := cellOf(body, "wd-swinv2"); !strings.Contains(row, ">install<") || strings.Contains(row, "failed") || strings.Contains(row, "canceled") {
+		t.Errorf("after a cancel the cell reads %q", row)
+	}
+}
+
+func TestAnEndedInstallAndARemoveSayHowTheyWent(t *testing.T) {
+	srv, ts := installWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true}})
+	postClosed(t, ts, srv, "/registry/install?kind=themes&name=mine&target=monloader", url.Values{})
+	srv.transfers.Add(registry.KindThemes, "elsewhere", targetMonbooru, func(context.Context, registry.Report) error { return errors.New("monbooru said no.") })
+	for i := 0; i < 100 && srv.transfers.Busy(); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	_, body := get(t, ts, "/registry?view=themes")
+	for _, want := range []string{`<div class="flash flash-ok">Installed mine in monloader.</div>`, `<div class="flash flash-err">Could not install elsewhere in monbooru: monbooru said no.</div>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if _, body = get(t, ts, "/registry?view=themes"); strings.Contains(body, "Installed mine") {
+		t.Error("an outcome shows twice")
+	}
+	resp := postForm(t, ts, srv, "/registry/remove?kind=themes&name=mine&target=monloader", url.Values{})
+	resp.Body.Close()
+	loc, _ := url.Parse(resp.Header.Get("Location"))
+	if loc.Query().Get("view") != "themes" || loc.Query().Get("msg") != "Removed mine from monloader." || loc.Query().Get("kind") != "ok" {
+		t.Errorf("a remove goes to %q", loc)
+	}
+	if _, body := get(t, ts, loc.String()); !strings.Contains(body, `data-canonical-url="/registry?view=themes"`) {
+		t.Error("the flash's address leaves the view")
 	}
 }

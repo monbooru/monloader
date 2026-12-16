@@ -118,11 +118,15 @@ func (s *Server) rulesData(r *http.Request) map[string]any {
 	rows := s.ruleRows()
 	if r.Method == http.MethodPost && r.Form.Has("r_action") {
 		rows = postedRuleRows(r)
+		data["RulesUnsaved"] = true
 	}
+	chooser := s.ruleChooser(rows)
 	data["Rules"] = rows
-	data["RuleChooser"] = s.ruleChooser(rows)
+	data["RuleChooser"] = chooser
 	data["RuleCategories"] = s.ruleCategoryOptions(r, rows)
-	data["RulesFor"] = r.URL.Query().Get("site")
+	if site := r.URL.Query().Get("site"); chooser.has(site) {
+		data["RulesFor"] = site
+	}
 	data["RulesQ"] = r.URL.Query().Get("q")
 	s.fillSets(data)
 	data["Draft"] = map[string]string{}

@@ -251,8 +251,8 @@ func TestRulesForPutsTheSitesWithRulesFirstWithTheirCounts(t *testing.T) {
 		[4]string{"comment", "# a note", "", ""},
 	))
 	c := srv.ruleChooser(srv.ruleRows())
-	if c.Total != 6 {
-		t.Errorf("total = %d, want your 4 rules and the set's 2 site rules", c.Total)
+	if c.Total != 4 {
+		t.Errorf("total = %d, want your 4 rules, as the list's header counts them", c.Total)
 	}
 	if want := []siteChoice{{"danbooru", 2}, {"e621", 2}}; !slices.Equal(c.Own, want) {
 		t.Errorf("with rules = %+v, want %+v", c.Own, want)
@@ -311,5 +311,53 @@ func TestASavedRuleSaysARefreshAppliesIt(t *testing.T) {
 	}
 	if strings.Contains(body, "rl-next") || strings.Contains(body, "implications") {
 		t.Error("the line about monbooru's tag pages is still there")
+	}
+}
+
+func TestRulesHandedBackFromARefusedSaveCountAsUnsaved(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	if _, body := get(t, ts, "/rules"); !strings.Contains(body, `<form method="POST" action="/rules" id="rules">`) {
+		t.Errorf("the saved rules read as unsaved: %q", truncate(body))
+	}
+	body := refusedSave(t, postForm(t, ts, srv, "/rules", rulesForm([4]string{"rename", "foo", "", ""})))
+	if !strings.Contains(body, `id="rules" data-unsaved="1"`) {
+		t.Errorf("the rows handed back read as saved: %q", truncate(body))
+	}
+}
+
+func TestASkipLineOfOnlyExclusionsIsRefusedUnlessStored(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	body := refusedSave(t, postForm(t, ts, srv, "/rules", rulesForm([4]string{"skip", "-solo", "", ""})))
+	if !strings.Contains(body, "row 1: a skip rule needs at least one tag the post must have - nothing was saved.") {
+		t.Errorf("a new -solo: %q", truncate(body))
+	}
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "-solo rating:e", "", ""}))
+	if got := srv.cfg.Current().Tags.Blacklist; !slices.Equal(got, []string{"-solo rating:e"}) {
+		t.Errorf("a line with a tag it needs: %v", got)
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Tags.Blacklist = []string{"-solo"} })
+	if _, body := get(t, ts, "/rules"); !strings.Contains(body, `<span class="ur-why ur-warn">skips every post with none of these tags: a skip rule needs at least one tag the post must have</span>`) {
+		t.Errorf("a stored -solo has no warning: %q", truncate(body))
+	}
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "-solo", "", ""}, [4]string{"drop", "tagme", "", ""}))
+	if _, ok := srv.cfg.Current().Tags.Rules["tagme"]; !ok {
+		t.Error("the save beside a stored -solo was refused")
+	}
+	if got := srv.cfg.Current().Tags.Blacklist; !slices.Equal(got, []string{"-solo"}) {
+		t.Errorf("a stored -solo should save as it was: %v", got)
+	}
+	if _, hit := srv.mapper.Blacklisted(map[string]any{"category": "danbooru", "id": float64(1), "tags_general": []any{"1girl"}}); !hit {
+		t.Error("a stored -solo no longer skips")
+	}
+}
+
+func TestRulesForAnUnknownSiteShowsEverySite(t *testing.T) {
+	_, ts := serveWeb(t, "")
+	_, body := get(t, ts, "/rules?site=nosuchsite")
+	if !strings.Contains(body, `id="rules-for" value=""`) || !strings.Contains(body, `<span class="rl-pick-name">every site</span>`) {
+		t.Errorf("an unknown site: %q", truncate(body))
+	}
+	if _, body := get(t, ts, "/rules?site=gelbooru"); !strings.Contains(body, `id="rules-for" value="gelbooru"`) {
+		t.Errorf("a known site: %q", truncate(body))
 	}
 }

@@ -13,7 +13,7 @@
     <td data-label="Now">{{if .Use}}<span class="status-dim">{{.Use}}</span>{{else if .Tagger}}{{template "tagger_now" (dict "Paired" $.Paired "Link" .Link)}}{{else}}<span class="o-created">used</span>{{end}}</td>
     <td class="c-act"><form method="POST" action="/rules/sets/{{$.Name}}/edit" class="set-edit">
       <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="site" value="{{.EditSite}}"><input type="hidden" name="key" value="{{.Key}}">
-      {{if and .Tag (not .Off)}}<input type="text" name="rename" aria-label="Rename {{.Tag}} to" placeholder="rename to" value="{{.Rename}}" class="set-rename"><button type="submit" name="do" value="rename" class="chip do">rename</button><button type="submit" name="do" value="drop" class="chip do">drop</button>{{end}}
+      {{if and .Tag (not .Off)}}<input type="text" name="rename" aria-label="Rename {{.Tag}} to" placeholder="rename to" value="{{.Rename}}" class="set-rename"><button type="submit" name="do" value="rename" class="chip do">rename</button>{{if not .Drops}}<button type="submit" name="do" value="drop" class="chip do">drop</button>{{end}}{{end}}
       {{if .Off}}<button type="submit" name="do" value="" class="chip do">on</button>{{else}}<button type="submit" name="do" value="off" class="chip do">off</button>{{end}}
       {{if .Changed}}<button type="submit" name="do" value="" class="chip do" title="Back to the registry's rule">the registry's</button>{{end}}
     </form></td>

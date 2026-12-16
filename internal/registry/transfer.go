@@ -29,13 +29,15 @@ type Job struct {
 	Percent int
 	Reason  string
 	cancel  context.CancelFunc
+	told    bool
 }
 
 const (
-	JobQueued  = "queued"
-	JobRunning = "running"
-	JobDone    = "done"
-	JobFailed  = "failed"
+	JobQueued   = "queued"
+	JobRunning  = "running"
+	JobDone     = "done"
+	JobFailed   = "failed"
+	JobCanceled = "canceled"
 )
 
 // Report moves a running job's step and bar.
@@ -91,7 +93,7 @@ func (t *Transfers) running() *Job {
 func (t *Transfers) ended(j *Job) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return j.State == JobDone || j.State == JobFailed
+	return j.State == JobDone || j.State == JobFailed || j.State == JobCanceled
 }
 
 func (t *Transfers) run(ctx context.Context, j *Job, after *Job, run func(context.Context, Report) error) {
@@ -105,7 +107,7 @@ func (t *Transfers) run(ctx context.Context, j *Job, after *Job, run func(contex
 	}
 	t.mu.Lock()
 	if ctx.Err() != nil {
-		j.State, j.Reason = JobFailed, "canceled"
+		j.State = JobCanceled
 		t.mu.Unlock()
 		return
 	}
@@ -120,7 +122,7 @@ func (t *Transfers) run(ctx context.Context, j *Job, after *Job, run func(contex
 	defer t.mu.Unlock()
 	switch {
 	case ctx.Err() != nil:
-		j.State, j.Reason = JobFailed, "canceled"
+		j.State = JobCanceled
 	case err != nil:
 		j.State, j.Reason = JobFailed, err.Error()
 	default:
@@ -149,6 +151,21 @@ func (t *Transfers) Jobs() []Job {
 	for i, j := range t.jobs {
 		out[i] = *j
 		out[i].cancel = nil
+	}
+	return out
+}
+
+// Ended hands out each job done or failed since the last call, once.
+func (t *Transfers) Ended() []Job {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var out []Job
+	for _, j := range t.jobs {
+		if (j.State == JobDone || j.State == JobFailed) && !j.told {
+			j.told = true
+			out = append(out, *j)
+			out[len(out)-1].cancel = nil
+		}
 	}
 	return out
 }

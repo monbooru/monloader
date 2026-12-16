@@ -153,7 +153,7 @@ func TestJobsRunOneAtATimeInClickOrderAndACancelStopsOne(t *testing.T) {
 	}
 	jobs := tr.Jobs()
 	order = seen()
-	if len(order) != 2 || order[1] != "b" || jobs[2].State != JobFailed || jobs[2].Reason != "canceled" || jobs[0].ID != a.ID || jobs[0].State != JobDone {
+	if len(order) != 2 || order[1] != "b" || jobs[2].State != JobCanceled || jobs[2].Reason != "" || jobs[0].ID != a.ID || jobs[0].State != JobDone {
 		t.Errorf("order %v, jobs %+v", order, jobs)
 	}
 }

@@ -290,17 +290,16 @@ func (m *Mapper) SetSites() []string {
 
 // SetRuleCounts counts the site rules of the sets that are on, tagger
 // rules aside: all of them, and those of each site they name.
-func (m *Mapper) SetRuleCounts() (int, map[string]int) {
-	all, bySite := 0, map[string]int{}
+func (m *Mapper) SetRuleCounts() map[string]int {
+	bySite := map[string]int{}
 	for _, set := range m.ruleSets() {
 		for _, r := range set.rules {
-			all++
 			if r.Site != "" {
 				bySite[r.Site]++
 			}
 		}
 	}
-	return all, bySite
+	return bySite
 }
 
 func (m *Mapper) setSkips(site string) []blacklistRule {

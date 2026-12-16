@@ -11,16 +11,17 @@
   </div>
   {{if eq .FlashSection "registry"}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}</div>{{end}}
   {{with .InstallBanner}}<div class="flash flash-warn reg-banner">{{.}}{{if and $.MonbooruWeb (eq (slice . 0 7) "The ins")}} <a href="{{$.MonbooruWeb}}/settings#plugins" target="_blank" rel="noopener">Open monbooru's Settings ↗</a>{{end}}</div>{{end}}
-  <div id="registry-jobs"{{if .Busy}} hx-get="/internal/registry-status" hx-trigger="every 1s" hx-swap="innerHTML"{{end}}>{{template "registry_jobs" (dict "Jobs" .Jobs "Busy" .Busy "CSRF" .CSRFToken)}}</div>
+  {{range .Ended}}<div class="flash flash-{{.Kind}}">{{.Msg}}</div>{{end}}
+  <div id="registry-jobs"{{if .Busy}} hx-get="/internal/registry-status?view={{.View}}" hx-trigger="every 1s" hx-swap="innerHTML"{{end}}>{{template "registry_jobs" (dict "Jobs" .Jobs "Busy" .Busy "CSRF" .CSRFToken "View" .View)}}</div>
   <div class="search-input-wrap reg-search"><input type="search" id="reg-search" aria-label="Search the registry" placeholder="Search {{.View}} by name or description" autocomplete="off"></div>
-  {{if .AppHeads}}{{$heads := .AppHeads}}
+  {{if .Install}}{{$heads := .AppHeads}}
   <div class="table-scroll">
   <table class="grid-table registry-table stack-table">
     <thead><tr><th>Name</th><th>Description</th><th>By</th>{{range $heads}}<th>{{.}}</th>{{end}}</tr></thead>
     <tbody>
     {{range .InstallRows}}{{$name := .Name}}
     <tr id="reg-{{.Name}}" class="reg-row" data-search="{{.Name}} {{.Description}}">
-      <td class="stack-head"><b>{{.Name}}</b>{{if .Pick}} <span class="chip ok" title="Picked by the registry's maintainer">PICK</span>{{end}}{{if .Up}} <span class="status-dim">+{{.Up}}</span>{{end}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="status-dim">source ↗</a>{{end}}</td>
+      <td class="stack-head"><b>{{.Name}}</b>{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{if .Up}} <span class="status-dim">+{{.Up}}</span>{{end}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="status-dim">source ↗</a>{{end}}</td>
       <td data-label="Description">{{.Description}}</td>
       <td data-label="By" class="status-dim">{{.By}}</td>
       {{range .Cells}}<td data-label="{{.Target}}" class="reg-cell"><span class="actions">
@@ -42,7 +43,7 @@
     <tbody>
     {{range .Rows}}
     <tr id="reg-{{.Name}}" class="reg-row{{if .Newer}} lk-off{{end}}" data-search="{{.Name}} {{.Title}} {{.Description}}">
-      <td class="stack-head"><b>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</b>{{if .Pick}} <span class="chip ok" title="Picked by the registry's maintainer">PICK</span>{{end}}{{if .Up}} {{if .VoteURL}}<a href="{{.VoteURL}}" target="_blank" rel="noopener" class="status-dim" title="Thumbs-up on its pull request">+{{.Up}}</a>{{else}}<span class="status-dim">+{{.Up}}</span>{{end}}{{end}}{{if .Stars}} <span class="status-dim" title="Stars of its repository">★{{.Stars}}</span>{{end}}</td>
+      <td class="stack-head"><b>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</b>{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{if .Up}} {{if .VoteURL}}<a href="{{.VoteURL}}" target="_blank" rel="noopener" class="status-dim" title="Thumbs-up on its pull request">+{{.Up}}</a>{{else}}<span class="status-dim">+{{.Up}}</span>{{end}}{{end}}{{if .Stars}} <span class="status-dim" title="Stars of its repository">★{{.Stars}}</span>{{end}}</td>
       <td data-label="Description">{{if .Title}}<b>{{.Title}}</b> {{end}}{{.Description}}</td>
       {{if ne $.View "sites"}}<td data-label="By" class="status-dim">{{.By}}</td>{{end}}
       {{if eq $.View "apps"}}<td data-label="Platform">{{.Platform}}</td><td data-label="For" class="status-dim">{{.For}}</td>{{end}}
@@ -59,6 +60,7 @@
   </table>
   </div>
   {{end}}
+  <p class="field-hint reg-none" hidden>Nothing matches.</p>
   <p class="field-hint">Everything here is shared by people using monloader and monbooru. <a href="{{.RegWeb}}" target="_blank" rel="noopener">The registry on GitHub ↗</a></p>
 
   <dialog id="registry-options">

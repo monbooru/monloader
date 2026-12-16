@@ -217,6 +217,7 @@ type setRuleRow struct {
 	mapping.SetRule
 	Text, Use, Edit string
 	Off, Changed    bool
+	Drops           bool
 	Rename          string
 	Kind, Key       string
 	Link            string
@@ -262,6 +263,7 @@ func (s *Server) setDialog(w http.ResponseWriter, r *http.Request) {
 				row.Changed, row.Edit, row.Rename = true, rule.Tag+" to "+e.Rename, e.Rename
 			}
 		}
+		row.Drops = rule.Tag != "" && (row.Edit == "drop "+rule.Tag || (rule.Drop && !row.Changed))
 		switch {
 		case !ref.On:
 			row.Use = "the set is off"
@@ -318,7 +320,7 @@ func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 		case "off":
 			e.Off = true
 		case "drop":
-			e.Drop = kind == "rename" || kind == "drop"
+			e.Drop = kind == "rename"
 		case "rename":
 			e.Rename = rename
 		}

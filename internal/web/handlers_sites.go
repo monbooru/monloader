@@ -55,7 +55,7 @@ func (s *Server) searchSites(w http.ResponseWriter, r *http.Request) {
 	supported := s.catalog.Supported()
 	matches := map[string]bool{}
 	for _, ex := range s.catalog.Extractors() {
-		if ex.Category == "" {
+		if !gdl.IsSite(ex.Category) {
 			continue
 		}
 		if mapping.MatchesQuery(q, ex.Category, ex.Subcategory, supported[ex.Category].Name) {
@@ -487,6 +487,7 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	listed := s.cfg.Current().FindSite(name) != nil || s.mapper.CustomProfile(name)
 	pastedCookies := ""
 	if strings.TrimSpace(paste) != "" {
 		pastedCookies = filepath.Join(s.cfg.Current().GalleryDL.CookiesDir, name+".txt")
@@ -558,6 +559,10 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 	}
 	boorus, manga, other := s.visibleSites()
 	if name != config.SitePTR && !slices.Contains(slices.Concat(boorus, manga, other), name) {
+		if !listed {
+			s.redirectFlash(w, r, "ok", "Added "+name+". It works with the defaults.")
+			return
+		}
 		s.redirectFlash(w, r, "ok", "Nothing to save for "+name+": it works with the defaults.")
 		return
 	}

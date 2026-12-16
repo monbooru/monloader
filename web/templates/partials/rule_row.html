@@ -19,6 +19,6 @@
   </select>
   <input type="hidden" name="r_orig" value="{{$r.Orig}}">
   <button type="button" class="rm ur-del" title="Remove this rule">[x]</button>
-  {{with $r.NotUsed}}<span class="ur-why">not used: {{.}}</span>{{end}}
+  {{with $r.NotUsed}}<span class="ur-why">not used: {{.}}</span>{{end}}{{with $r.Warn}}<span class="ur-why ur-warn">{{.}}</span>{{end}}
 </div>{{end}}
 {{end}}

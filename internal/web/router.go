@@ -360,6 +360,7 @@ func templateFuncs() template.FuncMap {
 		"docPage":      docPage,
 		"draft":        draft,
 		"newRuleRow":   func() ruleRow { return ruleRow{Action: mapping.RuleKindRename} },
+		"skipRule":     skipRule,
 	}
 }
 

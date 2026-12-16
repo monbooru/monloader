@@ -396,6 +396,7 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .rl-h .sub { font-size: 11px; line-height: 16px; color: var(--fg-dim); }
 .rl-h .actions { display: flex; align-items: center; gap: 6px; }
 .rl-h .actions form { display: flex; margin: 0; }
+.rl-h .lk-mv-pad { display: inline-block; width: 22px; }
 .rl-body { margin: 8px 0 0 38px; }
 .ur, .ur-cols { display: grid; grid-template-columns: minmax(180px, 1fr) 140px minmax(180px, 1fr) 180px 22px; grid-template-areas: "m a t s x" "w w w w w"; gap: 0 8px; align-items: center; margin-bottom: 6px; }
 .ur-cols { margin-bottom: 4px; font-size: 11px; line-height: 16px; color: var(--fg-dim); }
@@ -405,6 +406,7 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .ur .ur-target { display: block; height: 24px; }
 .ur select.a-skip { color: var(--error); } .ur select.a-drop { color: var(--warning); }
 .ur .ur-why { grid-area: w; font-size: 11px; color: var(--error); margin-top: 2px; }
+.ur .ur-why.ur-warn { color: var(--warning); }
 .ur .ur-hint { grid-column: 1 / -1; margin: 4px 0 2px; font-size: 11px; line-height: 16px; color: var(--fg-dim); }
 .ur .ur-hint code { font-family: inherit; color: var(--fg); }
 .ur[hidden] { display: none; }
@@ -445,6 +447,7 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .chip, button.chip { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 22px; min-width: 92px; padding: 0 6px; margin: 0; font: inherit; font-size: 12px; line-height: 1; border: 1px solid var(--border); background: none; color: var(--fg); white-space: nowrap; }
 button.chip.do { background: var(--bg-input); cursor: pointer; }
 .chip.ok { border-color: var(--success); color: var(--success); }
+.reg-pick { color: var(--success); font-size: 11px; margin-left: 4px; }
 .chip.warn { border-color: var(--warning); color: var(--warning); }
 .chip-pad { display: inline-block; width: 92px; }
 .sites-table .site-actions .actions { display: inline-flex; flex-wrap: nowrap; gap: 6px; align-items: center; }
@@ -452,7 +455,7 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .sites-below { display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 1fr); gap: 0 40px; margin-top: 18px; }
 .sites-below .sites-group .field-hint { font-weight: normal; margin-left: 8px; }
 .lookup-numbers { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; font-size: 13px; }
-.lookup-numbers input[type=number] { width: 8ch; height: 24px; box-sizing: border-box; }
+.lookup-numbers input[type=number] { width: 8ch; height: 28px; box-sizing: border-box; }
 .lookup-numbers .settings-actions { grid-column: 1 / -1; }
 .lookup-numbers label { white-space: nowrap; }
 .lookup-numbers .field-hint { white-space: nowrap; }
@@ -463,6 +466,7 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 @media (max-width: 600px) {
   .sites-table th, .sites-table td { white-space: normal; }
   .sites-table td .chip { white-space: normal; height: auto; min-height: 22px; padding-top: 2px; padding-bottom: 2px; }
+  .sites-table td.site-state > span { width: auto; white-space: normal; overflow: visible; }
 }
 @media (max-width: 480px) {
   #topbar { padding-left: 8px; padding-right: 8px; }
@@ -497,7 +501,7 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .set-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .set-dialog-actions button { min-width: 150px; }
 .reg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
-.reg-views { display: flex; }
+.reg-views { display: flex; flex-wrap: wrap; }
 .reg-view { padding: 4px 10px; border-bottom: 2px solid transparent; color: var(--fg-dim); }
 .reg-view.active { border-bottom-color: var(--accent); color: var(--fg); }
 .reg-state { margin-left: auto; }

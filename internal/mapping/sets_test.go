@@ -283,9 +283,8 @@ func TestSetRuleCountsLeaveOutTaggerRulesAndSetsThatAreOff(t *testing.T) {
 		testSet{name: "first", rules: []SetRule{{Tag: "blonde", Rename: "blonde_hair"}, {Category: "meta", Drop: true, Site: "danbooru"}, {Skip: "gore", Site: "e621"}, {Tagger: "wd-swinv2", Label: "english_text", Category: "meta"}}},
 		testSet{name: "second", rules: []SetRule{{Tag: "x", Drop: true, Site: "danbooru"}}},
 		testSet{name: "third", off: true, rules: []SetRule{{Tag: "y", Drop: true, Site: "yandere"}}})
-	all, bySite := m.SetRuleCounts()
-	if all != 4 || !maps.Equal(bySite, map[string]int{"danbooru": 2, "e621": 1}) {
-		t.Errorf("counts = %d %v", all, bySite)
+	if bySite := m.SetRuleCounts(); !maps.Equal(bySite, map[string]int{"danbooru": 2, "e621": 1}) {
+		t.Errorf("counts = %v", bySite)
 	}
 }
 
@@ -360,5 +359,29 @@ func TestTaggerRulesComeInTheSetsOrderAndLeaveTheSitesAlone(t *testing.T) {
 	assertTags(t, m.Map(danbooruPost("monochrome", "meta", "photo")).Tags, "monochrome", "meta", "photo")
 	if drops, _ := m.setDrops("danbooru"); len(drops) > 0 {
 		t.Errorf("a tagger rule's category reads as a dropped category: %v", drops)
+	}
+}
+
+func TestWithNoSiteChosenARuleForOneSiteIsNotUsed(t *testing.T) {
+	cfg := config.Default()
+	cfg.Sites = append(cfg.Sites, config.Site{Name: "danbooru", Blacklist: []string{"gore"}})
+	m := setsMapper(t, cfg, testSet{name: "first", rules: []SetRule{{Tag: "tagme", Drop: true, Site: "yandere"}}})
+	p, _ := m.Lookup("danbooru")
+	p.TagRules = map[string]string{"seifuku": "school_uniform"}
+	if err := m.SaveUserProfile("danbooru", p); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ tag, site, sent, skipped, notUsed string }{
+		{"seifuku", "", "seifuku", "", "only on danbooru"},
+		{"seifuku", "danbooru", "school_uniform", "", ""},
+		{"tagme", "", "tagme", "", "only on yandere"},
+		{"tagme", "yandere", "", "", ""},
+		{"gore", "", "gore", "", "only on danbooru"},
+		{"gore", "danbooru", "gore", "gore", ""},
+	} {
+		got := m.FindRules(c.tag, c.site)
+		if got.Sent != c.sent || got.Skipped != c.skipped || len(got.Rules) != 1 || got.Rules[0].NotUsed != c.notUsed || got.Rules[0].Used != (c.notUsed == "") {
+			t.Errorf("%s on %q = %+v", c.tag, c.site, got)
+		}
 	}
 }

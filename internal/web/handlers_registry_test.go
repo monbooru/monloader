@@ -65,7 +65,7 @@ func TestTheRegistryTabListsRowsWithTheirState(t *testing.T) {
 	srv, ts := registryServer(t, tree)
 	srv.reg.Reread()
 	_, body := get(t, ts, "/registry?view=rules")
-	for _, want := range []string{"Moving soon", `id="reg-names"`, "PICK", "/rules/sets/names/add", "list from this release", "1 file not read"} {
+	for _, want := range []string{"Moving soon", `id="reg-names"`, `class="reg-pick"`, "/rules/sets/names/add", "list from this release", "1 file not read"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("rules view lacks %q", want)
 		}
@@ -228,5 +228,25 @@ func TestTheRegistryIsAskedOnlyWhenTheTabOpens(t *testing.T) {
 	get(t, ts, "/registry")
 	if n := hits.Load(); n != 1 {
 		t.Errorf("%d requests: the tab asks once, then not for ten minutes", n)
+	}
+}
+
+func TestSharingASiteTheRegistryHasAsItIsOffersNothing(t *testing.T) {
+	own, _ := mapping.ShippedProfiles()
+	p := own["danbooru"]
+	p.TagRules = nil
+	tree := registryTree(t, "", "")
+	tree["sites/danbooru.json"] = &fstest.MapFile{Data: registry.WrittenSite(registry.SiteFromProfile(p, "Danbooru"))}
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	for _, desc := range []string{"", "Danbooru"} {
+		body := readBody(t, postForm(t, ts, srv, "/sites/danbooru/share", url.Values{"share_description": {desc}}))
+		if !strings.Contains(body, "Same as the registry's: nothing to share.") || strings.Contains(body, "share-propose") {
+			t.Errorf("description %q: %s", desc, truncate(body))
+		}
+	}
+	body := readBody(t, postForm(t, ts, srv, "/sites/danbooru/share", url.Values{"share_description": {"Another line"}}))
+	if !strings.Contains(body, "Ready to share") || !strings.Contains(body, "/edit/main/sites/danbooru.json") {
+		t.Errorf("a new description is not offered: %s", truncate(body))
 	}
 }

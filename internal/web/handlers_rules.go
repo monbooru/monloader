@@ -16,6 +16,7 @@ type ruleRow struct {
 	Match, Action, Target, Site string
 	Comment                     bool
 	NotUsed                     string
+	Warn                        string
 	Orig                        string
 }
 
@@ -59,10 +60,13 @@ func (s *Server) ruleRows() []ruleRow {
 	skips := func(site string, lines []string) {
 		for _, line := range lines {
 			r := ruleRow{Match: line, Action: mapping.RuleKindSkip}
-			if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			switch {
+			case strings.HasPrefix(strings.TrimSpace(line), "#"):
 				r.Comment = true
-			} else {
+			case mapping.SkipLineProblem(line) != "":
 				r.NotUsed = mapping.SkipLineProblem(line)
+			case mapping.SkipLineRequiresNothing(line):
+				r.Warn = "skips every post with none of these tags: " + skipNeedsATag
 			}
 			add(site, r)
 		}
@@ -112,9 +116,12 @@ type ruleSave struct {
 	siteSkip    map[string][]string
 }
 
+const skipNeedsATag = "a skip rule needs at least one tag the post must have"
+
 // A row left as it was keeps its stored text, a refused one included; any
-// other row must pass the checks a save makes today.
-func readRuleRows(rows []ruleRow, notUsed map[string]bool) (ruleSave, error) {
+// other row must pass the checks a save makes today. A stored skip line made
+// only of exclusions still loads and saves: it was accepted before.
+func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool) (ruleSave, error) {
 	out := ruleSave{siteRules: map[string]map[string]string{}, siteDrop: map[string][]string{}, siteSkip: map[string][]string{}}
 	for i, row := range rows {
 		n := i + 1
@@ -172,6 +179,9 @@ func readRuleRows(rows []ruleRow, notUsed map[string]bool) (ruleSave, error) {
 				if problem := mapping.SkipLineProblem(row.Match); problem != "" {
 					return out, fmt.Errorf("row %d: %s", n, problem)
 				}
+				if !stored[row.key()] && mapping.SkipLineRequiresNothing(row.Match) {
+					return out, fmt.Errorf("row %d: %s", n, skipNeedsATag)
+				}
 			}
 			if row.Site == "" {
 				out.globalSkip = append(out.globalSkip, row.Match)
@@ -193,14 +203,15 @@ func appendNew(list []string, name string) []string {
 }
 
 func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
-	notUsed := map[string]bool{}
+	notUsed, stored := map[string]bool{}, map[string]bool{}
 	for _, row := range s.ruleRows() {
 		if row.Orig != "" {
 			notUsed[row.Orig] = true
 		}
+		stored[row.key()] = true
 	}
 	s.customCategories(r)
-	save, err := readRuleRows(postedRuleRows(r), notUsed)
+	save, err := readRuleRows(postedRuleRows(r), notUsed, stored)
 	if err != nil {
 		s.refuseSave(w, r, err.Error()+" - nothing was saved.")
 		return
@@ -290,8 +301,9 @@ type siteChoice struct {
 	Count int
 }
 
-// ruleChooser is what Rules for offers: the sites with rules of their own,
-// yours or those of a set that is on, with their counts, then the others.
+// ruleChooser is what Rules for offers: every site with the count of your
+// rules, the list it shows, then the sites with rules of their own, yours or
+// those of a set that is on, with their counts, then the others.
 type ruleChooser struct {
 	Total int
 	Own   []siteChoice
@@ -299,8 +311,8 @@ type ruleChooser struct {
 }
 
 func (s *Server) ruleChooser(rows []ruleRow) ruleChooser {
-	total, counts := s.mapper.SetRuleCounts()
-	c := ruleChooser{Total: total}
+	counts := s.mapper.SetRuleCounts()
+	var c ruleChooser
 	for _, row := range rows {
 		if row.Comment || row.Match == "" {
 			continue
@@ -319,6 +331,10 @@ func (s *Server) ruleChooser(rows []ruleRow) ruleChooser {
 		}
 	}
 	return c
+}
+
+func (c ruleChooser) has(site string) bool {
+	return slices.Contains(c.Other, site) || slices.ContainsFunc(c.Own, func(o siteChoice) bool { return o.Name == site })
 }
 
 func (s *Server) ruleCategoryOptions(r *http.Request, rows []ruleRow) []string {
@@ -366,4 +382,13 @@ func (s *Server) testRules(w http.ResponseWriter, r *http.Request) {
 
 type taggerRow struct {
 	Text, Where, Link, NotUsed string
+}
+
+// skipRule is a skip note as the Rules page words it: the global list is
+// the rules for all sites.
+func skipRule(note string) string {
+	if text, ok := strings.CutPrefix(note, contract.ListGlobal+" rule: "); ok {
+		return "rule for all sites: " + text
+	}
+	return note
 }

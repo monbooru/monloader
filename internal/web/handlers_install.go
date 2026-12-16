@@ -217,9 +217,9 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string) appCell {
 			c.State = "installed, enabled"
 		}
 		if !old {
-			c.Remove, c.RemoveConfirm = removeAction(registry.KindTaggers, name, w.Name), "Remove "+name+" from "+w.Name+"?"
+			c.Remove, c.RemoveConfirm = removeAction(registry.KindTaggers, name, w.Name), "Remove "+name+" from "+w.Name+"? Once no worker holds it, its thresholds and galleries go too."
 			if w.Models[i].Enabled {
-				c.RemoveConfirm = "Remove " + name + " from " + w.Name + "? When no other worker holds it, monbooru turns it off."
+				c.RemoveConfirm = "Remove " + name + " from " + w.Name + "? When no other worker has a working copy, monbooru turns " + name + " off. Once no worker holds it, its thresholds and galleries go too."
 			}
 		}
 		return c
@@ -426,7 +426,7 @@ func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
 		s.registryFlash(w, r, "err", err.Error())
 		return
 	}
-	http.Redirect(w, r, "/registry?view="+url.QueryEscape(kind), http.StatusSeeOther)
+	s.registryFlash(w, r, "ok", "Removed "+name+" from "+target+".")
 }
 
 func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request) {
@@ -444,7 +444,7 @@ func (s *Server) registryStatus(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("HX-Refresh", "true")
 		return
 	}
-	s.render(w, "registry_jobs", map[string]any{"Jobs": s.transfers.Jobs(), "Busy": s.transfers.Busy(), "CSRF": s.csrf(r)})
+	s.render(w, "registry_jobs", map[string]any{"Jobs": s.transfers.Jobs(), "Busy": s.transfers.Busy(), "CSRF": s.csrf(r), "View": r.URL.Query().Get("view")})
 }
 
 // writeFolder puts files in dir/name through a temporary folder beside it.

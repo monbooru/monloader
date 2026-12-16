@@ -35,7 +35,7 @@ type RulesFound struct {
 
 // FindRules answers the Rules page's box for one tag: what the site, or every
 // site when site is empty, sends for it, then each rule of yours that matches
-// it, the one used first.
+// it, the one used first. With no site, a rule for one site is not used.
 func (m *Mapper) FindRules(tag, site string) RulesFound {
 	tag = normalizeTag(tag)
 	out := RulesFound{Tag: tag, Site: site}
@@ -56,7 +56,10 @@ func (m *Mapper) FindRules(tag, site string) RulesFound {
 		if key == "" {
 			continue
 		}
-		r := RuleFound{Kind: ruleKind(after), Key: key, Target: after, Site: s, Used: true}
+		r := RuleFound{Kind: ruleKind(after), Key: key, Target: after, Site: s, Used: site != ""}
+		if site == "" {
+			r.NotUsed = onlyOn(s)
+		}
 		out.Rules = append(out.Rules, r)
 		if s == site {
 			own = &out.Rules[len(out.Rules)-1]
@@ -85,9 +88,14 @@ func (m *Mapper) FindRules(tag, site string) RulesFound {
 				continue
 			}
 			r := RuleFound{Set: set.name, Kind: ruleKind(target), Key: key, Target: target, Site: rule.Site}
-			if r.NotUsed = m.setRuleShadow(set.name, rule, tag, site); r.NotUsed == "" {
+			r.NotUsed = m.setRuleShadow(set.name, rule, tag, site)
+			switch {
+			case r.NotUsed != "":
+			case site == "" && rule.Site != "":
+				r.NotUsed = onlyOn(rule.Site)
+			default:
 				r.Used = true
-				if own == nil && (site != "" || rule.Site == "") && after == tag {
+				if own == nil && after == tag {
 					after = target
 				}
 			}
@@ -117,7 +125,9 @@ func (m *Mapper) FindRules(tag, site string) RulesFound {
 			case rule.set == "" && rule.list != contract.ListGlobal:
 				r.Site = rule.list
 			}
-			if out.Skipped == "" {
+			if site == "" && r.Site != "" {
+				r.Used, r.NotUsed = false, onlyOn(r.Site)
+			} else if out.Skipped == "" {
 				out.Skipped = rule.text
 			}
 			out.Rules = append(out.Rules, r)
@@ -125,6 +135,8 @@ func (m *Mapper) FindRules(tag, site string) RulesFound {
 	}
 	return out
 }
+
+func onlyOn(site string) string { return "only on " + site }
 
 func ruleKind(after string) string {
 	if after == "" {
@@ -170,6 +182,13 @@ func SkipLineProblem(line string) string {
 		return strings.TrimSpace(bad) + " is not a tag, a category:name or a rating"
 	}
 	return ""
+}
+
+// SkipLineRequiresNothing is a skip line made only of exclusions, which
+// holds on every post that has none of its tags.
+func SkipLineRequiresNothing(line string) bool {
+	rule, bad := parseBlacklistRule(line)
+	return bad == "" && len(rule.tokens) > 0 && !slices.ContainsFunc(rule.tokens, func(t blacklistToken) bool { return !t.negate })
 }
 
 // setRuleShadow says why a set's tag rule is not the one used on the tag

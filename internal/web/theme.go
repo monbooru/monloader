@@ -119,7 +119,7 @@ func (s *Server) settingsThemeRemovePost(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	logx.Infof("settings: theme %q removed", name)
-	w.Header().Set("HX-Refresh", "true")
+	w.Header().Set("HX-Redirect", "/settings?kind=ok&section=themes&msg="+url.QueryEscape("Removed theme "+name+".")+"#themes")
 	w.WriteHeader(http.StatusNoContent)
 }
 

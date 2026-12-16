@@ -34,7 +34,7 @@
     </div>
     <span class="rl-links"><a href="/registry?view=rules">Rule sets in the registry</a> · <a href="/rules/share">Share your rules</a></span>
   </div>
-  <form method="POST" action="/rules" id="rules">
+  <form method="POST" action="/rules" id="rules"{{if .RulesUnsaved}} data-unsaved="1"{{end}}>
     <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     <div class="rlist">
       <div class="rl-h"><span class="ord">1</span><span class="nm"><b>Your rules</b><span class="sub" id="rules-count"></span></span></div>

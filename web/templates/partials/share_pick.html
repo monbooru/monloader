@@ -1,5 +1,5 @@
 {{define "share_pick"}}<div class="share-pick">
-  <div class="share-pick-h"><span><b>{{.Title}}</b> <span class="share-ticked">{{.Ticked}}</span> of {{len .Rules}} ticked{{if .SkipNote}} · skip rules start unticked{{end}}</span>
+  <div class="share-pick-h"><span><b>{{.Title}}</b> <span class="share-ticked">{{.Ticked}}</span> of {{len .Rules}} ticked{{with .Note}} · {{.}}{{end}}</span>
     <span><button type="button" class="btn-link-accent" data-tick="all">all</button> · <button type="button" class="btn-link-accent" data-tick="none">none</button></span></div>
   <div class="share-rules">{{range $i, $r := .Rules}}
     <label class="share-rule"><input type="checkbox" name="{{$.Field}}" value="{{$i}}"{{if .Checked}} checked{{end}}><span class="what">{{.Text}}</span><span class="where">{{.Where}}</span></label>{{end}}

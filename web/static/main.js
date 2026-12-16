@@ -534,6 +534,22 @@ document.addEventListener("keydown", function (e) {
     }
   });
   filter();
+
+  var form = document.getElementById("rules");
+  function state() {
+    return new URLSearchParams(new FormData(form)).toString();
+  }
+  var saved = form.dataset.unsaved ? null : state();
+  var saving = false;
+  form.addEventListener("submit", function () {
+    saving = true;
+  });
+  window.addEventListener("beforeunload", function (e) {
+    if (!saving && state() !== saved) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
 })();
 
 document.addEventListener("DOMContentLoaded", function () {
@@ -541,9 +557,12 @@ document.addEventListener("DOMContentLoaded", function () {
   if (!box) return;
   box.addEventListener("input", function () {
     var q = box.value.trim().toLowerCase();
+    var shown = 0;
     document.querySelectorAll(".registry-table .reg-row").forEach(function (row) {
       row.hidden = q !== "" && row.dataset.search.toLowerCase().indexOf(q) < 0;
+      if (!row.hidden) shown++;
     });
+    document.querySelector(".reg-none").hidden = q === "" || shown > 0;
   });
 });
 

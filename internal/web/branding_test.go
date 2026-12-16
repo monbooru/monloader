@@ -285,8 +285,12 @@ func TestThePickerRemovesAnInstalledThemeButNotTheBundledOrTheOneInUse(t *testin
 		}
 	}
 	resp := postClosed(t, ts, srv, "/settings/theme/remove", url.Values{"theme": {"midnight"}})
-	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("HX-Refresh") != "true" {
-		t.Errorf("remove = %d, refresh %q", resp.StatusCode, resp.Header.Get("HX-Refresh"))
+	loc := resp.Header.Get("HX-Redirect")
+	if resp.StatusCode != http.StatusNoContent || !strings.HasPrefix(loc, "/settings?") {
+		t.Fatalf("remove = %d, redirect %q", resp.StatusCode, loc)
+	}
+	if _, body := get(t, ts, loc); !strings.Contains(body, `<div class="flash flash-ok">Removed theme midnight.</div>`) {
+		t.Errorf("the Themes section says nothing after the remove: %s", truncate(body))
 	}
 	if _, err := os.Stat(filepath.Join(srv.themesDir(), "midnight.css")); !os.IsNotExist(err) {
 		t.Errorf("midnight.css is still there: %v", err)

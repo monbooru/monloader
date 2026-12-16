@@ -452,7 +452,7 @@ func TestTracePost(t *testing.T) {
 
 	postForm(t, ts, srv, "/rules", rulesForm([4]string{"skip", "absurdres", "", ""})).Body.Close()
 	body = trace(url.Values{"q": {"https://danbooru.donmai.us/posts/7"}})
-	if !strings.Contains(body, "global rule: absurdres") || !strings.Contains(body, `<td class="trace-hit"><span class="status-dim">meta:</span> absurdres</td>`) || !strings.Contains(body, `<span class="status-dim">skipped</span>`) {
+	if !strings.Contains(body, "skipped by the rule for all sites: absurdres.") || !strings.Contains(body, `<td class="trace-hit"><span class="status-dim">meta:</span> absurdres</td>`) || !strings.Contains(body, `<span class="status-dim">skipped</span>`) {
 		t.Errorf("a blacklisted post should read as skipped, got %q", truncate(body))
 	}
 
@@ -2097,6 +2097,23 @@ func TestSiteSearch(t *testing.T) {
 	}
 }
 
+func TestSiteSearchLeavesOutGalleryDLsTools(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	var extractors []gdl.Extractor
+	for _, cat := range []string{"oauth", "directlink", "generic", "noop", "recursive", "ytdl", "pixiv"} {
+		extractors = append(extractors, gdl.Extractor{Category: cat, Subcategory: "x", Example: "https://" + cat + ".example/"})
+	}
+	srv.catalog = gdl.NewCatalog("1", "1", false, extractors, nil)
+	for _, cat := range []string{"oauth", "directlink", "generic", "noop", "recursive", "ytdl"} {
+		if _, body := get(t, ts, "/sites/-/search?q="+cat); strings.Contains(body, `data-site="`+cat+`"`) {
+			t.Errorf("%s is offered as a site", cat)
+		}
+	}
+	if _, body := get(t, ts, "/sites/-/search?q=pixiv"); !strings.Contains(body, `data-site="pixiv"`) {
+		t.Error("a site is left out with the tools")
+	}
+}
+
 func TestSiteProfileEditor(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 
@@ -2798,6 +2815,24 @@ func TestSavingASiteWithNothingSetSaysSo(t *testing.T) {
 	}
 	if got := flash(url.Values{"label": {"Dan"}}); got != "Site danbooru saved." {
 		t.Errorf("save with a label flashed %q", got)
+	}
+}
+
+func TestSavingANewSiteWithNothingSetSaysItIsAdded(t *testing.T) {
+	srv := newWebServer(t, "", "")
+	ts := newTestServer(t, srv)
+	for _, want := range []string{"Added pixiv. It works with the defaults.", "Nothing to save for pixiv: it works with the defaults."} {
+		resp := postClosed(t, ts, srv, "/sites/pixiv", url.Values{})
+		loc, err := url.Parse(resp.Header.Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := loc.Query().Get("msg"); got != want {
+			t.Errorf("flashed %q, want %q", got, want)
+		}
+	}
+	if srv.cfg.Current().FindSite("pixiv") == nil {
+		t.Error("the added site has no block")
 	}
 }
 

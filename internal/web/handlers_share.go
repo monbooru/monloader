@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/registry"
+	"github.com/monbooru/monloader/internal/shared/contract"
 )
 
 // maxPrefill keeps a new-file address GitHub opens with its content under
@@ -21,6 +23,7 @@ const maxPrefill = 6000
 
 type shareResult struct {
 	File     string
+	Same     bool
 	Problems []string
 	URL      string
 	Clip     bool
@@ -48,7 +51,7 @@ func (s *Server) shareURL(kind, name string, file []byte, exists bool) (string, 
 func problemTexts(ps []registry.Problem) []string {
 	var out []string
 	for _, p := range ps {
-		out = append(out, p.Error())
+		out = append(out, p.Msg)
 	}
 	return out
 }
@@ -80,9 +83,14 @@ func (s *Server) shareSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.TagRules = nil
-	file := registry.WrittenSite(registry.SiteFromProfile(p, strings.TrimSpace(r.FormValue("share_description"))))
+	desc := strings.TrimSpace(r.FormValue("share_description"))
+	listed, exists := s.reg.View().Copy.Sites[name]
+	if exists && bytes.Equal(registry.WrittenSite(registry.SiteFromProfile(p, cmp.Or(desc, listed.Description))), registry.WrittenSite(listed)) {
+		s.render(w, "share_result", shareResult{Same: true})
+		return
+	}
+	file := registry.WrittenSite(registry.SiteFromProfile(p, desc))
 	_, ps := registry.ParseSite(name, file, s.checkOptions())
-	_, exists := s.reg.View().Copy.Sites[name]
 	res := shareResult{File: string(file), Problems: problemTexts(ps), Kind: registry.KindSites, Name: name}
 	res.URL, res.Clip = s.shareURL(registry.KindSites, name, file, exists)
 	s.render(w, "share_result", res)
@@ -100,7 +108,7 @@ type sharePick struct {
 	Title, Field string
 	Rules        []shareRule
 	Ticked       int
-	SkipNote     bool
+	Note         string
 }
 
 func newSharePick(title, field string, rules []shareRule) sharePick {
@@ -109,7 +117,7 @@ func newSharePick(title, field string, rules []shareRule) sharePick {
 		if r.Checked {
 			p.Ticked++
 		} else if r.Skip != "" {
-			p.SkipNote = true
+			p.Note = "skip rules start unticked"
 		}
 	}
 	return p
@@ -185,6 +193,12 @@ func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 	set := r.URL.Query().Get("set")
 	data := s.base(r, pageRules, "Share rules - "+s.titleName())
 	rules, note := s.yourShareRules(r.Context())
+	fromMonbooru := set == "" && r.URL.Query().Get("from") == contract.AppMonbooru
+	if fromMonbooru {
+		for i := range rules {
+			rules[i].Checked = rules[i].Tagger != ""
+		}
+	}
 	if set != "" {
 		note = ""
 		if !slices.ContainsFunc(s.cfg.Current().RuleSets, func(rs config.RuleSet) bool { return rs.Name == set }) {
@@ -194,10 +208,18 @@ func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 		rules = s.editedSetRules(set)
 	}
 	v := s.reg.View()
+	credit := s.cfg.Current().Registry.Credit
 	data["Set"] = set
-	data["ShareRules"] = newSharePick("Rules", "rule", rules)
+	if listed, ok := v.Copy.Rules[set]; set != "" && (!ok || (credit != "" && listed.By == credit)) {
+		data["ShareName"] = set
+	}
+	pick := newSharePick("Rules", "rule", rules)
+	if fromMonbooru {
+		pick.Note = "only your tagger mappings from monbooru start ticked"
+	}
+	data["ShareRules"] = pick
 	data["TaggerNote"] = note
-	data["Credit"] = s.cfg.Current().Registry.Credit
+	data["Credit"] = credit
 	data["Description"] = v.Copy.Rules[set].Description
 	data["RegWeb"] = s.registryWeb()
 	s.render(w, "share_rules", data)
@@ -224,6 +246,9 @@ func (s *Server) shareRulesBuild(w http.ResponseWriter, r *http.Request) {
 	res.Problems = problemTexts(ps)
 	if name == "" {
 		res.Problems = append(res.Problems, "the set needs a name")
+	}
+	if len(set.Rules) == 0 {
+		res.Problems = append(res.Problems, "tick at least one rule")
 	}
 	listed, exists := s.reg.View().Copy.Rules[name]
 	res.URL, res.Clip = s.shareURL(registry.KindRules, name, file, exists && listed.By == by)
