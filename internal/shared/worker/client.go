@@ -99,6 +99,28 @@ func (c *Client) Tag(ctx context.Context, req TagRequest, frames [][]byte) (TagR
 	return out, nil
 }
 
+// PutModelFile sends one of the files the worker's catalog lists for
+// model; the worker keeps it only when its size and sha256 match.
+func (c *Client) PutModelFile(ctx context.Context, model, file string, size int64, body io.Reader) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.url(PathModelFile(url.PathEscape(model), url.PathEscape(file))), body)
+	if err != nil {
+		return err
+	}
+	req.ContentLength = size
+	req.Header.Set("Content-Type", "application/octet-stream")
+	_, err = c.do(req, nil)
+	return err
+}
+
+func (c *Client) DeleteModel(ctx context.Context, model string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.url(PathModel(url.PathEscape(model))), nil)
+	if err != nil {
+		return err
+	}
+	_, err = c.do(req, nil)
+	return err
+}
+
 func (c *Client) url(path string) string { return strings.TrimRight(c.BaseURL, "/") + path }
 
 func (c *Client) getJSON(ctx context.Context, path, etag string, out any) (int, error) {
@@ -137,6 +159,9 @@ func (c *Client) do(req *http.Request, out any) (int, error) {
 		var e Error
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
 		return resp.StatusCode, &StatusError{Status: resp.StatusCode, Msg: e.Error, Code: e.Code}
+	}
+	if out == nil {
+		return resp.StatusCode, nil
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		return resp.StatusCode, fmt.Errorf("decode %s: %w", req.URL.Path, err)

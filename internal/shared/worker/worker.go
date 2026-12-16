@@ -28,6 +28,10 @@ const (
 
 func PathLabels(model string) string { return PathModels + "/" + model + "/labels" }
 
+func PathModel(model string) string { return PathModels + "/" + model }
+
+func PathModelFile(model, file string) string { return PathModels + "/" + model + "/files/" + file }
+
 const (
 	TaskTag    = "tag"
 	KindTagger = "tagger"
@@ -58,6 +62,9 @@ const (
 	MaxSize   = 2048
 )
 
+// FreeMargin is the space a received file must leave free beside it.
+const FreeMargin = 64 << 20
+
 const (
 	PartRequest = "request"
 	PartFrames  = "frames"
@@ -72,7 +79,11 @@ type Info struct {
 	Threads   int      `json:"threads"`
 	Slots     int      `json:"slots"`
 	ModelsDir string   `json:"models_dir,omitempty"`
-	Tasks     []string `json:"tasks"`
+	// FreeBytes is the free space of the models directory; nil when the
+	// worker does not say.
+	FreeBytes      *int64   `json:"free_bytes,omitempty"`
+	ModelsWritable bool     `json:"models_writable"`
+	Tasks          []string `json:"tasks"`
 	// None listed is FormatRGB8 alone.
 	Formats []string `json:"formats,omitempty"`
 	Loaded  []string `json:"loaded"`
@@ -139,9 +150,12 @@ type CatalogEntry struct {
 	Command string `json:"command,omitempty"`
 }
 
+// A file without Size and SHA256 cannot be sent to the worker.
 type CatalogFile struct {
 	URL      string `json:"url"`
 	Filename string `json:"filename"`
+	Size     int64  `json:"size,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
 }
 
 type TagRequest struct {
@@ -197,6 +211,10 @@ const (
 	CodeBadRequest   = "bad_request"
 	CodeUnknownModel = "unknown_model"
 	CodeNotReady     = "not_ready"
+	CodeUnknownFile  = "unknown_file"
+	CodeInUse        = "in_use"
+	CodeBadHash      = "bad_hash"
+	CodeNoSpace      = "no_space"
 )
 
 // 0 when the spec is not one a call may carry.

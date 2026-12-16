@@ -3,7 +3,9 @@ package worker
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +17,7 @@ import (
 	"net/http/httptest"
 	"net/textproto"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -239,5 +242,78 @@ func TestClientSendsTheWorkersTokenBesideAGatewaysKey(t *testing.T) {
 	}
 	if auth != "Bearer gateway-key" || own != "worker-token" {
 		t.Errorf("behind a gateway: Authorization %q, token read %q", auth, own)
+	}
+}
+
+func TestClientSendsAndRemovesAModelThroughTheFake(t *testing.T) {
+	f, c := fakeServer(t)
+	ctx := context.Background()
+	body := "weights"
+	sum := sha256.Sum256([]byte(body))
+	setFree := func(n int64) {
+		f.Mu.Lock()
+		f.Info.FreeBytes = &n
+		f.Mu.Unlock()
+	}
+	setFree(FreeMargin + 100)
+	f.Mu.Lock()
+	f.Info.ModelsWritable = true
+	f.Catalog = []CatalogEntry{{Name: "wd", Files: []CatalogFile{
+		{Filename: "model.onnx", Size: int64(len(body)), SHA256: hex.EncodeToString(sum[:])},
+		{Filename: "tags.csv"},
+	}}}
+	f.Mu.Unlock()
+	info, err := c.Info(ctx)
+	if err != nil || info.FreeBytes == nil || *info.FreeBytes != FreeMargin+100 || !info.ModelsWritable {
+		t.Fatalf("info = %+v, %v", info, err)
+	}
+	put := func(model, file string, size int64, data string) error {
+		return c.PutModelFile(ctx, model, file, size, strings.NewReader(data))
+	}
+	for _, tc := range []struct {
+		name        string
+		model, file string
+		size        int64
+		data        string
+		status      int
+		code        string
+	}{
+		{"a model out of the catalog", "nope", "model.onnx", 7, body, http.StatusNotFound, CodeUnknownModel},
+		{"a file out of the entry", "wd", "other.onnx", 7, body, http.StatusNotFound, CodeUnknownFile},
+		{"a file the catalog has no hash for", "wd", "tags.csv", 7, body, http.StatusNotFound, CodeUnknownFile},
+		{"a wrong length", "wd", "model.onnx", 6, body[:6], http.StatusBadRequest, CodeBadRequest},
+		{"a wrong hash", "wd", "model.onnx", 7, "WEIGHTS", http.StatusUnprocessableEntity, CodeBadHash},
+	} {
+		var se *StatusError
+		if err := put(tc.model, tc.file, tc.size, tc.data); !errors.As(err, &se) || se.Status != tc.status || se.Code != tc.code || IsTransport(err) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+	f.Mu.Lock()
+	f.InUse = []string{"wd"}
+	f.Mu.Unlock()
+	var se *StatusError
+	if err := put("wd", "model.onnx", 7, body); !errors.As(err, &se) || se.Status != http.StatusConflict {
+		t.Errorf("a model in use: %v", err)
+	}
+	if err := c.DeleteModel(ctx, "wd"); !errors.As(err, &se) || se.Status != http.StatusConflict {
+		t.Errorf("removing a model in use: %v", err)
+	}
+	f.Mu.Lock()
+	f.InUse = nil
+	f.Mu.Unlock()
+	setFree(FreeMargin)
+	if err := put("wd", "model.onnx", 7, body); !errors.As(err, &se) || se.Status != http.StatusInsufficientStorage || se.Code != CodeNoSpace {
+		t.Errorf("too little space: %v", err)
+	}
+	setFree(FreeMargin + 100)
+	if err := put("wd", "model.onnx", 7, body); err != nil || !slices.Equal(f.Puts, []string{"wd/model.onnx"}) {
+		t.Fatalf("put: %v, kept %v", err, f.Puts)
+	}
+	if err := c.DeleteModel(ctx, "wd"); err != nil || !slices.Equal(f.Deletes, []string{"wd"}) || len(f.Models) != 0 {
+		t.Fatalf("delete: %v, removed %v, left %v", err, f.Deletes, f.Models)
+	}
+	if err := c.DeleteModel(ctx, "wd"); !errors.As(err, &se) || se.Status != http.StatusNotFound {
+		t.Errorf("removing a model twice: %v", err)
 	}
 }

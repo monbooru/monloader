@@ -1,8 +1,11 @@
 package worker
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -20,6 +23,12 @@ type Fake struct {
 	// Score answers one frame of one model; nil scores label 0 at 0.9.
 	Score func(model string, frame []byte) FrameScores
 	Calls []TagRequest
+	// InUse names the models a tag call holds: a send or a removal of one
+	// is refused.
+	InUse []string
+	// Puts lists each file kept as "model/file", Deletes each model removed.
+	Puts    []string
+	Deletes []string
 }
 
 func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -76,9 +85,67 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			resp.Results = append(resp.Results, ms)
 		}
 		writeJSON(w, resp)
+	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, PathModels+"/"):
+		model, file, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, PathModels+"/"), "/files/")
+		f.put(w, r, model, file)
+	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, PathModels+"/"):
+		f.remove(w, strings.TrimPrefix(r.URL.Path, PathModels+"/"))
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// Caller holds f.Mu.
+func (f *Fake) put(w http.ResponseWriter, r *http.Request, model, file string) {
+	i := slices.IndexFunc(f.Catalog, func(e CatalogEntry) bool { return e.Name == model })
+	if i < 0 {
+		writeError(w, http.StatusNotFound, CodeUnknownModel, "no model "+model+" in the catalog")
+		return
+	}
+	j := slices.IndexFunc(f.Catalog[i].Files, func(cf CatalogFile) bool { return cf.Filename == file })
+	if j < 0 || f.Catalog[i].Files[j].SHA256 == "" {
+		writeError(w, http.StatusNotFound, CodeUnknownFile, "no file "+file+" to receive for "+model)
+		return
+	}
+	want := f.Catalog[i].Files[j]
+	switch {
+	case r.ContentLength != want.Size:
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "wrong length")
+		return
+	case f.Info.FreeBytes != nil && *f.Info.FreeBytes < want.Size+FreeMargin:
+		writeError(w, http.StatusInsufficientStorage, CodeNoSpace, "not enough free space")
+		return
+	case slices.Contains(f.InUse, model):
+		writeError(w, http.StatusConflict, CodeInUse, model+" is in use")
+		return
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, r.Body); err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+		return
+	}
+	if hex.EncodeToString(h.Sum(nil)) != want.SHA256 {
+		writeError(w, http.StatusUnprocessableEntity, CodeBadHash, "wrong sha256")
+		return
+	}
+	f.Puts = append(f.Puts, model+"/"+file)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Caller holds f.Mu.
+func (f *Fake) remove(w http.ResponseWriter, model string) {
+	if !slices.ContainsFunc(f.Models, func(m Model) bool { return m.Name == model }) {
+		writeError(w, http.StatusNotFound, CodeUnknownModel, "no model "+model)
+		return
+	}
+	if slices.Contains(f.InUse, model) {
+		writeError(w, http.StatusConflict, CodeInUse, model+" is in use")
+		return
+	}
+	f.Models = slices.DeleteFunc(f.Models, func(m Model) bool { return m.Name == model })
+	delete(f.Labels, model)
+	f.Deletes = append(f.Deletes, model)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func writeError(w http.ResponseWriter, status int, code, msg string) {
