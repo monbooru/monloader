@@ -1,0 +1,53 @@
+{{define "registry"}}{{template "doc_head" .}}
+{{template "topbar" .}}
+<div class="content-scroll">
+<main id="content" class="content-wide registry-page">
+  {{with .RegNotice}}<div class="flash flash-warn reg-notice">{{.}}</div>{{end}}
+  <div class="reg-head">
+    <nav class="reg-views" aria-label="Kinds">{{range .Views}}<a href="/registry?view={{.}}" class="reg-view{{if eq . $.View}} active{{end}}">{{.}}</a>{{end}}</nav>
+    <span class="reg-state{{if .RegWarn}} o-warn{{else}} field-hint{{end}}"{{if .Reg.Refreshing}} hx-get="/internal/registry-refresh" hx-trigger="every 1s" hx-swap="innerHTML"{{end}}>{{.RegState}}</span>
+    <form method="POST" action="/registry/refresh" class="reg-refresh"><input type="hidden" name="_csrf" value="{{.CSRFToken}}"><input type="hidden" name="view" value="{{.View}}"><button type="submit" class="chip do"{{if .Reg.Refreshing}} disabled{{end}}>refresh</button></form>
+    <button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">options</button>
+  </div>
+  {{if eq .FlashSection "registry"}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}</div>{{end}}
+  <div class="search-input-wrap reg-search"><input type="search" id="reg-search" aria-label="Search the registry" placeholder="Search {{.View}} by name or description" autocomplete="off"></div>
+  <div class="table-scroll">
+  <table class="grid-table registry-table stack-table">
+    <thead><tr><th>Name</th><th>Description</th><th>By</th>{{if eq .View "apps"}}<th>Platform</th><th>For</th>{{end}}<th class="c-act"></th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+    <tr id="reg-{{.Name}}" class="reg-row{{if .Newer}} lk-off{{end}}" data-search="{{.Name}} {{.Title}} {{.Description}}">
+      <td class="stack-head"><b>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</b>{{if .Pick}} <span class="chip ok" title="Picked by the registry's maintainer">PICK</span>{{end}}{{if .Up}} {{if .VoteURL}}<a href="{{.VoteURL}}" target="_blank" rel="noopener" class="status-dim" title="Thumbs-up on its pull request">+{{.Up}}</a>{{else}}<span class="status-dim">+{{.Up}}</span>{{end}}{{end}}{{if .Stars}} <span class="status-dim" title="Stars of its repository">★{{.Stars}}</span>{{end}}</td>
+      <td data-label="Description">{{if .Title}}<b>{{.Title}}</b> {{end}}{{.Description}}</td>
+      <td data-label="By" class="status-dim">{{.By}}</td>
+      {{if eq $.View "apps"}}<td data-label="Platform">{{.Platform}}</td><td data-label="For" class="status-dim">{{.For}}</td>{{end}}
+      <td class="c-act"><span class="actions">
+        {{if .State}}<span class="{{if .Warn}}o-warn{{else}}status-dim{{end}}">{{.State}}</span>{{end}}
+        {{if .Action}}<form method="POST" action="{{.Action}}"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><input type="hidden" name="from" value="registry"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{else if and .Href .ActionLabel}}<a class="chip do" href="{{.Href}}">{{.ActionLabel}}</a>{{end}}
+        {{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener" class="chip do">source ↗</a>{{end}}
+      </span></td>
+    </tr>
+    {{else}}
+    <tr><td colspan="5" class="status-dim">Nothing here yet.</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  <p class="field-hint">Everything here is shared by people using monloader and monbooru. <a href="{{.RegWeb}}" target="_blank" rel="noopener">The registry on GitHub ↗</a></p>
+
+  <dialog id="registry-options">
+    <form method="POST" action="/registry/options">
+      <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+      <input type="hidden" name="view" value="{{.View}}">
+      <p class="dlg-title">Registry options{{template "webui/dialog_x"}}</p>
+      <div class="field"><label class="checkbox-inline"><input type="checkbox" name="check_on_open" value="1"{{if .RegCfg.CheckOnOpen}} checked{{end}}> Check for changes when this page opens</label></div>
+      <div class="field"><label for="reg-web-url">The registry's address</label>
+        <input id="reg-web-url" type="url" name="web_url" value="{{.RegCfg.WebURL}}" placeholder="{{.RegWeb}}"></div>
+      <p class="field-hint">{{if .Reg.Copy.NotRead}}{{.Reg.Copy.NotRead}} file{{if ne .Reg.Copy.NotRead 1}}s{{end}} not read: they fail this version's checks.{{else}}Every file of the list was read.{{end}}</p>
+      {{template "webui/dialog_actions" dict "ID" "registry-options" "Submit" "Save options"}}
+    </form>
+  </dialog>
+</main>
+</div>
+{{template "footer" .}}
+{{template "doc_foot" .}}{{end}}

@@ -1,0 +1,24 @@
+{{define "set_dialog"}}
+<p class="dlg-title">Set <strong>{{.Name}}</strong>{{if not .On}} <span class="status-dim">off</span>{{end}}{{template "webui/dialog_x"}}</p>
+{{if .Description}}<p class="field-hint">{{.Description}}{{with .By}} · by {{.}}{{end}}</p>{{end}}
+{{with .Problem}}<div class="flash flash-warn">Not read: {{.}}. Jobs go on without it.</div>{{end}}
+<div class="table-scroll"><table class="grid-table set-rules stack-table">
+  <thead><tr><th>Rule</th><th>Sites</th><th>Now</th><th class="c-act"></th></tr></thead>
+  <tbody>{{range .Rows}}
+  <tr{{if .Off}} class="lk-off"{{end}}>
+    <td class="stack-head">{{if .Changed}}<s class="status-dim">{{.Text}}</s> {{.Edit}} <span class="status-dim">(yours)</span>{{else}}{{.Text}}{{end}}</td>
+    <td class="status-dim" data-label="Sites">{{with .Site}}{{.}}{{else}}all{{end}}</td>
+    <td data-label="Now">{{if .Use}}<span class="status-dim">{{.Use}}</span>{{else}}<span class="o-created">used</span>{{end}}</td>
+    <td class="c-act"><form method="POST" action="/rules/sets/{{$.Name}}/edit" class="set-edit">
+      <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="site" value="{{.Site}}"><input type="hidden" name="key" value="{{.Key}}">
+      {{if and .Tag (not .Off)}}<input type="text" name="rename" aria-label="Rename {{.Tag}} to" placeholder="rename to" value="{{.Rename}}" class="set-rename"><button type="submit" name="do" value="rename" class="chip do">rename</button><button type="submit" name="do" value="drop" class="chip do">drop</button>{{end}}
+      {{if .Off}}<button type="submit" name="do" value="" class="chip do">on</button>{{else}}<button type="submit" name="do" value="off" class="chip do">off</button>{{end}}
+      {{if .Changed}}<button type="submit" name="do" value="" class="chip do" title="Back to the registry's rule">the registry's</button>{{end}}
+    </form></td>
+  </tr>{{end}}
+  </tbody></table></div>
+<div class="set-dialog-actions">
+  <form method="GET" action="/rules/share"><input type="hidden" name="set" value="{{.Name}}"><button type="submit" title="Share it, with your edits, as a new set">Share</button></form>
+  <form method="POST" action="/rules/sets/{{.Name}}/remove" hx-confirm="Remove the set {{.Name}}?" data-confirm-ok="Remove" data-confirm-danger="Its copy and your edits on it go. Your own rules stay."><input type="hidden" name="_csrf" value="{{.CSRF}}"><button type="submit">Remove set</button></form>
+</div>
+{{end}}

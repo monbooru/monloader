@@ -1,0 +1,23 @@
+{{define "share_rules"}}{{template "doc_head" .}}
+{{template "topbar" .}}
+<div class="content-scroll">
+<main id="content" class="content-wide share-page">
+  <h3 class="sites-group">{{if .Set}}Share set {{.Set}} with your edits{{else}}Share your rules as a set{{end}}</h3>
+  <p class="field-hint">The set goes to the registry as a pull request; once merged, anyone can add it from the Registry. Skip rules are left out unless you tick them.</p>
+  <form hx-post="/rules/share" hx-target="#share-result" hx-swap="innerHTML" class="share-form">
+    <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+    <input type="hidden" name="set" value="{{.Set}}">
+    <div class="field"><label for="share-name">Name</label><input id="share-name" type="text" name="name" pattern="[a-z0-9][a-z0-9._-]{0,39}" value="{{.Set}}" placeholder="lowercase, digits, . _ -" required></div>
+    <div class="field"><label for="share-desc">Description</label><input id="share-desc" type="text" name="description" maxlength="120" value="{{.Description}}" required></div>
+    <div class="field"><label for="share-by">By</label><input id="share-by" type="text" name="by" maxlength="60" value="{{.Credit}}" placeholder="the name shown with it" required></div>
+    <div class="share-rules">{{range $i, $r := .ShareRules}}
+      <label class="checkbox-inline"><input type="checkbox" name="rule" value="{{$i}}"{{if .Checked}} checked{{end}}> {{.Text}}{{with .Site}} <span class="status-dim">on {{.}}</span>{{end}}</label>{{else}}
+      <p class="status-dim">{{if .Set}}The set has no rule left.{{else}}You have no rule to share yet.{{end}}</p>{{end}}
+    </div>
+    <div class="settings-actions"><a href="/rules" class="btn-cancel">Back to Rules</a><button type="submit">Build the file</button></div>
+  </form>
+  <div id="share-result"></div>
+</main>
+</div>
+{{template "footer" .}}
+{{template "doc_foot" .}}{{end}}

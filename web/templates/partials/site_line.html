@@ -10,6 +10,7 @@
   <td data-label="Login">{{if $l.PTR}}{{else if $l.LoginWarn}}<span class="chip warn">{{$l.Login}}</span>{{else if $l.LoginDim}}<span class="status-dim">{{$l.Login}}</span>{{else}}<span class="chip">{{$l.Login}}</span>{{end}}</td>
   <td data-label="Gallery">{{if or $l.Service $l.PTR}}{{else if $l.Gallery}}{{$l.Gallery}}{{else}}<span class="status-dim">default</span>{{end}}</td>
   <td class="site-state" id="state-{{$l.Name}}" data-label="Last OK">{{if $l.PTR}}<span class="ptr-state-{{$l.PTRState}}">{{$l.PTRState}}</span>{{else if $l.LimitedUntil}}<span class="flash-warn">rate limited, resets {{humanDue $l.LimitedUntil}}</span>{{else if not $l.LastReached.IsZero}}<span class="site-last" title="Last reached {{stampLocal $l.LastReached}}">{{humanSince $l.LastReached}}</span>{{else}}<span class="status-dim">-</span>{{end}}</td>
+  <td data-label="Profile">{{if eq $l.Profile "update"}}<button type="button" class="chip do warn update-site" data-site="{{$l.Name}}" title="The registry's profile differs from the one in use">update</button>{{else if $l.Profile}}<span class="status-dim">{{$l.Profile}}</span>{{end}}</td>
   <td class="site-actions c-act"><span class="actions">
     {{if $l.CanTest}}<button type="button" class="chip do" hx-post="/sites/{{$l.Name}}/test" hx-target="previous .site-state" hx-swap="innerHTML"
             hx-on::before-request="this.closest('tr').querySelector('.site-state').innerHTML='<span class=&quot;field-hint&quot;>testing...</span>'">test</button>{{else}}<span class="chip-pad"></span>{{end}}

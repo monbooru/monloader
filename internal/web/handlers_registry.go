@@ -1,0 +1,411 @@
+package web
+
+import (
+	"cmp"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/registry"
+	"github.com/monbooru/monloader/internal/sets"
+	"github.com/monbooru/monloader/internal/shared/logx"
+)
+
+const pageRegistry = "registry"
+
+var registryViews = []string{registry.KindRules, registry.KindSites, registry.KindApps}
+
+// releaseRegistry is the copy the release carries, read when none was
+// fetched.
+var releaseRegistry fs.FS
+
+func (s *Server) registryArchive() string {
+	return cmp.Or(s.cfg.Current().Registry.ArchiveURL, registry.DefaultArchive)
+}
+
+func (s *Server) registryWeb() string {
+	return strings.TrimRight(cmp.Or(s.cfg.Current().Registry.WebURL, registry.DefaultHome), "/")
+}
+
+func (s *Server) registryOptions() registry.Options {
+	own, _ := mapping.ShippedProfiles()
+	sites := map[string]bool{}
+	for name := range own {
+		sites[name] = true
+	}
+	for _, site := range s.cfg.Current().Sites {
+		sites[site.Name] = true
+	}
+	return registry.Options{Reader: true, Own: own, Sites: sites, Home: s.registryWeb()}
+}
+
+func (s *Server) openRegistry() {
+	s.reg = registry.OpenStore(filepath.Join(s.stateDir, "registry"), Version, releaseRegistry, s.registryOptions)
+	s.reg.OnNew(s.registryArrived)
+}
+
+// registryArrived acts on what a refresh brings: a withdrawn set is turned
+// off unless kept, a withdrawn site's updated copy goes.
+func (s *Server) registryArrived(cp registry.Copy) {
+	withdrawn := withdrawnOf(cp, registry.KindRules)
+	if len(withdrawn) > 0 {
+		var off []string
+		if err := s.cfg.Update(func(c *config.Config) error {
+			off = sets.Withdraw(c, withdrawn)
+			return nil
+		}); err != nil {
+			logx.Warnf("registry: turning off withdrawn sets: %v", err)
+		}
+		for _, name := range off {
+			logx.Infof("registry: set %s was withdrawn (%s) and is off", name, withdrawn[name])
+		}
+	}
+	for name := range withdrawnOf(cp, registry.KindSites) {
+		if s.mapper.Updated(name) {
+			if err := s.mapper.DropUpdated(name); err != nil {
+				logx.Warnf("registry: dropping withdrawn site %s: %v", name, err)
+			}
+		}
+	}
+}
+
+func withdrawnOf(cp registry.Copy, kind string) map[string]string {
+	out := map[string]string{}
+	for _, w := range cp.Index.Withdrawn {
+		if w.Kind == kind {
+			out[w.Name] = w.Reason
+		}
+	}
+	return out
+}
+
+type registryRow struct {
+	Name, Title, Description, By string
+	Pick                         bool
+	Up, Stars                    int
+	VoteURL                      string
+	State                        string
+	Warn                         bool
+	Action, ActionLabel          string
+	Href                         string
+	Link                         string
+	Platform                     string
+	For                          string
+	Newer                        bool
+}
+
+func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
+	view := r.URL.Query().Get("view")
+	if !slices.Contains(registryViews, view) {
+		view = registry.KindRules
+	}
+	if s.cfg.Current().Registry.CheckOnOpen && s.reg.Due() {
+		s.reg.Refresh(s.registryArchive())
+	}
+	data := s.base(r, pageRegistry, "Registry - "+s.titleName())
+	s.fillRegistry(data, view)
+	if msg := r.URL.Query().Get("msg"); msg != "" {
+		setFlash(data, pageRegistry, cmp.Or(r.URL.Query().Get("kind"), "ok"), "registry", msg)
+	}
+	s.render(w, pageRegistry, data)
+}
+
+func (s *Server) fillRegistry(data map[string]any, view string) {
+	v := s.reg.View()
+	data["View"] = view
+	data["Views"] = registryViews
+	data["Reg"] = v
+	data["RegWeb"] = s.registryWeb()
+	data["RegNotice"] = v.Copy.Index.Notice
+	data["RegState"] = registryState(v)
+	data["RegWarn"] = v.Err != ""
+	data["RegCfg"] = s.cfg.Current().Registry
+	var rows []registryRow
+	switch view {
+	case registry.KindRules:
+		rows = s.ruleSetRows(v)
+	case registry.KindSites:
+		rows = s.registrySiteRows(v)
+	case registry.KindApps:
+		rows = appRows(v)
+	}
+	for _, name := range v.Copy.Newer[view] {
+		rows = append(rows, registryRow{Name: name, State: "needs a newer monloader", Newer: true})
+	}
+	slices.SortStableFunc(rows, func(a, b registryRow) int {
+		if a.Pick != b.Pick {
+			if a.Pick {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	data["Rows"] = rows
+}
+
+func registryState(v registry.View) string {
+	switch {
+	case v.Refreshing:
+		return "checking for changes..."
+	case v.Err != "" && v.FromRelease:
+		return v.Err + " · list from this release"
+	case v.Err != "":
+		return v.Err + " · list from " + humanSince(v.FetchedAt)
+	case v.FromRelease:
+		return "list from this release"
+	}
+	return "checked " + humanSince(v.FetchedAt)
+}
+
+func vote(v registry.View, kind, name string) (up, stars int, link string) {
+	x := v.Votes[kind+"/"+name]
+	return x.Up, x.Stars, x.URL
+}
+
+func (s *Server) ruleSetRows(v registry.View) []registryRow {
+	cfg := s.cfg.Current()
+	added := map[string]config.RuleSet{}
+	for _, rs := range cfg.RuleSets {
+		added[rs.Name] = rs
+	}
+	var rows []registryRow
+	for name, set := range v.Copy.Rules {
+		row := registryRow{Name: name, Description: set.Description, By: set.By, Pick: slices.Contains(v.Copy.Index.Picks.Rules, name)}
+		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindRules, name)
+		reason := v.Copy.Index.IsWithdrawn(registry.KindRules, name)
+		block, isAdded := added[name]
+		switch {
+		case isAdded && reason != "":
+			row.State, row.Warn = "withdrawn: "+reason, true
+		case isAdded && block.SHA256 != sets.Hash(v.Copy.Raw[registry.KindRules+"/"+name]):
+			row.State, row.Action, row.ActionLabel = "added", "/rules/sets/"+name+"/update", "update"
+		case isAdded:
+			row.State = "added"
+		case reason != "":
+			continue
+		default:
+			row.Action, row.ActionLabel = "/rules/sets/"+name+"/add", "add"
+		}
+		if isAdded {
+			row.Href = "/rules#set-" + name
+		}
+		rows = append(rows, row)
+	}
+	for _, rs := range cfg.RuleSets {
+		if _, listed := v.Copy.Rules[rs.Name]; !listed {
+			rows = append(rows, registryRow{Name: rs.Name, State: "not in the registry", Href: "/rules#set-" + rs.Name})
+		}
+	}
+	return rows
+}
+
+func (s *Server) registrySiteRows(v registry.View) []registryRow {
+	var rows []registryRow
+	for name, site := range v.Copy.Sites {
+		if v.Copy.Index.IsWithdrawn(registry.KindSites, name) != "" {
+			continue
+		}
+		row := registryRow{Name: name, Description: site.Description, By: site.By}
+		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindSites, name)
+		shipped, ok := s.mapper.BuiltinProfile(name)
+		switch {
+		case !ok:
+			row.Action, row.ActionLabel = "/sites/"+name+"/update", "add"
+		case reflect.DeepEqual(withoutTagRules(shipped), site.Profile()):
+			row.State = "up to date"
+		default:
+			row.State, row.Href, row.ActionLabel = "", "/sites?site="+url.QueryEscape(name)+"&update=1", "update"
+		}
+		rows = append(rows, row)
+	}
+	for _, name := range s.mapper.UpdatedSites() {
+		if _, listed := v.Copy.Sites[name]; !listed {
+			if _, builtin := s.mapper.ReleaseProfile(name); !builtin {
+				rows = append(rows, registryRow{Name: name, State: "not in the registry", Href: "/sites?site=" + url.QueryEscape(name)})
+			}
+		}
+	}
+	return rows
+}
+
+func withoutTagRules(p mapping.Profile) mapping.Profile {
+	p.TagRules = nil
+	return p
+}
+
+func appRows(v registry.View) []registryRow {
+	var rows []registryRow
+	for name, a := range v.Copy.Apps {
+		if v.Copy.Index.IsWithdrawn(registry.KindApps, name) != "" {
+			continue
+		}
+		row := registryRow{Name: name, Title: a.Title, Description: a.Description, By: a.By, Platform: a.Platform,
+			For: strings.Join(a.For, ", "), Link: registry.HTTPSLink(a.Source), Pick: slices.Contains(v.Copy.Index.Picks.Apps, name)}
+		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindApps, name)
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func (s *Server) registryRefresh(w http.ResponseWriter, r *http.Request) {
+	s.reg.Refresh(s.registryArchive())
+	http.Redirect(w, r, "/registry?view="+url.QueryEscape(r.FormValue("view")), http.StatusSeeOther)
+}
+
+// registryStateFragment answers the header's poll while a refresh runs;
+// once it ends the page loads again.
+func (s *Server) registryStateFragment(w http.ResponseWriter, r *http.Request) {
+	if !s.reg.View().Refreshing {
+		w.Header().Set("HX-Refresh", "true")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = fmt.Fprint(w, "checking for changes...")
+}
+
+func (s *Server) registryOptionsPost(w http.ResponseWriter, r *http.Request) {
+	web := strings.TrimSpace(r.FormValue("web_url"))
+	if web != "" {
+		if u, err := url.Parse(web); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			s.registryFlash(w, r, "err", "The registry's address is an https address.")
+			return
+		}
+	}
+	err := s.cfg.Update(func(c *config.Config) error {
+		c.Registry.CheckOnOpen = r.FormValue("check_on_open") == "1"
+		c.Registry.WebURL = web
+		return nil
+	})
+	if err != nil {
+		s.registryFlash(w, r, "err", err.Error())
+		return
+	}
+	s.reg.Reread()
+	s.registryFlash(w, r, "ok", "Options saved.")
+}
+
+func (s *Server) registryFlash(w http.ResponseWriter, r *http.Request, kind, msg string) {
+	http.Redirect(w, r, "/registry?view="+url.QueryEscape(r.FormValue("view"))+"&kind="+kind+"&msg="+url.QueryEscape(msg), http.StatusSeeOther)
+}
+
+type fieldRow struct {
+	Field, Shipped, Theirs, Yours string
+	Edited, Changed, Warn         bool
+}
+
+// siteProfileState is the Profile column: what the registry's copy offers
+// against shipped(S).
+func (s *Server) siteProfileState(v registry.View, name string) string {
+	site, listed := v.Copy.Sites[name]
+	shipped, ok := s.mapper.BuiltinProfile(name)
+	switch {
+	case !listed && s.mapper.Updated(name):
+		if _, builtin := s.mapper.ReleaseProfile(name); !builtin {
+			return "not in the registry"
+		}
+		return ""
+	case !listed || !ok || v.Copy.Index.IsWithdrawn(registry.KindSites, name) != "":
+		return ""
+	case reflect.DeepEqual(withoutTagRules(shipped), site.Profile()):
+		return "up to date"
+	}
+	return "update"
+}
+
+func (s *Server) siteUpdateDialog(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	v := s.reg.View()
+	site, ok := v.Copy.Sites[name]
+	if !mapping.ValidCategoryName(name) || !ok {
+		http.NotFound(w, r)
+		return
+	}
+	theirs := site.Profile()
+	shipped, _ := s.mapper.BuiltinProfile(name)
+	inUse, _ := s.mapper.Lookup(name)
+	edited := s.mapper.EditedFields(name)
+	var rows []fieldRow
+	for _, f := range mapping.ProfileFields() {
+		row := fieldRow{Field: f, Shipped: fieldText(shipped, f), Theirs: fieldText(theirs, f), Edited: slices.Contains(edited, f)}
+		if row.Edited {
+			row.Yours = fieldText(inUse, f)
+		}
+		row.Changed = row.Shipped != row.Theirs
+		if !row.Changed && !row.Edited {
+			continue
+		}
+		switch f {
+		case "hosts":
+			row.Warn = slices.ContainsFunc(theirs.Hosts, func(h string) bool { return !slices.Contains(shipped.Hosts, h) })
+		case "options":
+			for k := range theirs.Options {
+				if _, had := shipped.Options[k]; !had {
+					row.Warn = true
+				}
+			}
+		}
+		rows = append(rows, row)
+	}
+	s.render(w, "site_update", map[string]any{"Name": name, "Rows": rows, "CSRF": s.csrf(r), "Description": site.Description, "By": site.By})
+}
+
+// siteUpdate makes the registry's profile the site's shipped one; for a
+// site the release does not ship it adds it, and its dialog opens.
+func (s *Server) siteUpdate(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	v := s.reg.View()
+	site, ok := v.Copy.Sites[name]
+	if !mapping.ValidCategoryName(name) || !ok || v.Copy.Index.IsWithdrawn(registry.KindSites, name) != "" {
+		http.NotFound(w, r)
+		return
+	}
+	_, shipped := s.mapper.BuiltinProfile(name)
+	if err := s.mapper.UpdateSite(name, site.Profile()); err != nil {
+		if r.FormValue("from") == "registry" {
+			s.registryFlash(w, r, "err", err.Error())
+			return
+		}
+		s.redirectFlash(w, r, "err", err.Error())
+		return
+	}
+	s.reg.Reread()
+	if !shipped {
+		http.Redirect(w, r, "/sites?site="+url.QueryEscape(name), http.StatusSeeOther)
+		return
+	}
+	if r.FormValue("from") == "registry" {
+		s.registryFlash(w, r, "ok", "Updated "+name+".")
+		return
+	}
+	s.redirectFlash(w, r, "ok", "Updated "+name+".")
+}
+
+func (s *Server) siteUseShipped(w http.ResponseWriter, r *http.Request) {
+	name, field := r.PathValue("name"), r.PathValue("field")
+	if !mapping.ValidCategoryName(name) || !slices.Contains(mapping.ProfileFields(), field) {
+		http.NotFound(w, r)
+		return
+	}
+	if err := s.mapper.UseShipped(name, field); err != nil {
+		s.redirectFlash(w, r, "err", err.Error())
+		return
+	}
+	http.Redirect(w, r, "/sites?site="+url.QueryEscape(name)+"&update=1", http.StatusSeeOther)
+}
+
+func fieldText(p mapping.Profile, field string) string {
+	switch s := mapping.FieldJSON(p, field); s {
+	case "null", `""`, "{}", "[]":
+		return "none"
+	default:
+		return s
+	}
+}

@@ -218,7 +218,8 @@ document.addEventListener("DOMContentLoaded", function () {
   if (location.pathname !== "/sites" || !site) {
     return;
   }
-  htmx.ajax("GET", "/sites/" + encodeURIComponent(site) + "/dialog", "#site-dialog-body");
+  var update = new URLSearchParams(location.search).get("update");
+  htmx.ajax("GET", "/sites/" + encodeURIComponent(site) + (update ? "/update" : "/dialog"), "#site-dialog-body");
 });
 
 // A refusal re-renders without a #section anchor, leaving its flash below
@@ -275,7 +276,7 @@ document.body.addEventListener("htmx:afterSwap", function (e) {
     if (auth) {
       applyAuthFields(auth.value);
     }
-  } else if (e.target.id === "debug-log-body") {
+  } else if (e.target.id === "debug-log-body" || e.target.id === "set-dialog-body") {
     openOnSwap(e.target);
   } else if (e.target.id === "watch-tags-body") {
     openOnSwap(e.target);
@@ -435,3 +436,45 @@ document.addEventListener("keydown", function (e) {
   });
   filter();
 })();
+
+document.addEventListener("DOMContentLoaded", function () {
+  var box = document.getElementById("reg-search");
+  if (!box) return;
+  box.addEventListener("input", function () {
+    var q = box.value.trim().toLowerCase();
+    document.querySelectorAll(".registry-table .reg-row").forEach(function (row) {
+      row.hidden = q !== "" && row.dataset.search.toLowerCase().indexOf(q) < 0;
+    });
+  });
+});
+
+onClick(".set-open", function (link, e) {
+  e.preventDefault();
+  htmx.ajax("GET", "/rules/sets/" + encodeURIComponent(link.dataset.set), "#set-dialog-body");
+});
+
+// ?set=X opens X's dialog.
+document.addEventListener("DOMContentLoaded", function () {
+  var set = new URLSearchParams(location.search).get("set");
+  if (location.pathname === "/rules" && set && document.getElementById("set-dialog-body")) {
+    htmx.ajax("GET", "/rules/sets/" + encodeURIComponent(set), "#set-dialog-body");
+  }
+});
+
+onClick(".update-site", function (btn) {
+  htmx.ajax("GET", "/sites/" + encodeURIComponent(btn.dataset.site) + "/update", "#site-dialog-body");
+});
+
+onClick(".share-propose", function (btn) {
+  var open = function () { window.open(btn.dataset.url, "_blank", "noopener"); };
+  if (!btn.dataset.clip) {
+    open();
+    return;
+  }
+  var text = btn.parentElement.querySelector(".share-json").value;
+  navigator.clipboard.writeText(text).then(function () {
+    var flash = btn.parentElement.querySelector(".copy-flash");
+    if (flash) flash.hidden = false;
+    open();
+  }, open);
+});

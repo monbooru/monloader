@@ -13,7 +13,7 @@
   <p class="field-hint sites-lead">A lookup asks the numbered sites from top to bottom until one finds the image. When a similar image is on several sites, the highest one gives the tags.</p>
   <div class="table-scroll">
   <table class="grid-table sites-table stack-table">
-    <thead><tr><th class="c-rank">#</th><th>Site</th><th>Lookup</th><th>Finds by</th><th>Login</th><th>Gallery</th><th>Last OK</th><th class="c-act"></th></tr></thead>
+    <thead><tr><th class="c-rank">#</th><th>Site</th><th>Lookup</th><th>Finds by</th><th>Login</th><th>Gallery</th><th>Last OK</th><th>Profile</th><th class="c-act"></th></tr></thead>
     <tbody>
     {{range .SiteLines}}{{template "site_line" (dict "L" . "CSRF" $.CSRFToken)}}{{end}}
     </tbody>

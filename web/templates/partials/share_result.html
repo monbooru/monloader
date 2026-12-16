@@ -1,0 +1,8 @@
+{{define "share_result"}}
+{{if .Problems}}<div class="flash flash-warn">Not ready to share:<ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul></div>
+{{else}}<div class="flash flash-ok">Ready to share.</div>{{end}}
+<pre class="export-block share-file">{{.File}}</pre>
+<textarea class="share-json" hidden readonly>{{.File}}</textarea>
+{{if not .Problems}}<p class="field-hint">Proposing needs a GitHub account. GitHub opens {{if .Clip}}with the file on your clipboard: paste it, then{{else}}with the file filled in:{{end}} press Propose changes, then Create pull request.</p>
+<button type="button" class="share-propose" data-url="{{.URL}}"{{if .Clip}} data-clip="1"{{end}}>Propose on GitHub ↗</button> <span class="copy-flash" hidden>copied</span>{{end}}
+{{end}}

@@ -19,6 +19,7 @@ import (
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/monbooru"
+	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monloader/internal/shared/fsx"
 	"github.com/monbooru/monloader/internal/shared/logx"
 )
@@ -42,6 +43,7 @@ type siteSearchRow struct {
 	Name       string
 	Login      string
 	Configured bool
+	Registry   bool
 }
 
 func (s *Server) searchSites(w http.ResponseWriter, r *http.Request) {
@@ -74,6 +76,13 @@ func (s *Server) searchSites(w http.ResponseWriter, r *http.Request) {
 			matches[cat] = true
 		}
 	}
+	v := s.reg.View()
+	fromCopy := map[string]bool{}
+	for name, site := range v.Copy.Sites {
+		if _, shipped := s.mapper.BuiltinProfile(name); !shipped && v.Copy.Index.IsWithdrawn(registry.KindSites, name) == "" && mapping.MatchesQuery(q, name, site.Description) {
+			matches[name], fromCopy[name] = true, true
+		}
+	}
 	cats := slices.Sorted(maps.Keys(matches))
 
 	configured := map[string]bool{}
@@ -90,10 +99,10 @@ func (s *Server) searchSites(w http.ResponseWriter, r *http.Request) {
 	for _, cat := range cats {
 		rows = append(rows, siteSearchRow{
 			Category: cat, Name: supported[cat].Name, Login: authLabel(s.siteView(cat).Auth),
-			Configured: configured[cat],
+			Configured: configured[cat], Registry: fromCopy[cat],
 		})
 	}
-	s.render(w, "site_search", map[string]any{"Rows": rows, "More": total - len(cats)})
+	s.render(w, "site_search", map[string]any{"Rows": rows, "More": total - len(cats), "CSRF": s.csrf(r)})
 }
 
 func (s *Server) siteView(category string) mapping.SiteView {
@@ -141,6 +150,7 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 	}
 	data := map[string]any{
 		"Category":           name,
+		"Credit":             s.cfg.Current().Registry.Credit,
 		"PTR":                name == config.SitePTR,
 		"Profile":            p,
 		"Custom":             s.mapper.CustomProfile(name),

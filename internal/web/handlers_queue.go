@@ -23,6 +23,7 @@ func (s *Server) queueScreen(w http.ResponseWriter, r *http.Request) {
 	data["ItemChoices"] = s.itemsChoices(0)
 	data["Actions"] = s.queueActions()
 	data["MD5LookupOff"] = s.md5LookupOff()
+	data["SetLines"] = s.setLines(s.reg.View())
 	s.render(w, "queue", data)
 }
 

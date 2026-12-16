@@ -1,0 +1,17 @@
+{{define "site_update"}}
+<p class="dlg-title">Update <strong>{{.Name}}</strong> from the registry{{template "webui/dialog_x"}}</p>
+<p class="field-hint">{{.Description}}{{with .By}} · by {{.}}{{end}}. A field you changed keeps your value; the registry's is shown beside it.</p>
+<div class="table-scroll"><table class="grid-table site-update">
+  <thead><tr><th>Field</th><th>Now</th><th>The registry's</th><th class="c-act"></th></tr></thead>
+  <tbody>{{range .Rows}}
+  <tr><td><b>{{.Field}}</b>{{if .Warn}} <span class="o-warn">new {{if eq .Field "hosts"}}host{{else}}gallery-dl option{{end}}</span>{{end}}</td>
+    <td><code>{{if .Edited}}{{.Yours}}{{else}}{{.Shipped}}{{end}}</code>{{if .Edited}} <span class="status-dim">(yours)</span>{{end}}</td>
+    <td><code{{if .Warn}} class="o-warn"{{end}}>{{.Theirs}}</code></td>
+    <td class="c-act">{{if .Edited}}<form method="POST" action="/sites/{{$.Name}}/use/{{.Field}}"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button type="submit" class="chip do">use the registry's</button></form>{{end}}</td></tr>
+  {{else}}<tr><td colspan="4" class="status-dim">Nothing differs.</td></tr>{{end}}
+  </tbody></table></div>
+<form method="POST" action="/sites/{{.Name}}/update">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}">
+  {{template "webui/dialog_actions" dict "ID" "site-edit-dialog" "Submit" "Update"}}
+</form>
+{{end}}

@@ -125,6 +125,7 @@ func (s *Server) rulesData(r *http.Request) map[string]any {
 	data["RuleCategories"] = s.ruleCategoryOptions(r, rows)
 	data["RulesFor"] = r.URL.Query().Get("site")
 	data["RulesQ"] = r.URL.Query().Get("q")
+	s.fillSets(data)
 	data["MonbooruURL"] = s.monbooruWebBase()
 	data["Draft"] = map[string]string{}
 	return data

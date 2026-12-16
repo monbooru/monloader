@@ -4,6 +4,7 @@
 {{template "queue_paused" .}}
 <div class="content-scroll">
 <main id="content" class="content-wide">
+  {{template "set_lines" .}}
   <form class="add-bar" hx-post="/" hx-target="#add-flash" hx-swap="innerHTML" hx-vals='js:{page: queuePageNum()}'
         hx-on::after-request="if (event.detail.xhr.getResponseHeader('HX-Retarget')) this.reset();">
     <div class="add-row">

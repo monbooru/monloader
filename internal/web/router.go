@@ -25,6 +25,7 @@ import (
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
+	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/shared/desktop"
 	"github.com/monbooru/monloader/internal/shared/logx"
@@ -82,6 +83,7 @@ type Server struct {
 	siteState *sitestate.Tracker
 	ptr       ptrEngine
 	sim       simService
+	reg       *registry.Store
 
 	gdlMu        sync.Mutex
 	gdlJob       *gdlJob
@@ -161,6 +163,7 @@ func NewServer(cfg *config.Provider, configPath, stateDir, workRoot string, q *q
 	}
 	s.themes = s.newThemes()
 	s.seedThemesDir()
+	s.openRegistry()
 	cfg.OnSave(s.applySaved)
 	return s, nil
 }
@@ -238,7 +241,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /rules", s.pageScreen(pageRules))
 	mux.HandleFunc("POST /rules", s.settingsForm(s.saveRules))
 	mux.HandleFunc("POST /rules/test", s.testRules)
+	mux.HandleFunc("GET /rules/share", s.shareRulesPage)
+	mux.HandleFunc("POST /rules/share", s.settingsForm(s.shareRulesBuild))
+	mux.HandleFunc("POST /sites/{name}/share", s.settingsForm(s.shareSite))
+	mux.HandleFunc("GET /rules/sets/{name}", s.setDialog)
+	mux.HandleFunc("POST /rules/sets/{name}/edit", s.settingsForm(s.setEdit))
+	mux.HandleFunc("POST /rules/sets/{name}/{op}", s.settingsForm(s.setAction))
+	mux.HandleFunc("POST /rules/defaults/{name}/dismiss", s.settingsForm(s.dismissDefault))
 	mux.HandleFunc("GET /sites", s.pageScreen(pageSites))
+	mux.HandleFunc("GET /registry", s.registryScreen)
+	mux.HandleFunc("POST /registry/refresh", s.settingsForm(s.registryRefresh))
+	mux.HandleFunc("POST /registry/options", s.settingsForm(s.registryOptionsPost))
+	mux.HandleFunc("GET /internal/registry-refresh", s.registryStateFragment)
 	mux.HandleFunc("POST /sites/-/lookup", s.settingsForm(s.saveLookup))
 	mux.HandleFunc("POST /sites/-/lookup/clear-key", s.clearSaucenaoKey)
 	mux.HandleFunc("GET "+folderPickerRoute, s.folderPickerFragment)
@@ -254,6 +268,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /sites/{name}/clear/{field}", s.clearSiteCredential)
 	mux.HandleFunc("POST /sites/{name}/test", s.testSource)
 	mux.HandleFunc("POST /sites/{name}/lookup/{dir}", s.moveLookup)
+	mux.HandleFunc("GET /sites/{name}/update", s.siteUpdateDialog)
+	mux.HandleFunc("POST /sites/{name}/update", s.settingsForm(s.siteUpdate))
+	mux.HandleFunc("POST /sites/{name}/use/{field}", s.settingsForm(s.siteUseShipped))
 	mux.HandleFunc("POST /sites/-/host-labels", s.settingsForm(s.saveHostLabels))
 	mux.HandleFunc("POST /settings/gallerydl/install", s.gdlInstall)
 	mux.HandleFunc("POST /settings/gallerydl/revert", s.gdlRevert)

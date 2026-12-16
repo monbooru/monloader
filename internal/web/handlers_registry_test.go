@@ -1,0 +1,229 @@
+package web
+
+import (
+	"html"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/registry"
+)
+
+const regIndex = `{"format": 1, "stats": "", "defaults": {"rules": ["names"]}, "picks": {"rules": ["names"], "taggers": [], "themes": [], "plugins": [], "apps": []}, "withdrawn": [WITHDRAWN], "notice": "NOTICE"}`
+
+func regSet(rename string) []byte {
+	return []byte(`{"format": 1, "description": "Names as danbooru spells them", "by": "someone", "base": "", "rules": [{"tag": "blonde", "rename": "` + rename + `"}, {"tag": "gone", "drop": true}, {"skip": "gore"}]}`)
+}
+
+func regSite(t *testing.T, name, example string) []byte {
+	t.Helper()
+	own, _ := mapping.ShippedProfiles()
+	p := own["safebooru"]
+	p.TagRules = nil
+	if example != "" {
+		p.Example = example
+	}
+	return registry.WrittenSite(registry.SiteFromProfile(p, name+" profile", "someone"))
+}
+
+func registryTree(t *testing.T, withdrawn, notice string) fstest.MapFS {
+	return fstest.MapFS{
+		"registry.json":        {Data: []byte(strings.NewReplacer("WITHDRAWN", withdrawn, "NOTICE", notice).Replace(regIndex))},
+		"rules/names.json":     {Data: regSet("blonde_hair")},
+		"rules/old.json":       {Data: regSet("x")},
+		"sites/safebooru.json": {Data: regSite(t, "safebooru", "https://safebooru.org/index.php?page=post&s=view&id=7")},
+		"sites/onlyhere.json":  {Data: regSite(t, "onlyhere", "")},
+		"apps/sender.json":     {Data: []byte(`{"format": 1, "title": "Sender", "description": "Share a page", "by": "someone", "platform": "Android", "for": ["monloader"], "source": "https://github.com/x/y"}`)},
+	}
+}
+
+func registryServer(t *testing.T, tree fstest.MapFS) (*Server, *httptest.Server) {
+	t.Helper()
+	old := releaseRegistry
+	releaseRegistry = tree
+	t.Cleanup(func() { releaseRegistry = old })
+	srv, ts := serveWeb(t, "")
+	if err := srv.cfg.Update(func(c *config.Config) error {
+		c.Registry.CheckOnOpen = false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return srv, ts
+}
+
+func TestTheRegistryTabListsRowsWithTheirState(t *testing.T) {
+	tree := registryTree(t, `{"kind": "rules", "name": "old", "reason": "a mistake", "since": "2026-12-01"}`, "Moving soon")
+	tree["apps/broken.json"] = &fstest.MapFile{Data: []byte("{")}
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	_, body := get(t, ts, "/registry?view=rules")
+	for _, want := range []string{"Moving soon", `id="reg-names"`, "PICK", "/rules/sets/names/add", "list from this release", "1 file not read"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("rules view lacks %q", want)
+		}
+	}
+	if strings.Contains(body, `id="reg-old"`) {
+		t.Error("a withdrawn set is offered")
+	}
+	_, body = get(t, ts, "/registry?view=apps")
+	for _, want := range []string{`id="reg-sender"`, "Android", "https://github.com/x/y"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("apps view lacks %q", want)
+		}
+	}
+	_, body = get(t, ts, "/registry?view=sites")
+	if !strings.Contains(body, "/sites/onlyhere/update") || !strings.Contains(body, "/sites?site=safebooru&amp;update=1") {
+		t.Error("sites view: a site only in the copy can be added, a changed one updated")
+	}
+}
+
+func TestASetIsAddedEditedUpdatedWithdrawnAndOutlivesTheCopy(t *testing.T) {
+	tree := registryTree(t, "", "")
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	if resp := postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("add: %d", resp.StatusCode)
+	}
+	if got := srv.mapper.FindRules("blonde", "danbooru").Sent; got != "blonde_hair" {
+		t.Fatalf("after add, blonde is sent as %q", got)
+	}
+	postClosed(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"rename"}, "key": {"blonde"}, "do": {"rename"}, "rename": {"yellow_hair"}})
+	if got := srv.mapper.FindRules("blonde", "danbooru").Sent; got != "yellow_hair" {
+		t.Fatalf("after the edit, blonde is sent as %q", got)
+	}
+	tree["rules/names.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "d", "by": "someone", "base": "", "rules": [{"tag": "blonde", "rename": "golden_hair"}, {"skip": "gore"}]}`)}
+	srv.reg.Reread()
+	_, body := get(t, ts, "/rules")
+	if !strings.Contains(body, "/rules/sets/names/update") {
+		t.Fatal("Rules offers no update once the copy changed")
+	}
+	resp := postForm(t, ts, srv, "/rules/sets/names/update", url.Values{})
+	loc, _ := url.QueryUnescape(resp.Header.Get("Location"))
+	resp.Body.Close()
+	if !strings.Contains(loc, "Kept your edit on blonde") || srv.mapper.FindRules("blonde", "danbooru").Sent != "yellow_hair" {
+		t.Errorf("update: %s, blonde sent as %q", loc, srv.mapper.FindRules("blonde", "danbooru").Sent)
+	}
+	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", `{"kind": "rules", "name": "names", "reason": "replaced", "since": "2026-12-01"}`, "NOTICE", "").Replace(regIndex))}
+	srv.reg.Reread()
+	srv.registryArrived(srv.reg.View().Copy)
+	if srv.cfg.Current().RuleSets[0].On {
+		t.Error("a withdrawn set stays on")
+	}
+	_, body = get(t, ts, "/queue")
+	if !strings.Contains(body, "Set names was withdrawn: replaced. Its skip rule no longer applies.") {
+		t.Error("the queue carries no withdrawal line")
+	}
+	postClosed(t, ts, srv, "/rules/sets/names/dismiss", url.Values{})
+	postClosed(t, ts, srv, "/rules/sets/names/on", url.Values{})
+	if rs := srv.cfg.Current().RuleSets[0]; !rs.On || !rs.Kept || !rs.Seen {
+		t.Errorf("set = %+v", rs)
+	}
+	delete(tree, "rules/names.json")
+	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", "", "NOTICE", "").Replace(regIndex))}
+	srv.reg.Reread()
+	_, body = get(t, ts, "/rules")
+	if !strings.Contains(body, "not in the registry") || srv.mapper.FindRules("blonde", "danbooru").Sent != "yellow_hair" {
+		t.Error("a set the copy no longer lists reads not in the registry and keeps working")
+	}
+	postClosed(t, ts, srv, "/rules/sets/names/remove", url.Values{})
+	if len(srv.cfg.Current().RuleSets) != 0 || srv.mapper.FindRules("blonde", "danbooru").Sent != "blonde" {
+		t.Error("remove leaves the set")
+	}
+}
+
+func TestASiteIsUpdatedOrAddedFromTheCopy(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	_, body := get(t, ts, "/sites/safebooru/update")
+	if !strings.Contains(body, "example") || !strings.Contains(body, "id=7") {
+		t.Fatalf("the update dialog does not show the changed field: %s", truncate(body))
+	}
+	postClosed(t, ts, srv, "/sites/safebooru/update", url.Values{})
+	if p, _ := srv.mapper.Lookup("safebooru"); !strings.HasSuffix(p.Example, "id=7") {
+		t.Errorf("after update, example = %q", p.Example)
+	}
+	if got := srv.siteProfileState(srv.reg.View(), "safebooru"); got != "up to date" {
+		t.Errorf("profile state = %q", got)
+	}
+	resp := postForm(t, ts, srv, "/sites/onlyhere/update", url.Values{})
+	resp.Body.Close()
+	if loc := resp.Header.Get("Location"); loc != "/sites?site=onlyhere" {
+		t.Errorf("adding a site from the copy goes to %q, want its dialog", loc)
+	}
+	if _, ok := srv.mapper.Lookup("onlyhere"); !ok {
+		t.Error("the added site has no profile")
+	}
+}
+
+func TestSharingBuildsACheckedFileAndAShortAddressOrTheClipboard(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	resp := postForm(t, ts, srv, "/sites/danbooru/share", url.Values{"share_description": {"Danbooru"}, "share_by": {"me"}})
+	body := readBody(t, resp)
+	p, _ := srv.mapper.Lookup("danbooru")
+	p.TagRules = nil
+	want := string(registry.WrittenSite(registry.SiteFromProfile(p, "Danbooru", "me")))
+	if !strings.Contains(body, "Ready to share") || !strings.Contains(body, html.EscapeString(want)) {
+		t.Errorf("site share: %s", truncate(body))
+	}
+	if !strings.Contains(body, "/new/main/sites?filename=danbooru.json&amp;value=") || strings.Contains(body, "data-clip") {
+		t.Error("a short site file is filled into GitHub's new-file page")
+	}
+	if srv.cfg.Current().Registry.Credit != "me" {
+		t.Error("the credit is not kept")
+	}
+	if u, clip := srv.shareURL("sites", "x", []byte(strings.Repeat("a", maxPrefill)), false); !clip || strings.Contains(u, "value=") {
+		t.Errorf("a long file: %s %v", u, clip)
+	}
+	if err := srv.cfg.Update(func(c *config.Config) error {
+		c.Tags.Rules = map[string]string{"blonde": "blonde_hair"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resp = postForm(t, ts, srv, "/rules/share", url.Values{"name": {"mine"}, "description": {"My names"}, "by": {"me"}, "rule": {"0"}})
+	body = readBody(t, resp)
+	if !strings.Contains(body, "Ready to share") || !strings.Contains(body, "data-clip") || !strings.Contains(body, "/new/main/rules?filename=mine.json") {
+		t.Errorf("rules share: %s", truncate(body))
+	}
+}
+
+func TestTheRegistryIsAskedOnlyWhenTheTabOpens(t *testing.T) {
+	var hits atomic.Int32
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	t.Cleanup(gh.Close)
+	srv, ts := serveWeb(t, "")
+	if err := srv.cfg.Update(func(c *config.Config) error {
+		c.Registry.ArchiveURL = gh.URL
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", "/queue", "/rules", "/sites", "/settings"} {
+		get(t, ts, path)
+	}
+	postClosed(t, ts, srv, "/", url.Values{"url": {"https://danbooru.donmai.us/posts/1"}})
+	time.Sleep(100 * time.Millisecond)
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("%d requests before the tab opened", n)
+	}
+	get(t, ts, "/registry")
+	for i := 0; i < 50 && hits.Load() == 0; i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	get(t, ts, "/registry")
+	if n := hits.Load(); n != 1 {
+		t.Errorf("%d requests: the tab asks once, then not for ten minutes", n)
+	}
+}

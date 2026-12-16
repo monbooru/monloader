@@ -13,6 +13,7 @@
   </form>
   <div id="rules-answer"></div>
   {{if .Flash}}<div class="flash flash-{{.FlashKind}}" id="rules-flash">{{.Flash}}</div>{{end}}
+  {{template "set_lines" .}}
   <div class="rl-bar">
     <span class="field-hint">The first rename or drop that matches a tag wins. Any skip rule that matches skips the post.</span>
     <label class="rl-for">Rules for <select id="rules-for" aria-label="Rules for">
@@ -36,6 +37,25 @@
       </div>
     </div>
   </form>
+  {{range .SetBlocks}}{{$b := .}}
+  <div class="rlist rl-set{{if not .On}} lk-off{{end}}" id="set-{{.Name}}">
+    <div class="rl-h"><span class="ord">{{.Ord}}</span><span class="nm"><b><a href="/rules/sets/{{.Name}}" class="set-open" data-set="{{.Name}}">set {{.Name}}</a></b>{{with .Description}} <span class="sub">{{.}}</span>{{end}}{{if .Edits}}<span class="sub">{{.Edits}} edit{{if ne .Edits 1}}s{{end}} of yours</span>{{end}}{{with .State}}<span class="sub{{if $b.Warn}} o-warn{{end}}">{{.}}</span>{{end}}</span>
+      <span class="actions">
+        {{if .Update}}<form method="POST" action="/rules/sets/{{.Name}}/update"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">update</button></form>{{end}}
+        {{if not .First}}<form method="POST" action="/rules/sets/{{.Name}}/up" class="lk-mv"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="rm" title="Read it earlier">[↑]</button></form>{{else}}<span class="lk-mv-pad"></span>{{end}}
+        {{if not .Last}}<form method="POST" action="/rules/sets/{{.Name}}/down" class="lk-mv"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="rm" title="Read it later">[↓]</button></form>{{else}}<span class="lk-mv-pad"></span>{{end}}
+        <form method="POST" action="/rules/sets/{{.Name}}/{{if .On}}off{{else}}on{{end}}"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do{{if .On}} ok{{end}}">{{if .On}}on{{else}}off{{end}}</button></form>
+        {{template "postbtn_x" dict "Action" (printf "/rules/sets/%s/remove" .Name) "CSRF" $.CSRFToken "Title" "Remove this set" "Confirm" (printf "Remove the set %s?" .Name) "ConfirmDanger" "Its copy and your edits on it go. Your own rules stay."}}
+      </span></div>
+  </div>
+  {{end}}
+  {{if .SetOffers}}<div class="set-offers"><span class="field-hint">This release suggests:</span>
+    {{range .SetOffers}}<div class="set-offer"><b>{{.Name}}</b> <span class="field-hint">{{.Description}}</span>
+      <form method="POST" action="/rules/sets/{{.Name}}/add"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">add</button></form>
+      <form method="POST" action="/rules/defaults/{{.Name}}/dismiss"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="btn-link-accent">[not now]</button></form></div>{{end}}
+  </div>{{end}}
+  <p class="field-hint rl-sets-hint">{{if .SetBlocks}}Your rules come first, then each set in this order: the first rule that matches a tag wins. {{end}}<a href="/registry?view=rules">Rule sets in the registry</a> · <a href="/rules/share">Share your rules</a></p>
+  <dialog id="set-dialog"><div id="set-dialog-body"></div></dialog>
   <p class="rl-next">Rules apply to what is downloaded from now on; a metadata refresh applies them again. Then, in monbooru: {{if .MonbooruURL}}<a href="{{.MonbooruURL}}/tags" target="_blank" rel="noopener">aliases · rejected · implications ↗</a>{{else}}aliases · rejected · implications{{end}}</p>
 </main>
 </div>

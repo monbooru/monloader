@@ -210,6 +210,7 @@ func scratchConfig(t *testing.T) *config.Config {
 	cfg.GalleryDL.ConfigPath = filepath.Join(dir, "gallery-dl.json")
 	cfg.GalleryDL.ArchivePath = filepath.Join(dir, "archive.sqlite")
 	cfg.GalleryDL.CookiesDir = filepath.Join(dir, "cookies")
+	cfg.Registry.ArchiveURL = "http://127.0.0.1:1/registry.tar.gz"
 	return cfg
 }
 

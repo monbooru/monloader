@@ -421,3 +421,18 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
   .sites-table th, .sites-table td { white-space: normal; }
   .sites-table td .chip { white-space: normal; height: auto; min-height: 22px; padding-top: 2px; padding-bottom: 2px; }
 }
+@media (max-width: 480px) {
+  #topbar { padding-left: 8px; padding-right: 8px; }
+  #nav a { padding-left: 3px; padding-right: 3px; }
+}
+#set-dialog { width: 760px; max-width: 94vw; max-height: 88vh; overflow-y: auto; }
+.set-rules .set-edit { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: flex-end; }
+.set-rules .set-rename { width: 140px; height: 22px; box-sizing: border-box; padding: 0 6px; font-size: 12px; }
+.set-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.set-dialog-actions button { min-width: 150px; }
+.reg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+.reg-views { display: flex; }
+.reg-view { padding: 4px 10px; border-bottom: 2px solid transparent; color: var(--fg-dim); }
+.reg-view.active { border-bottom-color: var(--accent); color: var(--fg); }
+.reg-state { margin-left: auto; }
+.reg-search { margin-bottom: 8px; }
