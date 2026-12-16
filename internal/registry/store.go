@@ -202,10 +202,6 @@ func (s *Store) refresh(archiveURL, etag string) {
 			err = s.save(data, newTag)
 		}
 	}
-	var stats *Stats
-	if err == nil && fresh && cp.Index.Stats != "" {
-		stats = s.fetchStats(ctx, cp.Index.Stats)
-	}
 	s.mu.Lock()
 	s.refreshing = false
 	if err != nil {
@@ -217,9 +213,6 @@ func (s *Store) refresh(archiveURL, etag string) {
 	s.meta.FetchedAt = s.now()
 	if fresh {
 		s.copy, s.fromDisk, s.meta.ETag = cp, true, newTag
-		if stats != nil {
-			s.stats = *stats
-		}
 	}
 	s.meta.Version = s.version
 	m := s.meta
@@ -228,10 +221,19 @@ func (s *Store) refresh(archiveURL, etag string) {
 	if data, err := json.MarshalIndent(m, "", "  "); err == nil {
 		_ = fsx.WriteFile(filepath.Join(s.dir, "meta.json"), append(data, '\n'))
 	}
-	if fresh {
-		for _, f := range hooks {
-			f(cp)
-		}
+	if !fresh {
+		return
+	}
+	for _, f := range hooks {
+		f(cp)
+	}
+	if cp.Index.Stats == "" {
+		return
+	}
+	if st := s.fetchStats(ctx, cp.Index.Stats); st != nil {
+		s.mu.Lock()
+		s.stats = *st
+		s.mu.Unlock()
 	}
 }
 

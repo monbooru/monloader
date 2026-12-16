@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,6 +47,13 @@ func tarball(t *testing.T, entries ...tarEntry) []byte {
 }
 
 func treeEntries(m fstest.MapFS) []tarEntry {
+	if _, ok := m["registry.json"]; ok {
+		var x Index
+		if err := json.Unmarshal(m["registry.json"].Data, &x); err == nil && strings.HasPrefix(x.Stats, "https://raw.githubusercontent.com/") {
+			x.Stats = ""
+			m["registry.json"] = &fstest.MapFile{Data: WrittenIndex(x)}
+		}
+	}
 	var out []tarEntry
 	for p, f := range m {
 		out = append(out, tarEntry{name: "registry-main/" + p, data: f.Data})
@@ -234,5 +242,42 @@ func TestVotesOlderThanSevenDaysAreNotShown(t *testing.T) {
 	s.stats.At = time.Now().Add(-time.Hour)
 	if s.View().Votes["rules/names"].Up != 3 {
 		t.Error("fresh votes not shown")
+	}
+}
+
+func TestANewCopyIsInUseBeforeItsStatsAnswer(t *testing.T) {
+	release := make(chan struct{})
+	var asked atomic.Bool
+	stats := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Store(true)
+		<-release
+	}))
+	t.Cleanup(func() { close(release); stats.Close() })
+	rs := serveRegistry(t)
+	tree := validTree(t)
+	var x Index
+	_ = json.Unmarshal(tree["registry.json"].Data, &x)
+	x.Stats = stats.URL + "/stats.json"
+	tree["registry.json"] = &fstest.MapFile{Data: WrittenIndex(x)}
+	var packed []tarEntry
+	for p, f := range tree {
+		packed = append(packed, tarEntry{name: "registry-main/" + p, data: f.Data})
+	}
+	rs.archive.Store(tarball(t, packed...))
+	o := Options{Reader: true, Own: shipped(t), Home: stats.URL}
+	s := OpenStore(t.TempDir(), "v1.16.0", nil, func() Options { return o })
+	s.client = stats.Client()
+	s.Refresh(rs.URL)
+	for i := 0; i < 100 && (s.View().FromRelease || s.View().Refreshing); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if v := s.View(); v.FromRelease || v.Refreshing || len(v.Copy.Sites) == 0 {
+		t.Errorf("the copy waits on its stats: from release %v, refreshing %v", v.FromRelease, v.Refreshing)
+	}
+	for i := 0; i < 100 && !asked.Load(); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !asked.Load() {
+		t.Error("the stats were never asked")
 	}
 }
