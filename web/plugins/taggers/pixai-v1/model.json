@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "description": "Anime tagger, newest tag set with artists (PixAI v1.0)",
+  "by": "noaione",
+  "files": [
+    {
+      "url": "https://huggingface.co/noaione/pixai-tagger-v1.0-onnx/resolve/68e8f4f02dd56a5f40c1b7474489fa0f599dec34/model.onnx",
+      "filename": "model.onnx",
+      "size": 2633225,
+      "sha256": "563f4576c2668560c20f403b957f0ec4a7bd6a2275da2c2aa7f82f898ad34e5c"
+    },
+    {
+      "url": "https://huggingface.co/noaione/pixai-tagger-v1.0-onnx/resolve/68e8f4f02dd56a5f40c1b7474489fa0f599dec34/model.onnx.data",
+      "filename": "model.onnx.data",
+      "size": 1955123200,
+      "sha256": "4de1c25a38d1f2a2172fbcb0d2485b5f02a058b6e67bedd7bbbcfdf4de9329dc"
+    },
+    {
+      "url": "https://huggingface.co/noaione/pixai-tagger-v1.0-onnx/resolve/68e8f4f02dd56a5f40c1b7474489fa0f599dec34/tags.json",
+      "filename": "tags.json",
+      "size": 816539,
+      "sha256": "0d34f2078016798808dc066dc206b18fb6ce7622f64241002ecd24172a4da068"
+    }
+  ],
+  "gated": false,
+  "default_threshold": 0.17,
+  "default_thresholds": {
+    "artist": 0.15,
+    "character": 0.27,
+    "copyright": 0.24,
+    "rating": 0.41
+  }
+}

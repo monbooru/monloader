@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "description": "Fur Affinity",
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "https://www.furaffinity.net/view/{id}/",
+  "md5_search_template": "",
+  "older_tag": "",
+  "auth": "cookies",
+  "example": "https://www.furaffinity.net/view/21835115/",
+  "hosts": [],
+  "category_overrides": {},
+  "rating_overrides": {
+    "adult": "explicit",
+    "mature": "questionable"
+  },
+  "default_rating": "",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {}
+}

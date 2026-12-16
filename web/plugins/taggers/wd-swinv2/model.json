@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "description": "Anime tagger (WD14 SwinV2 v3)",
+  "by": "SmilingWolf",
+  "files": [
+    {
+      "url": "https://huggingface.co/SmilingWolf/wd-swinv2-tagger-v3/resolve/627aef95638667ddcaa3ac8ae625e88ea5b02f51/model.onnx",
+      "filename": "model.onnx",
+      "size": 467460978,
+      "sha256": "e6774bff34d43bd49f75a47db4ef217dce701c9847b546523eb85ff6dbba1db1"
+    },
+    {
+      "url": "https://huggingface.co/SmilingWolf/wd-swinv2-tagger-v3/resolve/627aef95638667ddcaa3ac8ae625e88ea5b02f51/selected_tags.csv",
+      "filename": "tags.csv",
+      "size": 308468,
+      "sha256": "298633d94d0031d2081c0893f29c82eab7f0df00b08483ba8f29d1e979441217"
+    }
+  ],
+  "gated": false,
+  "default_threshold": 0.35,
+  "default_thresholds": {
+    "character": 0.5
+  }
+}

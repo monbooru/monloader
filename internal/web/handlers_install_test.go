@@ -799,3 +799,106 @@ func TestAVoteLinkShowsEvenAtZero(t *testing.T) {
 		t.Errorf("an install row's votes: %s", row)
 	}
 }
+
+func TestAWithdrawnEntryStaysWhereItIsInstalledWithItsRemove(t *testing.T) {
+	tree := installTree(t)
+	tree["themes/unused/theme.json"] = tree["themes/mine/theme.json"]
+	tree["themes/unused/theme.css"] = tree["themes/mine/theme.css"]
+	tree["themes/unused/LICENSE"] = tree["themes/mine/LICENSE"]
+	tree["plugins/simple-edit.json"] = &fstest.MapFile{Data: pluginFile("simple-edit", "go")}
+	tree["plugins/nobody.json"] = &fstest.MapFile{Data: pluginFile("nobody", "go")}
+	var withdrawn []string
+	for _, w := range [][3]string{{"themes", "mine", "bad licence"}, {"themes", "unused", "bad licence"}, {"taggers", "wd-swinv2", "unsafe"}, {"plugins", "simple-edit", "malware"}, {"plugins", "nobody", "malware"}, {"plugins", "ghost", "gone for good"}} {
+		withdrawn = append(withdrawn, `{"kind": "`+w[0]+`", "name": "`+w[1]+`", "reason": "`+w[2]+`", "since": "2026-12-01"}`)
+	}
+	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", strings.Join(withdrawn, ", "), "NOTICE", "").Replace(regIndex))}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true,
+		Themes:  []contract.InstallTheme{{Name: "mine", SHA256: cssSum([]byte(okCSS))}},
+		Plugins: []contract.InstallPlugin{{Name: "simple-edit", State: "installed"}, {Name: "ghost", State: "stopped"}},
+		Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true, Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}},
+			Models: []contract.InstallModel{{Name: "wd-swinv2", State: "installed"}}}}}}
+	mb := httptest.NewServer(fake)
+	t.Cleanup(mb.Close)
+	old := releaseRegistry
+	releaseRegistry = tree
+	t.Cleanup(func() { releaseRegistry = old })
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
+	srv.reg.Reread()
+	ts := newTestServer(t, srv)
+	if err := writeFolder(srv.themesDir(), "mine", map[string][]byte{"theme.css": []byte(okCSS)}); err != nil {
+		t.Fatal(err)
+	}
+	for view, rows := range map[string]map[string]string{
+		"themes":  {"mine": "withdrawn: bad licence"},
+		"taggers": {"wd-swinv2": "withdrawn: unsafe"},
+		"plugins": {"simple-edit": "withdrawn: malware", "ghost": "withdrawn: gone for good"},
+	} {
+		_, body := get(t, ts, "/registry?view="+view)
+		for name, want := range rows {
+			row := cellOf(body, name)
+			if !strings.Contains(row, want) || !strings.Contains(row, "/registry/remove?") || strings.Contains(row, ">install<") || strings.Contains(row, ">update<") {
+				t.Errorf("%s %s: %s", view, name, row)
+			}
+		}
+		for _, gone := range []string{"unused", "nobody"} {
+			if strings.Contains(body, `id="reg-`+gone+`"`) {
+				t.Errorf("%s: a withdrawn %s installed nowhere is listed", view, gone)
+			}
+		}
+	}
+	_, body := get(t, ts, "/registry?view=themes")
+	if row := cellOf(body, "mine"); strings.Count(row, "/registry/remove?") != 2 {
+		t.Errorf("mine is installed in both apps: %s", row)
+	}
+	for _, path := range []string{"/registry/install?kind=themes&name=mine&target=monloader", "/registry/install?kind=plugins&name=simple-edit&target=monbooru"} {
+		if resp := postClosed(t, ts, srv, path, url.Values{}); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s answered %d", path, resp.StatusCode)
+		}
+	}
+}
+
+func TestAnEntryOfANewerFormatIsGreyedInEveryInstallView(t *testing.T) {
+	tree := installTree(t)
+	tree["themes/future/theme.json"] = &fstest.MapFile{Data: []byte(`{"format": 2, "description": "Later", "by": "someone"}`)}
+	tree["taggers/future/model.json"] = &fstest.MapFile{Data: []byte(`{"version": 2, "description": "Later", "by": "someone", "files": []}`)}
+	tree["plugins/future.json"] = &fstest.MapFile{Data: []byte(`{"format": 2, "description": "Later", "by": "someone"}`)}
+	mb := httptest.NewServer(&installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true}}}})
+	t.Cleanup(mb.Close)
+	old := releaseRegistry
+	releaseRegistry = tree
+	t.Cleanup(func() { releaseRegistry = old })
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
+	srv.reg.Reread()
+	ts := newTestServer(t, srv)
+	for _, view := range []string{"themes", "taggers", "plugins"} {
+		_, body := get(t, ts, "/registry?view="+view)
+		if row := cellOf(body, "future"); !strings.Contains(row, "lk-off") || !strings.Contains(row, "needs a newer monloader") || strings.Contains(row, ">install<") {
+			t.Errorf("%s: %s", view, row)
+		}
+	}
+}
+
+func TestWithInstallsNotOfferedThemesInstallIntoMonloaderAlone(t *testing.T) {
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []contract.InstallTheme{{Name: "mine", SHA256: cssSum([]byte(okCSS))}}}}
+	srv, ts := installWeb(t, fake)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Install = false })
+	_, body := get(t, ts, "/registry?view=themes")
+	if row := cellOf(body, "mine"); strings.Contains(body, "<th>monbooru</th>") || strings.Contains(row, "target=monbooru") || !strings.Contains(row, "target=monloader") {
+		t.Errorf("the themes view keeps monbooru's column: %s", row)
+	}
+	for _, path := range []string{"/registry/install?kind=themes&name=mine&target=monbooru", "/registry/remove?kind=themes&name=mine&target=monbooru"} {
+		if resp := postClosed(t, ts, srv, path, url.Values{}); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s answered %d", path, resp.StatusCode)
+		}
+	}
+	waitJobs(t, srv)
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.got) != 0 {
+		t.Errorf("monbooru got %v", fake.got)
+	}
+}

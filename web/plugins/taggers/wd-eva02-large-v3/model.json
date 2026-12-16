@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "description": "Anime tagger, the largest WD v3 (WD14 EVA02-Large)",
+  "by": "SmilingWolf",
+  "files": [
+    {
+      "url": "https://huggingface.co/SmilingWolf/wd-eva02-large-tagger-v3/resolve/b25b82a03f7282e41aa2f257a52c7583b710bd1c/model.onnx",
+      "filename": "model.onnx",
+      "size": 1260435999,
+      "sha256": "9e768793060c7939b277ccb382783e8670e8a042d29d77aa736be0c8cc898bfc"
+    },
+    {
+      "url": "https://huggingface.co/SmilingWolf/wd-eva02-large-tagger-v3/resolve/b25b82a03f7282e41aa2f257a52c7583b710bd1c/selected_tags.csv",
+      "filename": "tags.csv",
+      "size": 308468,
+      "sha256": "298633d94d0031d2081c0893f29c82eab7f0df00b08483ba8f29d1e979441217"
+    }
+  ],
+  "gated": false,
+  "default_threshold": 0.35,
+  "default_thresholds": {
+    "character": 0.5
+  }
+}

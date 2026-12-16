@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "description": "yande.re",
+  "family": "moebooru",
+  "kind": "booru",
+  "post_url_template": "https://yande.re/post/show/{id}",
+  "md5_search_template": "https://yande.re/post?tags=md5:{md5}",
+  "older_tag": "",
+  "auth": "none",
+  "example": "https://yande.re/post/show/1211519",
+  "hosts": [],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {}
+}

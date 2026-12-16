@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "description": "AIBooru",
+  "family": "danbooru",
+  "kind": "booru",
+  "post_url_template": "https://aibooru.online/posts/{id}",
+  "md5_search_template": "https://aibooru.online/posts?tags=md5:{md5}",
+  "older_tag": "",
+  "auth": "api_optional",
+  "example": "https://aibooru.online/posts/12345",
+  "hosts": [
+    "aibooru.download"
+  ],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {}
+}

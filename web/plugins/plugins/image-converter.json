@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "description": "Convert images in place to WebP, JPEG or PNG (Python 3.9+)",
+  "by": "GideonLovecraft",
+  "source": "https://github.com/GideonLovecraft/monbooru-image-converter",
+  "language": "python",
+  "contract": 1,
+  "monbooru": "v1.24.1",
+  "asks": [
+    "read",
+    "write"
+  ],
+  "adds": "a convert action"
+}

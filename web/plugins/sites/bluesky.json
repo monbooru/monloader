@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "description": "Bluesky",
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "https://bsky.app/profile/{author[handle]}/post/{post_id}",
+  "md5_search_template": "",
+  "older_tag": "",
+  "auth": "username_password",
+  "example": "https://bsky.app/profile/bsky.app/post/3mz4cvlf7z22v",
+  "hosts": [
+    "cdn.bsky.app",
+    "bsky.network"
+  ],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {
+    "metadata": [
+      "facets"
+    ]
+  }
+}

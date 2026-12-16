@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -121,18 +122,61 @@ func removeAction(kind, name, target string) string {
 	return "/registry/remove?" + url.Values{"kind": {kind}, "name": {name}, "target": {target}}.Encode()
 }
 
+// withdrawnState says how a cell reads an entry registry.json or the signed
+// manifest withdraws, empty when neither does.
+func withdrawnState(v registry.View, kind, name string) string {
+	if reason := v.Copy.Index.IsWithdrawn(kind, name); reason != "" {
+		return "withdrawn: " + reason
+	}
+	if v.Manifest.IsWithdrawn(kind, name) {
+		return "withdrawn"
+	}
+	return ""
+}
+
+// rowNames are the copy's entries of kind and those withdrawn, which stay
+// listed where they are installed even once the copy drops their file.
+func rowNames[T any](entries map[string]T, v registry.View, kind string) []string {
+	names := slices.Collect(maps.Keys(entries))
+	add := func(name string) {
+		if _, ok := entries[name]; !ok && !slices.Contains(names, name) && registry.ValidName(kind, name) {
+			names = append(names, name)
+		}
+	}
+	for _, w := range v.Copy.Index.Withdrawn {
+		if w.Kind == kind {
+			add(w.Name)
+		}
+	}
+	for _, w := range v.Manifest.Withdrawn {
+		if w.Kind == kind {
+			add(w.Name)
+		}
+	}
+	return names
+}
+
+// themeTargets are the apps a theme installs into: monbooru only while
+// installs into it are offered.
+func (s *Server) themeTargets() []string {
+	if s.cfg.Current().Registry.Install {
+		return []string{targetMonloader, targetMonbooru}
+	}
+	return []string{targetMonloader}
+}
+
 func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner string) []installRow {
 	local, _ := webui.ListThemes(builtinThemes, s.themesDir())
 	active := s.themes.ActiveIn(local).Name
 	var rows []installRow
-	for name, t := range v.Copy.Themes {
-		if v.Copy.Index.IsWithdrawn(registry.KindThemes, name) != "" {
-			continue
-		}
+	for _, name := range rowNames(v.Copy.Themes, v, registry.KindThemes) {
+		t := v.Copy.Themes[name]
+		gone := withdrawnState(v, registry.KindThemes, name)
+		kept := false
 		row := installRow{registryRow: registryRow{Name: name, Description: t.Description, By: t.By, Pick: slices.Contains(v.Copy.Index.Picks.Themes, name), Link: registry.HTTPSLink(t.Source)}}
 		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindThemes, name)
 		want := cssSum([]byte(t.CSS))
-		for _, target := range []string{targetMonloader, targetMonbooru} {
+		for _, target := range s.themeTargets() {
 			c := appCell{Target: target}
 			have, inUse, builtin := "", false, false
 			switch target {
@@ -153,6 +197,17 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 				}
 			}
 			switch {
+			case gone != "":
+				if have == "" || builtin {
+					break
+				}
+				kept = true
+				c.State, c.Warn = gone, true
+				if inUse {
+					c.State += ", in use"
+				} else {
+					c.Remove, c.RemoveConfirm = removeAction(registry.KindThemes, name, target), "Remove theme "+name+" from "+target+"?"
+				}
 			case s.jobCell(&c, registry.KindThemes, name):
 			case builtin:
 				c.State = "built in"
@@ -174,14 +229,12 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 			}
 			row.Cells = append(row.Cells, c)
 		}
+		if gone != "" && !kept {
+			continue
+		}
 		rows = append(rows, row)
 	}
 	return rows
-}
-
-// withdrawn is an entry registry.json or the signed manifest withdraws.
-func withdrawn(v registry.View, kind, name string) bool {
-	return v.Copy.Index.IsWithdrawn(kind, name) != "" || v.Manifest.IsWithdrawn(kind, name)
 }
 
 // sendBundle passes the signed manifest before an install, when one held
@@ -206,8 +259,10 @@ func catalogEntry(w monbooru.InstallWorker, name string) (worker.CatalogEntry, b
 
 func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner string) []installRow {
 	var rows []installRow
-	for name, t := range v.Copy.Taggers {
-		if withdrawn(v, registry.KindTaggers, name) {
+	for _, name := range rowNames(v.Copy.Taggers, v, registry.KindTaggers) {
+		t := v.Copy.Taggers[name]
+		gone := withdrawnState(v, registry.KindTaggers, name)
+		if gone != "" && banner != "" {
 			continue
 		}
 		row := installRow{registryRow: registryRow{Name: name, Description: t.Description, By: t.By, Pick: slices.Contains(v.Copy.Index.Picks.Taggers, name)}}
@@ -221,8 +276,14 @@ func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner st
 				e := t.Entry(name)
 				signed = &e
 			}
+			kept := false
 			for _, w := range st.Workers {
-				row.Cells = append(row.Cells, s.taggerCell(w, name, signed))
+				c := s.taggerCell(w, name, signed, gone)
+				kept = kept || c.State != ""
+				row.Cells = append(row.Cells, c)
+			}
+			if gone != "" && !kept {
+				continue
 			}
 		}
 		rows = append(rows, row)
@@ -231,9 +292,23 @@ func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner st
 }
 
 // taggerCell reads the worker's list, else signed: the registry's entry when
-// monbooru takes what the manifest lists.
-func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worker.CatalogEntry) appCell {
+// monbooru takes what the manifest lists. A withdrawn tagger, gone, shows
+// only where it is installed.
+func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worker.CatalogEntry, gone string) appCell {
 	c := appCell{Target: w.Name}
+	old := len(w.Catalog) > 0 && !slices.ContainsFunc(w.Catalog, func(e worker.CatalogEntry) bool {
+		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
+	})
+	i := slices.IndexFunc(w.Models, func(m contract.InstallModel) bool { return m.Name == name })
+	if gone != "" {
+		if i >= 0 {
+			c.State, c.Warn = gone, true
+			if !old {
+				c.Remove, c.RemoveConfirm = removeAction(registry.KindTaggers, name, w.Name), "Remove "+name+" from "+w.Name+"? Once no worker holds it, its thresholds and galleries go too."
+			}
+		}
+		return c
+	}
 	if s.jobCell(&c, registry.KindTaggers, name) {
 		return c
 	}
@@ -241,10 +316,6 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 	if !listed && signed != nil {
 		entry, listed = *signed, true
 	}
-	old := len(w.Catalog) > 0 && !slices.ContainsFunc(w.Catalog, func(e worker.CatalogEntry) bool {
-		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
-	})
-	i := slices.IndexFunc(w.Models, func(m contract.InstallModel) bool { return m.Name == name })
 	switch {
 	case i >= 0 && w.Models[i].State == contract.InstallInstalled:
 		c.State = "installed"
@@ -304,11 +375,15 @@ func (s *Server) installPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := s.reg.View()
+	if withdrawnState(v, kind, name) != "" {
+		http.NotFound(w, r)
+		return
+	}
 	var run func(context.Context, registry.Report) error
 	switch kind {
 	case registry.KindThemes:
 		t, ok := v.Copy.Themes[name]
-		if !ok || t.Link || (target != targetMonloader && target != targetMonbooru) {
+		if !ok || t.Link || !slices.Contains(s.themeTargets(), target) {
 			http.NotFound(w, r)
 			return
 		}
@@ -471,7 +546,7 @@ func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
 		if err = s.themes.Remove(name); err != nil {
 			err = fmt.Errorf("could not remove %s: %w", name, err)
 		}
-	case kind == registry.KindThemes && target == targetMonbooru:
+	case kind == registry.KindThemes && target == targetMonbooru && s.cfg.Current().Registry.Install:
 		err = s.client.RemoveTheme(ctx, name)
 	case kind == registry.KindTaggers:
 		err = s.client.RemoveModel(ctx, target, name)
@@ -525,21 +600,30 @@ func writeFolder(dir, name string, files map[string][]byte) error {
 // release lists: a plugin not in Go, or not built, is its repository link.
 func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner string) []installRow {
 	var rows []installRow
-	for name, p := range v.Copy.Plugins {
-		if withdrawn(v, registry.KindPlugins, name) {
+	for _, name := range rowNames(v.Copy.Plugins, v, registry.KindPlugins) {
+		p := v.Copy.Plugins[name]
+		gone := withdrawnState(v, registry.KindPlugins, name)
+		i := slices.IndexFunc(st.Plugins, func(x contract.InstallPlugin) bool { return x.Name == name })
+		if gone != "" && (banner != "" || i < 0) {
 			continue
 		}
 		row := installRow{registryRow: registryRow{Name: name, Description: p.Description, By: p.By, Pick: slices.Contains(v.Copy.Index.Picks.Plugins, name),
 			Link: registry.HTTPSLink(cmp.Or(p.Source, p.Repo))}}
 		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindPlugins, name)
 		c := appCell{Target: targetMonbooru}
-		i := slices.IndexFunc(st.Plugins, func(x contract.InstallPlugin) bool { return x.Name == name })
 		_, listed := st.ListedPlugins[name]
 		_, held := v.Bundle(registry.KindPlugins, name)
 		_, built := p.Assets[st.Platform]
 		switch {
 		case banner != "":
 			c.State = "-"
+		case gone != "":
+			c.State, c.Warn = gone, true
+			if st.Plugins[i].State == contract.InstallRunning {
+				c.State += ", running"
+			} else {
+				c.Remove, c.RemoveConfirm = removeAction(registry.KindPlugins, name, targetMonbooru), "Remove plugin "+name+" from monbooru?"
+			}
 		case s.jobCell(&c, registry.KindPlugins, name):
 		case i >= 0:
 			c.State = st.Plugins[i].State

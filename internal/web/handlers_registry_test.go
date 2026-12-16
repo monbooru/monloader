@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -248,5 +250,39 @@ func TestSharingASiteTheRegistryHasAsItIsOffersNothing(t *testing.T) {
 	body := readBody(t, postForm(t, ts, srv, "/sites/danbooru/share", url.Values{"share_description": {"Another line"}}))
 	if !strings.Contains(body, "Ready to share") || !strings.Contains(body, "/edit/main/sites/danbooru.json") {
 		t.Errorf("a new description is not offered: %s", truncate(body))
+	}
+}
+
+func TestTheReleasesCopyIsListedWhenNoneWasFetched(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
+	for _, view := range []string{"sites", "themes", "apps"} {
+		_, body := get(t, ts, "/registry?view="+view)
+		if !strings.Contains(body, "list from this release") || strings.Contains(body, "Nothing here yet.") || !strings.Contains(body, `class="reg-row`) {
+			t.Errorf("%s view lists nothing from the release's copy", view)
+		}
+	}
+}
+
+func TestANewConfigGetsTheReleasesDefaultSetsOn(t *testing.T) {
+	old := releaseRegistry
+	releaseRegistry = registryTree(t, "", "")
+	t.Cleanup(func() { releaseRegistry = old })
+	dir := t.TempDir()
+	path := filepath.Join(dir, "monloader.toml")
+	seeded := false
+	cfg, err := config.Load(path, "", WithDefaultSets(func(*config.Config) { seeded = true }, filepath.Join(dir, "rules")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !seeded || len(cfg.RuleSets) != 1 || cfg.RuleSets[0].Name != "names" || !cfg.RuleSets[0].On {
+		t.Fatalf("seeded %v, sets %+v", seeded, cfg.RuleSets)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "rules", "names.json")); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = config.Load(path, "", WithDefaultSets(nil, filepath.Join(dir, "rules")))
+	if err != nil || len(cfg.RuleSets) != 1 {
+		t.Fatalf("an existing config is seeded again: %+v, %v", cfg.RuleSets, err)
 	}
 }

@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "description": "Konachan",
+  "family": "moebooru",
+  "kind": "booru",
+  "post_url_template": "https://konachan.com/post/show/{id}",
+  "md5_search_template": "https://konachan.com/post?tags=md5:{md5}",
+  "older_tag": "",
+  "auth": "none",
+  "example": "https://konachan.com/post/show/404703",
+  "hosts": [
+    "konachan.net"
+  ],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {}
+}

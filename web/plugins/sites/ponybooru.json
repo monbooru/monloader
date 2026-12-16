@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "description": "Ponybooru",
+  "family": "philomena",
+  "kind": "booru",
+  "post_url_template": "https://ponybooru.org/images/{id}",
+  "md5_search_template": "",
+  "older_tag": "",
+  "auth": "api_optional",
+  "example": "https://ponybooru.org/images/4045276",
+  "hosts": [],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {}
+}

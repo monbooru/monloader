@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "description": "Idol Complex",
+  "family": "generic",
+  "kind": "booru",
+  "post_url_template": "https://www.idolcomplex.com/posts/{id}",
+  "md5_search_template": "https://idol.sankakucomplex.com/?tags=md5:{md5}",
+  "older_tag": "",
+  "auth": "cookies",
+  "example": "https://www.idolcomplex.com/posts/6ea43jg5M3v",
+  "hosts": [
+    "idol.sankakucomplex.com"
+  ],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "",
+  "needs_tags": true,
+  "has_notes": true,
+  "options": {}
+}

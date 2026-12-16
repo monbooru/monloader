@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "title": "Unofficial MonSender Android",
+  "description": "Sends Android links to monloader's download queue",
+  "by": "IkariDevGIT",
+  "platform": "Android",
+  "for": [
+    "monloader"
+  ],
+  "source": "https://github.com/IkariDevGIT/UnofficialMonsenderAndroid"
+}

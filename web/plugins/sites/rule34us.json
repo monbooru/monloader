@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "description": "Rule 34 (rule34.us)",
+  "family": "gelbooru_v02",
+  "kind": "booru",
+  "post_url_template": "https://rule34.us/index.php?r=posts/view&id={id}",
+  "md5_search_template": "",
+  "older_tag": "",
+  "auth": "none",
+  "example": "https://rule34.us/index.php?r=posts/view&id=12921013",
+  "hosts": [],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "explicit",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {}
+}

@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "description": "MangaPark",
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "md5_search_template": "",
+  "older_tag": "",
+  "auth": "none",
+  "example": "https://mangapark.net/title/MANGA/12345-en-ch.01",
+  "hosts": [],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {}
+}

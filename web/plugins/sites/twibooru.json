@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "description": "Twibooru",
+  "family": "philomena",
+  "kind": "booru",
+  "post_url_template": "https://twibooru.org/{id}",
+  "md5_search_template": "",
+  "older_tag": "",
+  "auth": "none",
+  "example": "https://twibooru.org/3784387",
+  "hosts": [],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {}
+}

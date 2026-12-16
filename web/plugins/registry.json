@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "stats": "https://raw.githubusercontent.com/monbooru/registry/stats/stats.json",
+  "defaults": {
+    "rules": []
+  },
+  "picks": {
+    "rules": [],
+    "taggers": [
+      "wd-swinv2"
+    ],
+    "themes": [],
+    "plugins": [],
+    "apps": []
+  },
+  "withdrawn": [],
+  "notice": ""
+}

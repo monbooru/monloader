@@ -14,10 +14,12 @@ import (
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monloader/internal/sets"
 	"github.com/monbooru/monloader/internal/shared/logx"
 	"github.com/monbooru/monloader/internal/shared/manifest"
+	webFS "github.com/monbooru/monloader/web"
 )
 
 const pageRegistry = "registry"
@@ -32,7 +34,7 @@ func (s *Server) registryViews() []string {
 
 // releaseRegistry is the copy the release carries, read when none was
 // fetched.
-var releaseRegistry fs.FS
+var releaseRegistry, _ = fs.Sub(webFS.FS, "plugins")
 
 // signedHost serves the registry's signed branch, registryKey checks what
 // it signs; both are strings so a build can name others.
@@ -40,6 +42,31 @@ var (
 	signedHost  = "https://raw.githubusercontent.com"
 	registryKey = manifest.RegistryKey
 )
+
+// WithDefaultSets seeds a new config with seed, then adds the release's
+// default sets, on, their copies written to setsDir.
+func WithDefaultSets(seed func(*config.Config), setsDir string) func(*config.Config) {
+	return func(c *config.Config) {
+		if seed != nil {
+			seed(c)
+		}
+		own, _ := mapping.ShippedProfiles()
+		known := map[string]bool{}
+		for name := range own {
+			known[name] = true
+		}
+		cp, _ := registry.Read(releaseRegistry, registry.Options{Reader: true, Own: own, Sites: known, Home: registry.DefaultHome})
+		for _, name := range cp.Index.Defaults.Rules {
+			raw, ok := cp.Raw[registry.KindRules+"/"+name]
+			if !ok || cp.Index.IsWithdrawn(registry.KindRules, name) != "" {
+				continue
+			}
+			if err := sets.Add(c, setsDir, name, raw); err != nil {
+				logx.Warnf("registry: adding the default set %s: %v", name, err)
+			}
+		}
+	}
+}
 
 func (s *Server) registryArchive() string {
 	return cmp.Or(s.cfg.Current().Registry.ArchiveURL, registry.DefaultArchive)
@@ -452,14 +479,19 @@ func fieldText(p mapping.Profile, field string) string {
 
 func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) {
 	v := s.reg.View()
-	st, banner := s.installState(r.Context())
+	var st monbooru.InstallState
+	banner := ""
+	if s.cfg.Current().Registry.Install {
+		st, banner = s.installState(r.Context())
+	}
 	data["Install"] = true
 	data["InstallBanner"] = banner
 	data["MonbooruWeb"] = s.monbooruWebBase()
+	var rows []installRow
 	switch view {
 	case registry.KindThemes:
-		data["AppHeads"] = []string{targetMonloader, targetMonbooru}
-		data["InstallRows"] = sortedInstall(s.themeRows(v, st, banner))
+		data["AppHeads"] = s.themeTargets()
+		rows = s.themeRows(v, st, banner)
 	case registry.KindTaggers:
 		var heads []string
 		if banner == "" {
@@ -471,11 +503,15 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) 
 			}
 		}
 		data["AppHeads"] = heads
-		data["InstallRows"] = sortedInstall(s.taggerRows(v, st, banner))
+		rows = s.taggerRows(v, st, banner)
 	case registry.KindPlugins:
 		data["AppHeads"] = []string{targetMonbooru}
-		data["InstallRows"] = sortedInstall(s.pluginRows(v, st, banner))
+		rows = s.pluginRows(v, st, banner)
 	}
+	for _, name := range v.Copy.Newer[view] {
+		rows = append(rows, installRow{registryRow: registryRow{Name: name, State: "needs a newer monloader", Newer: true}})
+	}
+	data["InstallRows"] = sortedInstall(rows)
 	data["Jobs"] = s.transfers.Jobs()
 	data["Busy"] = s.transfers.Busy()
 	var ended []endedLine

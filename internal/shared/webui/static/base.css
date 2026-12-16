@@ -466,6 +466,7 @@ a.btn-sm:hover { text-decoration: none; }
   .stack-table, .stack-table thead, .stack-table tbody, .stack-table tr { display: block; width: auto; min-width: 0; }
   .stack-table thead { display: none; }
   .stack-table tr { border: 1px solid var(--border); padding: 6px 8px; margin-bottom: 6px; }
+  .stack-table tr[hidden] { display: none; }
   .stack-table tr > td:nth-child(n) {
     display: block; width: auto; min-width: 0; max-width: none; border: 0; padding: 1px 0;
     text-align: left; white-space: normal; overflow: visible; overflow-wrap: anywhere;

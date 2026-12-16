@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "description": "ExHentai",
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "md5_search_template": "",
+  "older_tag": "",
+  "auth": "cookies",
+  "example": "https://e-hentai.org/g/3971214/21dcd8fd0f/",
+  "hosts": [
+    "exhentai.org"
+  ],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "explicit",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {}
+}

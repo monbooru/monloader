@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "description": "Lolibooru",
+  "family": "moebooru",
+  "kind": "booru",
+  "post_url_template": "https://lolibooru.moe/post/show/{id}",
+  "md5_search_template": "https://lolibooru.moe/post?tags=md5:{md5}",
+  "older_tag": "",
+  "auth": "none",
+  "example": "https://lolibooru.moe/post/show/281305/",
+  "hosts": [],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {}
+}

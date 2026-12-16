@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "title": "Boorusphere (Schw1's fork)",
+  "description": "Browses booru sites, monbooru included; sends posts through monloader",
+  "by": "Schw1",
+  "platform": "Android",
+  "for": [
+    "monbooru",
+    "monloader"
+  ],
+  "source": "https://github.com/Schw1/boorusphere"
+}

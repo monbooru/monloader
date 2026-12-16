@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "description": "DeviantArt",
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "",
+  "md5_search_template": "",
+  "older_tag": "",
+  "auth": "oauth",
+  "example": "https://www.deviantart.com/koveck/art/Doodle-596115494",
+  "hosts": [],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {
+    "keywords": {
+      "post_url": "{url}"
+    },
+    "keywords-eval": true
+  }
+}

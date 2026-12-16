@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "description": "MangaNato (manganato.gg)",
+  "family": "generic",
+  "kind": "manga",
+  "post_url_template": "",
+  "md5_search_template": "",
+  "older_tag": "",
+  "auth": "none",
+  "example": "https://www.manganato.gg/manga/i-became-a-munchkin-skill-thief",
+  "hosts": [],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {}
+}

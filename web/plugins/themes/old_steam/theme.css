@@ -1,0 +1,44 @@
+/* old steam client theme for monbooru.
+   palette by @MapleAtMorning
+   https://github.com/MapleAtMorning/OldSteam-Theme */
+:root {
+  /* grounds */
+  --bg:         #282e22;  /* BorderDark */
+  --bg-surface: #3e4637;  /* DarkGreenBG */
+  --bg-input:   #4c5844;  /* GreenBG */
+  --border:     #5a6a50;  /* LightGreenBG */
+  /* text */
+  --fg:         #d8ded3;  /* OffWhite */
+  --fg-dim:     #a0aa95;  /* Label */
+  /* the app's own colors */
+  --accent:     #c4b550;  /* Maize */
+  --link:       #c4b550;  /* Maize */
+  /* semantic */
+  --success:    #7ea64b;  /* FullGreen */
+  --warning:    #c4b550;  /* Maize */
+  --error:      #a6604b;  /* rust */
+  /* provenance - who did this */
+  --monloader:  #6f8ba0;  /* steel blue */
+  --tagger:     #7ea64b;  /* FullGreen */
+  --plugin:     #8b7ba0;  /* muted violet */
+  /* marks */
+  --fav:        #c4b550;  /* Maize */
+  --remove:     #a6604b;  /* rust */
+  --alternate:  #758666;  /* DimListText */
+  /* overlays and media */
+  --scrim:      #000;
+  --media-bg:   #000;
+  /* type */
+  --font-mono:  "JetBrains Mono", "Fira Mono", "Courier New", monospace;
+  /* tag categories */
+  --cat-3d90e3: #a3a89c;  /* general - neutral grey */
+  --cat-00aa00: #82b563;  /* character - green */
+  --cat-cc0000: #c1704a;  /* artist - rust orange */
+  --cat-aa00aa: #9b7fc4;  /* copyright - purple */
+  --cat-ffaa00: #c4b550;  /* meta - Maize gold */
+  --cat-996666: #9c5a72;  /* rating - wine */
+  --cat-7d4fbf: #4fa89a;  /* medium - teal */
+  --cat-b85c9e: #cc7fa8;  /* person - rose pink */
+  --cat-4a8fa8: #5c8ba8;  /* year - steel blue */
+  --cat-ed5d1f: #c98a4a;  /* species - amber orange */
+}

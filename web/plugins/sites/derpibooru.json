@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "description": "Derpibooru",
+  "family": "philomena",
+  "kind": "booru",
+  "post_url_template": "https://derpibooru.org/images/{id}",
+  "md5_search_template": "",
+  "older_tag": "",
+  "auth": "api_optional",
+  "example": "https://derpibooru.org/images/3830400",
+  "hosts": [],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {}
+}

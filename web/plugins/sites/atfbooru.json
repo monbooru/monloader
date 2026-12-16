@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "description": "ATFBooru",
+  "family": "danbooru",
+  "kind": "booru",
+  "post_url_template": "https://booru.allthefallen.moe/posts/{id}",
+  "md5_search_template": "https://booru.allthefallen.moe/posts?tags=md5:{md5}",
+  "older_tag": "",
+  "auth": "api_optional",
+  "example": "https://booru.allthefallen.moe/posts/1536822",
+  "hosts": [],
+  "category_overrides": {},
+  "rating_overrides": {},
+  "default_rating": "",
+  "needs_tags": false,
+  "has_notes": false,
+  "options": {}
+}
