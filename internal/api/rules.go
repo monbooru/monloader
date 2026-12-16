@@ -62,6 +62,9 @@ func (h *Handler) rulesSites() ([]string, map[string]bool) {
 	for _, cat := range h.mapper.CustomCategories() {
 		names[cat] = true
 	}
+	for _, site := range h.mapper.SetSites() {
+		names[site] = true
+	}
 	builtin := map[string]bool{}
 	jobs, _ := h.queue.List(queue.ListOptions{OmitItems: true})
 	for _, j := range jobs {

@@ -23,7 +23,7 @@ func (m *Mapper) MapPTR(raw []string) []string {
 func (m *Mapper) MapPTRWithheld(raw []string) (tags, withheld []string) {
 	profile := m.profileFor(config.SitePTR)
 	drop := m.DropCategoriesFor(config.SitePTR)
-	rules := m.rulesFor(profile)
+	rules := m.rulesFor(config.SitePTR, profile)
 	for _, tag := range raw {
 		mapped := m.ptrMapped(profile, tag)
 		s := rules.apply(mapped)
@@ -53,7 +53,7 @@ func (m *Mapper) PTRBlacklisted(raw []string) (note string, blacklisted bool) {
 		return "", false
 	}
 	profile := m.profileFor(config.SitePTR)
-	tagRules := m.rulesFor(profile)
+	tagRules := m.rulesFor(config.SitePTR, profile)
 	var tags []postTag
 	var rating string
 	for _, tag := range raw {

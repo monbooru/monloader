@@ -51,6 +51,9 @@ type Mapper struct {
 	// a custom category is as good a target or rule as a built-in one.
 	overridesChecked sync.Once
 	extractorHosts   func() map[string]string
+	updatedDir       string
+	setsDir          string
+	sets             setCache
 }
 
 type profileSet struct {
@@ -58,6 +61,8 @@ type profileSet struct {
 	hostSite  map[string]string
 	aliasSite map[string]string
 	custom    map[string]bool
+	updated   map[string]Profile
+	files     map[string]userFile
 }
 
 // A lookup order on a site with no md5 template only warns: profiles are
@@ -68,7 +73,7 @@ func New(cfg *config.Provider, profilesDir string) (*Mapper, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &Mapper{builtin: builtin, userDir: profilesDir, cfg: cfg}
+	m := &Mapper{builtin: builtin, userDir: profilesDir, cfg: cfg, setsDir: SetsDir(profilesDir), updatedDir: UpdatedDir(profilesDir)}
 	m.reload()
 	for _, o := range cfg.Current().RatingOverrides {
 		if !validRatings[o.To] {
@@ -108,7 +113,14 @@ func New(cfg *config.Provider, profilesDir string) (*Mapper, error) {
 func (m *Mapper) view() *profileSet { return m.ps.Load() }
 
 func (m *Mapper) DropCategoriesFor(site string) []string {
-	return m.cfg.Current().DropCategoriesFor(site)
+	drop := m.cfg.Current().DropCategoriesFor(site)
+	sets, _ := m.setDrops(site)
+	for _, name := range sets {
+		if !slices.Contains(drop, name) {
+			drop = append(drop, name)
+		}
+	}
+	return drop
 }
 
 // Only once a list has been read: before that nothing is known about a name.
@@ -231,18 +243,27 @@ func (m *Mapper) LearnCustomCategories(names []string, complete bool) {
 }
 
 func (m *Mapper) reload() {
-	profiles := maps.Clone(m.builtin)
-	user := loadUserProfiles(m.userDir)
-	maps.DeleteFunc(user, m.shippedApplies)
+	updated := m.loadUpdated()
+	shipped := maps.Clone(m.builtin)
+	maps.Copy(shipped, updated)
+	profiles := maps.Clone(shipped)
+	files := loadUserProfiles(m.userDir)
+	maps.DeleteFunc(files, func(category string, f userFile) bool {
+		base, ok := shipped[category]
+		return ok && shippedApplies(base, f.Profile)
+	})
+	user := map[string]Profile{}
 	custom := map[string]bool{}
-	for category, p := range user {
-		if p.OlderTag == "" {
-			p.OlderTag = m.builtin[category].OlderTag
+	for category, f := range files {
+		p := f.Profile
+		if base, ok := shipped[category]; ok {
+			p = inUse(base, m.builtin[category], f)
 		}
+		user[category] = p
 		profiles[category] = p
 		custom[category] = true
 	}
-	m.ps.Store(&profileSet{profiles: profiles, hostSite: hostIndex(profiles), aliasSite: aliasIndex(m.builtin, user), custom: custom})
+	m.ps.Store(&profileSet{profiles: profiles, hostSite: hostIndex(profiles), aliasSite: aliasIndex(shipped, user), custom: custom, updated: updated, files: files})
 }
 
 type LookupSource struct {
@@ -440,7 +461,7 @@ func (m *Mapper) Map(meta map[string]any) PushFields {
 	drop := m.DropCategoriesFor(category)
 	pf.WithheldCategories = drop
 	var withheld []string
-	rules := m.rulesFor(profile)
+	rules := m.rulesFor(category, profile)
 	add := func(_, s string) {
 		listed := normalizeTag(s)
 		s = rules.apply(listed)
@@ -464,7 +485,7 @@ func (m *Mapper) Map(meta map[string]any) PushFields {
 	pf.Tags = slices.Compact(tags)
 	slices.Sort(withheld)
 	pf.WithheldTags = slices.Compact(withheld)
-	pf.UnknownTargets = unknownTargets(profile, rules.global, pf.Tags)
+	pf.UnknownTargets = unknownTargets(profile, rules.yours().global, pf.Tags)
 
 	if kwdict.String(meta, "subcategory") == "pool" {
 		pf.Collection = PoolName(meta)

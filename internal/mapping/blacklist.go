@@ -20,6 +20,10 @@ type blacklistRule struct {
 	list   string
 	text   string
 	tokens []blacklistToken
+	// set names the set a skip line comes from; forSite is whether it is
+	// the set's line for one site.
+	set     string
+	forSite bool
 }
 
 var blacklistRatings = map[string]string{
@@ -142,7 +146,7 @@ func (m *Mapper) blacklistRules(category string) []blacklistRule {
 	if site := cfg.FindSite(category); site != nil {
 		rules = append(rules, parseBlacklistRules(site.Name, site.Blacklist)...)
 	}
-	return rules
+	return append(rules, m.setSkips(category)...)
 }
 
 // Blacklisted names the first matching rule and its list, reading every tag before
@@ -155,7 +159,7 @@ func (m *Mapper) Blacklisted(meta map[string]any) (note string, blacklisted bool
 		return "", false
 	}
 	profile := m.profileFor(category)
-	tagRules := m.rulesFor(profile)
+	tagRules := m.rulesFor(category, profile)
 	var tags []postTag
 	m.eachTag(category, profile, meta, func(_, s string) {
 		for _, read := range blacklistReads(tagRules, s) {

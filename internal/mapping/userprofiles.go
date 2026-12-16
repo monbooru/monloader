@@ -6,7 +6,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -122,7 +121,7 @@ func ValidateProfile(p Profile) error {
 
 // A bad file is skipped with a warning, never a boot failure: the
 // built-in or generic profile applies until it is fixed.
-func loadUserProfiles(dir string) map[string]Profile {
+func loadUserProfiles(dir string) map[string]userFile {
 	if dir == "" {
 		return nil
 	}
@@ -133,7 +132,7 @@ func loadUserProfiles(dir string) map[string]Profile {
 		}
 		return nil
 	}
-	out := map[string]Profile{}
+	out := map[string]userFile{}
 	for _, e := range entries {
 		name, isJSON := strings.CutSuffix(e.Name(), ".json")
 		if e.IsDir() || !isJSON {
@@ -148,40 +147,25 @@ func loadUserProfiles(dir string) map[string]Profile {
 			logx.Warnf("profiles: reading %s: %v", e.Name(), err)
 			continue
 		}
-		var p Profile
-		if err := json.Unmarshal(data, &p); err != nil {
+		var f userFile
+		if err := json.Unmarshal(data, &f); err != nil {
 			logx.Warnf("profiles: skipping %s: %v", e.Name(), err)
 			continue
 		}
-		if err := ValidateProfile(p); err != nil {
+		if err := ValidateProfile(f.Profile); err != nil {
 			logx.Warnf("profiles: skipping %s: %v", e.Name(), err)
 			continue
 		}
-		out[name] = p
+		out[name] = f
 	}
 	return out
-}
-
-func (m *Mapper) shippedApplies(category string, p Profile) bool {
-	shipped, ok := m.builtin[category]
-	blank := Profile{Family: FamilyGeneric, Kind: KindOther, Auth: p.Auth}
-	return ok && (reflect.DeepEqual(p, shipped) || reflect.DeepEqual(p, blank))
 }
 
 func (m *Mapper) CustomProfile(category string) bool { return m.view().custom[category] }
 
 // ProfileEdited is whether your file changes the site's profile beyond its tag rules.
 func (m *Mapper) ProfileEdited(category string) bool {
-	if !m.CustomProfile(category) {
-		return false
-	}
-	p := m.profileFor(category)
-	shipped, ok := m.builtin[category]
-	if !ok {
-		return true
-	}
-	p.TagRules = shipped.TagRules
-	return !reflect.DeepEqual(p, shipped)
+	return m.CustomProfile(category) && len(m.EditedFields(category)) > 0
 }
 
 func (m *Mapper) CustomCategories() []string {
@@ -213,13 +197,18 @@ func (m *Mapper) SaveUserProfile(category string, p Profile) error {
 	if err := m.CheckUserProfile(category, p); err != nil {
 		return err
 	}
-	if m.shippedApplies(category, p) {
-		return m.DeleteUserProfile(category)
+	f := userFile{Profile: p}
+	if base, ok := m.shipped(category); ok {
+		if shippedApplies(base, p) {
+			return m.DeleteUserProfile(category)
+		}
+		edited := diffFields(p, base)
+		f.Edited = &edited
 	}
 	if err := os.MkdirAll(m.userDir, 0o755); err != nil {
 		return fmt.Errorf("creating profiles directory: %w", err)
 	}
-	data, err := json.MarshalIndent(p, "", "  ")
+	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encoding profile: %w", err)
 	}
@@ -239,7 +228,7 @@ func (m *Mapper) DeleteUserProfile(category string) error {
 	}
 	// Reverting can drop a user md5 template the lookup chain relies on.
 	if site := m.cfg.Current().FindSite(category); site != nil && site.LookupOrder > 0 {
-		if b, ok := m.builtin[category]; !ok || b.MD5Search == "" {
+		if b, ok := m.shipped(category); !ok || b.MD5Search == "" {
 			return fmt.Errorf("site %s is in the lookup chain; remove it there (settings, lookup section) before resetting its profile", category)
 		}
 	}

@@ -295,12 +295,24 @@ func matchTagRule(rules map[string]string, tag string) (after, key string) {
 	return repl, key
 }
 
-// A site's rules with the list for all sites behind them: a tag a site rule
-// matches never reaches that list.
-type tagRules struct{ site, global map[string]string }
+// A list is your rules or one set's: inside it a site's rule wins over one
+// for all sites. The lists are read in order and the first that matches a tag
+// decides it, so a renamed tag is not looked up again.
+type tagList struct {
+	set          string
+	site, global map[string]string
+}
 
-func (m *Mapper) rulesFor(profile Profile) tagRules {
-	return tagRules{site: profile.TagRules, global: m.globalTagRules()}
+type tagRules struct{ lists []tagList }
+
+func (r tagRules) yours() tagList { return r.lists[0] }
+
+func (m *Mapper) rulesFor(site string, profile Profile) tagRules {
+	r := tagRules{lists: []tagList{{site: profile.TagRules, global: m.globalTagRules()}}}
+	for _, set := range m.ruleSets() {
+		r.lists = append(r.lists, setTagRules(set, site))
+	}
+	return r
 }
 
 // A rule typed into monloader.toml that a save would refuse is left out.
@@ -320,13 +332,26 @@ func (r tagRules) apply(tag string) string {
 }
 
 func (r tagRules) match(tag string) (after, key, list string) {
-	if after, key = matchTagRule(r.site, tag); key != "" {
-		return after, key, contract.ListSite
+	after, key, list, _ = r.matchSet(tag)
+	return after, key, list
+}
+
+// matchSet also names the set whose rule matched, empty for yours. A rating
+// is matched against your rules only: a set could otherwise unrate what the
+// PTR sends.
+func (r tagRules) matchSet(tag string) (after, key, list, set string) {
+	for i, l := range r.lists {
+		if i > 0 && strings.HasPrefix(tag, "rating:") {
+			break
+		}
+		if after, key = matchTagRule(l.site, tag); key != "" {
+			return after, key, contract.ListSite, l.set
+		}
+		if after, key = matchTagRule(l.global, tag); key != "" {
+			return after, key, contract.ListGlobal, l.set
+		}
 	}
-	if after, key = matchTagRule(r.global, tag); key != "" {
-		return after, key, contract.ListGlobal
-	}
-	return tag, "", ""
+	return tag, "", "", ""
 }
 
 // The longest key wins, then the first in key order, so the answer never

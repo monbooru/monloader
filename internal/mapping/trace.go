@@ -70,7 +70,7 @@ func (m *Mapper) Trace(meta map[string]any) PostTrace {
 		}
 		t.Rows = append(t.Rows, r)
 	}
-	tagRules := m.rulesFor(profile)
+	tagRules := m.rulesFor(category, profile)
 	m.eachTag(category, profile, meta, func(field, s string) {
 		source := normalizeTag(s)
 		after, _, list := tagRules.match(source)

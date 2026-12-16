@@ -228,11 +228,15 @@ type TagRulesRequest struct {
 }
 
 type TagRule struct {
-	Site          string `json:"site"`
-	Rule          string `json:"rule"`
-	Target        string `json:"target,omitempty"`
-	RuleKey       string `json:"rule_key,omitempty"`
-	RuleList      string `json:"rule_list,omitempty"`
+	Site     string `json:"site"`
+	Rule     string `json:"rule"`
+	Target   string `json:"target,omitempty"`
+	RuleKey  string `json:"rule_key,omitempty"`
+	RuleList string `json:"rule_list,omitempty"`
+	// The set whose rule, skip or category drop it is, when a set's.
+	RuleSet       string `json:"rule_set,omitempty"`
+	BlacklistSet  string `json:"blacklist_set,omitempty"`
+	CategorySet   string `json:"category_set,omitempty"`
 	Blacklist     string `json:"blacklist,omitempty"`
 	BlacklistLine string `json:"blacklist_line,omitempty"`
 	// The line's other tokens: empty when the line names the tag alone,

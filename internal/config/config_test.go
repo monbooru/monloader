@@ -77,6 +77,11 @@ func fullConfig() *Config {
 			{Site: "danbooru", From: "s", To: "sensitive"},
 		},
 		Tags: TagsConfig{Rules: map[string]string{"*_(va)": "va:*", "artist:some \"one\"": "", "tagme": ""}},
+		RuleSets: []RuleSet{
+			{Name: "names", On: true, SHA256: "abc", Kept: true, Edits: []RuleEdit{{Kind: "rename", Key: "x", Rename: "y"}, {Kind: "skip", Site: "e621", Key: "a b", Off: true}}},
+			{Name: "less-noise", SHA256: "def", Seen: true},
+		},
+		Registry: RegistryConfig{CheckOnOpen: true, Credit: "me", HFToken: "hf_x", DismissedDefaults: []string{"danbooru-names"}},
 	}
 }
 
@@ -1048,5 +1053,33 @@ func TestASitesDropCategoriesAreLeftOutWhenEmpty(t *testing.T) {
 	}
 	if !(&Site{DropCategories: []string{"lore"}}).HasUserData() {
 		t.Error("a site that only drops a category has user data")
+	}
+}
+
+func TestAnOlderConfigSavedAgainGainsOnlyTheRegistrysTwoSwitches(t *testing.T) {
+	cfg := loadLegacy(t, "[server]\nbind_address = \"0.0.0.0:9000\"\n")
+	if !cfg.Registry.CheckOnOpen || !cfg.Registry.Install {
+		t.Errorf("registry = %+v, want both switches on for a file that has none", cfg.Registry)
+	}
+	path := filepath.Join(t.TempDir(), "monloader.toml")
+	mustSave(t, cfg, path)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	block := text[strings.Index(text, "[registry]"):]
+	if next := strings.Index(block[1:], "\n["); next >= 0 {
+		block = block[:next+1]
+	}
+	if got := strings.Fields(block); !slices.Equal(got, []string{"[registry]", "check_on_open", "=", "true", "install", "=", "true"}) {
+		t.Errorf("[registry] = %q, want the two switches alone", block)
+	}
+	if strings.Contains(text, "rule_sets") {
+		t.Error("an empty list of sets is left out of the file")
+	}
+	cfg.Registry.HFToken = "hf_secret"
+	if !slices.ContainsFunc(cfg.Secrets(), func(s Secret) bool { return s.Value == "hf_secret" }) {
+		t.Error("the Hugging Face token is a secret")
 	}
 }

@@ -21,10 +21,10 @@ func (m *Mapper) TagRules(category, name string, sites []string) contract.TagRul
 	for _, site := range sites {
 		profile := m.profileFor(site)
 		r := contract.TagRule{Site: site, Rule: contract.RuleNone}
-		rules := m.rulesFor(profile)
-		after, key, list := rules.match(tag)
+		rules := m.rulesFor(site, profile)
+		after, key, list, set := rules.matchSet(tag)
 		if after != tag {
-			r.RuleKey, r.RuleList = key, list
+			r.RuleKey, r.RuleList, r.RuleSet = key, list, set
 		}
 		switch {
 		case after == "":
@@ -36,7 +36,12 @@ func (m *Mapper) TagRules(category, name string, sites []string) contract.TagRul
 				r.Rule = contract.RuleMove
 			}
 		}
-		r.Kept = after != "" && !categoryDropped(m.DropCategoriesFor(site), after)
+		siteDrops := m.DropCategoriesFor(site)
+		r.Kept = after != "" && !categoryDropped(siteDrops, after)
+		if cat := droppedCategory(siteDrops, after); cat != "" && after != "" && !slices.Contains(m.cfg.Current().DropCategoriesFor(site), cat) {
+			_, from := m.setDrops(site)
+			r.CategorySet = from[cat]
+		}
 		for _, rule := range m.blacklistRules(site) {
 			if site == config.SitePTR && rule.list == contract.ListGlobal {
 				continue
@@ -47,9 +52,10 @@ func (m *Mapper) TagRules(category, name string, sites []string) contract.TagRul
 			}
 			if named {
 				r.Blacklist = contract.ListSite
-				if rule.list == contract.ListGlobal {
+				if rule.list == contract.ListGlobal || (rule.set != "" && !rule.forSite) {
 					r.Blacklist = contract.ListGlobal
 				}
+				r.BlacklistSet = rule.set
 				r.BlacklistLine = rule.text
 				r.BlacklistCondition = &cond
 				break
@@ -61,13 +67,25 @@ func (m *Mapper) TagRules(category, name string, sites []string) contract.TagRul
 			}
 		}
 		slices.Sort(r.MappedFrom)
-		r.RenamedFrom = renamedInto(rules.site, func(c string) string { return applyTagRule(rules.site, c) }, category, tag)
-		r.RenamedFromGlobal = renamedInto(rules.global, func(c string) string {
-			if after, _, list := rules.match(c); list == contract.ListGlobal {
-				return after
+		for _, l := range rules.lists {
+			via := func(want string) func(string) string {
+				return func(c string) string {
+					if after, _, list, set := rules.matchSet(c); list == want && set == l.set {
+						return after
+					}
+					return c
+				}
 			}
-			return c
-		}, category, tag)
+			r.RenamedFrom = append(r.RenamedFrom, renamedInto(l.site, via(contract.ListSite), category, tag)...)
+			r.RenamedFromGlobal = append(r.RenamedFromGlobal, renamedInto(l.global, via(contract.ListGlobal), category, tag)...)
+		}
+		r.RenamedFrom, r.RenamedFromGlobal = uniq(r.RenamedFrom), uniq(r.RenamedFromGlobal)
+		// monbooru v1.25 folds the sites that read as global into one lane,
+		// drawn from the first one's kept.
+		if r.RuleList == "" && r.Kept != m.keptForAllSites(tag) {
+			r.RuleList = contract.ListSite
+			r.RenamedFrom, r.RenamedFromGlobal = uniq(slices.Concat(r.RenamedFrom, r.RenamedFromGlobal)), nil
+		}
 		out.Sites = append(out.Sites, r)
 	}
 	return out
@@ -131,4 +149,26 @@ func patternSource(apply func(string) string, key, to, category, tag string) str
 		}
 	}
 	return ""
+}
+
+func uniq(list []string) []string {
+	slices.Sort(list)
+	return slices.Compact(list)
+}
+
+// keptForAllSites is what the lists for all sites alone make of a tag: the
+// rules and drops no site of its own changes.
+func (m *Mapper) keptForAllSites(tag string) bool {
+	r := tagRules{lists: []tagList{{global: m.globalTagRules()}}}
+	drop := slices.Clone(m.cfg.Current().Tags.DropCategories)
+	for _, set := range m.ruleSets() {
+		r.lists = append(r.lists, setTagRules(set, ""))
+		for _, rule := range set.rules {
+			if rule.Category != "" && rule.Site == "" && !slices.Contains(drop, rule.Category) {
+				drop = append(drop, rule.Category)
+			}
+		}
+	}
+	after := r.apply(tag)
+	return after != "" && !categoryDropped(drop, after)
 }

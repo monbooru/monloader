@@ -41,6 +41,40 @@ type Config struct {
 	TagOverrides    []TagOverride    `toml:"tag_overrides"`
 	RatingOverrides []RatingOverride `toml:"rating_overrides"`
 	HostLabels      []HostLabel      `toml:"host_labels"`
+	RuleSets        []RuleSet        `toml:"rule_sets,omitempty"`
+	Registry        RegistryConfig   `toml:"registry"`
+}
+
+// A rule set added from the registry: its rules are read from its copy in
+// the config folder's rules/, with the edits applied.
+type RuleSet struct {
+	Name   string     `toml:"name"`
+	On     bool       `toml:"on"`
+	SHA256 string     `toml:"sha256"`
+	Kept   bool       `toml:"kept,omitempty"`
+	Seen   bool       `toml:"seen,omitempty"`
+	Edits  []RuleEdit `toml:"edits,omitempty"`
+}
+
+// A RuleEdit names one rule of a set by kind, site and key: off, or
+// another target for a rename or a drop.
+type RuleEdit struct {
+	Kind   string `toml:"kind"`
+	Site   string `toml:"site"`
+	Key    string `toml:"key"`
+	Off    bool   `toml:"off,omitempty"`
+	Rename string `toml:"rename,omitempty"`
+	Drop   bool   `toml:"drop,omitempty"`
+}
+
+type RegistryConfig struct {
+	ArchiveURL        string   `toml:"archive_url,omitempty"`
+	WebURL            string   `toml:"web_url,omitempty"`
+	CheckOnOpen       bool     `toml:"check_on_open"`
+	Install           bool     `toml:"install"`
+	Credit            string   `toml:"credit,omitempty"`
+	HFToken           string   `toml:"hf_token,omitempty"`
+	DismissedDefaults []string `toml:"dismissed_defaults,omitempty"`
 }
 
 type ServerConfig struct {
@@ -353,7 +387,8 @@ func Default() *Config {
 		Desktop: DesktopConfig{
 			Tray: true,
 		},
-		Sites: append([]Site(nil), defaultLookupSites...),
+		Sites:    append([]Site(nil), defaultLookupSites...),
+		Registry: RegistryConfig{CheckOnOpen: true, Install: true},
 	}
 }
 
@@ -559,6 +594,11 @@ func (cfg *Config) Clone() *Config {
 	cp.Tags.DropCategories = slices.Clone(cfg.Tags.DropCategories)
 	cp.Tags.Blacklist = slices.Clone(cfg.Tags.Blacklist)
 	cp.Tags.Rules = maps.Clone(cfg.Tags.Rules)
+	cp.RuleSets = append([]RuleSet(nil), cfg.RuleSets...)
+	for i := range cp.RuleSets {
+		cp.RuleSets[i].Edits = slices.Clone(cp.RuleSets[i].Edits)
+	}
+	cp.Registry.DismissedDefaults = slices.Clone(cfg.Registry.DismissedDefaults)
 	for i := range cp.Sites {
 		cp.Sites[i].Blacklist = slices.Clone(cp.Sites[i].Blacklist)
 		cp.Sites[i].DropCategories = slices.Clone(cp.Sites[i].DropCategories)
@@ -635,6 +675,7 @@ func (cfg *Config) Secrets() []Secret {
 	}
 	add("monbooru.api_token", cfg.Monbooru.APIToken)
 	add("ptr.access_key", cfg.PTR.AccessKey)
+	add("registry.hf_token", cfg.Registry.HFToken)
 	jsonStrings(cfg.GalleryDL.RawConfig, func(v string) { add("gallerydl.raw_config", v) })
 	return out
 }
