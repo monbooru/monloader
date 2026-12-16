@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -376,3 +377,19 @@ func TestOnlineChecksSizesCommitsAndLinks(t *testing.T) {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestASiteReadsAsItsShippedProfile(t *testing.T) {
+	own := shipped(t)
+	for name, p := range own {
+		if len(p.TagRules) > 0 || name == "idolcomplex" {
+			continue
+		}
+		s, ps := ParseSite(name, WrittenSite(SiteFromProfile(p, "x", "x")), Options{Reader: true, Own: own})
+		if len(ps) > 0 {
+			t.Fatalf("%s: %v", name, ps)
+		}
+		if got := s.Profile(); !reflect.DeepEqual(got, p) {
+			t.Errorf("%s reads as %+v, want %+v", name, got, p)
+		}
+	}
+}

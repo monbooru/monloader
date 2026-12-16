@@ -254,3 +254,46 @@ func TestTheRulesAnswerNamesTheSetAndReadsItAsAnOlderMonbooruWould(t *testing.T)
 		t.Errorf("set sites = %v", got)
 	}
 }
+
+func TestTheRulesBoxNamesTheSetsAndWhichRuleWins(t *testing.T) {
+	cfg := config.Default()
+	cfg.Tags.Rules = map[string]string{"mine": "my_name"}
+	m := setsMapper(t, cfg,
+		testSet{name: "first", rules: []SetRule{{Tag: "blonde", Rename: "blonde_hair"}, {Tag: "mine", Rename: "theirs"}, {Skip: "gore"}, {Category: "meta", Drop: true, Site: "danbooru"}}},
+		testSet{name: "second", rules: []SetRule{{Tag: "blonde", Rename: "yellow_hair"}}})
+	found := m.FindRules("blonde", "danbooru")
+	if found.Sent != "blonde_hair" || len(found.Rules) != 2 {
+		t.Fatalf("found = %+v", found)
+	}
+	if r := found.Rules[0]; r.Set != "first" || !r.Used {
+		t.Errorf("first set's rule = %+v", r)
+	}
+	if r := found.Rules[1]; r.Set != "second" || r.Used || r.NotUsed != "set first is above it" {
+		t.Errorf("second set's rule = %+v", r)
+	}
+	mine := m.FindRules("mine", "")
+	if mine.Sent != "my_name" || len(mine.Rules) != 2 || mine.Rules[1].NotUsed != "your rule is above it" {
+		t.Errorf("mine = %+v", mine)
+	}
+	if gore := m.FindRules("gore", "danbooru"); gore.Skipped != "gore" || gore.Rules[0].Set != "first" {
+		t.Errorf("gore = %+v", gore)
+	}
+	if meta := m.FindRules("meta:highres", "danbooru"); meta.Sent != "" || meta.Rules[len(meta.Rules)-1].Set != "first" {
+		t.Errorf("meta = %+v", meta)
+	}
+	for _, c := range []struct {
+		set  string
+		rule SetRule
+		want string
+	}{
+		{"first", SetRule{Tag: "blonde", Rename: "blonde_hair"}, ""},
+		{"second", SetRule{Tag: "blonde", Rename: "yellow_hair"}, "set first is above it"},
+		{"first", SetRule{Tag: "mine", Rename: "theirs"}, "your rule is above it"},
+		{"first", SetRule{Category: "meta", Drop: true, Site: "danbooru"}, ""},
+		{"first", SetRule{Skip: "gore"}, ""},
+	} {
+		if got := m.SetRuleUse(c.set, c.rule); got != c.want {
+			t.Errorf("%s %+v: %q, want %q", c.set, c.rule, got, c.want)
+		}
+	}
+}

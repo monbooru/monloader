@@ -21,6 +21,9 @@ type Copy struct {
 	Apps    map[string]App
 	Newer   map[string][]string
 	NotRead int
+	// Raw holds a site's or a rule set's file as read, by kind/name: an
+	// update copies it as it is.
+	Raw map[string][]byte
 }
 
 type entry struct {
@@ -99,7 +102,7 @@ func Read(fsys fs.FS, o Options) (Copy, []Problem) {
 	cp := Copy{
 		Sites: map[string]Site{}, Rules: map[string]RuleSet{}, Themes: map[string]Theme{},
 		Taggers: map[string]Tagger{}, Plugins: map[string]Plugin{}, Apps: map[string]App{},
-		Newer: map[string][]string{},
+		Newer: map[string][]string{}, Raw: map[string][]byte{},
 	}
 	sites := maps.Clone(o.Sites)
 	if sites == nil {
@@ -131,11 +134,13 @@ func Read(fsys fs.FS, o Options) (Copy, []Problem) {
 			var s Site
 			if s, ps = ParseSite(e.name, e.data, ro); clean(ps) {
 				cp.Sites[e.name] = s
+				cp.Raw[e.kind+"/"+e.name] = e.data
 			}
 		case KindRules:
 			var s RuleSet
 			if s, ps = ParseRuleSet(e.name, e.data, ro); clean(ps) {
 				cp.Rules[e.name] = s
+				cp.Raw[e.kind+"/"+e.name] = e.data
 			}
 		case KindThemes:
 			var t Theme

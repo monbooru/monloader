@@ -53,6 +53,18 @@ type Site struct {
 // Profile is the site as monloader's mapper reads a profile: a registry
 // file never carries tag rules.
 func (s Site) Profile() mapping.Profile {
+	if len(s.Hosts) == 0 {
+		s.Hosts = nil
+	}
+	if len(s.CategoryOverrides) == 0 {
+		s.CategoryOverrides = nil
+	}
+	if len(s.RatingOverrides) == 0 {
+		s.RatingOverrides = nil
+	}
+	if len(s.Options) == 0 {
+		s.Options = nil
+	}
 	return mapping.Profile{
 		Family: s.Family, Kind: s.Kind, PostURL: s.PostURL, MD5Search: s.MD5Search, OlderTag: s.OlderTag,
 		Auth: s.Auth, Example: s.Example, Hosts: s.Hosts, CategoryOverrides: s.CategoryOverrides,

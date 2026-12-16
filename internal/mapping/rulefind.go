@@ -16,6 +16,7 @@ const (
 )
 
 type RuleFound struct {
+	Set     string
 	Kind    string
 	Key     string
 	Target  string
@@ -74,20 +75,46 @@ func (m *Mapper) FindRules(tag, site string) RulesFound {
 	if own != nil {
 		after = own.Target
 	}
+	for _, set := range m.ruleSets() {
+		for _, rule := range set.rules {
+			if rule.Tag == "" || (site != "" && rule.Site != "" && rule.Site != site) {
+				continue
+			}
+			target, key := matchTagRule(map[string]string{rule.Tag: rule.Rename}, tag)
+			if key == "" {
+				continue
+			}
+			r := RuleFound{Set: set.name, Kind: ruleKind(target), Key: key, Target: target, Site: rule.Site}
+			if r.NotUsed = m.setRuleShadow(set.name, rule, tag, site); r.NotUsed == "" {
+				r.Used = true
+				if own == nil && (site != "" || rule.Site == "") && after == tag {
+					after = target
+				}
+			}
+			out.Rules = append(out.Rules, r)
+		}
+	}
 	drop := m.DropCategoriesFor(site)
 	if cat := droppedCategory(drop, after); cat != "" && after != "" {
-		where := ""
+		r := RuleFound{Kind: RuleKindCategory, Key: cat, Used: true}
 		if !slices.Contains(m.cfg.Current().Tags.DropCategories, cat) {
-			where = site
+			r.Site = site
 		}
-		out.Rules = append(out.Rules, RuleFound{Kind: RuleKindCategory, Key: cat, Site: where, Used: true})
+		if !slices.Contains(m.cfg.Current().DropCategoriesFor(site), cat) {
+			_, from := m.setDrops(site)
+			r.Set = from[cat]
+		}
+		out.Rules = append(out.Rules, r)
 		after = ""
 	}
 	out.Sent = after
-	for _, rule := range m.skipRules(site) {
+	for _, rule := range append(m.skipRules(site), m.setSkips(site)...) {
 		if rule.names(splitPostTag(tag)) || (out.Sent != "" && rule.names(splitPostTag(out.Sent))) {
-			r := RuleFound{Kind: RuleKindSkip, Key: rule.text, Used: true}
-			if rule.list != contract.ListGlobal {
+			r := RuleFound{Kind: RuleKindSkip, Key: rule.text, Used: true, Set: rule.set}
+			switch {
+			case rule.set != "" && rule.forSite:
+				r.Site = site
+			case rule.set == "" && rule.list != contract.ListGlobal:
 				r.Site = rule.list
 			}
 			if out.Skipped == "" {
@@ -143,4 +170,67 @@ func SkipLineProblem(line string) string {
 		return strings.TrimSpace(bad) + " is not a tag, a category:name or a rating"
 	}
 	return ""
+}
+
+// setRuleShadow says why a set's tag rule is not the one used on the tag
+// for its site, or for the site asked; empty when it is.
+func (m *Mapper) setRuleShadow(set string, rule SetRule, tag, site string) string {
+	on := rule.Site
+	if on == "" {
+		on = site
+	}
+	_, key, _, by := m.rulesFor(on, m.profileFor(on)).matchSet(tag)
+	switch {
+	case by == set && key == rule.Tag:
+		return ""
+	case key == "" && strings.HasPrefix(rule.Tag, "rating:"):
+		return "a set never touches a rating"
+	case key == "":
+		return "the rule is not valid"
+	case by == "":
+		return "your rule is above it"
+	case by == set:
+		return "its rule for " + on + " is above it"
+	}
+	return "set " + by + " is above it"
+}
+
+// SetRuleUse says why a rule of an added set does not apply now, empty
+// when it does.
+func (m *Mapper) SetRuleUse(set string, rule SetRule) string {
+	switch {
+	case rule.Tag != "":
+		return m.setRuleShadow(set, rule, rule.Tag, rule.Site)
+	case rule.Category != "":
+		if slices.Contains(m.cfg.Current().DropCategoriesFor(rule.Site), rule.Category) {
+			return "your rules drop it already"
+		}
+		if _, from := m.setDrops(rule.Site); from[rule.Category] != set {
+			return "set " + from[rule.Category] + " drops it first"
+		}
+	}
+	return ""
+}
+
+// SetRules is an added set's rules as its copy holds them, before your
+// edits.
+func (m *Mapper) SetRules(name string) []SetRule {
+	for _, ref := range m.cfg.Current().RuleSets {
+		if ref.Name == name {
+			rules, _ := readSetCopy(m.setsDir, config.RuleSet{Name: ref.Name})
+			return rules
+		}
+	}
+	return nil
+}
+
+// SetRulesEdited is an added set's rules with your edits applied.
+func (m *Mapper) SetRulesEdited(name string) []SetRule {
+	for _, ref := range m.cfg.Current().RuleSets {
+		if ref.Name == name {
+			rules, _ := readSetCopy(m.setsDir, ref)
+			return rules
+		}
+	}
+	return nil
 }

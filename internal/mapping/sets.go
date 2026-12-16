@@ -84,6 +84,9 @@ func (m *Mapper) ruleSets() []loadedSet {
 	return sets
 }
 
+// SetsPath is the folder of the added sets' copies.
+func (m *Mapper) SetsPath() string { return m.setsDir }
+
 // SetProblem is why an added set is not read, empty when it is.
 func (m *Mapper) SetProblem(name string) string {
 	m.ruleSets()

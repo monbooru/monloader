@@ -1,0 +1,415 @@
+package registry
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/monbooru/monloader/internal/shared/fsx"
+)
+
+const (
+	DefaultArchive = "https://codeload.github.com/monbooru/registry/tar.gz/refs/heads/main"
+
+	maxArchive   = 32 << 20
+	maxUnpacked  = 64 << 20
+	maxEntries   = 5000
+	maxEntry     = 512 << 10
+	maxStats     = 1 << 20
+	headerWait   = 5 * time.Second
+	bodyWait     = 10 * time.Minute
+	staleAfter   = 10 * time.Minute
+	votesTimeout = 7 * 24 * time.Hour
+)
+
+type Vote struct {
+	Up    int    `json:"up"`
+	Stars int    `json:"stars"`
+	URL   string `json:"url"`
+}
+
+type Stats struct {
+	Format int             `json:"format"`
+	At     time.Time       `json:"at"`
+	Votes  map[string]Vote `json:"votes"`
+}
+
+type meta struct {
+	ETag      string    `json:"etag"`
+	FetchedAt time.Time `json:"fetched_at"`
+	Version   string    `json:"version"`
+}
+
+// View is what the tab draws from, taken at once.
+type View struct {
+	Copy        Copy
+	FromRelease bool
+	FetchedAt   time.Time
+	Err         string
+	Refreshing  bool
+	Votes       map[string]Vote
+}
+
+// Store keeps the registry's copy: the archive last fetched by this
+// version, read into memory, else the release's own.
+type Store struct {
+	dir     string
+	version string
+	release fs.FS
+	opts    func() Options
+	client  *http.Client
+	now     func() time.Time
+
+	mu         sync.Mutex
+	copy       Copy
+	fromDisk   bool
+	meta       meta
+	stats      Stats
+	checkedAt  time.Time
+	err        string
+	refreshing bool
+	onNew      []func(Copy)
+}
+
+// OpenStore reads what is on disk in dir. A copy another version fetched
+// is dropped, with its etag.
+func OpenStore(dir, version string, release fs.FS, opts func() Options) *Store {
+	s := &Store{dir: dir, version: version, release: release, opts: opts, now: time.Now}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.ResponseHeaderTimeout = headerWait
+	s.client = &http.Client{Transport: tr}
+	var m meta
+	if data, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil && json.Unmarshal(data, &m) == nil && m.Version == version {
+		if data, err := os.ReadFile(filepath.Join(dir, "registry.tar.gz")); err == nil {
+			if fsys, err := unpack(data); err == nil {
+				s.copy, _ = Read(fsys, opts())
+				s.fromDisk, s.meta = true, m
+			}
+		}
+		if data, err := os.ReadFile(filepath.Join(dir, "stats.json")); err == nil {
+			_ = json.Unmarshal(data, &s.stats)
+		}
+	} else {
+		for _, f := range []string{"registry.tar.gz", "stats.json", "meta.json"} {
+			_ = os.Remove(filepath.Join(dir, f))
+		}
+	}
+	if !s.fromDisk {
+		s.readRelease()
+	}
+	return s
+}
+
+func (s *Store) readRelease() {
+	s.copy = Copy{}
+	if s.release != nil {
+		s.copy, _ = Read(s.release, s.opts())
+	}
+}
+
+// OnNew is called with each copy a refresh brings, outside the lock.
+func (s *Store) OnNew(f func(Copy)) {
+	s.mu.Lock()
+	s.onNew = append(s.onNew, f)
+	s.mu.Unlock()
+}
+
+// Reread parses the copy again, after what it is checked against changed.
+func (s *Store) Reread() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.fromDisk {
+		s.readRelease()
+		return
+	}
+	if data, err := os.ReadFile(filepath.Join(s.dir, "registry.tar.gz")); err == nil {
+		if fsys, err := unpack(data); err == nil {
+			s.copy, _ = Read(fsys, s.opts())
+		}
+	}
+}
+
+func (s *Store) View() View {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v := View{Copy: s.copy, FromRelease: !s.fromDisk, FetchedAt: s.meta.FetchedAt, Err: s.err, Refreshing: s.refreshing}
+	if s.stats.Format == 1 && s.now().Sub(s.stats.At) <= votesTimeout {
+		v.Votes = s.stats.Votes
+	}
+	return v
+}
+
+// Due says whether opening the tab asks for changes.
+func (s *Store) Due() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.refreshing && s.now().Sub(s.checkedAt) > staleAfter
+}
+
+// Refresh asks archiveURL for changes in the background; it returns at
+// once, false when a refresh already runs.
+func (s *Store) Refresh(archiveURL string) bool {
+	etag, ok := s.begin()
+	if ok {
+		go s.refresh(archiveURL, etag)
+	}
+	return ok
+}
+
+// RefreshNow is Refresh, waited on.
+func (s *Store) RefreshNow(archiveURL string) {
+	if etag, ok := s.begin(); ok {
+		s.refresh(archiveURL, etag)
+	}
+}
+
+func (s *Store) begin() (etag string, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.refreshing {
+		return "", false
+	}
+	s.refreshing, s.checkedAt = true, s.now()
+	if s.fromDisk {
+		etag = s.meta.ETag
+	}
+	return etag, true
+}
+
+func (s *Store) refresh(archiveURL, etag string) {
+	ctx, cancel := context.WithTimeout(context.Background(), bodyWait)
+	defer cancel()
+	fresh, data, newTag, err := s.fetchArchive(ctx, archiveURL, etag)
+	var cp Copy
+	if err == nil && fresh {
+		var fsys fs.FS
+		if fsys, err = unpack(data); err == nil {
+			cp, _ = Read(fsys, s.opts())
+			err = s.save(data, newTag)
+		}
+	}
+	var stats *Stats
+	if err == nil && fresh && cp.Index.Stats != "" {
+		stats = s.fetchStats(ctx, cp.Index.Stats)
+	}
+	s.mu.Lock()
+	s.refreshing = false
+	if err != nil {
+		s.err = err.Error()
+		s.mu.Unlock()
+		return
+	}
+	s.err = ""
+	s.meta.FetchedAt = s.now()
+	if fresh {
+		s.copy, s.fromDisk, s.meta.ETag = cp, true, newTag
+		if stats != nil {
+			s.stats = *stats
+		}
+	}
+	s.meta.Version = s.version
+	m := s.meta
+	hooks := slices.Clone(s.onNew)
+	s.mu.Unlock()
+	if data, err := json.MarshalIndent(m, "", "  "); err == nil {
+		_ = fsx.WriteFile(filepath.Join(s.dir, "meta.json"), append(data, '\n'))
+	}
+	if fresh {
+		for _, f := range hooks {
+			f(cp)
+		}
+	}
+}
+
+func (s *Store) fetchArchive(ctx context.Context, archiveURL, etag string) (fresh bool, data []byte, newTag string, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, archiveURL, nil)
+	if err != nil {
+		return false, nil, "", err
+	}
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return false, nil, "", errors.New("GitHub unreachable")
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusNotModified:
+		return false, nil, etag, nil
+	case http.StatusOK:
+	default:
+		return false, nil, "", fmt.Errorf("the registry answered %s", resp.Status)
+	}
+	data, err = io.ReadAll(io.LimitReader(resp.Body, maxArchive+1))
+	if err != nil {
+		return false, nil, "", errors.New("the download was cut")
+	}
+	if len(data) > maxArchive {
+		return false, nil, "", fmt.Errorf("the archive is larger than %d MiB", maxArchive>>20)
+	}
+	return true, data, resp.Header.Get("ETag"), nil
+}
+
+func (s *Store) fetchStats(ctx context.Context, address string) *Stats {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxStats+1))
+	if err != nil || len(data) > maxStats {
+		return nil
+	}
+	var st Stats
+	if json.Unmarshal(data, &st) != nil || st.Format != 1 {
+		return nil
+	}
+	for k, v := range st.Votes {
+		v.URL = HTTPSLink(v.URL)
+		st.Votes[k] = v
+	}
+	if fsx.WriteFile(filepath.Join(s.dir, "stats.json"), data) != nil {
+		return nil
+	}
+	return &st
+}
+
+func (s *Store) save(data []byte, etag string) error {
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+		return err
+	}
+	return fsx.WriteFile(filepath.Join(s.dir, "registry.tar.gz"), data)
+}
+
+// unpack reads a tar.gz of the registry in memory: the entries of the six
+// kinds and registry.json, under the archive's one top folder. A link, a
+// path that leaves the tree, or a size over the limits refuses it whole.
+func unpack(data []byte) (fs.FS, error) {
+	zr, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, errors.New("the archive is not a tar.gz")
+	}
+	tr := tar.NewReader(zr)
+	files := memFS{}
+	total, entries := 0, 0
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, errors.New("the archive is not a tar.gz")
+		}
+		if h.Typeflag == tar.TypeXGlobalHeader {
+			continue
+		}
+		if entries++; entries > maxEntries {
+			return nil, fmt.Errorf("the archive holds more than %d entries", maxEntries)
+		}
+		name := h.Name
+		if strings.HasPrefix(name, "/") || slices.Contains(strings.Split(name, "/"), "..") {
+			return nil, fmt.Errorf("the archive names a path outside it: %s", name)
+		}
+		_, rel, _ := strings.Cut(strings.TrimSuffix(name, "/"), "/")
+		top, _, _ := strings.Cut(rel, "/")
+		if rel != "registry.json" && !slices.Contains(Kinds, top) {
+			continue
+		}
+		switch h.Typeflag {
+		case tar.TypeDir:
+			continue
+		case tar.TypeReg:
+		default:
+			return nil, fmt.Errorf("the archive holds a link or a special file: %s", name)
+		}
+		if h.Size > maxEntry {
+			return nil, fmt.Errorf("%s is larger than %d KiB", rel, maxEntry>>10)
+		}
+		if total += int(h.Size); total > maxUnpacked {
+			return nil, fmt.Errorf("the archive unpacks to more than %d MiB", maxUnpacked>>20)
+		}
+		body, err := io.ReadAll(io.LimitReader(tr, maxEntry+1))
+		if err != nil {
+			return nil, errors.New("the archive is cut")
+		}
+		files[path.Clean(rel)] = body
+	}
+	return files, nil
+}
+
+// memFS is the archive as read: the files the reader walks, by path.
+type memFS map[string][]byte
+
+func (m memFS) Open(name string) (fs.File, error) {
+	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+}
+
+func (m memFS) ReadFile(name string) ([]byte, error) {
+	if data, ok := m[name]; ok {
+		return slices.Clone(data), nil
+	}
+	return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrNotExist}
+}
+
+func (m memFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	seen := map[string]bool{}
+	var out []fs.DirEntry
+	prefix := name + "/"
+	for p, data := range m {
+		rest, ok := strings.CutPrefix(p, prefix)
+		if !ok {
+			continue
+		}
+		child, deeper, _ := strings.Cut(rest, "/")
+		if seen[child] {
+			continue
+		}
+		seen[child] = true
+		out = append(out, fs.FileInfoToDirEntry(memInfo{name: child, dir: deeper != "", size: int64(len(data))}))
+	}
+	if len(out) == 0 {
+		return nil, &fs.PathError{Op: "readdir", Path: name, Err: fs.ErrNotExist}
+	}
+	slices.SortFunc(out, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	return out, nil
+}
+
+type memInfo struct {
+	name string
+	dir  bool
+	size int64
+}
+
+func (i memInfo) Name() string { return i.name }
+func (i memInfo) Size() int64  { return i.size }
+func (i memInfo) Mode() fs.FileMode {
+	if i.dir {
+		return fs.ModeDir | 0o555
+	}
+	return 0o444
+}
+func (i memInfo) ModTime() time.Time { return time.Time{} }
+func (i memInfo) IsDir() bool        { return i.dir }
+func (i memInfo) Sys() any           { return nil }

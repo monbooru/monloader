@@ -3,6 +3,7 @@ package mapping
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -36,6 +37,23 @@ func fieldIndex(name string) int {
 	}
 	return -1
 }
+
+// ProfileFields names the fields of a profile, tag_rules aside, in its
+// order.
+func ProfileFields() []string { return slices.Clone(profileFields) }
+
+// FieldJSON is one field of a profile as its file writes it.
+func FieldJSON(p Profile, field string) string {
+	i := fieldIndex(field)
+	if i < 0 {
+		return ""
+	}
+	data, _ := json.Marshal(reflect.ValueOf(p).Field(i).Interface())
+	return string(data)
+}
+
+// DiffFields names the fields of p that differ from base.
+func DiffFields(p, base Profile) []string { return diffFields(p, base) }
 
 // diffFields names the fields of p that differ from base.
 func diffFields(p, base Profile) []string {
@@ -201,6 +219,36 @@ func (m *Mapper) UpdateSite(category string, p Profile) error {
 	}
 	m.reload()
 	return nil
+}
+
+// DropUpdated forgets the registry's profile of a site, which the
+// release's replaces again.
+func (m *Mapper) DropUpdated(category string) error {
+	if m.updatedDir == "" || !ValidCategoryName(category) {
+		return nil
+	}
+	if err := os.Remove(filepath.Join(m.updatedDir, category+".json")); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	m.reload()
+	return nil
+}
+
+// UpdatedSites names the sites whose shipped profile is the registry's.
+func (m *Mapper) UpdatedSites() []string {
+	return slices.Sorted(maps.Keys(m.view().updated))
+}
+
+// ReleaseProfile is the profile this release ships for the site.
+func (m *Mapper) ReleaseProfile(category string) (Profile, bool) {
+	p, ok := m.builtin[category]
+	return p, ok
+}
+
+// Updated says whether the site's shipped profile is the registry's.
+func (m *Mapper) Updated(category string) bool {
+	_, ok := m.view().updated[category]
+	return ok
 }
 
 // UseShipped takes shipped(S)'s value for a field you changed: your file
