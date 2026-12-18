@@ -512,7 +512,7 @@ func (s *Store) save(data []byte, etag string) error {
 	return fsx.WriteFile(filepath.Join(s.dir, "registry.tar.gz"), data)
 }
 
-// unpack reads a tar.gz of the registry in memory: the entries of the six
+// unpack reads a tar.gz of the registry in memory: the entries of the seven
 // kinds and registry.json, under the archive's one top folder. A link, a
 // path that leaves the tree, or a size over the limits refuses it whole.
 func unpack(data []byte) (fs.FS, error) {

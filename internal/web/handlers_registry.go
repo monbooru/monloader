@@ -24,10 +24,21 @@ import (
 
 const pageRegistry = "registry"
 
-// registryViews are the tab's views; taggers while installs are offered.
+// viewModels lists the taggers and the upscalers.
+const viewModels = "models"
+
+// viewOf is the view that lists a kind.
+func viewOf(kind string) string {
+	if slices.Contains(registry.ModelKinds, kind) {
+		return viewModels
+	}
+	return kind
+}
+
+// registryViews are the tab's views; models while installs are offered.
 func (s *Server) registryViews() []string {
 	if s.cfg.Current().Registry.Install {
-		return []string{registry.KindRules, registry.KindSites, registry.KindThemes, registry.KindTaggers, registry.KindPlugins, registry.KindApps}
+		return []string{registry.KindRules, registry.KindSites, registry.KindThemes, viewModels, registry.KindPlugins, registry.KindApps}
 	}
 	return []string{registry.KindRules, registry.KindSites, registry.KindThemes, registry.KindApps}
 }
@@ -140,22 +151,24 @@ func withdrawnOf(cp registry.Copy, kind string) map[string]string {
 
 type registryRow struct {
 	Name, Title, Description, By string
-	Size                         int64
-	Pick                         bool
-	Up, Down, Stars              int
-	VoteURL                      string
-	State                        string
-	Warn                         bool
-	Action, ActionLabel          string
-	Href                         string
-	Link                         string
-	Platform                     string
-	For                          string
-	Newer                        bool
+	// Kind is a model's, "tagger" or "upscaler".
+	Kind                string
+	Size                int64
+	Pick                bool
+	Up, Down, Stars     int
+	VoteURL             string
+	State               string
+	Warn                bool
+	Action, ActionLabel string
+	Href                string
+	Link                string
+	Platform            string
+	For                 string
+	Newer               bool
 }
 
 func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
-	view := r.URL.Query().Get("view")
+	view := viewOf(r.URL.Query().Get("view"))
 	if !slices.Contains(s.registryViews(), view) {
 		view = registry.KindRules
 	}
@@ -164,10 +177,10 @@ func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
 	}
 	data := s.base(r, pageRegistry, "Registry - "+s.titleName())
 	s.fillRegistry(data, view)
-	if view == registry.KindThemes || view == registry.KindTaggers || view == registry.KindPlugins {
+	if view == registry.KindThemes || view == viewModels || view == registry.KindPlugins {
 		s.fillInstall(r, data, view)
 	}
-	data["Jobs"] = s.transfers.Jobs()
+	data["Jobs"] = s.jobLines()
 	data["Busy"] = s.transfers.Busy()
 	data["Ended"] = s.endedJobs()
 	if msg := r.URL.Query().Get("msg"); msg != "" {
@@ -371,7 +384,7 @@ func (s *Server) registryOptionsPost(w http.ResponseWriter, r *http.Request) {
 // registryFlash goes back to the view the form names, or for an install
 // or a remove to its kind's.
 func (s *Server) registryFlash(w http.ResponseWriter, r *http.Request, kind, msg string) {
-	view := cmp.Or(r.FormValue("view"), r.FormValue("kind"))
+	view := viewOf(cmp.Or(r.FormValue("view"), r.FormValue("kind")))
 	http.Redirect(w, r, "/registry?view="+url.QueryEscape(view)+"&kind="+kind+"&msg="+url.QueryEscape(msg), http.StatusSeeOther)
 }
 
@@ -504,7 +517,7 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) 
 	case registry.KindThemes:
 		data["AppHeads"] = s.themeTargets(banner)
 		rows = s.themeRows(v, st, banner)
-	case registry.KindTaggers:
+	case viewModels:
 		var heads []string
 		if banner == "" {
 			for _, w := range st.Workers {
@@ -515,7 +528,7 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) 
 			}
 		}
 		data["AppHeads"] = heads
-		rows = s.taggerRows(v, st, banner)
+		rows = s.modelRows(v, st, banner)
 	case registry.KindPlugins:
 		if banner == "" {
 			data["AppHeads"] = []string{targetMonbooru}
@@ -523,9 +536,15 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) 
 		rows = s.pluginRows(v, st, banner)
 	}
 	heads, _ := data["AppHeads"].([]string)
-	data["Cols"] = 3 + len(heads)
-	for _, name := range v.Copy.Newer[view] {
-		rows = append(rows, installRow{registryRow: registryRow{Name: name, State: "needs a newer monloader", Newer: true}})
+	cols, kinds := 3+len(heads), []string{view}
+	if view == viewModels {
+		cols, kinds = cols+1, registry.ModelKinds
+	}
+	data["Cols"] = cols
+	for _, kind := range kinds {
+		for _, name := range v.Copy.Newer[kind] {
+			rows = append(rows, installRow{registryRow: registryRow{Name: name, Kind: strings.TrimSuffix(kind, "s"), State: "needs a newer monloader", Newer: true}})
+		}
 	}
 	data["InstallRows"] = sortedInstall(rows)
 }

@@ -154,8 +154,10 @@ func rewrite(dir string, tree fs.FS, o registry.Options) error {
 	for name, t := range cp.Themes {
 		files["themes/"+name+"/theme.json"] = registry.WrittenFile(t)
 	}
-	for name, t := range cp.Taggers {
-		files["taggers/"+name+"/model.json"] = registry.WrittenFile(t)
+	for _, kind := range registry.ModelKinds {
+		for name, t := range cp.Models(kind) {
+			files[kind+"/"+name+"/model.json"] = registry.WrittenFile(t)
+		}
 	}
 	for name, p := range cp.Plugins {
 		files["plugins/"+name+".json"] = registry.WrittenPlugin(p)

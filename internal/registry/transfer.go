@@ -219,9 +219,9 @@ func (e hfError) Error() string {
 	return fmt.Sprintf("the download answered %d", e.status)
 }
 
-// TaggerFileURL passes the one address a tagger's file is fetched from,
+// ModelFileURL passes the one address a model's file is fetched from,
 // the one the checker requires: a Hugging Face file at a revision.
-func TaggerFileURL(raw string) bool { return hfURL.MatchString(raw) }
+func ModelFileURL(raw string) bool { return hfURL.MatchString(raw) }
 
 // PluginAssetURL passes an https file released under one of homes.
 func PluginAssetURL(raw string, homes ...string) bool {

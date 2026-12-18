@@ -669,6 +669,10 @@
                     "enabled": {
                         "type": "boolean"
                     },
+                    "kind": {
+                        "description": "What the model does when it is no tagger; absent for a tagger",
+                        "type": "string"
+                    },
                     "name": {
                         "type": "string"
                     },

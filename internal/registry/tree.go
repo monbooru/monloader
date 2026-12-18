@@ -16,19 +16,20 @@ import (
 // Copy is a registry tree as read: what failed is left out and counted, a
 // file of a newer format is named.
 type Copy struct {
-	Index   Index
-	Sites   map[string]Site
-	Rules   map[string]RuleSet
-	Themes  map[string]Theme
-	Taggers map[string]Tagger
-	Plugins map[string]Plugin
-	Apps    map[string]App
-	Newer   map[string][]string
-	NotRead int
+	Index     Index
+	Sites     map[string]Site
+	Rules     map[string]RuleSet
+	Themes    map[string]Theme
+	Taggers   map[string]Model
+	Upscalers map[string]Model
+	Plugins   map[string]Plugin
+	Apps      map[string]App
+	Newer     map[string][]string
+	NotRead   int
 	// Raw holds a site's or a rule set's file as read, by kind/name: an
 	// update copies it as it is.
 	Raw map[string][]byte
-	// Files holds a tagger's or a plugin's files as read, by their path in
+	// Files holds a model's or a plugin's files as read, by their path in
 	// the tree, as the signed manifest names them.
 	Files map[string][]byte
 }
@@ -39,7 +40,7 @@ type entry struct {
 	files      map[string][]byte
 }
 
-// walk lists the files of the six kinds, and refuses what sits where no
+// walk lists the files of the seven kinds, and refuses what sits where no
 // file of a kind can.
 func walk(fsys fs.FS) ([]entry, []byte, []Problem) {
 	var entries []entry
@@ -69,7 +70,7 @@ func walk(fsys fs.FS) ([]entry, []byte, []Problem) {
 		if err != nil {
 			continue
 		}
-		folders := kind == KindThemes || kind == KindTaggers
+		folders := kind == KindThemes || slices.Contains(ModelKinds, kind)
 		for _, d := range dirs {
 			p := kind + "/" + d.Name()
 			if !d.Type().IsRegular() && !d.IsDir() {
@@ -124,7 +125,7 @@ func Read(fsys fs.FS, o Options) (Copy, []Problem) {
 	entries, index, problems := walk(fsys)
 	cp := Copy{
 		Sites: map[string]Site{}, Rules: map[string]RuleSet{}, Themes: map[string]Theme{},
-		Taggers: map[string]Tagger{}, Plugins: map[string]Plugin{}, Apps: map[string]App{},
+		Taggers: map[string]Model{}, Upscalers: map[string]Model{}, Plugins: map[string]Plugin{}, Apps: map[string]App{},
 		Newer: map[string][]string{}, Raw: map[string][]byte{}, Files: map[string][]byte{},
 	}
 	sites := maps.Clone(o.Sites)
@@ -142,8 +143,18 @@ func Read(fsys fs.FS, o Options) (Copy, []Problem) {
 			sites[e.name] = true
 		}
 		f := Folded(e.name)
-		if other, dup := folded[e.kind][f]; dup {
-			problems = append(problems, Problem{Path: e.kind + "/" + e.name, Code: CodeNameFolded, Msg: fmt.Sprintf("%q reads as %q", e.name, other)})
+		kinds := []string{e.kind}
+		if slices.Contains(ModelKinds, e.kind) {
+			kinds = ModelKinds
+		}
+		for _, kind := range kinds {
+			if other, dup := folded[kind][f]; dup {
+				msg := fmt.Sprintf("%q reads as %q", e.name, other)
+				if kind != e.kind {
+					msg += " of " + kind + "/, and a worker holds its models by name"
+				}
+				problems = append(problems, Problem{Path: e.kind + "/" + e.name, Code: CodeNameFolded, Msg: msg})
+			}
 		}
 		folded[e.kind][f] = e.name
 	}
@@ -177,10 +188,10 @@ func Read(fsys fs.FS, o Options) (Copy, []Problem) {
 			if t, ps = ParseTheme(e.name, e.files, ro); clean(ps) {
 				cp.Themes[e.name] = t
 			}
-		case KindTaggers:
-			var t Tagger
-			if t, ps = ParseTagger(e.name, e.files, ro); clean(ps) {
-				cp.Taggers[e.name] = t
+		case KindTaggers, KindUpscalers:
+			var t Model
+			if t, ps = ParseModel(e.kind, e.name, e.files, ro); clean(ps) {
+				cp.Models(e.kind)[e.name] = t
 				for f, data := range e.files {
 					cp.Files[e.kind+"/"+e.name+"/"+f] = data
 				}
@@ -214,6 +225,14 @@ func Read(fsys fs.FS, o Options) (Copy, []Problem) {
 		problems = append(problems, ps...)
 	}
 	return cp, append(problems, fileProblems...)
+}
+
+// Models are the copy's entries of one of ModelKinds.
+func (cp Copy) Models(kind string) map[string]Model {
+	if kind == KindUpscalers {
+		return cp.Upscalers
+	}
+	return cp.Taggers
 }
 
 func clean(ps []Problem) bool { return len(ps) == 0 }
@@ -265,8 +284,8 @@ type Change struct {
 }
 
 // PullRequest checks head against base as main's workflow does: a
-// contributor changes one file of one kind, or one theme's or tagger's
-// folder, never a plugin's assets or a path outside the six kinds, and the
+// contributor changes one file of one kind, or one theme's or model's
+// folder, never a plugin's assets or a path outside the seven kinds, and the
 // problems reported are the changed files' own and any the change brings to
 // another file; one base already had is left out.
 func PullRequest(base, head fs.FS, author, maintainer string, o Options) (Change, []Problem) {
@@ -310,7 +329,7 @@ func PullRequest(base, head fs.FS, author, maintainer string, o Options) (Change
 			problems = append(problems, Problem{Path: ch.Paths[0], Code: CodeOneKind, Msg: "a pull request changes files of one kind: " + strings.Join(slices.Sorted(maps.Keys(kinds)), ", ")})
 		}
 		if len(units) > 1 && len(kinds) < 2 {
-			problems = append(problems, Problem{Path: ch.Paths[0], Code: CodeOneFile, Msg: "a pull request changes one file, or one theme's or tagger's folder: " + strings.Join(slices.Sorted(maps.Keys(units)), ", ")})
+			problems = append(problems, Problem{Path: ch.Paths[0], Code: CodeOneFile, Msg: "a pull request changes one file, or one theme's, tagger's or upscaler's folder: " + strings.Join(slices.Sorted(maps.Keys(units)), ", ")})
 		}
 	}
 	cpBase, had := Read(base, o)
@@ -450,11 +469,13 @@ func summarize(base, head Copy) []string {
 			lines = append(lines, fmt.Sprintf("plugins/%s: asks %s", name, asks))
 		}
 	}
-	for name, t := range head.Taggers {
-		old := base.Taggers[name]
-		for _, f := range t.Files {
-			if !slices.ContainsFunc(old.Files, func(o worker.CatalogFile) bool { return o.URL == f.URL }) {
-				lines = append(lines, fmt.Sprintf("taggers/%s: %s from %s", name, f.Filename, f.URL))
+	for _, kind := range ModelKinds {
+		for name, t := range head.Models(kind) {
+			old := base.Models(kind)[name]
+			for _, f := range t.Files {
+				if !slices.ContainsFunc(old.Files, func(o worker.CatalogFile) bool { return o.URL == f.URL }) {
+					lines = append(lines, fmt.Sprintf("%s/%s: %s from %s", kind, name, f.Filename, f.URL))
+				}
 			}
 		}
 	}

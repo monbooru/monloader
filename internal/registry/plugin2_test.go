@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -308,5 +309,19 @@ func TestOnlineComparesAFormat2FileWithItsManifestAtTheCommit(t *testing.T) {
 		if ps := Online(context.Background(), cp, client); len(ps) != 1 || ps[0].Code != c.code || ps[0].Path != "plugins/upscale.json" || !strings.Contains(ps[0].Msg, c.says) {
 			t.Errorf("%s: %v, want one %s saying %q", name, ps, c.code, c.says)
 		}
+	}
+}
+
+func TestAFormat1FileIsAContract1PluginsAlone(t *testing.T) {
+	data, err := os.ReadFile("../../web/plugins/plugins/simple-edit.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ps := ParsePlugin("simple-edit", data, Options{}); len(ps) > 0 {
+		t.Fatalf("as published: %v", ps)
+	}
+	_, ps := ParsePlugin("simple-edit", bytes.Replace(data, []byte(`"contract": 1`), []byte(`"contract": 2`), 1), Options{})
+	if len(ps) != 1 || ps[0].Code != CodePluginVersion || !strings.Contains(ps[0].Msg, "format 2") {
+		t.Errorf("contract 2 in format 1: %v", ps)
 	}
 }

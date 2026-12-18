@@ -19,7 +19,7 @@ import (
 )
 
 // Online checks what only the network shows, before the maintainer
-// publishes: a tagger file's size and sha256 against what Hugging Face
+// publishes: a model file's size and sha256 against what Hugging Face
 // states (not for a gated model, whose files need a token), an app's link,
 // a plugin's source, a Go plugin's commit and what a contract 2 one's
 // plugin.toml asks and adds there.
@@ -43,33 +43,35 @@ func Online(ctx context.Context, cp Copy, client *http.Client) []Problem {
 		resp.Body.Close()
 		return resp, nil
 	}
-	for name, t := range cp.Taggers {
-		if t.Gated {
-			continue
-		}
-		for _, f := range t.Files {
-			p := Problem{Path: KindTaggers + "/" + name + "/model.json", Line: 1, Code: CodeTaggerFiles}
-			resp, err := head(f.URL, false)
-			if err != nil {
-				p.Msg = fmt.Sprintf("%s: %v", f.Filename, err)
-				problems = append(problems, p)
+	for _, kind := range ModelKinds {
+		for name, t := range cp.Models(kind) {
+			if t.Gated {
 				continue
 			}
-			size, _ := strconv.ParseInt(resp.Header.Get("X-Linked-Size"), 10, 64)
-			sum := strings.Trim(resp.Header.Get("X-Linked-Etag"), `"`)
-			// A file kept in git, not in large-file storage, carries its git
-			// id there instead: it is small, so it is hashed whole.
-			if !hex64.MatchString(sum) {
-				size, sum, err = download(ctx, client, f.URL)
+			for _, f := range t.Files {
+				p := Problem{Path: kind + "/" + name + "/model.json", Line: 1, Code: CodeTaggerFiles}
+				resp, err := head(f.URL, false)
 				if err != nil {
 					p.Msg = fmt.Sprintf("%s: %v", f.Filename, err)
 					problems = append(problems, p)
 					continue
 				}
-			}
-			if size != f.Size || sum != f.SHA256 {
-				p.Msg = fmt.Sprintf("%s: Hugging Face states %d bytes and sha256 %s, the file says %d and %s", f.Filename, size, sum, f.Size, f.SHA256)
-				problems = append(problems, p)
+				size, _ := strconv.ParseInt(resp.Header.Get("X-Linked-Size"), 10, 64)
+				sum := strings.Trim(resp.Header.Get("X-Linked-Etag"), `"`)
+				// A file kept in git, not in large-file storage, carries its git
+				// id there instead: it is small, so it is hashed whole.
+				if !hex64.MatchString(sum) {
+					size, sum, err = download(ctx, client, f.URL)
+					if err != nil {
+						p.Msg = fmt.Sprintf("%s: %v", f.Filename, err)
+						problems = append(problems, p)
+						continue
+					}
+				}
+				if size != f.Size || sum != f.SHA256 {
+					p.Msg = fmt.Sprintf("%s: Hugging Face states %d bytes and sha256 %s, the file says %d and %s", f.Filename, size, sum, f.Size, f.SHA256)
+					problems = append(problems, p)
+				}
 			}
 		}
 	}

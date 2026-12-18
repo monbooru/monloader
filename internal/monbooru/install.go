@@ -147,14 +147,14 @@ func (c *Client) PutModelFile(ctx context.Context, workerName, model, file strin
 	return err
 }
 
-// UpdateRegistry asks monbooru to send the worker the tagger's registry
+// UpdateRegistry asks monbooru to send the worker the model's registry
 // files from the signed bundle it kept, though the worker lists the model.
 func (c *Client) UpdateRegistry(ctx context.Context, workerName, model string) error {
 	_, err := c.installCall(ctx, http.MethodPost, "", nil, 0, "workers", workerName, "models", model, "registry")
 	return err
 }
 
-// CheckModel asks monbooru to tag a picture with model on the worker.
+// CheckModel asks monbooru to run model on a picture on the worker.
 func (c *Client) CheckModel(ctx context.Context, workerName, model string) (ok bool, reason string, err error) {
 	data, err := c.installCall(ctx, http.MethodPost, "", nil, 0, "workers", workerName, "models", model, "check")
 	if err != nil {

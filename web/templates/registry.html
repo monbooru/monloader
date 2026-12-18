@@ -17,11 +17,12 @@
   {{if .Install}}{{$heads := .AppHeads}}
   <div class="table-scroll">
   <table class="grid-table registry-table stack-table">
-    <thead><tr><th>Name</th><th>Description</th><th>By</th>{{range $heads}}<th>{{.}}</th>{{end}}</tr></thead>
+    <thead><tr><th>Name</th>{{if eq .View "models"}}<th>Kind</th>{{end}}<th>Description</th><th>By</th>{{range $heads}}<th>{{.}}</th>{{end}}</tr></thead>
     <tbody>
     {{range .InstallRows}}{{$name := .Name}}
     <tr id="reg-{{.Name}}" class="reg-row{{if or .Newer .Off}} lk-off{{end}}" data-search="{{.Name}} {{.Description}}">
       <td class="stack-head"><b>{{.Name}}</b>{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes" .}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="status-dim">source ↗</a>{{end}}</td>
+      {{if .Kind}}<td data-label="Kind" class="status-dim">{{.Kind}}</td>{{end}}
       {{if .Newer}}<td data-label="Description" class="status-dim">{{.State}}</td><td></td>{{range $heads}}<td></td>{{end}}{{else}}
       <td data-label="Description">{{.Description}}{{if .Size}} <span class="status-dim reg-size">· {{humanBytes .Size}}</span>{{end}}</td>
       <td data-label="By" class="status-dim">{{.By}}</td>{{end}}
@@ -73,7 +74,7 @@
       <input type="hidden" name="view" value="{{.View}}">
       <p class="dlg-title">Registry options{{template "webui/dialog_x"}}</p>
       <div class="field"><label class="checkbox-inline"><input type="checkbox" name="check_on_open" value="1"{{if .RegCfg.CheckOnOpen}} checked{{end}}> Check for changes when this page opens</label></div>
-      <div class="field"><label class="checkbox-inline"><input type="checkbox" name="install" value="1"{{if .RegCfg.Install}} checked{{end}}> Offer installs into the paired monbooru (taggers, themes and plugins)</label></div>
+      <div class="field"><label class="checkbox-inline"><input type="checkbox" name="install" value="1"{{if .RegCfg.Install}} checked{{end}}> Offer installs into the paired monbooru (models, themes and plugins)</label></div>
       <div class="field"><label for="reg-hf-token">Hugging Face token</label>
         <input id="reg-hf-token" type="password" name="hf_token" autocomplete="off" placeholder="{{if .RegCfg.HFToken}}(set - leave blank to keep){{else}}(unset){{end}}">
         <div class="field-hint">For a gated model, sent to huggingface.co alone.{{if .RegCfg.HFToken}} <label class="checkbox-inline"><input type="checkbox" name="clear_hf_token" value="1"> clear it</label>{{end}}</div></div>

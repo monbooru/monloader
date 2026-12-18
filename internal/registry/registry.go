@@ -31,9 +31,14 @@ const (
 	KindTaggers = "taggers"
 	KindPlugins = "plugins"
 	KindApps    = "apps"
+	// KindUpscalers shares its names with the taggers.
+	KindUpscalers = "upscalers"
 )
 
-var Kinds = []string{KindSites, KindRules, KindThemes, KindTaggers, KindPlugins, KindApps}
+var Kinds = []string{KindSites, KindRules, KindThemes, KindTaggers, KindUpscalers, KindPlugins, KindApps}
+
+// ModelKinds are the models a worker runs.
+var ModelKinds = []string{KindTaggers, KindUpscalers}
 
 const (
 	maxJSON        = 256 << 10
@@ -103,6 +108,7 @@ const (
 	CodeTaggerURL     = "tagger-url"
 	CodeTaggerFile    = "tagger-file"
 	CodeTaggerFiles   = "tagger-files"
+	CodeModelKind     = "model-kind"
 	CodePluginLang    = "plugin-language"
 	CodePluginSource  = "plugin-source"
 	CodePluginCommit  = "plugin-commit"
@@ -131,7 +137,7 @@ var Codes = []string{
 	CodeRuleShape, CodeRuleSite, CodeRuleTag, CodeRuleStar, CodeRuleRating, CodeRuleCategory, CodeRuleSkip,
 	CodeRuleSame, CodeRuleOrder, CodeRuleCount, CodeRuleBase, CodeRuleTagger,
 	CodeThemeFile, CodeThemeLicense, CodeThemeCSS, CodeThemeImage, CodeThemeLink,
-	CodeTaggerURL, CodeTaggerFile, CodeTaggerFiles,
+	CodeTaggerURL, CodeTaggerFile, CodeTaggerFiles, CodeModelKind,
 	CodePluginLang, CodePluginSource, CodePluginCommit, CodePluginAsset, CodePluginVersion, CodePluginAsks, CodePluginAdds,
 	CodeAppField,
 	CodeIndexDefault, CodeIndexPick, CodeIndexWithdraw, CodeIndexStats, CodeIndexNotice,
@@ -148,7 +154,7 @@ var (
 )
 
 // ValidName is the pattern a receiver checks before it builds a path from a
-// name: taggers and plugins are folders monworker and monbooru accept.
+// name: models and plugins are folders monworker and monbooru accept.
 func ValidName(kind, name string) bool {
 	if strings.HasSuffix(name, ".") {
 		return false
@@ -158,7 +164,7 @@ func ValidName(kind, name string) bool {
 		return contract.ValidPluginName(name)
 	case KindThemes:
 		return webui.ValidThemeName(name)
-	case KindTaggers:
+	case KindTaggers, KindUpscalers:
 		return nameShort.MatchString(name)
 	}
 	return nameLong.MatchString(name)
@@ -167,7 +173,7 @@ func ValidName(kind, name string) bool {
 func checkName(kind, name string) (code, msg string) {
 	switch {
 	case !ValidName(kind, name):
-		if kind == KindTaggers || kind == KindPlugins {
+		if kind == KindPlugins || slices.Contains(ModelKinds, kind) {
 			return CodeName, fmt.Sprintf("%q is not a name: lower-case letters, digits and _ -, starting with a letter or a digit, 32 at most", name)
 		}
 		return CodeName, fmt.Sprintf("%q is not a name: lower-case letters, digits and . _ -, starting with a letter or a digit, not ending in a dot, 40 at most", name)

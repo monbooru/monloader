@@ -521,13 +521,13 @@ func TestACanceledInstallGoesBackToItsPlainCell(t *testing.T) {
 	for i := 0; i < 100 && srv.transfers.Jobs()[0].State != registry.JobRunning; i++ {
 		time.Sleep(10 * time.Millisecond)
 	}
-	_, body := get(t, ts, "/registry?view=taggers")
-	if !strings.Contains(body, `/registry/jobs/`+strconv.Itoa(job.ID)+`/cancel`) || !strings.Contains(body, `name="view" value="taggers"`) {
+	_, body := get(t, ts, "/registry?view=models")
+	if !strings.Contains(body, `/registry/jobs/`+strconv.Itoa(job.ID)+`/cancel`) || !strings.Contains(body, `name="view" value="models"`) {
 		t.Fatalf("the cancel form does not come back to the view: %s", truncate(body))
 	}
-	resp := postForm(t, ts, srv, "/registry/jobs/"+strconv.Itoa(job.ID)+"/cancel", url.Values{"view": {"taggers"}})
+	resp := postForm(t, ts, srv, "/registry/jobs/"+strconv.Itoa(job.ID)+"/cancel", url.Values{"view": {"models"}})
 	resp.Body.Close()
-	if loc := resp.Header.Get("Location"); loc != "/registry?view=taggers" {
+	if loc := resp.Header.Get("Location"); loc != "/registry?view=models" {
 		t.Errorf("a cancel goes to %q", loc)
 	}
 	for i := 0; i < 100 && srv.transfers.Busy(); i++ {
@@ -1034,7 +1034,7 @@ func TestAnEntryOfANewerFormatIsGreyedInEveryInstallView(t *testing.T) {
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
 	srv.reg.Reread()
 	ts := newTestServer(t, srv)
-	for _, view := range []string{"themes", "taggers", "plugins"} {
+	for _, view := range []string{"themes", "models", "plugins"} {
 		_, body := get(t, ts, "/registry?view="+view)
 		if row := cellOf(body, "future"); !strings.Contains(row, "lk-off") || !strings.Contains(row, "needs a newer monloader") || strings.Contains(row, ">install<") {
 			t.Errorf("%s: %s", view, row)
@@ -1119,7 +1119,7 @@ func TestEachViewsBannerSaysWhatItMeansThere(t *testing.T) {
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
 	srv.reg.Reread()
 	ts := newTestServer(t, srv)
-	for _, view := range []string{"themes", "taggers", "plugins"} {
+	for _, view := range []string{"themes", "models", "plugins"} {
 		_, body := get(t, ts, "/registry?view="+view)
 		if !strings.Contains(body, "monbooru does not answer.</div>") || strings.Contains(body, "dial tcp") {
 			t.Errorf("%s: the banner is not plain", view)
@@ -1131,7 +1131,7 @@ func TestEachViewsBannerSaysWhatItMeansThere(t *testing.T) {
 	mustUpdate(t, srv, func(c *config.Config) { c.Auth.Tokens = nil })
 	for view, want := range map[string]string{
 		"themes":  "No monbooru is paired: themes install into monloader only.",
-		"taggers": "Pair a monbooru to install taggers into its workers.",
+		"models":  "Pair a monbooru to install models into its workers.",
 		"plugins": "Pair a monbooru to install plugins.",
 	} {
 		if _, body := get(t, ts, "/registry?view="+view); !strings.Contains(body, want) {
@@ -1156,7 +1156,7 @@ func TestSendingATaggersFileReportsItsProgress(t *testing.T) {
 	srv, _ := installWeb(t, fake)
 	srv.fetches = toLocal(files)
 	var sent []int
-	err := srv.installTagger(context.Background(), "wd-swinv2", "local", func(step string, pct int) {
+	err := srv.installModel(context.Background(), registry.KindTaggers, "wd-swinv2", "local", func(step string, pct int) {
 		if step == "sending model.onnx (1/1)" {
 			sent = append(sent, pct)
 		}
@@ -1203,7 +1203,7 @@ func TestAGatedTaggerAsksForATokenBeforeItsInstall(t *testing.T) {
 	if row := cellOf(body, "wd-swinv2"); !strings.Contains(row, "needs a Hugging Face token") || !strings.Contains(row, "registry-options") || strings.Contains(row, ">install<") {
 		t.Errorf("no token: %s", row)
 	}
-	if err := srv.installTagger(context.Background(), "wd-swinv2", "local", func(string, int) {}); err == nil || !strings.Contains(err.Error(), "Hugging Face token") {
+	if err := srv.installModel(context.Background(), registry.KindTaggers, "wd-swinv2", "local", func(string, int) {}); err == nil || !strings.Contains(err.Error(), "Hugging Face token") {
 		t.Errorf("an install with no token: %v", err)
 	}
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.HFToken = "hf_x" })
@@ -1370,7 +1370,7 @@ func TestAStaleManifestHeldOffersNothingAndSendsNoBundle(t *testing.T) {
 	if err := srv.installPlugin(context.Background(), "extra", func(string, int) {}); err == nil || !strings.Contains(err.Error(), "the registry's signed list is out of date") {
 		t.Errorf("a plugin install: %v", err)
 	}
-	if err := srv.installTagger(context.Background(), "wd-swinv2", "local", func(string, int) {}); err == nil || !strings.Contains(err.Error(), "the registry's signed list is out of date") {
+	if err := srv.installModel(context.Background(), registry.KindTaggers, "wd-swinv2", "local", func(string, int) {}); err == nil || !strings.Contains(err.Error(), "the registry's signed list is out of date") {
 		t.Errorf("a tagger install: %v", err)
 	}
 	fake.mu.Lock()
@@ -1593,4 +1593,136 @@ func TestATaggersUpdateRefusedByMonbooruFailsWithItsReason(t *testing.T) {
 	if cell := cellFor(cellOf(body, "wd-swinv2"), "local"); !strings.Contains(cell, ">update<") {
 		t.Errorf("after a refusal the update is not offered again: %q", cell)
 	}
+}
+
+func upscalerTree(t *testing.T, model []byte) (tree fstest.MapFS, entry worker.CatalogEntry) {
+	t.Helper()
+	tree = installTree(t)
+	file := `{"url": "` + hfFile + `", "filename": "model.onnx", "size": ` + strconv.Itoa(len(model)) + `, "sha256": "` + hexSum(model) + `"}`
+	tree["upscalers/x4/model.json"] = &fstest.MapFile{Data: []byte(`{"version": 1, "kind": "upscaler", "scale": 4, "description": "Four times larger", "by": "someone", "files": [` + file + `], "gated": false, "default_threshold": 0}`)}
+	entry = worker.CatalogEntry{Name: "x4", Kind: worker.KindUpscaler, Scale: 4, Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: int64(len(model)), SHA256: hexSum(model)}},
+		Registry: map[string]string{"model.json": hexSum(tree["upscalers/x4/model.json"].Data)}}
+	return tree, entry
+}
+
+func TestTheModelsViewListsTaggersAndUpscalersByKind(t *testing.T) {
+	tree, entry := upscalerTree(t, []byte("hello"))
+	tree["upscalers/later/model.json"] = &fstest.MapFile{Data: []byte(`{"version": 2}`)}
+	changed := entry
+	changed.Registry = map[string]string{"model.json": strings.Repeat("e", 64)}
+	installed := []contract.InstallModel{{Name: "x4", Kind: worker.KindUpscaler, State: contract.InstallInstalled}}
+	tagger := worker.CatalogEntry{Name: "wd-swinv2", Files: entry.Files}
+	old := worker.CatalogEntry{Name: "wd-swinv2", Files: []worker.CatalogFile{{Filename: "model.onnx"}}}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{
+		{Name: "fresh", State: "online", Writable: true, Catalog: []worker.CatalogEntry{tagger}},
+		{Name: "held", State: "online", Writable: true, Catalog: []worker.CatalogEntry{entry}, Models: installed},
+		{Name: "changed", State: "online", Writable: true, Catalog: []worker.CatalogEntry{changed}, Models: installed},
+		{Name: "broken", State: "online", Writable: true, Catalog: []worker.CatalogEntry{entry}, Models: []contract.InstallModel{{Name: "x4", Kind: worker.KindUpscaler, State: contract.InstallFailing, Reason: "gives 3 channels"}}},
+		{Name: "older", State: "online", Writable: true, Catalog: []worker.CatalogEntry{old}},
+	}}}
+	srv, ts := signedWeb(t, fake, tree)
+	_, body := get(t, ts, "/registry?view=models")
+	if cell := cellFor(cellOf(body, "x4"), "fresh"); !strings.Contains(cell, "not yet signed by the registry") {
+		t.Errorf("an unsigned upscaler: %s", cell)
+	}
+	files := map[string][]byte{"upscalers/x4/model.json": tree["upscalers/x4/model.json"].Data}
+	holdManifest(t, srv, files)
+	_, body = get(t, ts, "/registry?view=models")
+	for _, want := range []string{">models</a>", "<th>Kind</th>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the view lacks %s", want)
+		}
+	}
+	for name, kind := range map[string]string{"x4": "upscaler", "wd-swinv2": "tagger", "later": "upscaler"} {
+		if cell := cellFor(cellOf(body, name), "Kind"); !strings.Contains(cell, ">"+kind) {
+			t.Errorf("%s: the kind reads %q", name, cell)
+		}
+	}
+	if row := cellOf(body, "later"); !strings.Contains(row, "needs a newer monloader") {
+		t.Errorf("a later upscaler: %s", row)
+	}
+	row := cellOf(body, "x4")
+	for name, wants := range map[string][]string{
+		"fresh": {">install<", "kind=upscalers"}, "held": {">installed<", ">remove<"}, "changed": {">installed<", ">update<"},
+		"broken": {"failing gives 3 channels", ">retry<"}, "older": {"needs monworker v1.1.0"},
+	} {
+		for _, want := range wants {
+			if cell := cellFor(row, name); !strings.Contains(cell, want) {
+				t.Errorf("%s: %q lacks %q", name, cell, want)
+			}
+		}
+	}
+	if cell := cellFor(row, "held"); strings.Contains(cell, "thresholds") || strings.Contains(cell, ">update<") {
+		t.Errorf("an installed upscaler: %s", cell)
+	}
+	for _, view := range []string{"taggers", "upscalers"} {
+		if _, body := get(t, ts, "/registry?view="+view); !strings.Contains(body, `class="reg-view active">models<`) {
+			t.Errorf("view=%s does not open the models", view)
+		}
+	}
+	if _, body := get(t, ts, "/registry?view=plugins"); strings.Contains(body, "<th>Kind</th>") {
+		t.Error("the plugins view has a kind column")
+	}
+
+	resp := postForm(t, ts, srv, "/registry/remove?kind=upscalers&name=x4&target=held", url.Values{})
+	resp.Body.Close()
+	if loc := resp.Header.Get("Location"); !strings.HasPrefix(loc, "/registry?view=models") {
+		t.Errorf("the remove goes back to %s", loc)
+	}
+	fake.mu.Lock()
+	if want := []string{"POST /api/v1/install/workers/held/models/x4/remove"}; !slices.Equal(fake.got, want) {
+		t.Errorf("monbooru got %v", fake.got)
+	}
+	fake.mu.Unlock()
+
+	holdManifest(t, srv, nil, manifest.Withdrawn{Kind: registry.KindUpscalers, Name: "x4"})
+	_, body = get(t, ts, "/registry?view=models")
+	if row := cellOf(body, "x4"); !strings.Contains(cellFor(row, "held"), "withdrawn; monbooru turns it off") || strings.Contains(row, ">install<") {
+		t.Errorf("a withdrawn upscaler: %s", row)
+	}
+	if resp := postClosed(t, ts, srv, "/registry/install?kind=upscalers&name=x4&target=fresh", url.Values{}); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("installing a withdrawn upscaler answers %d", resp.StatusCode)
+	}
+}
+
+func TestAnUpscalersBundleGoesBeforeItsFileAndItsUpdate(t *testing.T) {
+	model := []byte("hello")
+	tree, entry := upscalerTree(t, model)
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(model) }))
+	t.Cleanup(files.Close)
+	tagger := worker.CatalogEntry{Name: "wd-swinv2", Files: entry.Files}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true, Catalog: []worker.CatalogEntry{tagger}}}}}
+	srv, ts := signedWeb(t, fake, tree)
+	srv.fetches = toLocal(files)
+	signed := map[string][]byte{"upscalers/x4/model.json": tree["upscalers/x4/model.json"].Data}
+	holdManifest(t, srv, signed)
+	base := "/api/v1/install/workers/local/models/x4"
+	install := func(want ...string) {
+		t.Helper()
+		resp := postForm(t, ts, srv, "/registry/install?kind=upscalers&name=x4&target=local", url.Values{})
+		resp.Body.Close()
+		if loc := resp.Header.Get("Location"); loc != "/registry?view=models" {
+			t.Errorf("the install goes back to %s", loc)
+		}
+		jobs := waitJobs(t, srv)
+		if last := jobs[len(jobs)-1]; last.State != registry.JobDone {
+			t.Fatalf("the job: %+v", last)
+		}
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		if !slices.Equal(fake.got, want) {
+			t.Errorf("monbooru got %v, want %v", fake.got, want)
+		}
+		fake.got = nil
+	}
+	install("PUT /api/v1/install/manifest", "PUT "+base+"/files/model.onnx", "POST "+base+"/check")
+	fake.mu.Lock()
+	if b := sentBundle(t, fake); len(b.Files) != 1 || !bytes.Equal(b.Files["upscalers/x4/model.json"], signed["upscalers/x4/model.json"]) {
+		t.Errorf("the bundle: %v", b.Files)
+	}
+	entry.Registry = map[string]string{"model.json": strings.Repeat("e", 64)}
+	fake.st.Workers[0].Catalog = append(fake.st.Workers[0].Catalog, entry)
+	fake.st.Workers[0].Models = []contract.InstallModel{{Name: "x4", Kind: worker.KindUpscaler, State: contract.InstallInstalled}}
+	fake.mu.Unlock()
+	install("PUT /api/v1/install/manifest", "POST "+base+"/registry", "POST "+base+"/check")
 }
