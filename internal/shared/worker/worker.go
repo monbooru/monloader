@@ -1,7 +1,6 @@
 // Package worker is the wire of monworker's /v1, with a client and a fake
-// worker for tests. Frames travel as RGB8 pixels, raw or as PNG, scores come
-// back sparse and an upscaled frame as PNG, so the wire carries no tag and no
-// file name.
+// worker for tests. Frames go as RGB8 pixels, raw or PNG; scores come back
+// sparse and an upscale as PNG, so the wire carries no tag and no file name.
 package worker
 
 import (
@@ -28,9 +27,9 @@ const (
 	PathCatalog = "/v1/catalog"
 	PathTag     = "/v1/tag"
 	PathUpscale = "/v1/upscale"
-	// PathRegistry takes the registry's signed manifest with a model's
-	// registry files, which replace those the worker ran it with. Each is
-	// named by its path in the registry, RegistryDir(kind)/NAME/FILE.
+	// PathRegistry takes the registry's signed manifest with a model's files,
+	// which replace those the worker ran it with: a tagger's under taggers/NAME/,
+	// an upscaler's as the plugins/NAME.json of a plugin that declares it.
 	PathRegistry = "/v1/registry"
 )
 
@@ -92,18 +91,6 @@ const UpscaleKept = 10 * time.Minute
 // UpscaleFits reports whether a frame's upscaled copy is within the limit.
 func UpscaleFits(width, height, scale int) bool {
 	return width > 0 && height > 0 && scale > 0 && width <= MaxUpscaleSide/scale && height <= MaxUpscaleSide/scale
-}
-
-// RegistryDir is the registry's folder for the models of kind, "" for a
-// kind it has none for.
-func RegistryDir(kind string) string {
-	switch kind {
-	case KindTagger, "":
-		return "taggers"
-	case KindUpscaler:
-		return "upscalers"
-	}
-	return ""
 }
 
 // AskedKinds tells which kinds of model the answer to r may name.
@@ -206,9 +193,13 @@ type CatalogEntry struct {
 	DefaultTopK       map[string]int     `json:"default_top_k,omitempty"`
 	// The operator runs it in the models directory; empty when nothing is missing.
 	Command string `json:"command,omitempty"`
-	// Registry is the sha256 of each registry file the worker runs the
-	// model with, by file name; empty for a folder of the operator's.
+	// Registry is the sha256 of each registry file the model runs with, by
+	// file name: a tagger's, or the NAME.json of each received plugin that
+	// declares the upscaler; empty for a model put in its folder by hand.
 	Registry map[string]string `json:"registry,omitempty"`
+	// Differs names the files of Files that a received model's folder holds
+	// with another sha256, or lacks beside the ones it holds.
+	Differs []string `json:"differs,omitempty"`
 }
 
 // A file without Size and SHA256 cannot be sent to the worker.
@@ -237,6 +228,31 @@ type ModelFile struct {
 func (m ModelFile) Entry(name string) CatalogEntry {
 	return CatalogEntry{Name: name, Kind: m.Kind, Scale: m.Scale, Description: m.Description, Files: m.Files, Gated: m.Gated,
 		DefaultThreshold: m.DefaultThreshold, DefaultThresholds: m.DefaultThresholds, DefaultTopK: m.DefaultTopK}
+}
+
+// PluginModel is a model as the registry file of a plugin that runs it
+// declares it.
+type PluginModel struct {
+	Name        string        `json:"name"`
+	Kind        string        `json:"kind"`
+	Scale       int           `json:"scale,omitempty"`
+	Description string        `json:"description"`
+	By          string        `json:"by"`
+	Files       []CatalogFile `json:"files"`
+	Gated       bool          `json:"gated"`
+}
+
+// ModelFile is the model.json of a folder that holds the model.
+func (m PluginModel) ModelFile() ModelFile {
+	return ModelFile{Version: 1, Kind: m.Kind, Scale: m.Scale, Description: m.Description, By: m.By, Files: m.Files, Gated: m.Gated}
+}
+
+func PluginModels(file []byte) ([]PluginModel, error) {
+	var doc struct {
+		Models []PluginModel `json:"models"`
+	}
+	err := json.Unmarshal(file, &doc)
+	return doc.Models, err
 }
 
 type TagRequest struct {
@@ -425,7 +441,6 @@ func startParts(mw *multipart.Writer, req any, name, ctype string) (io.Writer, e
 	return mw.CreatePart(head)
 }
 
-// readRequest reads the request part into req.
 func readRequest(r *http.Request, req any) (*multipart.Reader, error) {
 	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "multipart/form-data" {

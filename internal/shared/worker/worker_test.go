@@ -398,8 +398,31 @@ func TestAnUpscalersKindAndScaleAreLeftOutOfATaggers(t *testing.T) {
 	if e := m.Entry("up"); e.Kind != KindUpscaler || e.Scale != 4 {
 		t.Errorf("entry = %+v", e)
 	}
-	if RegistryDir(KindTagger) != "taggers" || RegistryDir(KindUpscaler) != "upscalers" || RegistryDir("embedder") != "" {
-		t.Error("the registry's folders are taggers and upscalers")
+}
+
+func TestAPluginsFileNamesTheModelsItDeclares(t *testing.T) {
+	file := []byte(`{"format": 2, "asks": {"models": ["x4"]}, "adds": ["4x"], "models": [{"name": "x4", "kind": "upscaler", "scale": 4, "description": "x4", "by": "someone",
+		"files": [{"url": "https://x/m.onnx", "filename": "model.onnx", "size": 5, "sha256": "ab"}], "gated": false}], "repo": "https://x/y"}`)
+	got, err := PluginModels(file)
+	if err != nil || len(got) != 1 || got[0].Name != "x4" {
+		t.Fatalf("models = %+v, %v", got, err)
+	}
+	want := CatalogEntry{Name: "x4", Kind: KindUpscaler, Scale: 4, Description: "x4", Files: []CatalogFile{{URL: "https://x/m.onnx", Filename: "model.onnx", Size: 5, SHA256: "ab"}}}
+	if e := got[0].ModelFile().Entry("x4"); !reflect.DeepEqual(e, want) {
+		t.Errorf("entry = %+v, want %+v", e, want)
+	}
+	if m := got[0].ModelFile(); m.Version != 1 || m.By != "someone" {
+		t.Errorf("its model.json = %+v", m)
+	}
+	written := `{"name":"x4","kind":"upscaler","scale":4,"description":"x4","by":"someone","files":[{"url":"https://x/m.onnx","filename":"model.onnx","size":5,"sha256":"ab"}],"gated":false}`
+	if data, _ := json.Marshal(got[0]); string(data) != written {
+		t.Errorf("written as %s", data)
+	}
+	if got, err := PluginModels([]byte(`{"format": 1, "asks": ["read"]}`)); err != nil || len(got) != 0 {
+		t.Errorf("a plugin with none: %+v, %v", got, err)
+	}
+	if _, err := PluginModels([]byte("{")); err == nil {
+		t.Error("a file that is not JSON was read")
 	}
 }
 

@@ -103,7 +103,7 @@ type slotRule struct {
 var slotRules = map[string]slotRule{
 	SlotDetailActions:     {modes: []string{ModeRelay, ModeOpen}, label: true, media: true, vars: []string{VarGallery, VarImageID, VarSHA256, VarBackURL}},
 	SlotDetailPanel:       {path: true, label: true, media: true, vars: []string{VarGallery, VarImageID, VarSHA256}},
-	SlotBatchBar:          {modes: []string{ModeRelay}, label: true, vars: []string{VarGallery}},
+	SlotBatchBar:          {modes: []string{ModeRelay}, label: true, media: true, vars: []string{VarGallery}},
 	SlotSort:              {label: true},
 	SlotViewerVariant:     {path: true, label: true, media: true, vars: []string{VarGallery, VarImageID, VarSHA256}},
 	SlotViewerActions:     {modes: []string{ModeRelay}, label: true, media: true, vars: []string{VarGallery, VarImageID}},
@@ -280,16 +280,20 @@ func Parse(data []byte) (Manifest, Report) {
 	var r Report
 	md, err := toml.NewDecoder(bytes.NewReader(data)).Decode(&file)
 	if err != nil {
-		// A newer contract may change a key's type: its number is the
-		// reason then, not the type.
+		// A contract 1 file was read for its launch keys alone, and a newer
+		// contract may give a key another type: neither is refused for it.
 		var v struct {
-			Contract int `toml:"contract"`
+			Command        string   `toml:"command"`
+			Args           []string `toml:"args"`
+			CommandWindows string   `toml:"command_windows"`
+			ArgsWindows    []string `toml:"args_windows"`
+			Contract       int      `toml:"contract"`
 		}
-		if _, e := toml.Decode(string(data), &v); e != nil || v.Contract <= Contract {
+		if _, e := toml.Decode(string(data), &v); e != nil || v.Contract == Contract {
 			r.refuse("plugin.toml: %v", err)
 			return Manifest{}, r
 		}
-		file.Contract = v.Contract
+		file.Manifest = Manifest{Command: v.Command, Args: v.Args, CommandWindows: v.CommandWindows, ArgsWindows: v.ArgsWindows, Contract: v.Contract}
 	}
 	m := file.Manifest
 	if !m.contract(&r) || m.Contract < 2 {
@@ -357,6 +361,7 @@ func (m *Manifest) contract(r *Report) bool {
 var (
 	idRe  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	keyRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+	oddRe = regexp.MustCompile(`["<>\\^\x60{|}]|[^\x21-\x7e]`)
 	varRe = regexp.MustCompile(`\{[^}]*\}`)
 )
 
@@ -457,6 +462,12 @@ func (rule slotRule) check(s *Slot) error {
 			return fmt.Errorf("%s has no variable %s", s.Slot, v)
 		}
 	}
+	switch {
+	case strings.Contains(s.Path, "#"):
+		return fmt.Errorf("path %q takes no #", s.Path)
+	case strings.ContainsAny(varRe.ReplaceAllString(s.Path, ""), "{}"):
+		return fmt.Errorf("path %q has a brace without its other half", s.Path)
+	}
 	if s.Media != "" {
 		if !rule.media {
 			return fmt.Errorf("%s takes no media", s.Slot)
@@ -479,8 +490,20 @@ func (rule slotRule) check(s *Slot) error {
 	return nil
 }
 
-// CheckPath holds a plugin's path to its own mount: "" passes.
+// CheckPath holds a manifest's path to the plugin's own mount: "" passes.
 func CheckPath(p string) error {
+	head, _, _ := strings.Cut(p, "?")
+	if strings.Contains(strings.ToLower(head), "%2f") {
+		return errLeaves(p)
+	}
+	return CheckBlockPath(p)
+}
+
+func errLeaves(p string) error { return fmt.Errorf("path %q leaves the plugin's own pages", p) }
+
+// CheckBlockPath is CheckPath for a path a panel's block gives, whose values
+// are in it already: a tag's slash comes as %2F.
+func CheckBlockPath(p string) error {
 	low := strings.ToLower(p)
 	switch {
 	case p == "":
@@ -489,15 +512,20 @@ func CheckPath(p string) error {
 		return fmt.Errorf("path %q must start with /", p)
 	case len(p) > MaxPath:
 		return fmt.Errorf("path is %d characters, %d at most", len(p), MaxPath)
-	case strings.Contains(p, ".."), strings.Contains(low, "%2e"), strings.Contains(low, "%2f"), strings.Contains(low, "%5c"),
+	case strings.Contains(p, ".."), strings.Contains(low, "%2e"), strings.Contains(low, "%5c"),
 		strings.Contains(p, `\`), strings.Contains(p, "//"), strings.ContainsFunc(p, func(r rune) bool { return r <= ' ' || r == 0x7f }):
-		return fmt.Errorf("path %q leaves the plugin's own pages", p)
+		return errLeaves(p)
+	}
+	if _, err := url.PathUnescape(p); err != nil {
+		return fmt.Errorf("path %q: %v", p, err)
 	}
 	return nil
 }
 
 // Substitute fills a slot path's variables, each escaped for where it
-// stands: a path segment, or a query value after the "?".
+// stands: a path segment, or a query value after the "?". The rest of the
+// path is escaped where net/url would: it decodes every %2F of a path that
+// holds one character it does not take.
 func Substitute(p string, values map[string]string) string {
 	head, query, hasQuery := strings.Cut(p, "?")
 	fill := func(s string, escape func(string) string) string {
@@ -515,6 +543,7 @@ func Substitute(p string, values map[string]string) string {
 		}
 		return url.PathEscape(v)
 	})
+	out = oddRe.ReplaceAllStringFunc(out, url.PathEscape)
 	if hasQuery {
 		out += "?" + fill(query, url.QueryEscape)
 	}

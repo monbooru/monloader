@@ -1,7 +1,6 @@
-// Package manifest reads the registry's signed manifest: the sha256 of
-// every file under plugins/, taggers/ and upscalers/, and what the registry
-// withdraws. An app installs a plugin or a model the manifest lists
-// without a release of its own listing it.
+// Package manifest reads the registry's signed manifest: the sha256 of every
+// file under plugins/ and taggers/, and what the registry withdraws. An app
+// installs what it lists even when no release of the app lists it.
 package manifest
 
 import (
@@ -59,7 +58,6 @@ func ParseKey(s string) (ed25519.PublicKey, error) {
 	return ed25519.PublicKey(b), nil
 }
 
-// Verify checks the signature with key, then reads the manifest.
 func Verify(key ed25519.PublicKey, s Signed) (Manifest, error) {
 	sig, err := base64.StdEncoding.DecodeString(s.Signature)
 	if err != nil || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, s.Manifest, sig) {
@@ -82,7 +80,6 @@ func (m Manifest) Check(path string, data []byte) error {
 	return nil
 }
 
-// IsWithdrawn reports whether the registry withdrew kind/name.
 func (m Manifest) IsWithdrawn(kind, name string) bool {
 	for _, w := range m.Withdrawn {
 		if w.Kind == kind && w.Name == name {
@@ -116,7 +113,6 @@ type Bundle struct {
 	Files map[string][]byte `json:"files"`
 }
 
-// Verify checks the signature, then every file of the bundle.
 func (b Bundle) Verify(key ed25519.PublicKey) (Manifest, error) {
 	m, err := Verify(key, b.Signed)
 	if err != nil {
@@ -130,7 +126,6 @@ func (b Bundle) Verify(key ed25519.PublicKey) (Manifest, error) {
 	return m, nil
 }
 
-// Key is RegistryKey, read.
 func Key() ed25519.PublicKey {
 	k, err := ParseKey(RegistryKey)
 	if err != nil {

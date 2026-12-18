@@ -96,6 +96,26 @@ func TestAContract1ManifestIsReadAsBefore(t *testing.T) {
 	}
 }
 
+func TestAContract1KeyOfAnotherTypeIsNotRefused(t *testing.T) {
+	m, r := Parse([]byte("command = \"./x\"\nargs = [\"-v\"]\nversion = 3\n"))
+	if r.Err() != nil || m.Contract != 1 || m.Command != "./x" || len(m.Args) != 1 || m.Version != "" {
+		t.Errorf("manifest = %+v, report = %+v", m, r)
+	}
+}
+
+func TestEveryGrantAndEventHasItsWords(t *testing.T) {
+	for _, g := range Grants {
+		if GrantWords[g] == "" {
+			t.Errorf("no words for %s", g)
+		}
+	}
+	for _, e := range Events {
+		if EventWords[e] == "" {
+			t.Errorf("no words for %s", e)
+		}
+	}
+}
+
 func TestANewerContractIsTheReasonWhateverItsKeys(t *testing.T) {
 	_, r := Parse([]byte("contract = 3\ngrants = \"all\"\n"))
 	if len(r.Refused) != 1 || r.Refused[0] != "it needs plugin contract 3, this monbooru speaks 2" {
@@ -123,10 +143,18 @@ func TestEachRuleRefusesForItsOwnReason(t *testing.T) {
 		"dot dot":        {slot("slot = \"status\"\npath = \"/../s\""), slot("slot = \"status\"\npath = \"/.s\""), "leaves"},
 		"escaped dot":    {slot("slot = \"status\"\npath = \"/%2E%2e/s\""), slot("slot = \"status\"\npath = \"/%20s\""), "leaves"},
 		"escaped slash":  {slot("slot = \"status\"\npath = \"/a%2Fs\""), slot("slot = \"status\"\npath = \"/a/s\""), "leaves"},
+		"query slash":    {slot("slot = \"status\"\npath = \"/a%2Fs?b=c\""), slot("slot = \"status\"\npath = \"/a?b=c%2Fs\""), "leaves"},
+		"query dots":     {slot("slot = \"status\"\npath = \"/a?b=..%2Fs\""), slot("slot = \"status\"\npath = \"/a?b=.%2Fs\""), "leaves"},
 		"backslash":      {slot("slot = \"status\"\npath = '/a\\s'"), slot("slot = \"status\"\npath = '/a/s'"), "leaves"},
 		"two slashes":    {slot("slot = \"status\"\npath = \"//a\""), slot("slot = \"status\"\npath = \"/a\""), "leaves"},
 		"variable":       {slot("slot = \"tag-panel\"\nlabel = \"L\"\npath = \"/{sha256}\""), slot("slot = \"tag-panel\"\nlabel = \"L\"\npath = \"/{tag}\""), "no variable"},
 		"media":          {slot("slot = \"viewer-variant\"\nlabel = \"L\"\npath = \"/\"\nmedia = \"gif\""), slot("slot = \"viewer-variant\"\nlabel = \"L\"\npath = \"/\"\nmedia = \"animated, image\""), "unknown media"},
+		"batch media":    {slot("slot = \"batch-bar\"\nlabel = \"L\"\nmode = \"relay\"\nmedia = \"gif\""), slot("slot = \"batch-bar\"\nlabel = \"L\"\nmode = \"relay\"\nmedia = \"image\""), "unknown media"},
+		"path anchor":    {slot("slot = \"nav\"\nlabel = \"L\"\npath = \"/#a\""), slot("slot = \"nav\"\nlabel = \"L\"\npath = \"/a\""), "no #"},
+		"path escape":    {slot("slot = \"nav\"\nlabel = \"L\"\npath = \"/a%zz\""), slot("slot = \"nav\"\nlabel = \"L\"\npath = \"/a%20b\""), "escape"},
+		"path half":      {slot("slot = \"nav\"\nlabel = \"L\"\npath = \"/?g=%{gallery}\""), slot("slot = \"nav\"\nlabel = \"L\"\npath = \"/?g=%25{gallery}\""), "escape"},
+		"path open":      {slot("slot = \"nav\"\nlabel = \"L\"\npath = \"/{gallery\""), slot("slot = \"nav\"\nlabel = \"L\"\npath = \"/{gallery}\""), "brace"},
+		"path close":     {slot("slot = \"nav\"\nlabel = \"L\"\npath = \"/{gallery}}\""), slot("slot = \"nav\"\nlabel = \"L\"\npath = \"/{gallery}/{gallery}\""), "brace"},
 		"media misuse":   {slot("slot = \"status\"\npath = \"/\"\nmedia = \"image\""), slot("slot = \"status\"\npath = \"/\""), "no media"},
 		"sort key":       {slot("slot = \"sort\"\nlabel = \"L\"\nkey = \"A b\""), slot("slot = \"sort\"\nlabel = \"L\"\nkey = \"a_b\""), "key"},
 		"max":            {slot("slot = \"schedule\"\nlabel = \"L\"\npath = \"/\"\nmax = \"7h\""), slot("slot = \"schedule\"\nlabel = \"L\"\npath = \"/\"\nmax = \"6h\""), "6h at most"},
@@ -220,6 +248,9 @@ func TestSubstituteEscapesForWhereTheValueStands(t *testing.T) {
 	if want := "/t/a%2Fb%20&%20c/x?t=a%2Fb+%26+c&b=%2F%3Fq%3D1&z={z}"; got != want {
 		t.Errorf("got %s\nwant %s", got, want)
 	}
+	if got := Substitute("/é/a|b/{tag}#x?q=é|", map[string]string{VarTag: "a/b"}); got != "/%C3%A9/a%7Cb/a%2Fb#x?q=é|" {
+		t.Errorf("what no request line takes = %s", got)
+	}
 	if got := Substitute("/t/{tag}/x", map[string]string{VarTag: ".."}); got != "/t/%2E%2E/x" {
 		t.Errorf("dots = %s", got)
 	}
@@ -231,5 +262,21 @@ func TestParseJSONRefusesAContract1Offer(t *testing.T) {
 	}
 	if _, r := ParseJSON([]byte(`{"contract":2,"settings":{"a":{"type":"bool","label":"A"},"a":{"type":"bool","label":"A"}}}`)); r.Err() == nil {
 		t.Error("a setting named twice passes")
+	}
+}
+
+func TestAValueOffItsPatternIsSentToTheHint(t *testing.T) {
+	s := Setting{Key: "a", Type: TypeText, Label: "A", Pattern: "^[a-z]+$"}
+	if _, err := s.Value("A1"); err == nil || err.Error() != "it must match ^[a-z]+$" {
+		t.Errorf("without a hint: %v", err)
+	}
+	s.Hint = "Lower case letters only."
+	if _, err := s.Value("A1"); err == nil || err.Error() != "it does not fit what the hint asks" {
+		t.Errorf("with a hint: %v", err)
+	}
+
+	_, r := Parse([]byte("contract = 2\n[settings.a]\ntype = \"text\"\nlabel = \"A\"\nhint = \"Lower case.\"\npattern = \"^[a-z]+$\"\ndefault = \"A1\"\n"))
+	if len(r.Refused) != 1 || !strings.Contains(r.Refused[0], "it must match ^[a-z]+$") {
+		t.Errorf("a default off its own pattern: %v", r.Refused)
 	}
 }

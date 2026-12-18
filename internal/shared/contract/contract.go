@@ -175,7 +175,7 @@ const (
 )
 
 // What monbooru stores: a push of anything else is rejected.
-var IngestExtensions = []string{".jpg", ".jpeg", ".png", ".webp", ".avif", ".jxl", ".gif", ".mp4", ".webm", ".cbz", ".zip"}
+var IngestExtensions = []string{".jpg", ".jpeg", ".png", ".webp", ".avif", ".jxl", ".gif", ".mp4", ".m4v", ".webm", ".cbz", ".zip"}
 
 const ContribSendBudget = 10 * time.Second
 

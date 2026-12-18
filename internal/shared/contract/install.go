@@ -42,6 +42,9 @@ type InstallPlugin struct {
 	Name   string `json:"name"`
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"`
+	// SHA256 is of the archive it was installed from, empty for a folder put
+	// there by hand.
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // PluginAsset is one platform's build of a plugin, as the registry lists it.
