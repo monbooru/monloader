@@ -227,7 +227,7 @@ func TestASetsTaggerRuleSaysItAppliesInMonbooru(t *testing.T) {
 	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
 	_, body := get(t, ts, "/rules/sets/tg")
-	for _, want := range []string{"Tagger rules apply in monbooru, when it tags.", "not sent: monbooru is not paired", `<span class="o-created">used</span>`} {
+	for _, want := range []string{"Tagger rules are sent to monbooru, which applies them when it tags unless a mapping of yours there names the label.", "not sent: monbooru is not paired", `<span class="o-created">used</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("unpaired, the dialog lacks %q", want)
 		}
@@ -241,7 +241,7 @@ func TestASetsTaggerRuleSaysItAppliesInMonbooru(t *testing.T) {
 
 	pairMB(t, srv)
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "http://booru.example/" })
-	link := `<a href="http://booru.example/settings?tagger=wd-swinv2&amp;panel=mappings&amp;q=english_text" target="_blank" rel="noopener" class="tagger-now">in monbooru ↗</a>`
+	link := `<a href="http://booru.example/settings?tagger=wd-swinv2&amp;panel=mappings&amp;q=english_text" target="_blank" rel="noopener" class="tagger-now">sent to monbooru ↗</a>`
 	if _, body := get(t, ts, "/rules/sets/tg"); !strings.Contains(body, link) {
 		t.Errorf("paired, the dialog lacks the link: %q", truncate(body))
 	}
@@ -249,7 +249,7 @@ func TestASetsTaggerRuleSaysItAppliesInMonbooru(t *testing.T) {
 		t.Errorf("paired, the box lacks the link: %q", truncate(body))
 	}
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "" })
-	if _, body := get(t, ts, "/rules/sets/tg"); !strings.Contains(body, `<span class="o-created">in monbooru</span>`) {
+	if _, body := get(t, ts, "/rules/sets/tg"); !strings.Contains(body, `<span class="o-created">sent to monbooru</span>`) {
 		t.Error("paired with no known address, the rule should still say where it applies")
 	}
 	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})

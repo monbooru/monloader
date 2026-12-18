@@ -375,7 +375,8 @@ func TestTheShareListsYourTaggerMappingsFromMonbooru(t *testing.T) {
 			t.Errorf("the share page lacks %q", want)
 		}
 	}
-	resp := postForm(t, ts, srv, "/rules/share", url.Values{"name": {"mine"}, "description": {"Mine"}, "by": {"me"}, "rule": {"0", "1"}})
+	boxes := shareBoxes(t, body)
+	resp := postForm(t, ts, srv, "/rules/share", url.Values{"name": {"mine"}, "description": {"Mine"}, "by": {"me"}, "rule": {boxes["label monochrome to medium"], boxes["drop label watermark"]}})
 	file := readBody(t, resp)
 	for _, want := range []string{`&#34;tagger&#34;: &#34;wd-swinv2&#34;, &#34;label&#34;: &#34;monochrome&#34;, &#34;category&#34;: &#34;medium&#34;`, `&#34;label&#34;: &#34;watermark&#34;, &#34;drop&#34;: true`} {
 		if !strings.Contains(file, want) {

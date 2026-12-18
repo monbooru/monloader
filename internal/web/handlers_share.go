@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -65,6 +67,32 @@ func (s *Server) checkOptions() registry.Options {
 	return o
 }
 
+// checkRuleSet runs the registry's pull request check on a set added to
+// the copy monloader holds, so a name the registry reads as another's is
+// refused here as it would be there.
+func (s *Server) checkRuleSet(name string, file []byte) []registry.Problem {
+	o := s.checkOptions()
+	if !registry.ValidName(registry.KindRules, name) {
+		_, ps := registry.ParseRuleSet(name, file, o)
+		return ps
+	}
+	cp := s.reg.View().Copy
+	if len(cp.Taggers) > 0 {
+		o.Taggers = map[string]bool{}
+		for tagger := range cp.Taggers {
+			o.Taggers[tagger] = true
+		}
+	}
+	base := map[string][]byte{}
+	for set := range cp.Rules {
+		base[registry.KindRules+"/"+set+".json"] = cp.Raw[registry.KindRules+"/"+set]
+	}
+	head := maps.Clone(base)
+	head[registry.KindRules+"/"+name+".json"] = file
+	_, ps := registry.PullRequest(registry.MemFS(base), registry.MemFS(head), "", "-", o)
+	return ps
+}
+
 func (s *Server) saveCredit(by string) {
 	if by != "" && by != s.cfg.Current().Registry.Credit {
 		_ = s.cfg.Update(func(c *config.Config) error {
@@ -101,6 +129,13 @@ type shareRule struct {
 	Text    string
 	Where   string
 	Checked bool
+}
+
+// Key names the rule by what it says, so a tick still means the same rule
+// when the list is built again with rules added or gone.
+func (r shareRule) Key() string {
+	b, _ := json.Marshal(r.Rule)
+	return string(b)
 }
 
 // sharePick is a list of rules to tick, each with where it applies.
@@ -154,11 +189,10 @@ func (s *Server) yourSetRules() []shareRule {
 		default:
 			continue
 		}
-		if row.Site != "" && row.Site != config.SitePTR {
-			rule.Site = row.Site
-		} else if row.Site == config.SitePTR {
+		if row.Site == config.SitePTR && rule.Skip != "" {
 			continue
 		}
+		rule.Site = row.Site
 		out = append(out, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)), Checked: rule.Skip == ""})
 	}
 	return out
@@ -229,25 +263,43 @@ func (s *Server) shareRulesBuild(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.FormValue("name"))
 	desc, by, base := strings.TrimSpace(r.FormValue("description")), strings.TrimSpace(r.FormValue("by")), r.FormValue("set")
 	s.saveCredit(by)
-	all, _ := s.yourShareRules(r.Context())
+	var all []shareRule
+	note := ""
 	if base != "" {
 		all = s.editedSetRules(base)
+	} else {
+		all, note = s.yourShareRules(r.Context())
+	}
+	byKey := map[string]registry.Rule{}
+	for _, rule := range all {
+		byKey[rule.Key()] = rule.Rule
 	}
 	set := registry.RuleSet{Format: registry.Format, Description: desc, By: by, Base: base}
-	for _, v := range r.Form["rule"] {
-		if i, err := strconv.Atoi(v); err == nil && i >= 0 && i < len(all) {
-			set.Rules = append(set.Rules, all[i].Rule)
+	gone := 0
+	for _, key := range r.Form["rule"] {
+		if rule, ok := byKey[key]; ok {
+			set.Rules = append(set.Rules, rule)
+		} else {
+			gone++
 		}
 	}
 	registry.SortRules(set.Rules)
 	file := registry.WrittenRuleSet(set)
 	res := shareResult{File: string(file), Kind: registry.KindRules, Name: name}
-	_, ps := registry.ParseRuleSet(cmp.Or(name, "x"), file, s.checkOptions())
-	res.Problems = problemTexts(ps)
+	res.Problems = problemTexts(s.checkRuleSet(cmp.Or(name, "x"), file))
 	if name == "" {
 		res.Problems = append(res.Problems, "the set needs a name")
 	}
-	if len(set.Rules) == 0 {
+	if gone > 0 {
+		gonePhrase := "1 ticked rule is"
+		if gone > 1 {
+			gonePhrase = fmt.Sprintf("%d ticked rules are", gone)
+		}
+		res.Problems = append(res.Problems, gonePhrase+" no longer there")
+		if note != "" {
+			res.Problems = append(res.Problems, note)
+		}
+	} else if len(set.Rules) == 0 {
 		res.Problems = append(res.Problems, "tick at least one rule")
 	}
 	listed, exists := s.reg.View().Copy.Rules[name]

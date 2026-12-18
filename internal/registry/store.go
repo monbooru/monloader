@@ -519,6 +519,9 @@ func unpack(data []byte) (fs.FS, error) {
 // memFS is the archive as read: the files the reader walks, by path.
 type memFS map[string][]byte
 
+// MemFS is a tree held in memory, its files by path, as an archive reads.
+func MemFS(files map[string][]byte) fs.FS { return memFS(files) }
+
 func (m memFS) Open(name string) (fs.File, error) {
 	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 }

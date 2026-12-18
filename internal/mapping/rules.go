@@ -43,7 +43,7 @@ func (m *Mapper) TagRules(category, name string, sites []string) contract.TagRul
 		r.Kept = after != "" && !categoryDropped(siteDrops, after)
 		if cat := droppedCategory(siteDrops, after); cat != "" && after != "" && !slices.Contains(m.cfg.Current().DropCategoriesFor(site), cat) {
 			_, from := m.setDrops(site)
-			r.CategorySet = from[cat]
+			r.CategorySet = from[cat].set
 		}
 		for _, rule := range m.blacklistRules(site) {
 			if site == config.SitePTR && rule.list == contract.ListGlobal {
@@ -55,7 +55,7 @@ func (m *Mapper) TagRules(category, name string, sites []string) contract.TagRul
 			}
 			if named {
 				r.Blacklist = contract.ListSite
-				if rule.list == contract.ListGlobal || (rule.set != "" && !rule.forSite) {
+				if rule.list == contract.ListGlobal || (rule.set != "" && rule.setSite == "") {
 					r.Blacklist = contract.ListGlobal
 				}
 				r.BlacklistSet = rule.set

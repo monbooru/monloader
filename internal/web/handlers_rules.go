@@ -1,6 +1,8 @@
 package web
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -90,6 +92,21 @@ func (s *Server) ruleRows() []ruleRow {
 	return append(rows, bySite[""]...)
 }
 
+// savedRowsState is the saved rows in the shape the Rules page reads its
+// own in, so rows a refused save handed back and put back read as saved.
+func savedRowsState(rows []ruleRow) string {
+	out := make([][5]string, 0, len(rows))
+	for _, r := range rows {
+		if r.Comment {
+			out = append(out, [5]string{"comment", r.Match, "", r.Site, ""})
+			continue
+		}
+		out = append(out, [5]string{r.Action, r.Match, r.Target, r.Site, r.Orig})
+	}
+	b, _ := json.Marshal(out)
+	return string(b)
+}
+
 func postedRuleRows(r *http.Request) []ruleRow {
 	var rows []ruleRow
 	f := r.Form
@@ -121,10 +138,32 @@ const skipNeedsATag = "a skip rule needs at least one tag the post must have"
 // A row left as it was keeps its stored text, a refused one included; any
 // other row must pass the checks a save makes today. A stored skip line made
 // only of exclusions still loads and saves: it was accepted before.
-func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool) (ruleSave, error) {
+// rowError is a refused row, numbered as the list in view shows it: hidden
+// is a row that list does not show, numbered among every site's.
+type rowError struct {
+	row    int
+	hidden bool
+	msg    string
+}
+
+func (e *rowError) Error() string { return fmt.Sprintf("row %d: %s", e.row, e.msg) }
+
+// readRuleRows reads the rows posted with the list showing view's rules, or
+// every site's when view is empty.
+func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string) (ruleSave, error) {
 	out := ruleSave{siteRules: map[string]map[string]string{}, siteDrop: map[string][]string{}, siteSkip: map[string][]string{}}
+	shown := 0
 	for i, row := range rows {
-		n := i + 1
+		visible := view == "" || row.Site == "" || row.Site == view
+		if visible {
+			shown++
+		}
+		refuse := func(format string, args ...any) error {
+			if visible {
+				return &rowError{row: shown, msg: fmt.Sprintf(format, args...)}
+			}
+			return &rowError{row: i + 1, hidden: true, msg: fmt.Sprintf(format, args...)}
+		}
 		if row.Comment {
 			row.Action = mapping.RuleKindSkip
 		}
@@ -132,7 +171,7 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool) (ruleSave, er
 			continue
 		}
 		if row.Site != "" && !mapping.ValidCategoryName(row.Site) {
-			return out, fmt.Errorf("row %d: %q is not a site name", n, row.Site)
+			return out, refuse("%q is not a site name", row.Site)
 		}
 		kept := row.Orig != "" && row.Orig == row.key() && notUsed[row.Orig]
 		switch row.Action {
@@ -143,10 +182,10 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool) (ruleSave, er
 				if row.Action == mapping.RuleKindDrop {
 					to = ""
 				} else if to == "" {
-					return out, fmt.Errorf("row %d: rename %s to what?", n, row.Match)
+					return out, refuse("rename %s to what?", row.Match)
 				}
 				if err := mapping.CheckTagRules(map[string]string{from: to}); err != nil {
-					return out, fmt.Errorf("row %d: %w", n, err)
+					return out, refuse("%v", err)
 				}
 			}
 			rules := out.globalRules
@@ -154,7 +193,7 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool) (ruleSave, er
 				rules = out.siteRules[row.Site]
 			}
 			if _, dup := rules[from]; dup {
-				return out, fmt.Errorf("row %d: a rule for %s is already above it", n, from)
+				return out, refuse("a rule for %s is already above it", from)
 			}
 			if rules == nil {
 				rules = map[string]string{}
@@ -167,7 +206,7 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool) (ruleSave, er
 			}
 		case mapping.RuleKindCategory:
 			if !kept && !mapping.ValidTagCategoryName(row.Match) {
-				return out, fmt.Errorf("row %d: %q names no tag category", n, row.Match)
+				return out, refuse("%q names no tag category", row.Match)
 			}
 			if row.Site == "" {
 				out.globalDrop = appendNew(out.globalDrop, row.Match)
@@ -177,10 +216,10 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool) (ruleSave, er
 		case mapping.RuleKindSkip:
 			if !kept && !row.Comment {
 				if problem := mapping.SkipLineProblem(row.Match); problem != "" {
-					return out, fmt.Errorf("row %d: %s", n, problem)
+					return out, refuse("%s", problem)
 				}
 				if !stored[row.key()] && mapping.SkipLineRequiresNothing(row.Match) {
-					return out, fmt.Errorf("row %d: %s", n, skipNeedsATag)
+					return out, refuse("%s", skipNeedsATag)
 				}
 			}
 			if row.Site == "" {
@@ -189,7 +228,7 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool) (ruleSave, er
 				out.siteSkip[row.Site] = append(out.siteSkip[row.Site], row.Match)
 			}
 		default:
-			return out, fmt.Errorf("row %d: unknown action %q", n, row.Action)
+			return out, refuse("unknown action %q", row.Action)
 		}
 	}
 	return out, nil
@@ -211,8 +250,11 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 		stored[row.key()] = true
 	}
 	s.customCategories(r)
-	save, err := readRuleRows(postedRuleRows(r), notUsed, stored)
+	save, err := readRuleRows(postedRuleRows(r), notUsed, stored, r.PostFormValue("site"))
 	if err != nil {
+		if re := (*rowError)(nil); errors.As(err, &re) && re.hidden {
+			r.Form.Set("site", "")
+		}
 		s.refuseSave(w, r, err.Error()+" - nothing was saved.")
 		return
 	}
@@ -296,9 +338,12 @@ func (s *Server) ruleSiteOptions() []string {
 	return slices.Sorted(maps.Keys(names))
 }
 
+// siteChoice counts your rules for a site and those of the sets that are
+// on apart: the list shows only yours, and says how many the sets hold.
 type siteChoice struct {
 	Name  string
 	Count int
+	Sets  int
 }
 
 // ruleChooser is what Rules for offers: every site with the count of your
@@ -311,7 +356,8 @@ type ruleChooser struct {
 }
 
 func (s *Server) ruleChooser(rows []ruleRow) ruleChooser {
-	counts := s.mapper.SetRuleCounts()
+	sets := s.mapper.SetRuleCounts()
+	yours := map[string]int{}
 	var c ruleChooser
 	for _, row := range rows {
 		if row.Comment || row.Match == "" {
@@ -319,14 +365,16 @@ func (s *Server) ruleChooser(rows []ruleRow) ruleChooser {
 		}
 		c.Total++
 		if row.Site != "" {
-			counts[row.Site]++
+			yours[row.Site]++
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(counts)) {
-		c.Own = append(c.Own, siteChoice{Name: name, Count: counts[name]})
+	names := maps.Clone(sets)
+	maps.Copy(names, yours)
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		c.Own = append(c.Own, siteChoice{Name: name, Count: yours[name], Sets: sets[name]})
 	}
 	for _, name := range s.ruleSiteOptions() {
-		if counts[name] == 0 {
+		if _, own := names[name]; !own {
 			c.Other = append(c.Other, name)
 		}
 	}

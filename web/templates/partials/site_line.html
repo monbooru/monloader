@@ -1,7 +1,7 @@
 {{define "site_line"}}{{$l := .L}}
 <tr id="lookup-{{$l.Name}}"{{if eq $l.Lookup "off"}} class="lk-off"{{end}}>
   <td class="c-rank">{{if $l.Rank}}{{$l.Rank}}{{end}}</td>
-  <td class="stack-head"><b>{{$l.Name}}</b>{{if $l.Edited}} <span class="status-dim" title="Your profile file changes this site's profile">edited</span>{{end}}{{if $l.BlacklistRules}} <a class="status-dim" href="/rules?site={{$l.Name}}" title="Skip rules for this site, on Rules">(skip +{{$l.BlacklistRules}})</a>{{end}}</td>
+  <td class="stack-head"><b>{{$l.Name}}</b>{{if $l.Edited}} <span class="status-dim" title="Your profile file changes this site's profile">edited</span>{{end}}{{if $l.BlacklistRules}} <a class="status-dim" href="/rules?site={{$l.Name}}" title="Skip rules for this site, yours and its sets', on Rules">(skip +{{$l.BlacklistRules}})</a>{{end}}</td>
   <td data-label="Lookup">{{if $l.Lookup}}<span class="lk">
     {{if $l.CanMove}}<form method="POST" action="/sites/{{$l.Name}}/lookup/up" class="lk-mv"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button type="submit" class="rm" title="Ask earlier">[↑]</button></form><form method="POST" action="/sites/{{$l.Name}}/lookup/down" class="lk-mv"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button type="submit" class="rm" title="Ask later">[↓]</button></form>{{else}}<span class="lk-mv-pad"></span>{{end}}
     <form method="POST" action="/sites/{{$l.Name}}/lookup/{{if eq $l.Lookup "off"}}on{{else}}off{{end}}"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button type="submit" class="chip do{{if eq $l.Lookup "on"}} ok{{else if eq $l.Lookup "skipped"}} warn{{end}}" title="{{if eq $l.Lookup "off"}}Ask it last{{else}}Stop asking it{{end}}">{{$l.Lookup}}</button></form>

@@ -11,6 +11,8 @@ import (
 	"testing/fstest"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/sets"
 )
 
 func setSiteRules(t *testing.T, srv *Server, site string, rules map[string]string) {
@@ -254,21 +256,21 @@ func TestRulesForPutsTheSitesWithRulesFirstWithTheirCounts(t *testing.T) {
 	if c.Total != 4 {
 		t.Errorf("total = %d, want your 4 rules, as the list's header counts them", c.Total)
 	}
-	if want := []siteChoice{{"danbooru", 2}, {"e621", 2}}; !slices.Equal(c.Own, want) {
+	if want := []siteChoice{{"danbooru", 1, 1}, {"e621", 2, 0}}; !slices.Equal(c.Own, want) {
 		t.Errorf("with rules = %+v, want %+v", c.Own, want)
 	}
 	if slices.Contains(c.Other, "danbooru") || slices.Contains(c.Other, "e621") || !slices.Contains(c.Other, "gelbooru") || !slices.IsSorted(c.Other) {
 		t.Errorf("other sites = %v", c.Other)
 	}
 	postClosed(t, ts, srv, "/rules/sets/tg/off", url.Values{})
-	if c := srv.ruleChooser(srv.ruleRows()); c.Total != 4 || !slices.Equal(c.Own, []siteChoice{{"danbooru", 1}, {"e621", 2}}) {
+	if c := srv.ruleChooser(srv.ruleRows()); c.Total != 4 || !slices.Equal(c.Own, []siteChoice{{"danbooru", 1, 0}, {"e621", 2, 0}}) {
 		t.Errorf("with the set off = %d %+v", c.Total, c.Own)
 	}
 
 	_, body := get(t, ts, "/rules?site=e621")
 	for _, want := range []string{
 		`<span class="n">4 rules</span>`, `With rules of their own`,
-		`data-site="e621"><span>e621</span><span class="n">2 rules</span>`, `data-site="danbooru"><span>danbooru</span><span class="n">1 rule</span>`,
+		`data-site="e621" data-sets="0"><span>e621</span><span class="n">2 rules</span>`, `data-site="danbooru" data-sets="0"><span>danbooru</span><span class="n">1 rule</span>`,
 		`class="rl-opt other" data-site="gelbooru"`,
 		`<optgroup label="With rules"><option>danbooru</option><option selected>e621</option></optgroup>`,
 	} {
@@ -320,8 +322,8 @@ func TestRulesHandedBackFromARefusedSaveCountAsUnsaved(t *testing.T) {
 		t.Errorf("the saved rules read as unsaved: %q", truncate(body))
 	}
 	body := refusedSave(t, postForm(t, ts, srv, "/rules", rulesForm([4]string{"rename", "foo", "", ""})))
-	if !strings.Contains(body, `id="rules" data-unsaved="1"`) {
-		t.Errorf("the rows handed back read as saved: %q", truncate(body))
+	if !strings.Contains(body, `id="rules" data-saved="[]"`) {
+		t.Errorf("the rows handed back do not carry the saved rows to compare with: %q", truncate(body))
 	}
 }
 
@@ -359,5 +361,109 @@ func TestRulesForAnUnknownSiteShowsEverySite(t *testing.T) {
 	}
 	if _, body := get(t, ts, "/rules?site=gelbooru"); !strings.Contains(body, `id="rules-for" value="gelbooru"`) {
 		t.Errorf("a known site: %q", truncate(body))
+	}
+}
+
+func TestRulesForCountsASitesSetRulesApartFromYours(t *testing.T) {
+	tree := registryTree(t, "", "")
+	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "x", "by": "x", "base": "", "rules": [{"tag": "a", "drop": true, "site": "danbooru"}, {"category": "copyright", "drop": true, "site": "danbooru"}, {"skip": "flag", "site": "danbooru"}]}`)}
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
+	_, body := get(t, ts, "/rules?site=danbooru")
+	if want := `data-site="danbooru" data-sets="3"><span>danbooru</span><span class="n">3 in sets</span>`; !strings.Contains(body, want) {
+		t.Errorf("a site with only a set's rules reads as yours: want %q in %q", want, truncate(body))
+	}
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}, [4]string{"drop", "b", "", "danbooru"}))
+	if _, body := get(t, ts, "/rules"); !strings.Contains(body, `<span class="n">1 rule · 3 in sets</span>`) {
+		t.Errorf("yours and the sets' together: %q", truncate(body))
+	}
+}
+
+func TestTheTraceNamesTheSiteOfACategoryDrop(t *testing.T) {
+	tree := registryTree(t, "", "")
+	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "x", "by": "x", "base": "", "rules": [{"category": "copyright", "drop": true, "site": "danbooru"}]}`)}
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"category", "artist", "", "danbooru"}, [4]string{"category", "meta", "", ""}))
+	srv.runner = &traceRunner{meta: map[string]any{
+		"category": "danbooru", "id": float64(7), "rating": "s",
+		"tags_copyright": []any{"touhou"}, "tags_artist": []any{"someone"}, "tags_meta": []any{"absurdres"},
+	}}
+	body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"https://danbooru.donmai.us/posts/7"}}))
+	for _, want := range []string{"<td>set tg (danbooru)</td>", "<td>your rules (danbooru)</td>", "<td>your rules</td>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the trace lacks %q: %s", want, truncate(body))
+		}
+	}
+}
+
+func TestARefusedSaveNumbersTheRowsShownAndKeepsTheView(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	pairMB(t, srv)
+	form := rulesForm([4]string{"drop", "a", "", ""}, [4]string{"skip", "x", "", "e621"}, [4]string{"rename", "b", "", "danbooru"})
+	form.Set("site", "danbooru")
+	body := refusedSave(t, postForm(t, ts, srv, "/rules", form))
+	for _, want := range []string{"row 2: rename b to what?", `id="rules-for" value="danbooru"`, `data-canonical-url="/rules?site=danbooru#rules"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("in the danbooru view, the page lacks %q: %s", want, truncate(body))
+		}
+	}
+	form.Set("site", "e621")
+	body = refusedSave(t, postForm(t, ts, srv, "/rules", form))
+	if !strings.Contains(body, "row 3: rename b to what?") || !strings.Contains(body, `id="rules-for" value=""`) {
+		t.Errorf("a refused row the view hides is shown under every site: %s", truncate(body))
+	}
+}
+
+func TestAnUpdateSaysWhatBecameOfYourEditsPlainly(t *testing.T) {
+	for _, c := range []struct {
+		rep  sets.Report
+		want string
+	}{
+		{sets.Report{Dropped: []config.RuleEdit{{Kind: "rename", Key: "blonde", Off: true}}},
+			"Your edit on blonde went with its rule, which the set no longer has."},
+		{sets.Report{Dropped: []config.RuleEdit{{Kind: "rename", Key: "blonde", Off: true}, {Kind: "drop", Site: "danbooru", Key: "x", Off: true}}},
+			"Your edits on blonde and x (danbooru) went with their rules, which the set no longer has."},
+		{sets.Report{Both: []sets.Changed{{Edit: config.RuleEdit{Kind: "tagger", Site: "wd-swinv2", Key: "monochrome", Off: true}, Theirs: mapping.SetRule{Tagger: "wd-swinv2", Label: "monochrome", Category: "general"}}}},
+			"Kept your edit on label monochrome (tagger wd-swinv2); the registry's rule is now label monochrome to general."},
+	} {
+		if got := updateReport(c.rep); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+}
+
+func TestASetEditSaysWhatItDidAndTheBoxCallsItYours(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
+	edit := func(do, rename string) string {
+		resp := postForm(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"rename"}, "key": {"blonde"}, "do": {do}, "rename": {rename}})
+		resp.Body.Close()
+		_, body := get(t, ts, resp.Header.Get("Location"))
+		return body
+	}
+	body := edit("rename", "golden")
+	for _, want := range []string{`id="rules-flash">Set names now renames blonde to golden, by your edit.</div>`, `data-open="names"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("after a rename the page lacks %q: %s", want, truncate(body))
+		}
+	}
+	box := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"blonde"}}))
+	if !strings.Contains(box, `blonde rename to golden <span class="status-dim">(yours)</span>`) {
+		t.Errorf("the box does not say the rename is yours: %s", truncate(box))
+	}
+	for _, c := range [][2]string{
+		{"off", "Turned off blonde in set names."},
+		{"", "Turned blonde on again in set names."},
+		{"drop", "Set names now drops blonde, by your edit."},
+		{"", "blonde in set names is the registry's rule again."},
+	} {
+		if body := edit(c[0], ""); !strings.Contains(html.UnescapeString(body), c[1]) {
+			t.Errorf("%q: the page lacks %q", c[0], c[1])
+		}
 	}
 }

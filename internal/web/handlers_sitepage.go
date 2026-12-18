@@ -184,9 +184,10 @@ func (s *Server) siteLine(name string, rank int) siteLine {
 	case authSet(site) != "-":
 		l.Login = authLabel(v.Auth) + ", set"
 	}
+	l.BlacklistRules = s.mapper.SetSkipCount(name)
 	if site != nil {
 		l.Gallery = site.Gallery
-		l.BlacklistRules = len(mapping.BlacklistRuleLines(site.Blacklist))
+		l.BlacklistRules += len(mapping.BlacklistRuleLines(site.Blacklist))
 	}
 	l.Edited = s.mapper.ProfileEdited(name)
 	l.Removable = l.Edited || (site != nil && site.HasUserData())

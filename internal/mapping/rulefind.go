@@ -23,6 +23,8 @@ type RuleFound struct {
 	Site    string
 	Used    bool
 	NotUsed string
+	// Edited is a set's rule you renamed or made a drop.
+	Edited bool
 }
 
 type RulesFound struct {
@@ -87,7 +89,7 @@ func (m *Mapper) FindRules(tag, site string) RulesFound {
 			if key == "" {
 				continue
 			}
-			r := RuleFound{Set: set.name, Kind: ruleKind(target), Key: key, Target: target, Site: rule.Site}
+			r := RuleFound{Set: set.name, Kind: ruleKind(target), Key: key, Target: target, Site: rule.Site, Edited: m.setTagRuleEdited(set.name, rule)}
 			r.NotUsed = m.setRuleShadow(set.name, rule, tag, site)
 			switch {
 			case r.NotUsed != "":
@@ -102,27 +104,56 @@ func (m *Mapper) FindRules(tag, site string) RulesFound {
 			out.Rules = append(out.Rules, r)
 		}
 	}
-	drop := m.DropCategoriesFor(site)
-	if cat := droppedCategory(drop, after); cat != "" && after != "" {
-		r := RuleFound{Kind: RuleKindCategory, Key: cat, Used: true}
-		if !slices.Contains(m.cfg.Current().Tags.DropCategories, cat) {
+	cfg := m.cfg.Current()
+	dropped := ""
+	if after != "" {
+		dropped = droppedCategory(m.DropCategoriesFor(site), after)
+	}
+	if dropped != "" {
+		r := RuleFound{Kind: RuleKindCategory, Key: dropped, Used: true}
+		switch {
+		case slices.Contains(cfg.Tags.DropCategories, dropped):
+		case slices.Contains(cfg.DropCategoriesFor(site), dropped):
 			r.Site = site
-		}
-		if !slices.Contains(m.cfg.Current().DropCategoriesFor(site), cat) {
+		default:
 			_, from := m.setDrops(site)
-			r.Set = from[cat]
+			r.Set, r.Site = from[dropped].set, from[dropped].site
 		}
 		out.Rules = append(out.Rules, r)
+	}
+	if site == "" && after != "" {
+		for _, s := range cfg.Sites {
+			for _, cat := range s.DropCategories {
+				if droppedCategory([]string{cat}, after) != "" {
+					out.Rules = append(out.Rules, RuleFound{Kind: RuleKindCategory, Key: cat, Site: s.Name, NotUsed: onlyOn(s.Name)})
+				}
+			}
+		}
+		for _, r := range m.setSiteRules() {
+			if r.Category != "" && droppedCategory([]string{r.Category}, after) != "" {
+				out.Rules = append(out.Rules, RuleFound{Set: r.set, Kind: RuleKindCategory, Key: r.Category, Site: r.Site, NotUsed: onlyOn(r.Site)})
+			}
+		}
+	}
+	if dropped != "" {
 		after = ""
 	}
 	out.Sent = after
-	for _, rule := range append(m.skipRules(site), m.setSkips(site)...) {
+	skips := append(m.skipRules(site), m.setSkips(site)...)
+	if site == "" {
+		for _, r := range m.setSiteRules() {
+			if r.Skip != "" {
+				skips = append(skips, setSkipLine(r.set, r.SetRule)...)
+			}
+		}
+	}
+	for _, rule := range skips {
 		if rule.names(splitPostTag(tag)) || (out.Sent != "" && rule.names(splitPostTag(out.Sent))) {
 			r := RuleFound{Kind: RuleKindSkip, Key: rule.text, Used: true, Set: rule.set}
 			switch {
-			case rule.set != "" && rule.forSite:
-				r.Site = site
-			case rule.set == "" && rule.list != contract.ListGlobal:
+			case rule.set != "":
+				r.Site = rule.setSite
+			case rule.list != contract.ListGlobal:
 				r.Site = rule.list
 			}
 			if site == "" && r.Site != "" {
@@ -137,6 +168,20 @@ func (m *Mapper) FindRules(tag, site string) RulesFound {
 }
 
 func onlyOn(site string) string { return "only on " + site }
+
+// setTagRuleEdited is whether an edit of yours renames a set's tag rule or
+// makes it a drop: the edit keeps the kind the registry's rule had.
+func (m *Mapper) setTagRuleEdited(set string, rule SetRule) bool {
+	for _, ref := range m.cfg.Current().RuleSets {
+		if ref.Name != set {
+			continue
+		}
+		return slices.ContainsFunc(ref.Edits, func(e config.RuleEdit) bool {
+			return !e.Off && (e.Kind == RuleKindRename || e.Kind == RuleKindDrop) && e.Site == rule.Site && e.Key == rule.Tag
+		})
+	}
+	return false
+}
 
 func ruleKind(after string) string {
 	if after == "" {
@@ -234,8 +279,8 @@ func (m *Mapper) SetRuleUse(set string, rule SetRule) string {
 		if slices.Contains(m.cfg.Current().DropCategoriesFor(rule.Site), rule.Category) {
 			return "your rules drop it already"
 		}
-		if _, from := m.setDrops(rule.Site); from[rule.Category] != set {
-			return "set " + from[rule.Category] + " drops it first"
+		if _, from := m.setDrops(rule.Site); from[rule.Category].set != set {
+			return "set " + from[rule.Category].set + " drops it first"
 		}
 	}
 	return ""

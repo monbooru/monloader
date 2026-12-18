@@ -214,17 +214,41 @@ func setTagRules(set loadedSet, site string) tagList {
 	return l
 }
 
-func (m *Mapper) setDrops(site string) (drops []string, from map[string]string) {
-	from = map[string]string{}
+// setDrop is the set whose drop of a category applies, and the one site
+// its rule names, if any.
+type setDrop struct {
+	set, site string
+}
+
+func (m *Mapper) setDrops(site string) (drops []string, from map[string]setDrop) {
+	from = map[string]setDrop{}
 	for _, set := range m.ruleSets() {
 		for _, r := range set.rules {
 			if r.Category != "" && (r.Site == "" || r.Site == site) && !slices.Contains(drops, r.Category) {
 				drops = append(drops, r.Category)
-				from[r.Category] = set.name
+				from[r.Category] = setDrop{set: set.name, site: r.Site}
 			}
 		}
 	}
 	return drops, from
+}
+
+type setSiteRule struct {
+	set string
+	SetRule
+}
+
+// setSiteRules are the rules of the sets that are on that name one site.
+func (m *Mapper) setSiteRules() []setSiteRule {
+	var out []setSiteRule
+	for _, set := range m.ruleSets() {
+		for _, r := range set.rules {
+			if r.Site != "" {
+				out = append(out, setSiteRule{set: set.name, SetRule: r})
+			}
+		}
+	}
+	return out
 }
 
 // SetTaggerRule is a tagger rule of a set that is on, named by its set.
@@ -302,6 +326,17 @@ func (m *Mapper) SetRuleCounts() map[string]int {
 	return bySite
 }
 
+// SetSkipCount counts the skip lines the sets that are on hold for one site.
+func (m *Mapper) SetSkipCount(site string) int {
+	n := 0
+	for _, r := range m.setSiteRules() {
+		if r.Skip != "" && r.Site == site {
+			n++
+		}
+	}
+	return n
+}
+
 func (m *Mapper) setSkips(site string) []blacklistRule {
 	if site == config.SitePTR {
 		return nil
@@ -312,11 +347,16 @@ func (m *Mapper) setSkips(site string) []blacklistRule {
 			if r.Skip == "" || (r.Site != "" && r.Site != site) {
 				continue
 			}
-			for _, b := range parseBlacklistRules("set "+set.name, []string{r.Skip}) {
-				b.set, b.forSite = set.name, r.Site != ""
-				rules = append(rules, b)
-			}
+			rules = append(rules, setSkipLine(set.name, r)...)
 		}
+	}
+	return rules
+}
+
+func setSkipLine(set string, r SetRule) []blacklistRule {
+	rules := parseBlacklistRules("set "+set, []string{r.Skip})
+	for i := range rules {
+		rules[i].set, rules[i].setSite = set, r.Site
 	}
 	return rules
 }

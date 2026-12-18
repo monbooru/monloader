@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/monbooru/monloader/internal/config"
@@ -305,7 +306,7 @@ func TestASitesSkipRulesAreCountedOnItsRow(t *testing.T) {
 		[4]string{"comment", "# only a note", "", "e621"},
 	)).Body.Close()
 	_, body := get(t, ts, "/sites")
-	if !strings.Contains(body, `href="/rules?site=newgrounds" title="Skip rules for this site, on Rules">(skip +2)</a>`) {
+	if !strings.Contains(body, `href="/rules?site=newgrounds" title="Skip rules for this site, yours and its sets', on Rules">(skip +2)</a>`) {
 		t.Errorf("the site's row should count its skip rules, got %q", truncate(body))
 	}
 	if strings.Contains(body, `href="/rules?site=e621"`) {
@@ -372,7 +373,7 @@ func TestTraceTakesOnlyHTTPURLs(t *testing.T) {
 		t.Errorf("trace = %q, want the refusal", truncate(body))
 	}
 	for _, raw := range []string{"md5:0123456789abcdef0123456789abcdef", "/etc/passwd"} {
-		if body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {raw}})); !strings.Contains(body, "No rule of yours names") {
+		if body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {raw}})); !strings.Contains(body, "No rule names") {
 			t.Errorf("%q should read as a tag, got %q", raw, truncate(body))
 		}
 	}
@@ -2912,5 +2913,18 @@ func TestTraceLeavesTheGalleryColumnBlankWithoutAnAnswer(t *testing.T) {
 	}
 	if strings.Contains(body, "refused") || strings.Contains(body, outcome.ErrCodeMonbooruRejected) {
 		t.Errorf("trace = %q, want blank gallery cells and no error code", truncate(body))
+	}
+}
+
+func TestASitesRowCountsTheSkipRulesOfItsSetsToo(t *testing.T) {
+	tree := registryTree(t, "", "")
+	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "x", "by": "x", "base": "", "rules": [{"skip": "flag", "site": "danbooru"}, {"skip": "gore"}]}`)}
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "feral", "", "danbooru"}))
+	_, body := get(t, ts, "/sites")
+	if !strings.Contains(body, `title="Skip rules for this site, yours and its sets', on Rules">(skip +2)</a>`) {
+		t.Errorf("the set's skip line for the site is left out: %q", truncate(body))
 	}
 }

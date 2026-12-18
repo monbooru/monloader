@@ -157,11 +157,20 @@ func (s *Server) setAction(w http.ResponseWriter, r *http.Request) {
 var errNotFound = errors.New("not found")
 
 func editText(e config.RuleEdit) string {
-	on := ""
-	if e.Site != "" {
-		on = " on " + e.Site
+	switch {
+	case e.Kind == "tagger":
+		return "label " + e.Key + " (tagger " + e.Site + ")"
+	case e.Site != "":
+		return e.Key + " (" + e.Site + ")"
 	}
-	return e.Key + on
+	return e.Key
+}
+
+func joinAnd(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 func ruleText(r mapping.SetRule) string {
@@ -189,7 +198,11 @@ func updateReport(rep sets.Report) string {
 		for _, e := range rep.Dropped {
 			names = append(names, editText(e))
 		}
-		parts = append(parts, "Your edits on "+strings.Join(names, ", ")+" went with their rules, which the set no longer has.")
+		if len(names) == 1 {
+			parts = append(parts, "Your edit on "+names[0]+" went with its rule, which the set no longer has.")
+		} else {
+			parts = append(parts, "Your edits on "+joinAnd(names)+" went with their rules, which the set no longer has.")
+		}
 	}
 	for _, b := range rep.Both {
 		parts = append(parts, "Kept your edit on "+editText(b.Edit)+"; the registry's rule is now "+ruleText(b.Theirs)+".")
@@ -311,10 +324,18 @@ func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 		s.setBack(w, r, "err", fmt.Sprintf("%s to %s is not a rule a save would keep.", key, rename))
 		return
 	}
+	what := editText(config.RuleEdit{Kind: kind, Site: site, Key: key})
+	msg := what + " in set " + name + " is the registry's rule again."
 	err := s.cfg.Update(func(c *config.Config) error {
 		i := slices.IndexFunc(c.RuleSets, func(rs config.RuleSet) bool { return rs.Name == name })
 		if i < 0 {
 			return errNotFound
+		}
+		was := slices.IndexFunc(c.RuleSets[i].Edits, func(e config.RuleEdit) bool {
+			return e.Kind == kind && e.Site == site && e.Key == key
+		})
+		if was >= 0 && c.RuleSets[i].Edits[was].Off {
+			msg = "Turned " + what + " on again in set " + name + "."
 		}
 		edits := slices.DeleteFunc(c.RuleSets[i].Edits, func(e config.RuleEdit) bool {
 			return e.Kind == kind && e.Site == site && e.Key == key
@@ -323,10 +344,15 @@ func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 		switch r.FormValue("do") {
 		case "off":
 			e.Off = true
+			msg = "Turned off " + what + " in set " + name + "."
 		case "drop":
 			e.Drop = kind == "rename"
+			if e.Drop {
+				msg = "Set " + name + " now drops " + what + ", by your edit."
+			}
 		case "rename":
 			e.Rename = rename
+			msg = "Set " + name + " now renames " + what + " to " + rename + ", by your edit."
 		}
 		if e.Off || e.Drop || e.Rename != "" {
 			edits = append(edits, e)
@@ -339,5 +365,5 @@ func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mapper.ReloadSets()
-	http.Redirect(w, r, "/rules?set="+url.QueryEscape(name)+"#set-"+name, http.StatusSeeOther)
+	http.Redirect(w, r, "/rules?set="+url.QueryEscape(name)+"&kind=ok&section=rules&msg="+url.QueryEscape(msg)+"#set-"+name, http.StatusSeeOther)
 }

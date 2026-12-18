@@ -414,3 +414,30 @@ func TestTheTraceAndCategoryKeptReadTheSets(t *testing.T) {
 		t.Error("category_kept drops general")
 	}
 }
+
+func TestWithNoSiteChosenASetsSkipOrDropForOneSiteIsNotUsed(t *testing.T) {
+	cfg := config.Default()
+	cfg.Sites = append(cfg.Sites, config.Site{Name: "danbooru", DropCategories: []string{"artist"}})
+	m := setsMapper(t, cfg, testSet{name: "two", rules: []SetRule{
+		{Skip: "flag", Site: "danbooru"},
+		{Category: "copyright", Drop: true, Site: "danbooru"},
+		{Category: "meta", Drop: true},
+	}})
+	for _, c := range []struct{ tag, site, sent, skipped, set, ruleSite, notUsed string }{
+		{"flag", "", "flag", "", "two", "danbooru", "only on danbooru"},
+		{"flag", "danbooru", "flag", "flag", "two", "danbooru", ""},
+		{"copyright:touhou", "", "copyright:touhou", "", "two", "danbooru", "only on danbooru"},
+		{"copyright:touhou", "danbooru", "", "", "two", "danbooru", ""},
+		{"artist:someone", "", "artist:someone", "", "", "danbooru", "only on danbooru"},
+		{"meta:highres", "danbooru", "", "", "two", "", ""},
+	} {
+		got := m.FindRules(c.tag, c.site)
+		if got.Sent != c.sent || got.Skipped != c.skipped || len(got.Rules) != 1 {
+			t.Errorf("%s on %q = %+v", c.tag, c.site, got)
+			continue
+		}
+		if r := got.Rules[0]; r.Set != c.set || r.Site != c.ruleSite || r.NotUsed != c.notUsed || r.Used != (c.notUsed == "") {
+			t.Errorf("%s on %q: rule %+v", c.tag, c.site, r)
+		}
+	}
+}

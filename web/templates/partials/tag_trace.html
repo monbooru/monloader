@@ -14,7 +14,7 @@
   <tr>
     <td{{if $hit}} class="trace-hit"{{end}}><span class="status-dim">{{.Field}}:</span> {{.Listed}}</td>
     <td>{{if .MapDropped}}<span class="act-drop">dropped</span>{{else if .RuleDropped}}<span class="act-drop">drop tag</span>{{else if ne .Ruled .Mapped}}rename to {{.Ruled}}{{else if .Unchecked}}<span class="act-drop">drop category</span>{{else}}<span class="status-dim">none</span>{{end}}</td>
-    <td>{{if .MapDropped}}the site's category map, in <a href="/sites">Sites</a>{{else if or .RuleDropped (ne .Ruled .Mapped)}}{{with .RuleSet}}set {{.}}{{else}}your rules{{end}}{{with .RuleSite}} ({{.}}){{end}}{{else if .Unchecked}}{{with .UncheckedSet}}set {{.}}{{else}}your rules{{end}}{{end}}</td>
+    <td>{{if .MapDropped}}the site's category map, in <a href="/sites">Sites</a>{{else if or .RuleDropped (ne .Ruled .Mapped)}}{{with .RuleSet}}set {{.}}{{else}}your rules{{end}}{{with .RuleSite}} ({{.}}){{end}}{{else if .Unchecked}}{{with .UncheckedSet}}set {{.}}{{else}}your rules{{end}}{{with .UncheckedSite}} ({{.}}){{end}}{{end}}</td>
     <td>{{if $skipped}}<span class="status-dim">skipped</span>{{else if $refused}}<span class="status-dim">not sent</span>{{else if .Sent}}<span class="o-created">{{.Sent}}</span>{{else}}<span class="status-dim">-</span>{{end}}</td>
     {{if not $unpaired}}<td>{{template "trace_gallery_cell" (index $resolved .Sent)}}</td>{{end}}
   </tr>

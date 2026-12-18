@@ -20,10 +20,10 @@ type blacklistRule struct {
 	list   string
 	text   string
 	tokens []blacklistToken
-	// set names the set a skip line comes from; forSite is whether it is
-	// the set's line for one site.
+	// set names the set a skip line comes from; setSite is the one site
+	// the set's line names, if any.
 	set     string
-	forSite bool
+	setSite string
 }
 
 var blacklistRatings = map[string]string{

@@ -117,17 +117,18 @@ func (s *Server) rulesData(r *http.Request) map[string]any {
 	data["Cfg"] = s.cfg.Current()
 	rows := s.ruleRows()
 	if r.Method == http.MethodPost && r.Form.Has("r_action") {
+		data["RulesSaved"] = savedRowsState(rows)
 		rows = postedRuleRows(r)
-		data["RulesUnsaved"] = true
 	}
 	chooser := s.ruleChooser(rows)
 	data["Rules"] = rows
 	data["RuleChooser"] = chooser
 	data["RuleCategories"] = s.ruleCategoryOptions(r, rows)
-	if site := r.URL.Query().Get("site"); chooser.has(site) {
+	if site := r.FormValue("site"); chooser.has(site) {
 		data["RulesFor"] = site
 	}
 	data["RulesQ"] = r.URL.Query().Get("q")
+	data["OpenSet"] = r.URL.Query().Get("set")
 	s.fillSets(data)
 	data["Draft"] = map[string]string{}
 	return data
@@ -249,6 +250,9 @@ func (s *Server) refuseSave(w http.ResponseWriter, r *http.Request, msg string) 
 	data := s.pageData(page, r)
 	data["Draft"] = draftForm(r)
 	setFlash(data, page, "err", section, msg)
+	if site, _ := data["RulesFor"].(string); site != "" {
+		data["CanonicalURL"] = "/" + page + "?site=" + url.QueryEscape(site) + "#" + section
+	}
 	s.render(w, page, data)
 }
 

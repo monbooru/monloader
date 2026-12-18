@@ -192,7 +192,8 @@ func TestSharingBuildsACheckedFileAndAShortAddressOrTheClipboard(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	resp = postForm(t, ts, srv, "/rules/share", url.Values{"name": {"mine"}, "description": {"My names"}, "by": {"me"}, "rule": {"0"}})
+	_, page := get(t, ts, "/rules/share")
+	resp = postForm(t, ts, srv, "/rules/share", url.Values{"name": {"mine"}, "description": {"My names"}, "by": {"me"}, "rule": {shareBoxes(t, page)["blonde to blonde_hair"]}})
 	body = readBody(t, resp)
 	if !strings.Contains(body, "Ready to share") || !strings.Contains(body, "data-clip") || !strings.Contains(body, "/new/main/rules?filename=mine.json") {
 		t.Errorf("rules share: %s", truncate(body))

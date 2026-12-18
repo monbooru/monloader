@@ -357,20 +357,34 @@ document.addEventListener("keydown", function (e) {
   }
   var holder = document.getElementById("rules-for");
   var box = document.getElementById("rules-box");
+  var form = document.getElementById("rules");
+  function rulesText(n) {
+    return n + " rule" + (n === 1 ? "" : "s");
+  }
   function filter() {
     var site = holder.value;
-    var all = rows.querySelectorAll(".ur:not(.ur-comment)");
-    var shown = 0;
+    var own = 0;
+    var global = 0;
     rows.querySelectorAll(".ur").forEach(function (row) {
       var keep = !site || !row.dataset.site || row.dataset.site === site;
       row.hidden = !keep;
       if (keep && !row.classList.contains("ur-comment")) {
-        shown++;
+        if (row.dataset.site) {
+          own++;
+        } else {
+          global++;
+        }
       }
     });
-    var n = all.length;
-    document.getElementById("rules-count").textContent = site ? shown + " of " + n + " apply on " + site : n + " rule" + (n === 1 ? "" : "s");
+    var text = rulesText(own + global);
+    if (site) {
+      var opt = document.querySelector('#rules-for-pop .rl-opt[data-site="' + CSS.escape(site) + '"]');
+      var sets = opt && opt.dataset.sets ? Number(opt.dataset.sets) : 0;
+      text = rulesText(own) + " for " + site + ", " + global + " for all sites" + (sets ? " · " + sets + " in sets" : "");
+    }
+    document.getElementById("rules-count").textContent = text;
     box.querySelector('input[name="site"]').value = site;
+    form.querySelector('input[name="site"]').value = site;
   }
   function setAction(row) {
     var action = row.querySelector('select[name="r_action"]');
@@ -535,11 +549,15 @@ document.addEventListener("keydown", function (e) {
   });
   filter();
 
-  var form = document.getElementById("rules");
   function state() {
-    return new URLSearchParams(new FormData(form)).toString();
+    return JSON.stringify(Array.prototype.map.call(form.querySelectorAll(".ur"), function (row) {
+      return ["r_action", "r_match", "r_target", "r_site", "r_orig"].map(function (name) {
+        var field = row.querySelector('[name="' + name + '"]');
+        return field ? field.value : "";
+      });
+    }));
   }
-  var saved = form.dataset.unsaved ? null : state();
+  var saved = form.dataset.saved ? JSON.stringify(JSON.parse(form.dataset.saved)) : state();
   var saving = false;
   form.addEventListener("submit", function () {
     saving = true;
@@ -573,14 +591,28 @@ onClick(".set-open", function (link, e) {
 
 // ?set=X opens X's dialog.
 document.addEventListener("DOMContentLoaded", function () {
-  var set = new URLSearchParams(location.search).get("set");
-  if (location.pathname === "/rules" && set && document.getElementById("set-dialog-body")) {
-    htmx.ajax("GET", "/rules/sets/" + encodeURIComponent(set), "#set-dialog-body");
+  var dialog = document.getElementById("set-dialog");
+  if (dialog && dialog.dataset.open) {
+    htmx.ajax("GET", "/rules/sets/" + encodeURIComponent(dialog.dataset.open), "#set-dialog-body");
   }
 });
 
 onClick(".update-site", function (btn) {
   htmx.ajax("GET", "/sites/" + encodeURIComponent(btn.dataset.site) + "/update", "#site-dialog-body");
+});
+
+var shareWait = document.getElementById("share-result");
+shareWait = shareWait && shareWait.innerHTML;
+function shareStale() {
+  var result = document.getElementById("share-result");
+  if (result && result.innerHTML !== shareWait) {
+    result.innerHTML = shareWait;
+  }
+}
+document.addEventListener("input", function (e) {
+  if (e.target.closest && e.target.closest(".share-form")) {
+    shareStale();
+  }
 });
 
 function countTicked(pick) {
@@ -592,11 +624,13 @@ onClick(".share-pick [data-tick]", function (btn) {
     box.checked = btn.dataset.tick === "all";
   });
   countTicked(pick);
+  shareStale();
 });
 document.addEventListener("change", function (e) {
   var pick = e.target.closest && e.target.closest(".share-pick");
   if (pick) {
     countTicked(pick);
+    shareStale();
   }
 });
 

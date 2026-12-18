@@ -17,20 +17,21 @@ type TraceRead struct {
 // MapDropped and RuleDropped end a row early; Sent is empty when the tag never
 // reaches monbooru.
 type TraceRow struct {
-	Field        string
-	Listed       string
-	Category     string
-	Mapped       string
-	MapDropped   bool
-	Ruled        string
-	RuleDropped  bool
-	RuleGlobal   bool
-	RuleSite     string
-	RuleSet      string
-	Reads        []TraceRead
-	Unchecked    string
-	UncheckedSet string
-	Sent         string
+	Field         string
+	Listed        string
+	Category      string
+	Mapped        string
+	MapDropped    bool
+	Ruled         string
+	RuleDropped   bool
+	RuleGlobal    bool
+	RuleSite      string
+	RuleSet       string
+	Reads         []TraceRead
+	Unchecked     string
+	UncheckedSet  string
+	UncheckedSite string
+	Sent          string
 }
 
 // Only a listing's first post is worth a link: a post or a bare file is
@@ -73,7 +74,8 @@ func (m *Mapper) Trace(meta map[string]any) PostTrace {
 		t.Rows = append(t.Rows, r)
 	}
 	tagRules := m.rulesFor(category, profile)
-	own := m.cfg.Current().DropCategoriesFor(category)
+	cfg := m.cfg.Current()
+	own := cfg.DropCategoriesFor(category)
 	_, dropSets := m.setDrops(category)
 	m.eachTag(category, profile, meta, func(field, s string) {
 		source := normalizeTag(s)
@@ -85,8 +87,12 @@ func (m *Mapper) Trace(meta map[string]any) PostTrace {
 		}
 		if after != "" {
 			r.Unchecked = droppedCategory(drop, after)
-			if r.Unchecked != "" && !slices.Contains(own, r.Unchecked) {
-				r.UncheckedSet = dropSets[r.Unchecked]
+			switch {
+			case r.Unchecked == "", slices.Contains(cfg.Tags.DropCategories, r.Unchecked):
+			case slices.Contains(own, r.Unchecked):
+				r.UncheckedSite = category
+			default:
+				r.UncheckedSet, r.UncheckedSite = dropSets[r.Unchecked].set, dropSets[r.Unchecked].site
 			}
 		}
 		if sentTag(drop, after) {
