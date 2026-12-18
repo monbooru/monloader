@@ -209,7 +209,10 @@ func fixtures(t *testing.T) map[string]func(fstest.MapFS) {
 		CodePluginAsset:   func(m fstest.MapFS) { set(m, "plugins/simple-edit.json", `/plugin-simple-edit-`, `/plugin-other-`) },
 		CodePluginVersion: func(m fstest.MapFS) { set(m, "plugins/simple-edit.json", `"v1.22.1"`, `"latest"`) },
 		CodePluginAsks:    func(m fstest.MapFS) { set(m, "plugins/simple-edit.json", `"write"`, `"admin"`) },
-		CodeAppField:      func(m fstest.MapFS) { set(m, "apps/sender.json", `"monloader"`, `"monsender2"`) },
+		CodePluginAdds: func(m fstest.MapFS) {
+			put(m, "plugins/upscale.json", []byte(strings.Replace(upscale2, `"4x"`, `" 4x"`, 1)))
+		},
+		CodeAppField: func(m fstest.MapFS) { set(m, "apps/sender.json", `"monloader"`, `"monsender2"`) },
 		CodeIndexDefault: func(m fstest.MapFS) {
 			set(m, "registry.json", "\"rules\": [\n      \"names\"\n    ]", "\"rules\": [\n      \"noai\"\n    ]")
 		},

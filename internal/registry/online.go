@@ -1,21 +1,28 @@
 package registry
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/monbooru/monloader/internal/shared/plugin"
 )
 
 // Online checks what only the network shows, before the maintainer
 // publishes: a tagger file's size and sha256 against what Hugging Face
 // states (not for a gated model, whose files need a token), an app's link,
-// a plugin's source and a Go plugin's commit.
+// a plugin's source, a Go plugin's commit and what a contract 2 one's
+// plugin.toml asks and adds there.
 func Online(ctx context.Context, cp Copy, client *http.Client) []Problem {
 	var problems []Problem
 	head := func(raw string, follow bool) (*http.Response, error) {
@@ -95,30 +102,56 @@ func Online(ctx context.Context, cp Copy, client *http.Client) []Problem {
 				msg = resp.Status
 			}
 			problems = append(problems, Problem{Path: KindPlugins + "/" + name + ".json", Line: 1, Code: CodePluginCommit, Msg: "commit " + p.Commit + " of " + p.Repo + ": " + msg})
+			continue
+		}
+		if p.Format == PluginFormat {
+			if code, msg := checkManifest(ctx, client, p); code != "" {
+				problems = append(problems, Problem{Path: KindPlugins + "/" + name + ".json", Line: 1, Code: code, Msg: msg})
+			}
 		}
 	}
 	return problems
 }
 
+const rawHost = "https://raw.githubusercontent.com"
+
+// checkManifest compares a contract 2 plugin's file with its plugin.toml at
+// the pinned commit: the operator approves the manifest's.
+func checkManifest(ctx context.Context, client *http.Client, p Plugin) (code, msg string) {
+	repo, err := url.Parse(p.Repo)
+	if err != nil {
+		return CodePluginSource, err.Error()
+	}
+	at := path.Join(p.Path, "plugin.toml")
+	var body bytes.Buffer
+	n, err := get(ctx, client, rawHost+path.Join("/", repo.Path, p.Commit, at), maxJSON, &body)
+	switch {
+	case err != nil:
+		return CodePluginSource, at + ": " + err.Error()
+	case n > maxJSON:
+		return CodePluginSource, fmt.Sprintf("%s: over %d KiB", at, maxJSON>>10)
+	}
+	m, r := plugin.Parse(body.Bytes())
+	if err := r.Err(); err != nil {
+		return CodePluginSource, at + " is refused: " + err.Error()
+	}
+	asks, labels := m.Asks(), m.Labels()
+	switch {
+	case m.Contract != p.Contract:
+		return CodePluginVersion, fmt.Sprintf("contract: %s says %d, the file %d", at, m.Contract, p.Contract)
+	case !asks.Equal(sortedAsks(p.Needs)):
+		return CodePluginAsks, fmt.Sprintf("asks: %s says %s, the file %s", at, asksText(asks), asksText(sortedAsks(p.Needs)))
+	case !slices.Equal(labels, p.Labels):
+		return CodePluginAdds, fmt.Sprintf("adds: %s says %q, the file %q", at, labels, p.Labels)
+	}
+	return "", ""
+}
+
 const maxHashed = 64 << 20
 
 func download(ctx context.Context, client *http.Client, raw string) (int64, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
-	if err != nil {
-		return 0, "", err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return 0, "", fmt.Errorf("answers %s", resp.Status)
-	}
 	h := sha256.New()
-	n, err := io.Copy(h, io.LimitReader(resp.Body, maxHashed+1))
+	n, err := get(ctx, client, raw, maxHashed, h)
 	if err != nil {
 		return 0, "", err
 	}
@@ -126,6 +159,25 @@ func download(ctx context.Context, client *http.Client, raw string) (int64, stri
 		return 0, "", fmt.Errorf("over %d MiB with no sha256 stated", maxHashed>>20)
 	}
 	return n, hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// get copies the body of raw and says its size, limit+1 for a larger one.
+func get(ctx context.Context, client *http.Client, raw string, limit int64, to io.Writer) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("answers %s", resp.Status)
+	}
+	return io.Copy(to, io.LimitReader(resp.Body, limit+1))
 }
 
 // Annotation is a problem in GitHub's workflow command form; the text

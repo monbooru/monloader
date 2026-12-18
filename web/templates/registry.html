@@ -20,7 +20,7 @@
     <thead><tr><th>Name</th><th>Description</th><th>By</th>{{range $heads}}<th>{{.}}</th>{{end}}</tr></thead>
     <tbody>
     {{range .InstallRows}}{{$name := .Name}}
-    <tr id="reg-{{.Name}}" class="reg-row{{if .Newer}} lk-off{{end}}" data-search="{{.Name}} {{.Description}}">
+    <tr id="reg-{{.Name}}" class="reg-row{{if or .Newer .Off}} lk-off{{end}}" data-search="{{.Name}} {{.Description}}">
       <td class="stack-head"><b>{{.Name}}</b>{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes" .}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="status-dim">source ↗</a>{{end}}</td>
       {{if .Newer}}<td data-label="Description" class="status-dim">{{.State}}</td><td></td>{{range $heads}}<td></td>{{end}}{{else}}
       <td data-label="Description">{{.Description}}{{if .Size}} <span class="status-dim reg-size">· {{humanBytes .Size}}</span>{{end}}</td>
@@ -29,7 +29,7 @@
         {{if .State}}<span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="{{if .Warn}}o-warn{{else}}status-dim{{end}}">{{.State}}</span>{{end}}
         {{with .Link}}<a href="{{.}}" target="_blank" rel="noopener">repository ↗</a>{{end}}
         {{if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">options</button>{{end}}
-        {{if .Action}}<form method="POST" action="{{.Action}}"{{if .Confirm}} hx-confirm="{{.Confirm}}" data-confirm-ok="{{if eq .ActionLabel "update"}}Update{{else}}Install{{end}}"{{end}}><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{end}}
+        {{if .Action}}<form method="POST" action="{{.Action}}"{{if .Confirm}} hx-confirm="{{.Confirm}}"{{with .ConfirmNote}} data-confirm-note="{{.}}"{{end}} data-confirm-ok="{{if eq .ActionLabel "update"}}Update{{else}}Install{{end}}"{{end}}><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{end}}
         {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted."><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">remove</button></form>{{end}}
       </span></td>{{end}}
     </tr>

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monbooru/monloader/internal/shared/plugin"
 	"github.com/monbooru/monloader/internal/shared/worker"
 )
 
@@ -350,7 +351,13 @@ func setBy(p string, old, data []byte, author string) (Problem, bool) {
 }
 
 func pinnedAssets(p string, old, data []byte) (Problem, bool) {
-	var was, is Plugin
+	// What the two formats share.
+	var was, is struct {
+		Repo   string           `json:"repo"`
+		Path   string           `json:"path"`
+		Commit string           `json:"commit"`
+		Assets map[string]Asset `json:"assets"`
+	}
 	if data == nil || json.Unmarshal(data, &is) != nil || len(is.Assets) == 0 {
 		return Problem{}, true
 	}
@@ -371,6 +378,24 @@ func unit(p string) string {
 		return p
 	}
 	return parts[0] + "/" + strings.TrimSuffix(parts[1], ".json")
+}
+
+func (p Plugin) asksText() string {
+	if p.Format == PluginFormat {
+		return asksText(sortedAsks(p.Needs))
+	}
+	return strings.Join(p.Asks, ", ")
+}
+
+func asksText(a plugin.Asks) string {
+	text := strings.Join(a.Grants, ", ")
+	if len(a.Models) > 0 {
+		text += "; runs " + strings.Join(a.Models, ", ")
+	}
+	if len(a.Events) > 0 {
+		text += "; hears " + strings.Join(a.Events, ", ")
+	}
+	return text
 }
 
 func summarize(base, head Copy) []string {
@@ -421,8 +446,8 @@ func summarize(base, head Copy) []string {
 		if p.Commit != "" && (p.Repo != old.Repo || p.Path != old.Path || p.Commit != old.Commit) {
 			lines = append(lines, fmt.Sprintf("plugins/%s: pinned to %s at %s, path %s", name, p.Repo, p.Commit, p.Path))
 		}
-		if !slices.Equal(p.Asks, old.Asks) {
-			lines = append(lines, fmt.Sprintf("plugins/%s: asks %s", name, strings.Join(p.Asks, ", ")))
+		if asks := p.asksText(); asks != old.asksText() {
+			lines = append(lines, fmt.Sprintf("plugins/%s: asks %s", name, asks))
 		}
 	}
 	for name, t := range head.Taggers {

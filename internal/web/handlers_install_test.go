@@ -318,6 +318,94 @@ func TestAPluginsCellReadsEveryState(t *testing.T) {
 	}
 }
 
+func pluginFile2(name, lang, oldest string) []byte {
+	return []byte(strings.NewReplacer(`"format": 1`, `"format": 2`, `"contract": 1`, `"contract": 2`, `"monbooru": "v1.22.1"`, `"monbooru": "`+oldest+`"`,
+		`"asks": ["read", "write"]`, `"asks": {"grants": ["infer", "read", "write"], "models": ["realesrgan-x4"], "events": ["image.added", "image.deleted"]}`,
+		`"adds": "two buttons"`, `"adds": ["4x", "upscale now"]`).Replace(string(pluginFile(name, lang))))
+}
+
+func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
+	tree := installTree(t)
+	listed := map[string]contract.PluginAsset{}
+	for name, oldest := range map[string]string{"fresh": "v1.26.0", "idle": "v1.26.0", "hello": "v1.26.0", "busy": "v1.26.0", "halted": "v1.26.0", "broken": "v1.26.0",
+		"more": "v1.26.0", "mute": "v1.26.0", "later": "v1.27.0", "gone": "v1.26.0"} {
+		tree["plugins/"+name+".json"] = &fstest.MapFile{Data: pluginFile2(name, "go", oldest)}
+		listed[name] = contract.PluginAsset{URL: "https://github.com/x/" + name + ".tar.gz", Size: 5, SHA256: strings.Repeat("b", 64)}
+	}
+	tree["plugins/old.json"] = &fstest.MapFile{Data: pluginFile("old", "go")}
+	listed["old"] = listed["fresh"]
+	script := strings.Split(string(pluginFile2("scripted", "python", "v1.26.0")), `, "repo"`)[0] + "}"
+	tree["plugins/scripted.json"] = &fstest.MapFile{Data: []byte(script)}
+	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", `{"kind": "plugins", "name": "gone", "reason": "malware", "since": "2026-12-01"}`, "NOTICE", "").Replace(regIndex))}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Version: "v1.25.1", ListedPlugins: listed, Plugins: []contract.InstallPlugin{
+		{Name: "idle", State: contract.InstallInstalled}, {Name: "hello", State: contract.InstallStarting}, {Name: "busy", State: contract.InstallRunning},
+		{Name: "halted", State: contract.InstallStopped}, {Name: "broken", State: contract.InstallFailing, Reason: "exits at once"},
+		{Name: "more", State: contract.InstallAsksMore, Reason: "infer, realesrgan-x4"}, {Name: "mute", State: contract.InstallAsksMore},
+		{Name: "gone", State: contract.InstallStarting},
+	}}}
+	srv, ts := signedWeb(t, fake, tree)
+	_, body := get(t, ts, "/registry?view=plugins")
+	const remove, install = ">remove<", ">install<"
+	for name, c := range map[string]struct{ state, button string }{
+		"fresh": {"", install}, "idle": {">installed<", remove}, "hello": {">starting<", ""}, "busy": {">running<", ""}, "halted": {">stopped<", remove},
+		"broken": {">failing exits at once<", remove}, "more": {">asks for more: infer, realesrgan-x4<", remove}, "mute": {">asks for more<", remove},
+		"later": {">needs monbooru v1.27.0<", ""}, "gone": {">withdrawn: malware, starting<", ""}, "scripted": {"repository ↗", ""},
+	} {
+		row := cellOf(body, name)
+		if !strings.Contains(row, c.state) {
+			t.Errorf("%s: %q lacks %q", name, row, c.state)
+		}
+		for _, b := range []string{remove, install} {
+			if got := strings.Contains(row, b); got != (b == c.button) {
+				t.Errorf("%s: offers %s %v: %s", name, b, got, row)
+			}
+		}
+		if got := strings.Contains(row, "lk-off"); got != (name == "later") {
+			t.Errorf("%s: greyed %v", name, got)
+		}
+	}
+	if strings.Contains(body, "waiting for approval") {
+		t.Error("a contract 2 plugin waits for an approval")
+	}
+	row := cellOf(body, "fresh")
+	for _, want := range []string{`hx-confirm="Install fresh?"`, "may: read the library; edit tags and fields, move and rename files; run models on your workers\n",
+		"runs: realesrgan-x4\n", "hears: image.added; image.deleted\n", "shows: 4x; upscale now\n", "It is installed, not started"} {
+		if !strings.Contains(row, want) {
+			t.Errorf("the dialog lacks %q: %s", want, row)
+		}
+	}
+	if row := cellOf(body, "idle"); !strings.Contains(row, "Its tags, data and settings stay until you remove it") {
+		t.Errorf("the remove does not say what stays: %s", row)
+	}
+	if row := cellOf(body, "old"); !strings.Contains(row, "old asks for read and write. It adds two buttons.") || strings.Contains(row, "data-confirm-note") {
+		t.Errorf("a contract 1 plugin's dialog: %s", row)
+	}
+
+	postClosed(t, ts, srv, "/registry/install?kind=plugins&name=later&target=monbooru", url.Values{})
+	if jobs := waitJobs(t, srv); len(jobs) != 1 || jobs[0].Reason != "later needs monbooru v1.27.0" {
+		t.Errorf("jobs = %+v", jobs)
+	}
+
+	fake.mu.Lock()
+	fake.status = http.StatusNotFound
+	fake.mu.Unlock()
+	_, body = get(t, ts, "/registry?view=plugins")
+	if !strings.Contains(body, "Installing into monbooru needs monbooru v1.26.0") || !strings.Contains(cellOf(body, "fresh"), "lk-off") || strings.Contains(cellOf(body, "old"), "lk-off") {
+		t.Errorf("under a monbooru of contract 1: %s / %s", cellOf(body, "fresh"), cellOf(body, "old"))
+	}
+}
+
+func TestAVersionReadsOlderByItsNumbers(t *testing.T) {
+	for _, c := range []struct {
+		have, want string
+		older      bool
+	}{{"v1.26.0", "v1.27.0", true}, {"v1.9.0", "v1.26.0", true}, {"v1.26.0-3-gabc", "v1.26.1", true}, {"v1.26.0", "v1.26.0", false}, {"v2.0.0", "v1.27.0", false}, {"dev", "v1.27.0", false}, {"", "v1.27.0", false}} {
+		if got := olderThan(c.have, c.want); got != c.older {
+			t.Errorf("%q older than %q: %v", c.have, c.want, got)
+		}
+	}
+}
+
 func TestAPluginIsFetchedAndSent(t *testing.T) {
 	asset := []byte("tarball")
 	h := sha256.Sum256(asset)
@@ -935,7 +1023,7 @@ func TestAnEntryOfANewerFormatIsGreyedInEveryInstallView(t *testing.T) {
 	tree := installTree(t)
 	tree["themes/future/theme.json"] = &fstest.MapFile{Data: []byte(`{"format": 2, "description": "Later", "by": "someone"}`)}
 	tree["taggers/future/model.json"] = &fstest.MapFile{Data: []byte(`{"version": 2, "description": "Later", "by": "someone", "files": []}`)}
-	tree["plugins/future.json"] = &fstest.MapFile{Data: []byte(`{"format": 2, "description": "Later", "by": "someone"}`)}
+	tree["plugins/future.json"] = &fstest.MapFile{Data: []byte(`{"format": 3, "description": "Later", "by": "someone"}`)}
 	mb := httptest.NewServer(&installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true}}}})
 	t.Cleanup(mb.Close)
 	old := releaseRegistry

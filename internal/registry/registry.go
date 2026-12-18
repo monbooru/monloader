@@ -20,6 +20,10 @@ import (
 
 const Format = 1
 
+// PluginFormat is the file of a contract 2 plugin; a contract 1 plugin's
+// stays format 1.
+const PluginFormat = 2
+
 const (
 	KindSites   = "sites"
 	KindRules   = "rules"
@@ -105,6 +109,7 @@ const (
 	CodePluginAsset   = "plugin-asset"
 	CodePluginVersion = "plugin-monbooru"
 	CodePluginAsks    = "plugin-asks"
+	CodePluginAdds    = "plugin-adds"
 	CodeAppField      = "app-field"
 	CodeIndexDefault  = "index-default"
 	CodeIndexPick     = "index-pick"
@@ -127,7 +132,7 @@ var Codes = []string{
 	CodeRuleSame, CodeRuleOrder, CodeRuleCount, CodeRuleBase, CodeRuleTagger,
 	CodeThemeFile, CodeThemeLicense, CodeThemeCSS, CodeThemeImage, CodeThemeLink,
 	CodeTaggerURL, CodeTaggerFile, CodeTaggerFiles,
-	CodePluginLang, CodePluginSource, CodePluginCommit, CodePluginAsset, CodePluginVersion, CodePluginAsks,
+	CodePluginLang, CodePluginSource, CodePluginCommit, CodePluginAsset, CodePluginVersion, CodePluginAsks, CodePluginAdds,
 	CodeAppField,
 	CodeIndexDefault, CodeIndexPick, CodeIndexWithdraw, CodeIndexStats, CodeIndexNotice,
 	CodeOneKind, CodeOneFile, CodeMaintainers, CodeSetBy, CodeAssetsBy,
@@ -234,13 +239,19 @@ func (c *checker) decode(v any) bool {
 
 // format is what every file starts with. A newer one is not read: the file
 // is listed as needing a newer monloader.
-func (c *checker) format(n int) bool {
+func (c *checker) format(n int) bool { return c.formats(n, Format) }
+
+func (c *checker) formats(n, newest int) bool {
 	switch {
-	case n > Format:
+	case n > newest:
 		c.problems = append(c.problems, Problem{Path: c.path, Line: 1, Code: CodeFormat, Msg: fmt.Sprintf("format %d needs a newer monloader", n), Newer: true})
 		return false
-	case n != Format:
-		c.add(CodeFormat, "format %d: this version reads format %d", n, Format)
+	case n < 1:
+		reads := "format 1"
+		if newest > 1 {
+			reads = fmt.Sprintf("formats 1 to %d", newest)
+		}
+		c.add(CodeFormat, "format %d: this version reads %s", n, reads)
 		return false
 	}
 	return true
@@ -287,8 +298,8 @@ func (c *checker) written(want []byte) {
 	c.problems = append(c.problems, Problem{Path: c.path, Line: line, Code: CodeWrittenForm, Msg: "not in the written form: UTF-8, LF, two-space indent, the fields in their order (registry-check -fix writes it)"})
 }
 
-// WrittenFile is the written form of a theme.json, a model.json, a
-// plugin's or an app's file.
+// WrittenFile is the written form of a theme.json, a model.json or an
+// app's file.
 func WrittenFile(v any) []byte { return indent(v) }
 
 // indent is the written form of a JSON file: two-space indent and a final

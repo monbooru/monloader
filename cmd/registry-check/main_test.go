@@ -78,6 +78,46 @@ func TestFixWritesEveryKindAndTheIndexInTheirWrittenForm(t *testing.T) {
 	}
 }
 
+func TestFixWritesAFormat2PluginWithItsAsksInOrder(t *testing.T) {
+	dir := releaseTree(t)
+	file := filepath.Join(dir, "plugins", "upscale.json")
+	if err := os.WriteFile(file, []byte(`{"format": 2, "description": "x & y", "by": "x", "source": "https://github.com/x/y", "language": "python", "contract": 2, "monbooru": "v1.26.0", "asks": {"grants": ["read", "infer", "read"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := check(t, dir); code != 1 || !strings.Contains(out, "plugins/upscale.json") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if code, out := check(t, "-fix", dir); code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{
+  "format": 2,
+  "description": "x & y",
+  "by": "x",
+  "source": "https://github.com/x/y",
+  "language": "python",
+  "contract": 2,
+  "monbooru": "v1.26.0",
+  "asks": {
+    "grants": [
+      "infer",
+      "read"
+    ],
+    "models": [],
+    "events": []
+  },
+  "adds": []
+}
+`
+	if string(data) != want {
+		t.Errorf("written as %s", data)
+	}
+}
+
 func TestAUsageErrorExitsTwo(t *testing.T) {
 	for _, args := range [][]string{{}, {"a", "b"}, {"-nope", "a"}, {"-base", "a", "b"}} {
 		if code, _ := check(t, args...); code != 2 {

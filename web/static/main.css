@@ -508,6 +508,7 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .reg-search { margin-bottom: 8px; }
 .reg-size { white-space: nowrap; }
 .registry-table tr.lk-off > td:nth-child(n) { color: var(--fg-dim); }
+.confirm-dialog-note { white-space: pre-line; }
 .reg-job { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; }
 .reg-job > b { white-space: nowrap; }
 .reg-meter { width: 160px; min-width: 80px; }

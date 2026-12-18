@@ -26,6 +26,7 @@ import (
 	"github.com/monbooru/monloader/internal/shared/fsx"
 	"github.com/monbooru/monloader/internal/shared/logx"
 	"github.com/monbooru/monloader/internal/shared/manifest"
+	"github.com/monbooru/monloader/internal/shared/plugin"
 	"github.com/monbooru/monloader/internal/shared/webui"
 	"github.com/monbooru/monloader/internal/shared/worker"
 )
@@ -37,6 +38,31 @@ const (
 	targetMonloader = "monloader"
 	targetMonbooru  = "monbooru"
 )
+
+const (
+	// installsSince is the first monbooru that takes installs, the least one
+	// that answers can be: a build ahead of its release says the one before.
+	installsSince = "v1.26.0"
+	needsInstalls = "Installing into monbooru needs monbooru " + installsSince + "."
+)
+
+// olderThan compares two vX.Y.Z; one that does not read so is not older.
+func olderThan(have, want string) bool {
+	var h, w [3]int
+	if n, _ := fmt.Sscanf(have, "v%d.%d.%d", &h[0], &h[1], &h[2]); n < 3 {
+		return false
+	}
+	if n, _ := fmt.Sscanf(want, "v%d.%d.%d", &w[0], &w[1], &w[2]); n < 3 {
+		return false
+	}
+	return slices.Compare(h[:], w[:]) < 0
+}
+
+// tooOld says whether the plugin needs a later monbooru than the one that
+// answered.
+func tooOld(p registry.Plugin, st monbooru.InstallState) bool {
+	return olderThan(st.Version, p.Monbooru) && olderThan(installsSince, p.Monbooru)
+}
 
 func (s *Server) downloadDir() string { return filepath.Join(s.workRoot, "registry") }
 
@@ -57,7 +83,7 @@ func (s *Server) installState(ctx context.Context, view string) (monbooru.Instal
 	st, err := s.client.Install(ctx)
 	switch {
 	case errors.Is(err, monbooru.ErrNoInstall):
-		return st, "Installing into monbooru needs monbooru v1.26.0."
+		return st, needsInstalls
 	case err != nil:
 		logx.Warnf("registry: asking monbooru what it holds: %v", err)
 		return st, "monbooru does not answer."
@@ -74,6 +100,8 @@ type appCell struct {
 	Action      string
 	ActionLabel string
 	Confirm     string
+	// ConfirmNote is the lines under Confirm in its dialog.
+	ConfirmNote string
 	// Remove takes out what is installed, after RemoveConfirm.
 	Remove        string
 	RemoveConfirm string
@@ -88,6 +116,8 @@ type appCell struct {
 type installRow struct {
 	registryRow
 	Cells []appCell
+	// Off greys an entry this monbooru is too old for.
+	Off bool
 }
 
 func cssSum(css []byte) string {
@@ -817,20 +847,25 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			Link: registry.HTTPSLink(cmp.Or(p.Source, p.Repo))}}
 		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindPlugins, name)
 		if banner != "" {
+			row.Off = banner == needsInstalls && p.Format == registry.PluginFormat
 			rows = append(rows, row)
 			continue
 		}
 		c := appCell{Target: targetMonbooru}
+		removeConfirm := "Remove plugin " + name + " from monbooru?"
+		if p.Format == registry.PluginFormat {
+			removeConfirm += " Its tags, data and settings stay until you remove it on monbooru's Settings -> Plugins."
+		}
 		_, listed := st.ListedPlugins[name]
 		_, held := v.Bundle(registry.KindPlugins, name)
 		_, built := p.Assets[st.Platform]
 		switch {
 		case gone != "":
 			c.State, c.Warn = gone, true
-			if st.Plugins[i].State == contract.InstallRunning {
-				c.State += ", running"
+			if up := st.Plugins[i].State; pluginUp(up) {
+				c.State += ", " + up
 			} else {
-				c.Remove, c.RemoveConfirm = removeAction(registry.KindPlugins, name, targetMonbooru), "Remove plugin "+name+" from monbooru?"
+				c.Remove, c.RemoveConfirm = removeAction(registry.KindPlugins, name, targetMonbooru), removeConfirm
 			}
 			c.State += offNote(st.Plugins[i].Reason, st.Signed && v.Manifest.IsWithdrawn(registry.KindPlugins, name))
 		case s.jobCell(&c, registry.KindPlugins, name):
@@ -839,17 +874,24 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			switch c.State {
 			case contract.InstallWaiting:
 				c.State = "waiting for approval"
+			case contract.InstallAsksMore:
+				c.State = "asks for more"
+				if why := st.Plugins[i].Reason; why != "" {
+					c.State += ": " + why
+				}
 			case contract.InstallFailing:
 				c.State, c.Warn = "failing "+st.Plugins[i].Reason, true
 			}
-			if st.Plugins[i].State != contract.InstallRunning {
-				c.Remove, c.RemoveConfirm = removeAction(registry.KindPlugins, name, targetMonbooru), "Remove plugin "+name+" from monbooru?"
+			if !pluginUp(st.Plugins[i].State) {
+				c.Remove, c.RemoveConfirm = removeAction(registry.KindPlugins, name, targetMonbooru), removeConfirm
 			}
 		case !p.Installable():
 			c.Link = row.Link
 			if c.Link == "" {
 				c.State = "-"
 			}
+		case tooOld(p, st):
+			c.State, row.Off = "needs monbooru "+p.Monbooru, true
 		case !listed && !st.Signed:
 			c.State = "not in this monbooru's release"
 		case !listed && !held:
@@ -858,7 +900,7 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			c.State = "no build for " + st.Platform
 		default:
 			c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "install")
-			c.Confirm = pluginConfirm(name, p)
+			c.Confirm, c.ConfirmNote = pluginConfirm(name, p)
 		}
 		row.Cells = []appCell{c}
 		rows = append(rows, row)
@@ -866,9 +908,47 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 	return rows
 }
 
-// pluginConfirm says what a plugin asks for and what it adds, a sentence
-// each, before it is installed.
-func pluginConfirm(name string, p registry.Plugin) string {
+// pluginUp says whether monbooru runs the plugin's program, whose files it
+// does not remove then.
+func pluginUp(state string) bool {
+	return state == contract.InstallRunning || state == contract.InstallStarting
+}
+
+var grantWords = map[string]string{
+	plugin.GrantRead:   "read the library",
+	plugin.GrantWrite:  "edit tags and fields, move and rename files",
+	plugin.GrantDelete: "delete images, tags and collections",
+	plugin.GrantInfer:  "run models on your workers",
+}
+
+const notStarted = "It is installed, not started: Enable it on monbooru's Settings -> Plugins."
+
+// needsNote is what a contract 2 plugin's Enable asks, a line each.
+func needsNote(p registry.Plugin) string {
+	var may []string
+	for _, g := range plugin.Grants {
+		if slices.Contains(p.Needs.Grants, g) {
+			may = append(may, grantWords[g])
+		}
+	}
+	var b strings.Builder
+	for _, l := range []struct {
+		word string
+		list []string
+	}{{"may", may}, {"runs", p.Needs.Models}, {"hears", p.Needs.Events}, {"shows", p.Labels}} {
+		if len(l.list) > 0 {
+			b.WriteString(l.word + ": " + strings.Join(l.list, "; ") + "\n")
+		}
+	}
+	return b.String() + "\n" + notStarted
+}
+
+// pluginConfirm says what a plugin asks for and what it adds before it is
+// installed.
+func pluginConfirm(name string, p registry.Plugin) (msg, note string) {
+	if p.Format == registry.PluginFormat {
+		return "Install " + name + "?", needsNote(p)
+	}
 	asks := "nothing"
 	if n := len(p.Asks); n > 0 {
 		asks = p.Asks[n-1]
@@ -876,11 +956,11 @@ func pluginConfirm(name string, p registry.Plugin) string {
 			asks = strings.Join(p.Asks[:n-1], ", ") + " and " + asks
 		}
 	}
-	msg := name + " asks for " + asks + "."
+	msg = name + " asks for " + asks + "."
 	if adds := strings.TrimSuffix(strings.TrimSpace(p.Adds), "."); adds != "" {
 		msg += " It adds " + adds + "."
 	}
-	return msg + " It is installed, not started: Enable it on monbooru's Settings -> Plugins."
+	return msg + " " + notStarted, ""
 }
 
 // installPlugin fetches the asset monbooru's release lists for the
@@ -894,6 +974,9 @@ func (s *Server) installPlugin(ctx context.Context, name string, report registry
 	v := s.reg.View()
 	if v.Manifest.IsWithdrawn(registry.KindPlugins, name) {
 		return fmt.Errorf("%s: %w", name, manifest.ErrWithdrawn)
+	}
+	if p := v.Copy.Plugins[name]; tooOld(p, st) {
+		return fmt.Errorf("%s needs monbooru %s", name, p.Monbooru)
 	}
 	bundle, held := v.Bundle(registry.KindPlugins, name)
 	a, ok := st.ListedPlugins[name]

@@ -158,7 +158,7 @@ func rewrite(dir string, tree fs.FS, o registry.Options) error {
 		files["taggers/"+name+"/model.json"] = registry.WrittenFile(t)
 	}
 	for name, p := range cp.Plugins {
-		files["plugins/"+name+".json"] = registry.WrittenFile(p)
+		files["plugins/"+name+".json"] = registry.WrittenPlugin(p)
 	}
 	for name, a := range cp.Apps {
 		files["apps/"+name+".json"] = registry.WrittenFile(a)

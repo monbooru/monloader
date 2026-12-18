@@ -10,10 +10,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monloader/internal/shared/plugin"
 	"github.com/monbooru/monloader/internal/shared/webui"
 	"github.com/monbooru/monloader/internal/shared/worker"
 )
@@ -616,6 +618,48 @@ type Plugin struct {
 	Path        string           `json:"path,omitempty"`
 	Commit      string           `json:"commit,omitempty"`
 	Assets      map[string]Asset `json:"assets,omitempty"`
+	// Needs and Labels are the asks and adds of a format 2 file, whose Asks
+	// and Adds are empty.
+	Needs  plugin.Asks `json:"-"`
+	Labels []string    `json:"-"`
+}
+
+// pluginFile2 is the file of a contract 2 plugin: its asks are its
+// manifest's, its adds the labels of its slots.
+type pluginFile2 struct {
+	Format      int              `json:"format"`
+	Description string           `json:"description"`
+	By          string           `json:"by"`
+	Source      string           `json:"source"`
+	Language    string           `json:"language"`
+	Contract    int              `json:"contract"`
+	Monbooru    string           `json:"monbooru"`
+	Asks        plugin.Asks      `json:"asks"`
+	Adds        []string         `json:"adds"`
+	Repo        string           `json:"repo,omitempty"`
+	Path        string           `json:"path,omitempty"`
+	Commit      string           `json:"commit,omitempty"`
+	Assets      map[string]Asset `json:"assets,omitempty"`
+}
+
+func (f pluginFile2) plugin() Plugin {
+	return Plugin{Format: f.Format, Description: f.Description, By: f.By, Source: f.Source, Language: f.Language,
+		Contract: f.Contract, Monbooru: f.Monbooru, Needs: f.Asks, Labels: f.Adds, Repo: f.Repo, Path: f.Path,
+		Commit: f.Commit, Assets: f.Assets}
+}
+
+// WrittenPlugin sorts a format 2 file's asks, as a manifest's are read.
+func WrittenPlugin(p Plugin) []byte {
+	if p.Format != PluginFormat {
+		return indent(p)
+	}
+	return indent(pluginFile2{Format: p.Format, Description: p.Description, By: p.By, Source: p.Source, Language: p.Language,
+		Contract: p.Contract, Monbooru: p.Monbooru, Asks: sortedAsks(p.Needs), Adds: append([]string{}, p.Labels...),
+		Repo: p.Repo, Path: p.Path, Commit: p.Commit, Assets: p.Assets})
+}
+
+func sortedAsks(a plugin.Asks) plugin.Asks {
+	return plugin.Manifest{Grants: a.Grants, Models: a.Models, Events: a.Events}.Asks()
 }
 
 // Installable is a Go plugin whose assets are released.
@@ -627,14 +671,20 @@ func ParsePlugin(name string, data []byte, o Options) (Plugin, []Problem) {
 	if code, msg := checkName(KindPlugins, name); code != "" {
 		c.add(code, "%s", msg)
 	}
-	if !c.decode(&p) || !c.format(p.Format) {
+	if !c.decodePlugin(&p) {
 		return p, c.problems
 	}
 	c.common(p.Description, p.By)
-	c.written(indent(p))
+	c.written(WrittenPlugin(p))
 	c.address("source", p.Source)
-	if p.Contract < 1 {
+	switch {
+	case p.Format == PluginFormat && p.Contract != 2:
+		c.addAt(`"contract"`, CodePluginVersion, "contract %d: a format 2 file is a contract 2 plugin's", p.Contract)
+	case p.Contract < 1:
 		c.addAt(`"contract"`, CodePluginVersion, "contract is the plugin contract it speaks, 1 or more")
+	}
+	if p.Format == PluginFormat {
+		c.needs(p)
 	}
 	if !version.MatchString(p.Monbooru) {
 		c.addAt(`"monbooru"`, CodePluginVersion, "monbooru %q: the oldest monbooru it runs with, as vX.Y.Z", p.Monbooru)
@@ -684,6 +734,58 @@ func ParsePlugin(name string, data []byte, o Options) (Plugin, []Problem) {
 		}
 	}
 	return p, c.problems
+}
+
+// decodePlugin reads the file by its format, taken first: a later one may
+// change a field's type.
+func (c *checker) decodePlugin(p *Plugin) bool {
+	var head struct {
+		Format int `json:"format"`
+	}
+	_ = json.NewDecoder(bytes.NewReader(c.data)).Decode(&head)
+	switch {
+	case head.Format > PluginFormat:
+		return c.formats(head.Format, PluginFormat)
+	case head.Format == PluginFormat:
+		var f pluginFile2
+		ok := c.decode(&f)
+		*p = f.plugin()
+		return ok
+	}
+	return c.decode(p) && c.formats(p.Format, PluginFormat)
+}
+
+// needs checks a format 2 file's asks by the manifest's own rules. Only the
+// checker refuses an event it does not know: a later monbooru may add one.
+func (c *checker) needs(p Plugin) {
+	refuse := func(format string, args ...any) { c.addAt(`"asks"`, CodePluginAsks, "asks: "+format, args...) }
+	a := p.Needs
+	data, _ := json.Marshal(plugin.Manifest{Contract: p.Format, Grants: a.Grants, Models: a.Models, Events: a.Events})
+	_, r := plugin.ParseJSON(data)
+	for _, why := range r.Refused {
+		refuse("%s", why)
+	}
+	if len(a.Grants) == 0 {
+		refuse("no grant: a plugin whose manifest names none asks for %s", plugin.GrantRead)
+	}
+	for _, m := range a.Models {
+		if strings.ContainsFunc(m, unicode.IsControl) {
+			refuse("model %q: a name is one line", m)
+		}
+	}
+	for _, e := range a.Events {
+		if !c.reader && !slices.Contains(plugin.Events, e) {
+			refuse("unknown event %q", e)
+		}
+	}
+	if len(p.Labels) > plugin.MaxSlots {
+		c.addAt(`"adds"`, CodePluginAdds, "adds: %d labels, %d at most", len(p.Labels), plugin.MaxSlots)
+	}
+	for i, l := range p.Labels {
+		if l == "" || l != strings.TrimSpace(l) || utf8.RuneCountInString(l) > plugin.MaxLabel || strings.ContainsFunc(l, unicode.IsControl) || slices.Contains(p.Labels[:i], l) {
+			c.addAt(`"adds"`, CodePluginAdds, "adds %q: the label of a slot, 1 to %d characters, once", l, plugin.MaxLabel)
+		}
+	}
 }
 
 var appFor = []string{"monbooru", "monloader", "monsender"}
