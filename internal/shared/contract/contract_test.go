@@ -56,6 +56,11 @@ func TestAPluginNameIsShortAndPlain(t *testing.T) {
 			t.Errorf("ValidPluginName(%q) = %v", name, got)
 		}
 	}
+	for _, name := range []string{"user", "ptr", AppMonworker, "automation"} {
+		if !ReservedPluginName(name) {
+			t.Errorf("%s is a tag source monbooru holds, and a plugin can take it", name)
+		}
+	}
 	if !ReservedPluginName(AppMonloader) || ReservedPluginName("simple-edit") {
 		t.Error("the reserved names are not the apps' and the routes'")
 	}

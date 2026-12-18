@@ -1,6 +1,7 @@
 // Package worker is the wire of monworker's /v1, with a client and a fake
-// worker for tests. Frames travel as RGB8 pixels, raw or as PNG, and scores
-// come back sparse, so the wire carries no tag and no file name.
+// worker for tests. Frames travel as RGB8 pixels, raw or as PNG, scores come
+// back sparse and an upscaled frame as PNG, so the wire carries no tag and no
+// file name.
 package worker
 
 import (
@@ -16,7 +17,9 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"slices"
 	"strings"
+	"time"
 )
 
 const (
@@ -24,8 +27,10 @@ const (
 	PathModels  = "/v1/models"
 	PathCatalog = "/v1/catalog"
 	PathTag     = "/v1/tag"
-	// PathRegistry takes the registry's signed manifest with a tagger's
-	// registry files, which replace those the worker ran it with.
+	PathUpscale = "/v1/upscale"
+	// PathRegistry takes the registry's signed manifest with a model's
+	// registry files, which replace those the worker ran it with. Each is
+	// named by its path in the registry, RegistryDir(kind)/NAME/FILE.
 	PathRegistry = "/v1/registry"
 )
 
@@ -35,9 +40,21 @@ func PathModel(model string) string { return PathModels + "/" + model }
 
 func PathModelFile(model, file string) string { return PathModels + "/" + model + "/files/" + file }
 
+func PathUpscaleJob(id string) string { return PathUpscale + "/" + id }
+
+func PathUpscaleResult(id string) string { return PathUpscaleJob(id) + "/result" }
+
 const (
-	TaskTag    = "tag"
-	KindTagger = "tagger"
+	TaskTag     = "tag"
+	TaskUpscale = "upscale"
+
+	KindTagger   = "tagger"
+	KindUpscaler = "upscaler"
+
+	// QueryKinds lists, between commas, the kinds beside the taggers that
+	// PathInfo, PathModels and PathCatalog may answer with. Without it they
+	// answer as a worker that holds taggers alone.
+	QueryKinds = "kinds"
 
 	PriorityBatch       = "batch"
 	PriorityInteractive = "interactive"
@@ -65,12 +82,45 @@ const (
 	MaxSize   = 2048
 )
 
+// MaxUpscaleSide bounds both sides of an upscaled frame, so its size to
+// 64 MP, which a 2048 px square reaches at 4x.
+const MaxUpscaleSide = 8192
+
+// UpscaleKept is how long a result can be read once it is made.
+const UpscaleKept = 10 * time.Minute
+
+// UpscaleFits reports whether a frame's upscaled copy is within the limit.
+func UpscaleFits(width, height, scale int) bool {
+	return width > 0 && height > 0 && scale > 0 && width <= MaxUpscaleSide/scale && height <= MaxUpscaleSide/scale
+}
+
+// RegistryDir is the registry's folder for the models of kind, "" for a
+// kind it has none for.
+func RegistryDir(kind string) string {
+	switch kind {
+	case KindTagger, "":
+		return "taggers"
+	case KindUpscaler:
+		return "upscalers"
+	}
+	return ""
+}
+
+// AskedKinds tells which kinds of model the answer to r may name.
+func AskedKinds(r *http.Request) func(kind string) bool {
+	asked := strings.Split(r.URL.Query().Get(QueryKinds), ",")
+	return func(kind string) bool {
+		return kind == KindTagger || kind == "" || slices.Contains(asked, kind)
+	}
+}
+
 // FreeMargin is the space a received file must leave free beside it.
 const FreeMargin = 64 << 20
 
 const (
 	PartRequest = "request"
 	PartFrames  = "frames"
+	PartFrame   = "frame"
 )
 
 type Info struct {
@@ -96,6 +146,8 @@ type Info struct {
 type Model struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
+	// Scale is how many times larger an upscaler's output is.
+	Scale int `json:"scale,omitempty"`
 	// Digest covers the weights, the label file and the resolved profile:
 	// two workers hold the same model when name and digest match.
 	Digest     string `json:"digest,omitempty"`
@@ -141,8 +193,11 @@ type Mapping struct {
 	Name     string `json:"name,omitempty"`
 }
 
+// An empty Kind is a tagger's.
 type CatalogEntry struct {
 	Name              string             `json:"name"`
+	Kind              string             `json:"kind,omitempty"`
+	Scale             int                `json:"scale,omitempty"`
 	Description       string             `json:"description"`
 	Files             []CatalogFile      `json:"files"`
 	Gated             bool               `json:"gated,omitempty"`
@@ -152,7 +207,7 @@ type CatalogEntry struct {
 	// The operator runs it in the models directory; empty when nothing is missing.
 	Command string `json:"command,omitempty"`
 	// Registry is the sha256 of each registry file the worker runs the
-	// tagger with, by file name; empty for a folder of the operator's.
+	// model with, by file name; empty for a folder of the operator's.
 	Registry map[string]string `json:"registry,omitempty"`
 }
 
@@ -164,9 +219,12 @@ type CatalogFile struct {
 	SHA256   string `json:"sha256,omitempty"`
 }
 
-// ModelFile is a tagger's model.json, in the registry's written form.
+// ModelFile is a model.json, in the registry's written form. A tagger's has
+// no Kind and no Scale.
 type ModelFile struct {
 	Version           int                `json:"version"`
+	Kind              string             `json:"kind,omitempty"`
+	Scale             int                `json:"scale,omitempty"`
 	Description       string             `json:"description"`
 	By                string             `json:"by"`
 	Files             []CatalogFile      `json:"files"`
@@ -177,7 +235,7 @@ type ModelFile struct {
 }
 
 func (m ModelFile) Entry(name string) CatalogEntry {
-	return CatalogEntry{Name: name, Description: m.Description, Files: m.Files, Gated: m.Gated,
+	return CatalogEntry{Name: name, Kind: m.Kind, Scale: m.Scale, Description: m.Description, Files: m.Files, Gated: m.Gated,
 		DefaultThreshold: m.DefaultThreshold, DefaultThresholds: m.DefaultThresholds, DefaultTopK: m.DefaultTopK}
 }
 
@@ -212,6 +270,24 @@ type FrameScores struct {
 	Err string    `json:"err,omitempty"`
 }
 
+type UpscaleRequest struct {
+	Model    string `json:"model"`
+	Priority string `json:"priority"`
+}
+
+// UpscaleJob names an upscale to the token that started it.
+type UpscaleJob struct {
+	ID string `json:"id"`
+}
+
+// UpscaleProgress counts tiles. Done reaches Total once the result can be
+// read; a job that failed carries Error instead.
+type UpscaleProgress struct {
+	Done  int    `json:"done"`
+	Total int    `json:"total"`
+	Error string `json:"error,omitempty"`
+}
+
 // Sparse keeps the scores of dense at or above ScoreFloor; NaN fails it.
 func Sparse(dense []float32) FrameScores {
 	out := FrameScores{I: []int32{}, S: []float32{}}
@@ -238,9 +314,14 @@ const (
 	CodeInUse        = "in_use"
 	CodeBadHash      = "bad_hash"
 	CodeNoSpace      = "no_space"
+	CodeTooLarge     = "too_large"
+	// CodeJobGone is an upscale this token did not start, or one deleted,
+	// expired or lost with a restart.
+	CodeJobGone = "job_gone"
+	CodeNotDone = "not_done"
 	// The registry's bundle: its signature, format or a file does not
 	// check, it is older than one the worker took, it is more than a week
-	// old, or it withdraws the tagger.
+	// old, or it withdraws the model.
 	CodeBadManifest   = "bad_manifest"
 	CodeOlderManifest = "older_manifest"
 	CodeStaleManifest = "stale_manifest"
@@ -255,10 +336,10 @@ func (f FrameSpec) frameBytes() int {
 	return f.Count * f.Size * f.Size * 3
 }
 
-// pngBound is the most bytes a PNG of size x size RGB8 pixels may take: a
+// pngBound is the most bytes a PNG of that many RGB8 pixels may take: a
 // picture deflate cannot shrink grows by a filter byte a row and its
 // block headers.
-func pngBound(size int) int { return size*size*3 + size*size/8 + 4096 }
+func pngBound(pixels int) int { return pixels*3 + pixels/8 + 4096 }
 
 func encodePNG(w io.Writer, frame []byte, size int) error {
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
@@ -281,7 +362,7 @@ func decodePNG(r io.Reader, dst []byte, size int) error {
 	if err := binary.Read(r, binary.BigEndian, &n); err != nil {
 		return errors.New("a frame's length is missing")
 	}
-	if n == 0 || int(n) > pngBound(size) {
+	if n == 0 || int(n) > pngBound(size*size) {
 		return fmt.Errorf("a frame of %d bytes, over what %d px may take", n, size)
 	}
 	raw := make([]byte, n)
@@ -299,17 +380,21 @@ func decodePNG(r io.Reader, dst []byte, size int) error {
 	if err != nil {
 		return fmt.Errorf("a frame that is no PNG: %w", err)
 	}
+	return copyRGB8(dst, img)
+}
+
+func copyRGB8(dst []byte, img image.Image) error {
+	var pix []byte
 	switch m := img.(type) {
 	case *image.RGBA:
-		for i, j := 0, 0; i < len(dst); i, j = i+3, j+4 {
-			dst[i], dst[i+1], dst[i+2] = m.Pix[j], m.Pix[j+1], m.Pix[j+2]
-		}
+		pix = m.Pix
 	case *image.NRGBA:
-		for i, j := 0, 0; i < len(dst); i, j = i+3, j+4 {
-			dst[i], dst[i+1], dst[i+2] = m.Pix[j], m.Pix[j+1], m.Pix[j+2]
-		}
+		pix = m.Pix
 	default:
 		return errors.New("a frame that is not 8-bit RGB")
+	}
+	for i, j := 0, 0; i < len(dst); i, j = i+3, j+4 {
+		dst[i], dst[i+1], dst[i+2] = pix[j], pix[j+1], pix[j+2]
 	}
 	return nil
 }
@@ -322,23 +407,46 @@ func BearerToken(r *http.Request) string {
 	return strings.TrimSpace(tok)
 }
 
-// WriteTag writes a tag call's body; it returns the content type.
-func WriteTag(w io.Writer, req TagRequest, frames [][]byte) (string, error) {
-	mw := multipart.NewWriter(w)
+// startParts writes the request part and opens the one that follows it.
+func startParts(mw *multipart.Writer, req any, name, ctype string) (io.Writer, error) {
 	head := textproto.MIMEHeader{}
 	head.Set("Content-Disposition", `form-data; name="`+PartRequest+`"`)
 	head.Set("Content-Type", "application/json")
 	pw, err := mw.CreatePart(head)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if err := json.NewEncoder(pw).Encode(req); err != nil {
-		return "", err
+		return nil, err
 	}
 	head = textproto.MIMEHeader{}
-	head.Set("Content-Disposition", `form-data; name="`+PartFrames+`"`)
-	head.Set("Content-Type", "application/octet-stream")
-	if pw, err = mw.CreatePart(head); err != nil {
+	head.Set("Content-Disposition", `form-data; name="`+name+`"`)
+	head.Set("Content-Type", ctype)
+	return mw.CreatePart(head)
+}
+
+// readRequest reads the request part into req.
+func readRequest(r *http.Request, req any) (*multipart.Reader, error) {
+	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/form-data" {
+		return nil, errors.New("want a multipart/form-data body")
+	}
+	mr := multipart.NewReader(r.Body, params["boundary"])
+	part, err := mr.NextPart()
+	if err != nil || part.FormName() != PartRequest {
+		return nil, fmt.Errorf("want the %q part first", PartRequest)
+	}
+	if err := json.NewDecoder(io.LimitReader(part, 1<<20)).Decode(req); err != nil {
+		return nil, fmt.Errorf("request part: %w", err)
+	}
+	return mr, nil
+}
+
+// WriteTag writes a tag call's body; it returns the content type.
+func WriteTag(w io.Writer, req TagRequest, frames [][]byte) (string, error) {
+	mw := multipart.NewWriter(w)
+	pw, err := startParts(mw, req, PartFrames, "application/octet-stream")
+	if err != nil {
 		return "", err
 	}
 	for _, f := range frames {
@@ -357,17 +465,9 @@ func WriteTag(w io.Writer, req TagRequest, frames [][]byte) (string, error) {
 // The frames it returns are RGB8 whatever they came as.
 func ReadTag(r *http.Request) (TagRequest, [][]byte, error) {
 	var req TagRequest
-	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "multipart/form-data" {
-		return req, nil, errors.New("want a multipart/form-data body")
-	}
-	mr := multipart.NewReader(r.Body, params["boundary"])
-	part, err := mr.NextPart()
-	if err != nil || part.FormName() != PartRequest {
-		return req, nil, fmt.Errorf("want the %q part first", PartRequest)
-	}
-	if err := json.NewDecoder(io.LimitReader(part, 1<<20)).Decode(&req); err != nil {
-		return req, nil, fmt.Errorf("request part: %w", err)
+	mr, err := readRequest(r, &req)
+	if err != nil {
+		return req, nil, err
 	}
 	if len(req.Models) == 0 {
 		return req, nil, errors.New("no model named")
@@ -376,7 +476,8 @@ func ReadTag(r *http.Request) (TagRequest, [][]byte, error) {
 	if n == 0 {
 		return req, nil, fmt.Errorf("frames: want %s or %s, 1 to %d frames of 1 to %d px", FormatRGB8, FormatPNG, MaxFrames, MaxSize)
 	}
-	if part, err = mr.NextPart(); err != nil || part.FormName() != PartFrames {
+	part, err := mr.NextPart()
+	if err != nil || part.FormName() != PartFrames {
 		return req, nil, fmt.Errorf("want the %q part second", PartFrames)
 	}
 	buf := make([]byte, n)
@@ -398,4 +499,71 @@ func ReadTag(r *http.Request) (TagRequest, [][]byte, error) {
 		return req, nil, errors.New("frames part: more than the frames named")
 	}
 	return req, frames, nil
+}
+
+// ErrTooLarge is a frame whose upscaled copy would pass the limit.
+var ErrTooLarge = fmt.Errorf("the upscaled frame would pass %d px a side", MaxUpscaleSide)
+
+// The largest frame a call may carry is one to double.
+const maxUpscaleFrame = MaxUpscaleSide / 2 * MaxUpscaleSide / 2
+
+// WriteUpscale writes an upscale call's body, frame being an 8-bit RGB PNG;
+// it returns the content type.
+func WriteUpscale(w io.Writer, req UpscaleRequest, frame []byte) (string, error) {
+	mw := multipart.NewWriter(w)
+	pw, err := startParts(mw, req, PartFrame, "image/png")
+	if err != nil {
+		return "", err
+	}
+	if _, err := pw.Write(frame); err != nil {
+		return "", err
+	}
+	return mw.FormDataContentType(), mw.Close()
+}
+
+// ReadUpscale returns the frame as it came, for DecodeUpscale once the
+// model's scale is known.
+func ReadUpscale(r *http.Request) (UpscaleRequest, []byte, error) {
+	var req UpscaleRequest
+	mr, err := readRequest(r, &req)
+	if err != nil {
+		return req, nil, err
+	}
+	if req.Model == "" {
+		return req, nil, errors.New("no model named")
+	}
+	part, err := mr.NextPart()
+	if err != nil || part.FormName() != PartFrame {
+		return req, nil, fmt.Errorf("want the %q part second", PartFrame)
+	}
+	most := pngBound(maxUpscaleFrame)
+	frame, err := io.ReadAll(io.LimitReader(part, int64(most)+1))
+	if err != nil {
+		return req, nil, fmt.Errorf("frame part: %w", err)
+	}
+	if len(frame) > most {
+		return req, nil, ErrTooLarge
+	}
+	return req, frame, nil
+}
+
+// DecodeUpscale returns the frame's RGB8 pixels, or ErrTooLarge before it
+// decodes one that scale takes past the limit.
+func DecodeUpscale(frame []byte, scale int) (pix []byte, width, height int, err error) {
+	cfg, err := png.DecodeConfig(bytes.NewReader(frame))
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("a frame that is no PNG: %w", err)
+	}
+	if !UpscaleFits(cfg.Width, cfg.Height, scale) {
+		return nil, 0, 0, ErrTooLarge
+	}
+	img, err := png.Decode(bytes.NewReader(frame))
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("a frame that is no PNG: %w", err)
+	}
+	pix = make([]byte, 3*cfg.Width*cfg.Height)
+	if err := copyRGB8(pix, img); err != nil {
+		return nil, 0, 0, err
+	}
+	return pix, cfg.Width, cfg.Height, nil
 }

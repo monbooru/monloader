@@ -55,7 +55,7 @@ func TestValidateNameReservesThePairedSuffix(t *testing.T) {
 	if err := ValidateName("app"); err != nil {
 		t.Errorf("plain name rejected: %v", err)
 	}
-	for _, bad := range []string{"", "  ", "app (paired)", "X (PAIRED)"} {
+	for _, bad := range []string{"", "  ", "app (paired)", "X (PAIRED)", "quality (plugin)", "q (PLUGIN)"} {
 		if err := ValidateName(bad); err == nil {
 			t.Errorf("ValidateName(%q) = nil, want error", bad)
 		}

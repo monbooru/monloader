@@ -13,6 +13,13 @@ import (
 	"time"
 )
 
+// A plugin monbooru runs gets a token per start, a plugin that runs on its
+// own one at its approval.
+const (
+	ClassPlugin       = "plugin"
+	ClassPluginPaired = "plugin-paired"
+)
+
 type Token struct {
 	ID        string   `toml:"id"`
 	Name      string   `toml:"name"`
@@ -65,8 +72,10 @@ func ValidateName(name string) error {
 	if n == "" {
 		return fmt.Errorf("token name must not be empty")
 	}
-	if strings.HasSuffix(strings.ToLower(n), "(paired)") {
-		return fmt.Errorf("token names ending in \"(paired)\" are reserved")
+	for _, suffix := range []string{"(paired)", "(plugin)"} {
+		if strings.HasSuffix(strings.ToLower(n), suffix) {
+			return fmt.Errorf("token names ending in %q are reserved", suffix)
+		}
 	}
 	return nil
 }

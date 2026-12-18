@@ -1,6 +1,6 @@
 // Package manifest reads the registry's signed manifest: the sha256 of
-// every file under plugins/ and taggers/, and what the registry
-// withdraws. An app installs a plugin or a tagger the manifest lists
+// every file under plugins/, taggers/ and upscalers/, and what the registry
+// withdraws. An app installs a plugin or a model the manifest lists
 // without a release of its own listing it.
 package manifest
 

@@ -47,21 +47,24 @@ func IsTransport(err error) bool {
 	return err != nil && !errors.As(err, &se) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
 }
 
+// A worker that knows no other kind than the tagger reads no query.
+const askKinds = "?" + QueryKinds + "=" + KindUpscaler
+
 func (c *Client) Info(ctx context.Context) (Info, error) {
 	var out Info
-	_, err := c.getJSON(ctx, PathInfo, "", &out)
+	_, err := c.getJSON(ctx, PathInfo+askKinds, "", &out)
 	return out, err
 }
 
 func (c *Client) Models(ctx context.Context) ([]Model, error) {
 	var out []Model
-	_, err := c.getJSON(ctx, PathModels, "", &out)
+	_, err := c.getJSON(ctx, PathModels+askKinds, "", &out)
 	return out, err
 }
 
 func (c *Client) Catalog(ctx context.Context) ([]CatalogEntry, error) {
 	var out []CatalogEntry
-	_, err := c.getJSON(ctx, PathCatalog, "", &out)
+	_, err := c.getJSON(ctx, PathCatalog+askKinds, "", &out)
 	return out, err
 }
 
@@ -112,8 +115,55 @@ func (c *Client) PutModelFile(ctx context.Context, model, file string, size int6
 	return err
 }
 
+// Upscale starts the upscale of frame, an 8-bit RGB PNG; the token that
+// started it is the only one to read it.
+func (c *Client) Upscale(ctx context.Context, req UpscaleRequest, frame []byte) (UpscaleJob, error) {
+	var out UpscaleJob
+	var body bytes.Buffer
+	ctype, err := WriteUpscale(&body, req, frame)
+	if err != nil {
+		return out, err
+	}
+	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url(PathUpscale), &body)
+	if err != nil {
+		return out, err
+	}
+	hreq.Header.Set("Content-Type", ctype)
+	_, err = c.do(hreq, &out)
+	return out, err
+}
+
+func (c *Client) UpscaleProgress(ctx context.Context, id string) (UpscaleProgress, error) {
+	var out UpscaleProgress
+	_, err := c.getJSON(ctx, PathUpscaleJob(url.PathEscape(id)), "", &out)
+	return out, err
+}
+
+// UpscaleResult returns the PNG, which the caller closes, and its size.
+func (c *Client) UpscaleResult(ctx context.Context, id string) (io.ReadCloser, int64, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url(PathUpscaleResult(url.PathEscape(id))), nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	resp, err := c.send(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	return resp.Body, resp.ContentLength, nil
+}
+
+// DeleteUpscale stops a running upscale or frees a finished one's result.
+func (c *Client) DeleteUpscale(ctx context.Context, id string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.url(PathUpscaleJob(url.PathEscape(id))), nil)
+	if err != nil {
+		return err
+	}
+	_, err = c.do(req, nil)
+	return err
+}
+
 // PutRegistry sends bundle, the JSON of the registry's signed manifest and
-// a tagger's registry files; a worker without the route answers 404.
+// a model's registry files; a worker without the route answers 404.
 func (c *Client) PutRegistry(ctx context.Context, bundle []byte) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.url(PathRegistry), bytes.NewReader(bundle))
 	if err != nil {
@@ -146,7 +196,8 @@ func (c *Client) getJSON(ctx context.Context, path, etag string, out any) (int, 
 	return c.do(req, out)
 }
 
-func (c *Client) do(req *http.Request, out any) (int, error) {
+// send returns an answer that is 2xx or 304, its body open.
+func (c *Client) send(req *http.Request) (*http.Response, error) {
 	switch {
 	case c.Gateway != "":
 		req.Header.Set("Authorization", "Bearer "+c.Gateway)
@@ -154,25 +205,31 @@ func (c *Client) do(req *http.Request, out any) (int, error) {
 	case c.Token != "":
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
-	req.Header.Set("Accept", "application/json")
 	hc := c.HTTP
 	if hc == nil {
 		hc = http.DefaultClient
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode/100 != 2 && resp.StatusCode != http.StatusNotModified {
+		defer func() { _ = resp.Body.Close() }()
+		var e Error
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
+		return nil, &StatusError{Status: resp.StatusCode, Msg: e.Error, Code: e.Code}
+	}
+	return resp, nil
+}
+
+func (c *Client) do(req *http.Request, out any) (int, error) {
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.send(req)
+	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusNotModified {
-		return resp.StatusCode, nil
-	}
-	if resp.StatusCode/100 != 2 {
-		var e Error
-		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
-		return resp.StatusCode, &StatusError{Status: resp.StatusCode, Msg: e.Error, Code: e.Code}
-	}
-	if out == nil {
+	if resp.StatusCode == http.StatusNotModified || out == nil {
 		return resp.StatusCode, nil
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {

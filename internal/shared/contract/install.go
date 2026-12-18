@@ -14,6 +14,10 @@ const (
 	InstallWaiting   = "waiting"
 	InstallRunning   = "running"
 	InstallStopped   = "stopped"
+	// InstallStarting is a plugin running that has not said hello yet,
+	// InstallAsksMore one whose update asks for more than was approved.
+	InstallStarting = "starting"
+	InstallAsksMore = "asks_more"
 )
 
 const (
@@ -48,7 +52,9 @@ type PluginAsset struct {
 }
 
 type InstallModel struct {
-	Name    string `json:"name"`
+	Name string `json:"name"`
+	// Kind is empty for a tagger.
+	Kind    string `json:"kind,omitempty"`
 	State   string `json:"state"`
 	Reason  string `json:"reason,omitempty"`
 	Enabled bool   `json:"enabled"`
@@ -61,10 +67,11 @@ type InstallCheck struct {
 
 var pluginName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
-var reservedPluginNames = []string{AppMonbooru, AppMonloader, "api", "default"}
+var reservedPluginNames = []string{AppMonbooru, AppMonloader, AppMonworker, "api", "automation", "default", "ptr", "user"}
 
 // ValidPluginName is the registry's name rule; a reserved name passes it.
 func ValidPluginName(name string) bool { return pluginName.MatchString(name) }
 
-// ReservedPluginName is a name the apps or their routes already hold.
+// ReservedPluginName is a name the apps, their routes or a tag's source
+// already hold.
 func ReservedPluginName(name string) bool { return slices.Contains(reservedPluginNames, name) }
