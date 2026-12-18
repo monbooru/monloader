@@ -258,6 +258,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /registry/options", s.settingsForm(s.registryOptionsPost))
 	mux.HandleFunc("GET /internal/registry-refresh", s.registryStateFragment)
 	mux.HandleFunc("POST /registry/install", s.settingsForm(s.installPost))
+	mux.HandleFunc("POST /registry/models", s.settingsForm(s.modelsPost))
 	mux.HandleFunc("POST /registry/remove", s.settingsForm(s.removePost))
 	mux.HandleFunc("POST /registry/jobs/{id}/cancel", s.settingsForm(s.cancelJob))
 	mux.HandleFunc("GET /internal/registry-status", s.registryStatus)

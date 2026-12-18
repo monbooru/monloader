@@ -31,14 +31,9 @@ const (
 	KindTaggers = "taggers"
 	KindPlugins = "plugins"
 	KindApps    = "apps"
-	// KindUpscalers shares its names with the taggers.
-	KindUpscalers = "upscalers"
 )
 
-var Kinds = []string{KindSites, KindRules, KindThemes, KindTaggers, KindUpscalers, KindPlugins, KindApps}
-
-// ModelKinds are the models a worker runs.
-var ModelKinds = []string{KindTaggers, KindUpscalers}
+var Kinds = []string{KindSites, KindRules, KindThemes, KindTaggers, KindPlugins, KindApps}
 
 const (
 	maxJSON        = 256 << 10
@@ -116,6 +111,7 @@ const (
 	CodePluginVersion = "plugin-monbooru"
 	CodePluginAsks    = "plugin-asks"
 	CodePluginAdds    = "plugin-adds"
+	CodePluginModels  = "plugin-models"
 	CodeAppField      = "app-field"
 	CodeIndexDefault  = "index-default"
 	CodeIndexPick     = "index-pick"
@@ -138,7 +134,7 @@ var Codes = []string{
 	CodeRuleSame, CodeRuleOrder, CodeRuleCount, CodeRuleBase, CodeRuleTagger,
 	CodeThemeFile, CodeThemeLicense, CodeThemeCSS, CodeThemeImage, CodeThemeLink,
 	CodeTaggerURL, CodeTaggerFile, CodeTaggerFiles, CodeModelKind,
-	CodePluginLang, CodePluginSource, CodePluginCommit, CodePluginAsset, CodePluginVersion, CodePluginAsks, CodePluginAdds,
+	CodePluginLang, CodePluginSource, CodePluginCommit, CodePluginAsset, CodePluginVersion, CodePluginAsks, CodePluginAdds, CodePluginModels,
 	CodeAppField,
 	CodeIndexDefault, CodeIndexPick, CodeIndexWithdraw, CodeIndexStats, CodeIndexNotice,
 	CodeOneKind, CodeOneFile, CodeMaintainers, CodeSetBy, CodeAssetsBy,
@@ -154,7 +150,7 @@ var (
 )
 
 // ValidName is the pattern a receiver checks before it builds a path from a
-// name: models and plugins are folders monworker and monbooru accept.
+// name: taggers and plugins are folders monworker and monbooru accept.
 func ValidName(kind, name string) bool {
 	if strings.HasSuffix(name, ".") {
 		return false
@@ -164,7 +160,7 @@ func ValidName(kind, name string) bool {
 		return contract.ValidPluginName(name)
 	case KindThemes:
 		return webui.ValidThemeName(name)
-	case KindTaggers, KindUpscalers:
+	case KindTaggers:
 		return nameShort.MatchString(name)
 	}
 	return nameLong.MatchString(name)
@@ -173,7 +169,7 @@ func ValidName(kind, name string) bool {
 func checkName(kind, name string) (code, msg string) {
 	switch {
 	case !ValidName(kind, name):
-		if kind == KindPlugins || slices.Contains(ModelKinds, kind) {
+		if kind == KindTaggers || kind == KindPlugins {
 			return CodeName, fmt.Sprintf("%q is not a name: lower-case letters, digits and _ -, starting with a letter or a digit, 32 at most", name)
 		}
 		return CodeName, fmt.Sprintf("%q is not a name: lower-case letters, digits and . _ -, starting with a letter or a digit, not ending in a dot, 40 at most", name)
@@ -196,19 +192,24 @@ type checker struct {
 	data     []byte
 	reader   bool
 	problems []Problem
+	// what names the part of the file that starts at from, for a part read
+	// on its own.
+	what string
+	from int
 }
 
 func (c *checker) add(code, format string, args ...any) {
-	c.problems = append(c.problems, Problem{Path: c.path, Line: 1, Code: code, Msg: fmt.Sprintf(format, args...)})
+	c.addAt("", code, format, args...)
 }
 
-// addAt names the line of the first occurrence of text in the file.
+// addAt names the line of the first occurrence of text in the file, or in
+// the part read.
 func (c *checker) addAt(text, code, format string, args ...any) {
 	line := 1
-	if i := bytes.Index(c.data, []byte(text)); i >= 0 {
-		line += bytes.Count(c.data[:i], []byte("\n"))
+	if i := bytes.Index(c.data[c.from:], []byte(text)); i >= 0 {
+		line += bytes.Count(c.data[:c.from+i], []byte("\n"))
 	}
-	c.problems = append(c.problems, Problem{Path: c.path, Line: line, Code: code, Msg: fmt.Sprintf(format, args...)})
+	c.problems = append(c.problems, Problem{Path: c.path, Line: line, Code: code, Msg: c.what + fmt.Sprintf(format, args...)})
 }
 
 // decode reads strictly for the checker; a reader ignores a field it does

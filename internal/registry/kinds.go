@@ -527,9 +527,7 @@ func ParseTheme(name string, files map[string][]byte, o Options) (Theme, []Probl
 	return t, c.problems
 }
 
-// Model is a tagger or an upscaler: the two share a folder's form and, on a
-// worker, their names.
-type Model struct {
+type Tagger struct {
 	worker.ModelFile
 	// Extra holds the tagger's other files, read as JSON only.
 	Extra map[string][]byte `json:"-"`
@@ -547,24 +545,15 @@ var (
 
 var taggerExtra = []string{"dispatch_default.json", "profile_default.json"}
 
-// labelExts are the endings a worker reads a label file or a profile by.
-var labelExts = []string{".csv", ".txt", ".json"}
-
-// ParseModel reads a folder of taggers/ or upscalers/, as its files by name.
-func ParseModel(kind, name string, files map[string][]byte, o Options) (Model, []Problem) {
-	what, holds := "a tagger", "model.json, dispatch_default.json and profile_default.json"
-	extra := taggerExtra
-	if kind == KindUpscalers {
-		what, holds, extra = "an upscaler", "model.json alone", nil
-	}
-	dir := kind + "/" + name + "/"
+func ParseTagger(name string, files map[string][]byte, o Options) (Tagger, []Problem) {
+	dir := KindTaggers + "/" + name + "/"
 	c := &checker{path: dir + "model.json", data: files["model.json"], reader: o.Reader}
-	var t Model
-	if code, msg := checkName(kind, name); code != "" {
+	var t Tagger
+	if code, msg := checkName(KindTaggers, name); code != "" {
 		c.add(code, "%s", msg)
 	}
 	if files["model.json"] == nil {
-		c.add(CodeTaggerFile, "%s folder has a model.json", what)
+		c.add(CodeTaggerFile, "a tagger folder has a model.json")
 		return t, c.problems
 	}
 	if !c.decode(&t) || !c.format(t.Version) {
@@ -572,22 +561,34 @@ func ParseModel(kind, name string, files map[string][]byte, o Options) (Model, [
 	}
 	c.common(t.Description, t.By)
 	c.written(indent(t))
-	switch {
-	case kind == KindUpscalers:
-		if t.Kind != worker.KindUpscaler || t.Scale != 2 && t.Scale != 4 {
-			c.addAt(`"scale"`, CodeModelKind, "kind %q, scale %d: an upscaler's model.json says kind %q and scale 2 or 4", t.Kind, t.Scale, worker.KindUpscaler)
-		}
-		if t.DefaultThreshold != 0 || len(t.DefaultThresholds) > 0 || len(t.DefaultTopK) > 0 {
-			c.addAt(`"default_threshold"`, CodeModelKind, "an upscaler has no threshold: default_threshold is 0, and nothing after it")
-		}
-	case t.Kind != "" || t.Scale != 0:
+	if t.Kind != "" || t.Scale != 0 {
 		c.addAt(`"kind"`, CodeModelKind, "a tagger's model.json has no kind and no scale")
 	}
-	if len(t.Files) == 0 {
+	c.modelFiles("a tagger", t.Files)
+	t.Extra = map[string][]byte{}
+	for f, data := range files {
+		switch {
+		case f == "model.json":
+		case slices.Contains(taggerExtra, f):
+			fc := &checker{path: dir + f, data: data, reader: true}
+			var v any
+			if fc.decode(&v) {
+				t.Extra[f] = data
+			}
+			c.problems = append(c.problems, fc.problems...)
+		default:
+			c.problems = append(c.problems, Problem{Path: dir + f, Line: 1, Code: CodeTaggerFile, Msg: "a tagger folder holds model.json, dispatch_default.json and profile_default.json"})
+		}
+	}
+	return t, c.problems
+}
+
+func (c *checker) modelFiles(what string, files []worker.CatalogFile) {
+	if len(files) == 0 {
 		c.add(CodeTaggerFiles, "%s lists its files", what)
 	}
 	names := map[string]bool{}
-	for _, f := range t.Files {
+	for _, f := range files {
 		if !hfURL.MatchString(f.URL) {
 			c.addAt(f.URL, CodeTaggerURL, "%q: a file is https://huggingface.co/OWNER/REPO/resolve/<40 hex revision>/PATH", f.URL)
 		}
@@ -598,26 +599,46 @@ func ParseModel(kind, name string, files map[string][]byte, o Options) (Model, [
 		if f.Size <= 0 || !hex64.MatchString(f.SHA256) {
 			c.addAt(f.Filename, CodeTaggerFiles, "%s needs its size and sha256", cmp.Or(f.Filename, "a file"))
 		}
-		if kind == KindUpscalers && slices.Contains(labelExts, strings.ToLower(path.Ext(f.Filename))) {
-			c.addAt(f.Filename, CodeTaggerFiles, "%s: an upscaler has no label file and no profile", f.Filename)
-		}
 	}
-	t.Extra = map[string][]byte{}
-	for f, data := range files {
-		switch {
-		case f == "model.json":
-		case slices.Contains(extra, f):
-			fc := &checker{path: dir + f, data: data, reader: true}
-			var v any
-			if fc.decode(&v) {
-				t.Extra[f] = data
+}
+
+// labelExts are the endings a worker reads a label file or a profile by.
+var labelExts = []string{".csv", ".txt", ".json"}
+
+// declared checks the models a plugin declares, each by the rules of a
+// tagger's files, and that its asks name them and no other.
+func (c *checker) declared(p Plugin, asksRead bool) {
+	var names []string
+	named := true
+	for _, m := range p.Models {
+		mc := &checker{path: c.path, data: c.data, reader: c.reader, what: fmt.Sprintf("model %q: ", m.Name)}
+		if at := regexp.MustCompile(`"name":\s*"` + regexp.QuoteMeta(m.Name) + `"`).FindIndex(c.data); at != nil {
+			mc.from = at[0]
+		}
+		if code, msg := checkName(KindTaggers, m.Name); code != "" {
+			mc.add(code, "%s", msg)
+			named = false
+		}
+		if slices.Contains(names, m.Name) {
+			mc.add(CodePluginModels, "a plugin declares a model once")
+		}
+		names = append(names, m.Name)
+		mc.common(m.Description, m.By)
+		if m.Kind != worker.KindUpscaler || m.Scale != 2 && m.Scale != 4 {
+			mc.addAt(`"scale"`, CodeModelKind, "kind %q, scale %d: a plugin's model is of kind %q, its scale 2 or 4", m.Kind, m.Scale, worker.KindUpscaler)
+		}
+		mc.modelFiles("a model", m.Files)
+		for _, f := range m.Files {
+			if slices.Contains(labelExts, strings.ToLower(path.Ext(f.Filename))) {
+				mc.addAt(f.Filename, CodeTaggerFiles, "%s: an upscaler has no label file and no profile", f.Filename)
 			}
-			c.problems = append(c.problems, fc.problems...)
-		default:
-			c.problems = append(c.problems, Problem{Path: dir + f, Line: 1, Code: CodeTaggerFile, Msg: what + " folder holds " + holds})
 		}
+		c.problems = append(c.problems, mc.problems...)
 	}
-	return t, c.problems
+	slices.Sort(names)
+	if asked := sortedAsks(p.Needs).Models; asksRead && named && !slices.Equal(asked, slices.Compact(names)) {
+		c.addAt(`"models"`, CodePluginModels, "asks names the models %q and models declares %q: they are the same names", asked, names)
+	}
 }
 
 var Platforms = []string{"linux_amd64", "linux_arm64", "windows_amd64", "windows_arm64"}
@@ -645,42 +666,46 @@ type Plugin struct {
 	Commit      string           `json:"commit,omitempty"`
 	Assets      map[string]Asset `json:"assets,omitempty"`
 	// Needs and Labels are the asks and adds of a format 2 file, whose Asks
-	// and Adds are empty.
-	Needs  plugin.Asks `json:"-"`
-	Labels []string    `json:"-"`
+	// and Adds are empty, Models the ones it declares.
+	Needs  plugin.Asks          `json:"-"`
+	Labels []string             `json:"-"`
+	Models []worker.PluginModel `json:"-"`
 }
 
 // pluginFile2 is the file of a contract 2 plugin: its asks are its
 // manifest's, its adds the labels of its slots.
 type pluginFile2 struct {
-	Format      int              `json:"format"`
-	Description string           `json:"description"`
-	By          string           `json:"by"`
-	Source      string           `json:"source"`
-	Language    string           `json:"language"`
-	Contract    int              `json:"contract"`
-	Monbooru    string           `json:"monbooru"`
-	Asks        plugin.Asks      `json:"asks"`
-	Adds        []string         `json:"adds"`
-	Repo        string           `json:"repo,omitempty"`
-	Path        string           `json:"path,omitempty"`
-	Commit      string           `json:"commit,omitempty"`
-	Assets      map[string]Asset `json:"assets,omitempty"`
+	Format      int                  `json:"format"`
+	Description string               `json:"description"`
+	By          string               `json:"by"`
+	Source      string               `json:"source"`
+	Language    string               `json:"language"`
+	Contract    int                  `json:"contract"`
+	Monbooru    string               `json:"monbooru"`
+	Asks        plugin.Asks          `json:"asks"`
+	Adds        []string             `json:"adds"`
+	Models      []worker.PluginModel `json:"models,omitempty"`
+	Repo        string               `json:"repo,omitempty"`
+	Path        string               `json:"path,omitempty"`
+	Commit      string               `json:"commit,omitempty"`
+	Assets      map[string]Asset     `json:"assets,omitempty"`
 }
 
 func (f pluginFile2) plugin() Plugin {
 	return Plugin{Format: f.Format, Description: f.Description, By: f.By, Source: f.Source, Language: f.Language,
-		Contract: f.Contract, Monbooru: f.Monbooru, Needs: f.Asks, Labels: f.Adds, Repo: f.Repo, Path: f.Path,
+		Contract: f.Contract, Monbooru: f.Monbooru, Needs: f.Asks, Labels: f.Adds, Models: f.Models, Repo: f.Repo, Path: f.Path,
 		Commit: f.Commit, Assets: f.Assets}
 }
 
-// WrittenPlugin sorts a format 2 file's asks, as a manifest's are read.
+// WrittenPlugin sorts a format 2 file's asks, as a manifest's are read, and
+// its models by name.
 func WrittenPlugin(p Plugin) []byte {
 	if p.Format != PluginFormat {
 		return indent(p)
 	}
+	models := slices.SortedStableFunc(slices.Values(p.Models), func(a, b worker.PluginModel) int { return strings.Compare(a.Name, b.Name) })
 	return indent(pluginFile2{Format: p.Format, Description: p.Description, By: p.By, Source: p.Source, Language: p.Language,
-		Contract: p.Contract, Monbooru: p.Monbooru, Asks: sortedAsks(p.Needs), Adds: append([]string{}, p.Labels...),
+		Contract: p.Contract, Monbooru: p.Monbooru, Asks: sortedAsks(p.Needs), Adds: append([]string{}, p.Labels...), Models: models,
 		Repo: p.Repo, Path: p.Path, Commit: p.Commit, Assets: p.Assets})
 }
 
@@ -804,7 +829,7 @@ func (c *checker) decodePlugin(p *Plugin) bool {
 // checker refuses an event it does not know: a later monbooru may add one.
 func (c *checker) needs(p Plugin) {
 	refuse := func(format string, args ...any) { c.addAt(`"asks"`, CodePluginAsks, "asks: "+format, args...) }
-	a := p.Needs
+	a, before := p.Needs, len(c.problems)
 	data, _ := json.Marshal(plugin.Manifest{Contract: p.Format, Grants: a.Grants, Models: a.Models, Events: a.Events})
 	_, r := plugin.ParseJSON(data)
 	for _, why := range r.Refused {
@@ -823,6 +848,7 @@ func (c *checker) needs(p Plugin) {
 			refuse("unknown event %q", e)
 		}
 	}
+	c.declared(p, len(c.problems) == before)
 	if len(p.Labels) > plugin.MaxSlots {
 		c.addAt(`"adds"`, CodePluginAdds, "adds: %d labels, %d at most", len(p.Labels), plugin.MaxSlots)
 	}
@@ -872,11 +898,9 @@ func ParseApp(name string, data []byte, o Options) (App, []Problem) {
 type Picks struct {
 	Rules   []string `json:"rules"`
 	Taggers []string `json:"taggers"`
-	// An index that picks none is written without the list.
-	Upscalers []string `json:"upscalers,omitempty"`
-	Themes    []string `json:"themes"`
-	Plugins   []string `json:"plugins"`
-	Apps      []string `json:"apps"`
+	Themes  []string `json:"themes"`
+	Plugins []string `json:"plugins"`
+	Apps    []string `json:"apps"`
 }
 
 type Withdrawn struct {
@@ -949,7 +973,7 @@ func ParseIndex(data []byte, names map[string]map[string]bool, sets map[string]R
 				c.addAt(`"`+d+`"`, CodeIndexDefault, "default %q holds a skip rule: a default skips nothing", d)
 			}
 		}
-		for kind, list := range map[string][]string{KindRules: x.Picks.Rules, KindTaggers: x.Picks.Taggers, KindUpscalers: x.Picks.Upscalers, KindThemes: x.Picks.Themes, KindPlugins: x.Picks.Plugins, KindApps: x.Picks.Apps} {
+		for kind, list := range map[string][]string{KindRules: x.Picks.Rules, KindTaggers: x.Picks.Taggers, KindThemes: x.Picks.Themes, KindPlugins: x.Picks.Plugins, KindApps: x.Picks.Apps} {
 			for _, n := range list {
 				if !names[kind][n] {
 					c.addAt(`"`+n+`"`, CodeIndexPick, "pick %q is no file of %s/", n, kind)

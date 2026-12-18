@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monloader/internal/shared/plugin"
+	"github.com/monbooru/monloader/internal/shared/worker"
 )
 
 // Online checks what only the network shows, before the maintainer
@@ -43,36 +44,40 @@ func Online(ctx context.Context, cp Copy, client *http.Client) []Problem {
 		resp.Body.Close()
 		return resp, nil
 	}
-	for _, kind := range ModelKinds {
-		for name, t := range cp.Models(kind) {
-			if t.Gated {
+	modelFiles := func(file, what string, gated bool, files []worker.CatalogFile) {
+		if gated {
+			return
+		}
+		for _, f := range files {
+			refuse := func(format string, args ...any) {
+				problems = append(problems, Problem{Path: file, Line: 1, Code: CodeTaggerFiles, Msg: what + f.Filename + ": " + fmt.Sprintf(format, args...)})
+			}
+			resp, err := head(f.URL, false)
+			if err != nil {
+				refuse("%v", err)
 				continue
 			}
-			for _, f := range t.Files {
-				p := Problem{Path: kind + "/" + name + "/model.json", Line: 1, Code: CodeTaggerFiles}
-				resp, err := head(f.URL, false)
-				if err != nil {
-					p.Msg = fmt.Sprintf("%s: %v", f.Filename, err)
-					problems = append(problems, p)
+			size, _ := strconv.ParseInt(resp.Header.Get("X-Linked-Size"), 10, 64)
+			sum := strings.Trim(resp.Header.Get("X-Linked-Etag"), `"`)
+			// A file kept in git, not in large-file storage, carries its git
+			// id there instead: it is small, so it is hashed whole.
+			if !hex64.MatchString(sum) {
+				if size, sum, err = download(ctx, client, f.URL); err != nil {
+					refuse("%v", err)
 					continue
 				}
-				size, _ := strconv.ParseInt(resp.Header.Get("X-Linked-Size"), 10, 64)
-				sum := strings.Trim(resp.Header.Get("X-Linked-Etag"), `"`)
-				// A file kept in git, not in large-file storage, carries its git
-				// id there instead: it is small, so it is hashed whole.
-				if !hex64.MatchString(sum) {
-					size, sum, err = download(ctx, client, f.URL)
-					if err != nil {
-						p.Msg = fmt.Sprintf("%s: %v", f.Filename, err)
-						problems = append(problems, p)
-						continue
-					}
-				}
-				if size != f.Size || sum != f.SHA256 {
-					p.Msg = fmt.Sprintf("%s: Hugging Face states %d bytes and sha256 %s, the file says %d and %s", f.Filename, size, sum, f.Size, f.SHA256)
-					problems = append(problems, p)
-				}
 			}
+			if size != f.Size || sum != f.SHA256 {
+				refuse("Hugging Face states %d bytes and sha256 %s, the file says %d and %s", size, sum, f.Size, f.SHA256)
+			}
+		}
+	}
+	for name, t := range cp.Taggers {
+		modelFiles(KindTaggers+"/"+name+"/model.json", "", t.Gated, t.Files)
+	}
+	for name, p := range cp.Plugins {
+		for _, m := range p.Models {
+			modelFiles(KindPlugins+"/"+name+".json", m.Name+"/", m.Gated, m.Files)
 		}
 	}
 	for name, a := range cp.Apps {

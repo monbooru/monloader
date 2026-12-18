@@ -39,6 +39,24 @@ const upscale2 = `{
     "4x",
     "upscale now"
   ],
+  "models": [
+    {
+      "name": "realesrgan-x4",
+      "kind": "upscaler",
+      "scale": 4,
+      "description": "Real-ESRGAN x4",
+      "by": "xinntao",
+      "files": [
+        {
+          "url": "https://huggingface.co/a/b/resolve/` + rev + `/model.onnx",
+          "filename": "model.onnx",
+          "size": 17939975,
+          "sha256": "` + sha + `"
+        }
+      ],
+      "gated": false
+    }
+  ],
   "repo": "https://github.com/monbooru/registry",
   "path": "examples/plugins/upscale",
   "commit": "` + pcom + `"
@@ -116,30 +134,55 @@ func TestAFormat2PluginIsRefusedForEachRuleAlone(t *testing.T) {
     "4x",
     "upscale now"
   ]`
+	const asked = `      "realesrgan-x4"`
+	const declared = "\"gated\": false\n    }"
+	model := func(name string) string {
+		i := strings.Index(upscale2, "    {\n      \"name\"")
+		return strings.Replace(upscale2[i:strings.Index(upscale2, declared)]+declared, "realesrgan-x4", name, 1)
+	}
 	for name, c := range map[string]struct{ from, to, code, says string }{
-		"contract 1":        {`"contract": 2`, `"contract": 1`, CodePluginVersion, "format 2"},
-		"a later contract":  {`"contract": 2`, `"contract": 3`, CodePluginVersion, "format 2"},
-		"unknown grant":     {`"infer",` + "\n" + `      "read"`, `"admin",` + "\n" + `      "infer",` + "\n" + `      "read"`, CodePluginAsks, `unknown grant "admin"`},
-		"no grant":          {asks, `"grants": [],` + "\n" + `    "models": [],` + "\n" + `    "events": []`, CodePluginAsks, "no grant"},
-		"models, no infer":  {`"infer",` + "\n" + `      "read"`, `"read"`, CodePluginAsks, "infer grant"},
-		"an empty model":    {`"realesrgan-x4"`, `""`, CodePluginAsks, "models"},
-		"a model of 2 rows": {`"realesrgan-x4"`, `"a\nb"`, CodePluginAsks, "one line"},
-		"events, no read":   {`"infer",` + "\n" + `      "read"`, `"infer"`, CodePluginAsks, "read grant"},
-		"unknown event":     {`"image.deleted"`, `"image.eaten"`, CodePluginAsks, `unknown event "image.eaten"`},
-		"unknown ask":       {`"grants": [`, `"hosts": [],` + "\n" + `    "grants": [`, CodeUnknownField, "hosts"},
-		"a list of scopes":  {"{\n    " + asks + "\n  }", "[]", CodeJSON, "not this kind of file"},
-		"asks unsorted":     {`"infer",` + "\n" + `      "read"`, `"read",` + "\n" + `      "infer"`, CodeWrittenForm, "-fix"},
-		"an ask twice":      {`"infer",` + "\n" + `      "read"`, `"infer",` + "\n" + `      "read",` + "\n" + `      "read"`, CodeWrittenForm, "-fix"},
-		"adds a sentence":   {adds, `"two buttons"`, CodeJSON, "not this kind of file"},
-		"an empty label":    {`"4x"`, `""`, CodePluginAdds, "1 to 40"},
-		"a long label":      {`"4x"`, `"` + strings.Repeat("x", 41) + `"`, CodePluginAdds, "1 to 40"},
-		"a label twice":     {`"4x"`, `"upscale now"`, CodePluginAdds, "once"},
-		"a label of 2 rows": {`"4x"`, `"4\nx"`, CodePluginAdds, "1 to 40"},
-		"too many labels":   {adds, "[\n    \"" + strings.Join(manyLabels(33), "\",\n    \"") + "\"\n  ]", CodePluginAdds, "32 at most"},
-		"a moving commit":   {`"commit": "` + pcom + `"`, `"commit": "main"`, CodePluginCommit, "40 hex"},
-		"a path outside":    {`"path": "examples/plugins/upscale"`, `"path": "../upscale"`, CodePluginSource, "path"},
-		"no oldest version": {`"monbooru": "v1.26.0"`, `"monbooru": ""`, CodePluginVersion, "vX.Y.Z"},
-		"before contract 2": {`"monbooru": "v1.26.0"`, `"monbooru": "v1.25.9"`, CodePluginVersion, "v1.26.0 or later"},
+		"contract 1":                         {`"contract": 2`, `"contract": 1`, CodePluginVersion, "format 2"},
+		"a later contract":                   {`"contract": 2`, `"contract": 3`, CodePluginVersion, "format 2"},
+		"unknown grant":                      {`"infer",` + "\n" + `      "read"`, `"admin",` + "\n" + `      "infer",` + "\n" + `      "read"`, CodePluginAsks, `unknown grant "admin"`},
+		"no grant":                           {asks, `"grants": [],` + "\n" + `    "models": [],` + "\n" + `    "events": []`, CodePluginAsks, "no grant"},
+		"models of no plugin that runs them": {asks, `"grants": [` + "\n" + `      "read"` + "\n" + `    ],` + "\n" + `    "models": [],` + "\n" + `    "events": []`, CodePluginModels, `[] and models declares ["realesrgan-x4"]`},
+		"a model it does not declare":        {asked, `      "realesrgan-x2",` + "\n" + asked, CodePluginModels, "same names"},
+		"another model declared":             {`"name": "realesrgan-x4"`, `"name": "realesrgan-x2"`, CodePluginModels, "same names"},
+		"a model declared twice":             {declared, declared + ",\n" + model("realesrgan-x4"), CodePluginModels, "once"},
+		"a model's bad name":                 {`"name": "realesrgan-x4"`, `"name": "Real ESRGAN"`, CodeName, `model "Real ESRGAN": "Real ESRGAN" is not a name`},
+		"a model's scale of 3":               {`"scale": 4`, `"scale": 3`, CodeModelKind, "scale 2 or 4"},
+		"a model without its scale":          {"      \"scale\": 4,\n", "", CodeModelKind, "scale 2 or 4"},
+		"a tagger for a model":               {`"kind": "upscaler"`, `"kind": "tagger"`, CodeModelKind, `of kind "upscaler"`},
+		"a model without its kind":           {"      \"kind\": \"upscaler\",\n", `      "kind": "",` + "\n", CodeModelKind, `of kind "upscaler"`},
+		"a model's long description":         {"Real-ESRGAN x4", strings.Repeat("x", 121), CodeDescription, `model "realesrgan-x4": the description`},
+		"a model of nobody":                  {"xinntao", "", CodeBy, `model "realesrgan-x4": "by"`},
+		"a model's label file":               {`"filename": "model.onnx"`, `"filename": "Tags.CSV"`, CodeTaggerFiles, "no label file"},
+		"a model's profile":                  {`"filename": "model.onnx"`, `"filename": "tagger.json"`, CodeTaggerFiles, "no profile"},
+		"a model's path for a file":          {`"filename": "model.onnx"`, `"filename": "../model.onnx"`, CodeTaggerFiles, "one plain file name"},
+		"a moving model":                     {"/resolve/" + rev + "/", "/resolve/main/", CodeTaggerURL, "40 hex"},
+		"a model from elsewhere":             {"https://huggingface.co/a/b", "https://example.org/a/b", CodeTaggerURL, "huggingface.co"},
+		"a model without its sha256":         {`"sha256": "` + sha + `"`, `"sha256": "abc"`, CodeTaggerFiles, "sha256"},
+		"a model without its size":           {`"size": 17939975`, `"size": -1`, CodeTaggerFiles, "size"},
+		"a model's threshold":                {`"gated": false`, `"gated": false,` + "\n" + `      "default_threshold": 0`, CodeUnknownField, "default_threshold"},
+		"models, no infer":                   {`"infer",` + "\n" + `      "read"`, `"read"`, CodePluginAsks, "infer grant"},
+		"an empty model":                     {asked, `      ""`, CodePluginAsks, "models"},
+		"a model of 2 rows":                  {asked, `      "a\nb"`, CodePluginAsks, "one line"},
+		"events, no read":                    {`"infer",` + "\n" + `      "read"`, `"infer"`, CodePluginAsks, "read grant"},
+		"unknown event":                      {`"image.deleted"`, `"image.eaten"`, CodePluginAsks, `unknown event "image.eaten"`},
+		"unknown ask":                        {`"grants": [`, `"hosts": [],` + "\n" + `    "grants": [`, CodeUnknownField, "hosts"},
+		"a list of scopes":                   {"{\n    " + asks + "\n  }", "[]", CodeJSON, "not this kind of file"},
+		"asks unsorted":                      {`"infer",` + "\n" + `      "read"`, `"read",` + "\n" + `      "infer"`, CodeWrittenForm, "-fix"},
+		"an ask twice":                       {`"infer",` + "\n" + `      "read"`, `"infer",` + "\n" + `      "read",` + "\n" + `      "read"`, CodeWrittenForm, "-fix"},
+		"adds a sentence":                    {adds, `"two buttons"`, CodeJSON, "not this kind of file"},
+		"an empty label":                     {`"4x"`, `""`, CodePluginAdds, "1 to 40"},
+		"a long label":                       {`"4x"`, `"` + strings.Repeat("x", 41) + `"`, CodePluginAdds, "1 to 40"},
+		"a label twice":                      {`"4x"`, `"upscale now"`, CodePluginAdds, "once"},
+		"a label of 2 rows":                  {`"4x"`, `"4\nx"`, CodePluginAdds, "1 to 40"},
+		"too many labels":                    {adds, "[\n    \"" + strings.Join(manyLabels(33), "\",\n    \"") + "\"\n  ]", CodePluginAdds, "32 at most"},
+		"a moving commit":                    {`"commit": "` + pcom + `"`, `"commit": "main"`, CodePluginCommit, "40 hex"},
+		"a path outside":                     {`"path": "examples/plugins/upscale"`, `"path": "../upscale"`, CodePluginSource, "path"},
+		"no oldest version":                  {`"monbooru": "v1.26.0"`, `"monbooru": ""`, CodePluginVersion, "vX.Y.Z"},
+		"before contract 2":                  {`"monbooru": "v1.26.0"`, `"monbooru": "v1.25.9"`, CodePluginVersion, "v1.26.0 or later"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if strings.Count(upscale2, c.from) != 1 {
@@ -151,6 +194,14 @@ func TestAFormat2PluginIsRefusedForEachRuleAlone(t *testing.T) {
 			if len(ps) != 1 || ps[0].Code != c.code || !strings.Contains(ps[0].Msg, c.says) {
 				t.Errorf("problems = %v, want one %s saying %q", ps, c.code, c.says)
 			}
+			if c.code == CodeWrittenForm || c.code == CodeUnknownField {
+				return
+			}
+			o := opts(t)
+			o.Reader = true
+			if cp, _ := Read(tree, o); len(cp.Plugins) != 2 && c.says != `unknown event "image.eaten"` {
+				t.Error("the tab's reader lists it")
+			}
 		})
 	}
 }
@@ -161,6 +212,91 @@ func manyLabels(n int) []string {
 		out[i] = "label " + strings.Repeat("i", i+1)
 	}
 	return out
+}
+
+func TestALinkPluginDeclaresItsModelToo(t *testing.T) {
+	link := upscale2[:strings.Index(upscale2, ",\n  \"repo\"")] + "\n}\n"
+	link = strings.Replace(link, `"language": "go"`, `"language": "python"`, 1)
+	tree := validTree(t)
+	tree["plugins/upscale.json"] = &fstest.MapFile{Data: []byte(link)}
+	cp, ps := Read(tree, opts(t))
+	if len(ps) != 0 || len(cp.Plugins["upscale"].Models) != 1 || cp.Plugins["upscale"].Installable() {
+		t.Errorf("read as %+v: %v", cp.Plugins["upscale"], ps)
+	}
+	for _, c := range []struct{ from, to, code string }{{`"scale": 4`, `"scale": 3`, CodeModelKind}, {`"name": "realesrgan-x4"`, `"name": "other-x4"`, CodePluginModels}} {
+		tree["plugins/upscale.json"] = &fstest.MapFile{Data: []byte(strings.Replace(link, c.from, c.to, 1))}
+		if _, ps := Read(tree, opts(t)); !slices.Equal(codes(ps), []string{c.code}) {
+			t.Errorf("%s: %v", c.to, ps)
+		}
+	}
+}
+
+func TestAProblemOfAModelNamesItsOwnLine(t *testing.T) {
+	second := strings.NewReplacer(`"name": "realesrgan-x4"`, `"name": "second-x4"`, "xinntao", "").Replace(upscale2[strings.Index(upscale2, "    {\n      \"name\"") : strings.Index(upscale2, "\n  ],\n  \"repo\"")+1])
+	file := strings.Replace(upscale2, "\n  ],\n  \"repo\"", ",\n"+strings.TrimSuffix(second, "\n")+"\n  ],\n  \"repo\"", 1)
+	file = strings.Replace(file, "\"realesrgan-x4\"\n    ]", "\"realesrgan-x4\",\n      \"second-x4\"\n    ]", 1)
+	_, ps := ParsePlugin("upscale", []byte(file), opts(t))
+	want := 1 + strings.Count(file[:strings.Index(file, `"by": ""`)], "\n")
+	if len(ps) != 1 || ps[0].Code != CodeBy || ps[0].Line != want {
+		t.Errorf("%v, want line %d", ps, want)
+	}
+}
+
+func TestAWorkerHoldsItsModelsByName(t *testing.T) {
+	with := func(from, to string) fstest.MapFS {
+		tree := withFormat2(t)
+		tree["plugins/viewer.json"] = &fstest.MapFile{Data: []byte(strings.ReplaceAll(upscale2, from, to))}
+		return tree
+	}
+	for name, c := range map[string]struct {
+		tree fstest.MapFS
+		code string
+		says string
+	}{
+		"the same model":             {with("Shows a", "Draws a"), "", ""},
+		"described in other words":   {with("Real-ESRGAN x4", "Another text"), "", ""},
+		"two models":                 {with("realesrgan-x4", "other-x4"), "", ""},
+		"another file":               {with(rev, pcom), CodePluginModels, `model "realesrgan-x4" is not the one plugins/upscale.json declares`},
+		"another sha256":             {with(sha, strings.Repeat("a", 64)), CodePluginModels, "the same files"},
+		"another scale":              {with(`"scale": 4`, `"scale": 2`), CodePluginModels, "the same files"},
+		"a name that reads the same": {with("realesrgan-x4", "real-esrgan-x4"), CodeNameFolded, `reads as "realesrgan-x4" of plugins/upscale.json`},
+		"a tagger's name":            {with("realesrgan-x4", "wd"), CodeNameFolded, `reads as "wd" of taggers/`},
+		"almost a tagger's":          {with("realesrgan-x4", "w-d"), CodeNameFolded, `reads as "wd" of taggers/`},
+	} {
+		_, ps := Read(c.tree, opts(t))
+		switch {
+		case c.code == "" && len(ps) == 0:
+		case len(ps) != 1 || ps[0].Code != c.code || ps[0].Path != "plugins/viewer.json" || !strings.Contains(ps[0].Msg, c.says):
+			t.Errorf("%s: %v, want one %s saying %q", name, ps, c.code, c.says)
+		}
+	}
+}
+
+func TestAContributorsModelMustBeTheOneAnotherPluginDeclares(t *testing.T) {
+	base, head := withFormat2(t), withFormat2(t)
+	head["plugins/viewer.json"] = &fstest.MapFile{Data: []byte(upscale2)}
+	if _, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); len(ps) != 0 {
+		t.Errorf("the same model: %v", ps)
+	}
+	head["plugins/a-viewer.json"] = &fstest.MapFile{Data: []byte(strings.Replace(upscale2, `"scale": 4`, `"scale": 2`, 1))}
+	delete(head, "plugins/viewer.json")
+	if _, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); !slices.Equal(codes(ps), []string{CodePluginModels}) {
+		t.Errorf("another scale: %v", ps)
+	}
+}
+
+func TestWhatAPluginDeclaresIsWrittenByName(t *testing.T) {
+	p, ps := ParsePlugin("upscale", []byte(upscale2), opts(t))
+	if len(ps) != 0 {
+		t.Fatal(ps)
+	}
+	first := p.Models[0]
+	first.Name = "a-x4"
+	p.Models = append(p.Models, first)
+	p.Needs.Models = []string{"realesrgan-x4", "a-x4"}
+	if got, ps := ParsePlugin("upscale", WrittenPlugin(p), opts(t)); len(ps) != 0 || len(got.Models) != 2 || got.Models[0].Name != "a-x4" {
+		t.Errorf("written as %s: %v", WrittenPlugin(p), ps)
+	}
 }
 
 func TestOnlyPluginsHaveAFormat2(t *testing.T) {
@@ -248,11 +384,18 @@ func TestThePullRequestSummaryNamesAFormat2PluginsGrantsAndModels(t *testing.T) 
 	if got, want := lines("", upscale2), []string{
 		"plugins/upscale: asks infer, read; runs realesrgan-x4; hears image.deleted",
 		"plugins/upscale: pinned to https://github.com/monbooru/registry at " + pcom + ", path examples/plugins/upscale",
+		"plugins/upscale: realesrgan-x4: model.onnx from https://huggingface.co/a/b/resolve/" + rev + "/model.onnx",
 	}; !slices.Equal(got, want) {
 		t.Errorf("a new one: %q", got)
 	}
-	if got, want := lines(upscale2, strings.Replace(upscale2, `"realesrgan-x4"`, `"realesrgan-x2"`, 1)), []string{"plugins/upscale: asks infer, read; runs realesrgan-x2; hears image.deleted"}; !slices.Equal(got, want) {
+	if got, want := lines(upscale2, strings.ReplaceAll(upscale2, `"realesrgan-x4"`, `"realesrgan-x2"`)), []string{
+		"plugins/upscale: asks infer, read; runs realesrgan-x2; hears image.deleted",
+		"plugins/upscale: realesrgan-x2: model.onnx from https://huggingface.co/a/b/resolve/" + rev + "/model.onnx",
+	}; !slices.Equal(got, want) {
 		t.Errorf("another model: %q", got)
+	}
+	if got, want := lines(upscale2, strings.Replace(upscale2, rev, pcom, 1)), []string{"plugins/upscale: realesrgan-x4: model.onnx from https://huggingface.co/a/b/resolve/" + pcom + "/model.onnx"}; !slices.Equal(got, want) {
+		t.Errorf("the model at another commit: %q", got)
 	}
 	if got := lines(upscale2, strings.Replace(upscale2, "Shows a", "Draws a", 1)); len(got) != 0 {
 		t.Errorf("a description: %q", got)
@@ -261,9 +404,14 @@ func TestThePullRequestSummaryNamesAFormat2PluginsGrantsAndModels(t *testing.T) 
 
 func TestOnlineComparesAFormat2FileWithItsManifestAtTheCommit(t *testing.T) {
 	var asked []string
-	manifest := upscaleTOML
+	manifest, size := upscaleTOML, "17939975"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Host") != "raw.githubusercontent.com" {
+		switch r.Header.Get("X-Host") {
+		case "huggingface.co":
+			w.Header().Set("X-Linked-Size", size)
+			w.Header().Set("X-Linked-Etag", `"`+sha+`"`)
+			return
+		case "github.com":
 			return
 		}
 		asked = append(asked, r.URL.Path)
@@ -294,6 +442,13 @@ func TestOnlineComparesAFormat2FileWithItsManifestAtTheCommit(t *testing.T) {
 	if want := []string{"/monbooru/registry/" + pcom + "/examples/plugins/upscale/plugin.toml"}; !slices.Equal(asked, want) {
 		t.Errorf("asked %v, want the Go contract 2 plugin's manifest alone: %v", asked, want)
 	}
+	size = "5"
+	ps = Online(context.Background(), cp, client)
+	slices.SortFunc(ps, func(a, b Problem) int { return strings.Compare(a.Path, b.Path) })
+	if len(ps) != 2 || ps[0].Path != "plugins/script.json" || ps[1].Path != "plugins/upscale.json" || ps[1].Code != CodeTaggerFiles || !strings.Contains(ps[1].Msg, "realesrgan-x4/model.onnx: Hugging Face states 5 bytes") {
+		t.Errorf("a model's file of another size, in a Go plugin and in a link: %v", ps)
+	}
+	size = "17939975"
 
 	for name, c := range map[string]struct{ from, to, code, says string }{
 		"another grant":  {`"read", "infer"`, `"read", "infer", "write"`, CodePluginAsks, "plugin.toml says infer, read, write; runs realesrgan-x4"},
@@ -314,14 +469,14 @@ func TestOnlineComparesAFormat2FileWithItsManifestAtTheCommit(t *testing.T) {
 }
 
 func TestAFormat1FileIsAContract1PluginsAlone(t *testing.T) {
-	data, err := os.ReadFile("../../web/plugins/plugins/simple-edit.json")
+	data, err := os.ReadFile("../../web/plugins/plugins/tag-cloud.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ps := ParsePlugin("simple-edit", data, Options{}); len(ps) > 0 {
+	if _, ps := ParsePlugin("tag-cloud", data, Options{}); len(ps) > 0 {
 		t.Fatalf("as published: %v", ps)
 	}
-	_, ps := ParsePlugin("simple-edit", bytes.Replace(data, []byte(`"contract": 1`), []byte(`"contract": 2`), 1), Options{})
+	_, ps := ParsePlugin("tag-cloud", bytes.Replace(data, []byte(`"contract": 1`), []byte(`"contract": 2`), 1), Options{})
 	if len(ps) != 1 || ps[0].Code != CodePluginVersion || !strings.Contains(ps[0].Msg, "format 2") {
 		t.Errorf("contract 2 in format 1: %v", ps)
 	}
