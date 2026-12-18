@@ -28,6 +28,7 @@ func TestIngestableMedia(t *testing.T) {
 		{"image/png", "png", true},
 		{"image/webp", "webp", true},
 		{"video/mp4", "mp4", true},
+		{"video/x-m4v", "m4v", true},
 		{"image/avif", "avif", true},
 		{"image/jxl", "jxl", true},
 		{"image/svg+xml", "", false},
