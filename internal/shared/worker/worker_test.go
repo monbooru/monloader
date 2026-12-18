@@ -333,6 +333,24 @@ func TestAModelFileReadsAsItsCatalogEntry(t *testing.T) {
 	}
 }
 
+func TestACatalogEntryCarriesTheHashesOfItsRegistryFiles(t *testing.T) {
+	e := CatalogEntry{Name: "wd", Registry: map[string]string{"model.json": "ab", "dispatch_default.json": "cd"}}
+	data, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"registry":{"dispatch_default.json":"cd","model.json":"ab"}`) {
+		t.Errorf("entry = %s", data)
+	}
+	var back CatalogEntry
+	if err := json.Unmarshal(data, &back); err != nil || !reflect.DeepEqual(back.Registry, e.Registry) {
+		t.Errorf("read back = %+v, %v", back, err)
+	}
+	if data, _ := json.Marshal(CatalogEntry{Name: "folder"}); strings.Contains(string(data), "registry") {
+		t.Errorf("an entry without registry files = %s", data)
+	}
+}
+
 func TestClientSendsTheRegistryBundleThroughTheFake(t *testing.T) {
 	f, c := fakeServer(t)
 	ctx := context.Background()

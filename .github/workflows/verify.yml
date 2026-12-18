@@ -42,9 +42,9 @@ jobs:
         env:
           PLUGINS_COMMIT: e215ec1f584ead26858a85cc835af34752371000
         run: |
-          git init --quiet /tmp/monbooru-plugins
-          git -C /tmp/monbooru-plugins fetch --quiet --depth 1 https://github.com/monbooru/registry.git "$PLUGINS_COMMIT"
-          make plugins-check MONBOORU_PLUGINS=/tmp/monbooru-plugins REGISTRY_REF=FETCH_HEAD
+          git init --quiet /tmp/registry
+          git -C /tmp/registry fetch --quiet --depth 1 https://github.com/monbooru/registry.git "$PLUGINS_COMMIT"
+          make plugins-check REGISTRY_REPO=/tmp/registry REGISTRY_REF=FETCH_HEAD
 
       - name: The site table is the pin's
         run: |

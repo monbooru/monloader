@@ -331,7 +331,7 @@ func TestAnEmptyViewsLineSpansEveryColumn(t *testing.T) {
 
 func TestTheVotesAreExplainedInTextWhenThereAreAny(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	if _, body := get(t, ts, "/registry?view=rules"); strings.Contains(body, "thumbs-up on its pull request,") {
+	if _, body := get(t, ts, "/registry?view=rules"); strings.Contains(body, "thumbs up and down on its discussion,") {
 		t.Error("a legend for votes no row has")
 	}
 	dir := filepath.Join(srv.stateDir, "registry")
@@ -339,7 +339,7 @@ func TestTheVotesAreExplainedInTextWhenThereAreAny(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, "meta.json"), []byte(`{"version": "`+Version+`"}`), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "stats.json"), []byte(`{"format": 1, "at": "`+time.Now().UTC().Format(time.RFC3339)+`", "votes": {"rules/names": {"up": 2, "stars": 3}}}`), 0o644)
 	srv.openRegistry()
-	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "+N is the thumbs-up on its pull request, ★N the stars of its repository.") {
+	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "+N −N are the thumbs up and down on its discussion, ★N the stars of its repository.") {
 		t.Error("the votes are explained only in a hover title")
 	}
 }

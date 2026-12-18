@@ -42,6 +42,7 @@ const (
 
 type Vote struct {
 	Up    int    `json:"up"`
+	Down  int    `json:"down"`
 	Stars int    `json:"stars"`
 	URL   string `json:"url"`
 }

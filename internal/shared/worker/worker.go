@@ -25,7 +25,7 @@ const (
 	PathCatalog = "/v1/catalog"
 	PathTag     = "/v1/tag"
 	// PathRegistry takes the registry's signed manifest with a tagger's
-	// registry files, for a tagger the worker's release does not list.
+	// registry files, which replace those the worker ran it with.
 	PathRegistry = "/v1/registry"
 )
 
@@ -151,6 +151,9 @@ type CatalogEntry struct {
 	DefaultTopK       map[string]int     `json:"default_top_k,omitempty"`
 	// The operator runs it in the models directory; empty when nothing is missing.
 	Command string `json:"command,omitempty"`
+	// Registry is the sha256 of each registry file the worker runs the
+	// tagger with, by file name; empty for a folder of the operator's.
+	Registry map[string]string `json:"registry,omitempty"`
 }
 
 // A file without Size and SHA256 cannot be sent to the worker.

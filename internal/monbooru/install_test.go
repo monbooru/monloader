@@ -46,3 +46,26 @@ func TestPutManifestSendsTheBundleAndReadsAnOlderMonbooru(t *testing.T) {
 		t.Errorf("a refusal: %v", err)
 	}
 }
+
+func TestUpdateRegistryAsksMonbooruAndPassesItsRefusal(t *testing.T) {
+	var method, path, auth string
+	status, answer := http.StatusNoContent, ""
+	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path, auth = r.Method, r.URL.Path, r.Header.Get("Authorization")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(answer))
+	}))
+	c := testClient(srv.URL, "tok")
+	if err := c.UpdateRegistry(context.Background(), "gpu box", "wd-swinv2"); err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPost || path != "/api/v1/install/workers/gpu box/models/wd-swinv2/registry" || auth != "Bearer tok" {
+		t.Errorf("%s %s, %q", method, path, auth)
+	}
+	status, answer = http.StatusConflict, `{"error": "no kept bundle holds wd-swinv2", "code": "not_kept"}`
+	err := c.UpdateRegistry(context.Background(), "gpu box", "wd-swinv2")
+	var ie *InstallError
+	if !errors.As(err, &ie) || ie.Code != "not_kept" || err.Error() != "no kept bundle holds wd-swinv2" {
+		t.Errorf("a refusal: %v", err)
+	}
+}

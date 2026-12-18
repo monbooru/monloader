@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/monbooru/monloader/internal/shared/worker"
 )
 
 // Copy is a registry tree as read: what failed is left out and counted, a
@@ -255,10 +257,6 @@ func files(fsys fs.FS) map[string][]byte {
 	return out
 }
 
-// maintainerKinds are the kinds only the maintainer changes, as every path
-// outside the six kinds.
-var maintainerKinds = []string{KindPlugins, KindTaggers}
-
 // Change is what a pull request does, for the checker's summary.
 type Change struct {
 	Paths []string
@@ -266,9 +264,10 @@ type Change struct {
 }
 
 // PullRequest checks head against base as main's workflow does: a
-// contributor changes one file of one kind, never plugins/, taggers/ or a
-// path outside the six kinds, and the problems reported are the changed files' own and any the change
-// brings to another file; one base already had is left out.
+// contributor changes one file of one kind, or one theme's or tagger's
+// folder, never a plugin's assets or a path outside the six kinds, and the
+// problems reported are the changed files' own and any the change brings to
+// another file; one base already had is left out.
 func PullRequest(base, head fs.FS, author, maintainer string, o Options) (Change, []Problem) {
 	before, after := files(base), files(head)
 	var ch Change
@@ -289,14 +288,19 @@ func PullRequest(base, head fs.FS, author, maintainer string, o Options) (Change
 		kinds := map[string]bool{}
 		for _, p := range ch.Paths {
 			parts := strings.SplitN(p, "/", 3)
-			if len(parts) < 2 || !slices.Contains(Kinds, parts[0]) || slices.Contains(maintainerKinds, parts[0]) {
+			if len(parts) < 2 || !slices.Contains(Kinds, parts[0]) {
 				problems = append(problems, Problem{Path: p, Code: CodeMaintainers, Msg: "only the maintainer changes " + p})
 				continue
 			}
 			kinds[parts[0]] = true
 			units[unit(p)] = true
-			if parts[0] == KindRules {
+			switch parts[0] {
+			case KindRules:
 				if pr, ok := setBy(p, before[p], after[p], author); !ok {
+					problems = append(problems, pr)
+				}
+			case KindPlugins:
+				if pr, ok := pinnedAssets(p, before[p], after[p]); !ok {
 					problems = append(problems, pr)
 				}
 			}
@@ -305,7 +309,7 @@ func PullRequest(base, head fs.FS, author, maintainer string, o Options) (Change
 			problems = append(problems, Problem{Path: ch.Paths[0], Code: CodeOneKind, Msg: "a pull request changes files of one kind: " + strings.Join(slices.Sorted(maps.Keys(kinds)), ", ")})
 		}
 		if len(units) > 1 && len(kinds) < 2 {
-			problems = append(problems, Problem{Path: ch.Paths[0], Code: CodeOneFile, Msg: "a pull request changes one file, or one theme's folder: " + strings.Join(slices.Sorted(maps.Keys(units)), ", ")})
+			problems = append(problems, Problem{Path: ch.Paths[0], Code: CodeOneFile, Msg: "a pull request changes one file, or one theme's or tagger's folder: " + strings.Join(slices.Sorted(maps.Keys(units)), ", ")})
 		}
 	}
 	cpBase, had := Read(base, o)
@@ -343,6 +347,21 @@ func setBy(p string, old, data []byte, author string) (Problem, bool) {
 		return Problem{Path: p, Line: line, Code: CodeSetBy, Msg: fmt.Sprintf("by %q: a set stays by %s", is.By, was.By)}, false
 	}
 	return Problem{}, true
+}
+
+func pinnedAssets(p string, old, data []byte) (Problem, bool) {
+	var was, is Plugin
+	if data == nil || json.Unmarshal(data, &is) != nil || len(is.Assets) == 0 {
+		return Problem{}, true
+	}
+	if old != nil && json.Unmarshal(old, &was) == nil && is.Repo == was.Repo && is.Path == was.Path && is.Commit == was.Commit && maps.Equal(is.Assets, was.Assets) {
+		return Problem{}, true
+	}
+	line := 1
+	if i := bytes.Index(data, []byte(`"assets"`)); i >= 0 {
+		line += bytes.Count(data[:i], []byte("\n"))
+	}
+	return Problem{Path: p, Line: line, Code: CodeAssetsBy, Msg: "assets: the maintainer writes them once the release is built; a new pin comes without"}, false
 }
 
 // unit is the file or the folder a path belongs to: kind/NAME, or the path.
@@ -394,6 +413,23 @@ func summarize(base, head Copy) []string {
 		for k, v := range s.Options {
 			if fmt.Sprint(old.Options[k]) != fmt.Sprint(v) {
 				lines = append(lines, fmt.Sprintf("sites/%s: options.%s is %v", name, k, v))
+			}
+		}
+	}
+	for name, p := range head.Plugins {
+		old := base.Plugins[name]
+		if p.Commit != "" && (p.Repo != old.Repo || p.Path != old.Path || p.Commit != old.Commit) {
+			lines = append(lines, fmt.Sprintf("plugins/%s: pinned to %s at %s, path %s", name, p.Repo, p.Commit, p.Path))
+		}
+		if !slices.Equal(p.Asks, old.Asks) {
+			lines = append(lines, fmt.Sprintf("plugins/%s: asks %s", name, strings.Join(p.Asks, ", ")))
+		}
+	}
+	for name, t := range head.Taggers {
+		old := base.Taggers[name]
+		for _, f := range t.Files {
+			if !slices.ContainsFunc(old.Files, func(o worker.CatalogFile) bool { return o.URL == f.URL }) {
+				lines = append(lines, fmt.Sprintf("taggers/%s: %s from %s", name, f.Filename, f.URL))
 			}
 		}
 	}

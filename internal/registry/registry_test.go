@@ -226,7 +226,7 @@ func fixtures(t *testing.T) map[string]func(fstest.MapFS) {
 	}
 }
 
-var pullRequestCodes = []string{CodeOneKind, CodeOneFile, CodeMaintainers, CodeSetBy}
+var pullRequestCodes = []string{CodeOneKind, CodeOneFile, CodeMaintainers, CodeSetBy, CodeAssetsBy}
 
 func TestEveryRefusalHasAFixtureThatFailsForItAlone(t *testing.T) {
 	fx := fixtures(t)
@@ -293,11 +293,26 @@ func TestThePullRequestSummaryNamesWhatAReviewerWatches(t *testing.T) {
 	head["rules/names.json"] = &fstest.MapFile{Data: []byte(strings.Replace(string(base["rules/names.json"].Data), `"blonde_hair"`, `"yellow_hair"`, 1))}
 	head["rules/noai.json"] = &fstest.MapFile{Data: WrittenRuleSet(RuleSet{Format: 1, Description: "No AI", By: "a-contributor", Rules: []Rule{{Tag: "blonde", Rename: "x"}, {Skip: "ai_generated"}, {Skip: "gore"}}})}
 	head["sites/safebooru.json"] = &fstest.MapFile{Data: []byte(strings.Replace(string(base["sites/safebooru.json"].Data), `"hosts": []`, "\"hosts\": [\n    \"cdn.safebooru.org\"\n  ]", 1))}
+	var pinned Plugin
+	if err := json.Unmarshal(base["plugins/simple-edit.json"].Data, &pinned); err != nil {
+		t.Fatal(err)
+	}
+	next := strings.Repeat("ab", 20)
+	pinned.Commit, pinned.Assets, pinned.Asks = next, nil, []string{"read", "write", "delete"}
+	head["plugins/simple-edit.json"] = &fstest.MapFile{Data: indent(pinned)}
+	head["taggers/joy/model.json"] = base["taggers/wd/model.json"]
 	ch, _ := PullRequest(base, head, "leqwin", "leqwin", opts(t))
-	for _, want := range []string{"rules/names: blonde now renames to yellow_hair, was blonde_hair (all sites)", `rules/noai: new skip "gore" (all sites)`, "rules/noai: blonde is also in names", "sites/safebooru: new host cdn.safebooru.org"} {
+	for _, want := range []string{"rules/names: blonde now renames to yellow_hair, was blonde_hair (all sites)", `rules/noai: new skip "gore" (all sites)`, "rules/noai: blonde is also in names", "sites/safebooru: new host cdn.safebooru.org",
+		"plugins/simple-edit: pinned to https://github.com/monbooru/registry at " + next + ", path examples/simple-edit", "plugins/simple-edit: asks read, write, delete",
+		"taggers/joy: model.onnx from https://huggingface.co/SmilingWolf/wd-swinv2-tagger-v3/resolve/" + rev + "/model.onnx"} {
 		if !slices.Contains(ch.Lines, want) {
 			t.Errorf("summary lacks %q: %q", want, ch.Lines)
 		}
+	}
+	if slices.ContainsFunc(ch.Lines, func(l string) bool {
+		return strings.HasPrefix(l, "plugins/py-plugin") || strings.HasPrefix(l, "taggers/wd")
+	}) {
+		t.Errorf("the summary names what did not change: %q", ch.Lines)
 	}
 }
 
@@ -342,7 +357,7 @@ func TestOnlineChecksSizesCommitsAndLinks(t *testing.T) {
 			w.Header().Set("X-Linked-Etag", `"`+sha+`"`)
 			w.Header().Set("Location", "https://cdn.example/blob")
 			w.WriteHeader(http.StatusFound)
-		case strings.HasSuffix(r.URL.Path, "/commit/"+pcom):
+		case strings.HasSuffix(r.URL.Path, "/commit/"+pcom), strings.HasSuffix(r.URL.Path, "/examples/simple-edit"), r.URL.Path == "/someone/py-plugin":
 			w.WriteHeader(http.StatusOK)
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -367,9 +382,13 @@ func TestOnlineChecksSizesCommitsAndLinks(t *testing.T) {
 	f.Size++
 	cp.Taggers["wd"] = Tagger{ModelFile: worker.ModelFile{Version: 1, Files: []worker.CatalogFile{f}}}
 	cp.Apps = nil
-	cp.Plugins["simple-edit"] = Plugin{Language: "go", Repo: "https://github.com/monbooru/registry", Commit: strings.Repeat("f", 40)}
+	cp.Plugins["simple-edit"] = Plugin{Language: "go", Source: cp.Plugins["simple-edit"].Source, Repo: "https://github.com/monbooru/registry", Commit: strings.Repeat("f", 40)}
 	if got := codes(Online(context.Background(), cp, client)); !slices.Equal(got, []string{CodePluginCommit, CodeTaggerFiles}) {
 		t.Errorf("codes = %v, want the size and the commit refused", got)
+	}
+	cp.Plugins["py-plugin"] = Plugin{Language: "python", Source: "https://github.com/someone/gone"}
+	if ps := Online(context.Background(), cp, client); !slices.ContainsFunc(ps, func(p Problem) bool { return p.Path == "plugins/py-plugin.json" && p.Code == CodePluginSource }) {
+		t.Errorf("a plugin whose source is gone passes: %v", ps)
 	}
 	gated := cp.Taggers["wd"]
 	gated.Gated = true
@@ -531,9 +550,43 @@ func TestANameDoesNotEndInADot(t *testing.T) {
 	}
 }
 
+func TestANameRefusalSaysItsLimit(t *testing.T) {
+	for kind, want := range map[string]string{
+		KindTaggers: "digits and _ -, starting with a letter or a digit, 32 at most",
+		KindPlugins: "digits and _ -, starting with a letter or a digit, 32 at most",
+		KindSites:   "not ending in a dot, 40 at most",
+		KindThemes:  "not ending in a dot, 40 at most",
+	} {
+		if _, msg := checkName(kind, "Bad Name"); !strings.Contains(msg, want) {
+			t.Errorf("%s: %q lacks %q", kind, msg, want)
+		}
+	}
+}
+
+func TestATaggerFileWithNoNameIsNamedInItsRefusal(t *testing.T) {
+	tree := validTree(t)
+	model := string(tree["taggers/wd/model.json"].Data)
+	for from, to := range map[string]string{`"filename": "model.onnx"`: `"filename": ""`, `"size": 467460978`: `"size": -1`} {
+		if !strings.Contains(model, from) {
+			t.Fatalf("the fixture lacks %s", from)
+		}
+		model = strings.Replace(model, from, to, 1)
+	}
+	tree["taggers/wd/model.json"] = &fstest.MapFile{Data: []byte(model)}
+	_, ps := Read(tree, opts(t))
+	for _, p := range ps {
+		if strings.HasPrefix(p.Msg, " ") {
+			t.Errorf("a refusal with no subject: %q", p.Msg)
+		}
+	}
+	if len(ps) == 0 {
+		t.Error("no refusal")
+	}
+}
+
 func TestAContributorChangesNothingOutsideTheSixKinds(t *testing.T) {
 	base := validTree(t)
-	for _, p := range []string{"publish.sh", ".gitattributes", ".github/workflows/sync.yml", ".github/CODEOWNERS", "README.md", "POLICY.md"} {
+	for _, p := range []string{"publish.sh", ".gitattributes", ".github/workflows/sync.yml", ".github/CODEOWNERS", "README.md", "POLICY.md", "examples/plugins/simple-edit/main.go"} {
 		head := maps.Clone(base)
 		head[p] = &fstest.MapFile{Data: []byte("changed\n")}
 		_, ps := PullRequest(base, head, "someone", "leqwin", opts(t))
@@ -543,6 +596,67 @@ func TestAContributorChangesNothingOutsideTheSixKinds(t *testing.T) {
 		if _, ps := PullRequest(base, head, "leqwin", "leqwin", opts(t)); len(ps) != 0 {
 			t.Errorf("%s: the maintainer may: %v", p, ps)
 		}
+	}
+}
+
+func TestAContributorSendsAPluginOrATaggerButNoAssets(t *testing.T) {
+	base := validTree(t)
+	plugin := func(name string, change func(*Plugin)) (string, *fstest.MapFile) {
+		var p Plugin
+		if err := json.Unmarshal(base["plugins/simple-edit.json"].Data, &p); err != nil {
+			t.Fatal(err)
+		}
+		change(&p)
+		return "plugins/" + name + ".json", &fstest.MapFile{Data: indent(p)}
+	}
+	asset := func(name, commit string) map[string]Asset {
+		return map[string]Asset{"linux_amd64": {URL: DefaultHome + "/releases/download/plugin-" + name + "-" + commit[:12] + "/" + name + "_linux_amd64.tar.gz", Size: 10, SHA256: sha}}
+	}
+	next := strings.Repeat("ab", 20)
+	for name, c := range map[string]struct {
+		name   string
+		change func(*Plugin)
+		want   []string
+	}{
+		"a new plugin without assets":     {"other", func(p *Plugin) { p.Assets = nil }, nil},
+		"a new plugin with assets":        {"other", func(p *Plugin) { p.Assets = asset("other", pcom) }, []string{CodeAssetsBy}},
+		"a description beside the assets": {"simple-edit", func(p *Plugin) { p.Description = "Rotate, crop" }, nil},
+		"a new pin without assets":        {"simple-edit", func(p *Plugin) { p.Commit, p.Assets = next, nil }, nil},
+		"a new pin with its assets":       {"simple-edit", func(p *Plugin) { p.Commit, p.Assets = next, asset("simple-edit", next) }, []string{CodeAssetsBy}},
+		"another archive for the same pin": {"simple-edit", func(p *Plugin) {
+			a := p.Assets["linux_amd64"]
+			a.Size = 11
+			p.Assets = map[string]Asset{"linux_amd64": a}
+		}, []string{CodeAssetsBy}},
+		"another path under the assets": {"simple-edit", func(p *Plugin) { p.Path = "examples/other" }, []string{CodeAssetsBy}},
+	} {
+		head := maps.Clone(base)
+		path, file := plugin(c.name, c.change)
+		head[path] = file
+		_, ps := PullRequest(base, head, "someone", "leqwin", opts(t))
+		if got := codes(ps); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v", name, ps)
+		}
+		if _, ps := PullRequest(base, head, "leqwin", "leqwin", opts(t)); len(ps) != 0 {
+			t.Errorf("%s: the maintainer may: %v", name, ps)
+		}
+	}
+
+	head := maps.Clone(base)
+	head["taggers/joy/model.json"] = base["taggers/wd/model.json"]
+	head["taggers/joy/dispatch_default.json"] = base["taggers/wd/dispatch_default.json"]
+	if ch, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); len(ps) != 0 || !slices.Equal(ch.Paths, []string{"taggers/joy/dispatch_default.json", "taggers/joy/model.json"}) {
+		t.Errorf("one new tagger: %v %v", ch.Paths, ps)
+	}
+	head["taggers/tag/model.json"] = base["taggers/wd/model.json"]
+	if _, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); !slices.Equal(codes(ps), []string{CodeOneFile}) {
+		t.Errorf("two new taggers: %v", ps)
+	}
+
+	head = maps.Clone(base)
+	head["registry.json"] = &fstest.MapFile{Data: []byte(strings.Replace(string(base["registry.json"].Data), `"notice": ""`, `"notice": "hello"`, 1))}
+	if _, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); !slices.Equal(codes(ps), []string{CodeMaintainers}) {
+		t.Errorf("registry.json: %v", ps)
 	}
 }
 

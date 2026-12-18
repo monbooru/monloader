@@ -212,7 +212,7 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 		gone := withdrawnState(v, registry.KindThemes, name)
 		kept := false
 		row := installRow{registryRow: registryRow{Name: name, Description: t.Description, By: t.By, Pick: slices.Contains(v.Copy.Index.Picks.Themes, name), Link: registry.HTTPSLink(t.Source)}}
-		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindThemes, name)
+		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindThemes, name)
 		want := cssSum([]byte(t.CSS))
 		for _, target := range s.themeTargets(banner) {
 			c := appCell{Target: target}
@@ -350,13 +350,14 @@ func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner st
 		for _, f := range t.Files {
 			row.Size += f.Size
 		}
-		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindTaggers, name)
+		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindTaggers, name)
 		if banner == "" {
 			var signed *worker.CatalogEntry
-			_, held := v.Bundle(registry.KindTaggers, name)
+			bundle, held := v.Bundle(registry.KindTaggers, name)
+			var vouched map[string][]byte
 			if held && st.Signed {
 				e := t.Entry(name)
-				signed = &e
+				signed, vouched = &e, bundle.Files
 			}
 			unsigned := ""
 			if st.Signed && !held {
@@ -365,7 +366,7 @@ func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner st
 			kept := false
 			off := st.Signed && v.Manifest.IsWithdrawn(registry.KindTaggers, name)
 			for _, w := range st.Workers {
-				c := s.taggerCell(w, name, signed, unsigned, gone, off)
+				c := s.taggerCell(w, name, signed, vouched, unsigned, gone, off)
 				kept = kept || c.State != ""
 				row.Cells = append(row.Cells, c)
 			}
@@ -378,11 +379,28 @@ func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner st
 	return rows
 }
 
+// registryChanged says whether the worker runs the tagger with other registry
+// files than the copy's, files by registry path; a worker that does not
+// report them shows no change.
+func registryChanged(e worker.CatalogEntry, name string, files map[string][]byte) bool {
+	if len(e.Registry) == 0 {
+		return false
+	}
+	for p, data := range files {
+		h := sha256.Sum256(data)
+		if e.Registry[strings.TrimPrefix(p, registry.KindTaggers+"/"+name+"/")] != hex.EncodeToString(h[:]) {
+			return true
+		}
+	}
+	return false
+}
+
 // taggerCell reads the worker's list, else signed: the registry's entry when
 // monbooru takes what the manifest lists, unsigned saying why when the
-// manifest held does not vouch for it. A withdrawn tagger, gone, shows only
-// where it is installed, off when monbooru turns it off.
-func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worker.CatalogEntry, unsigned, gone string, off bool) appCell {
+// manifest held does not vouch for it, vouched the copy's files it vouches
+// for. A withdrawn tagger, gone, shows only where it is installed, off when
+// monbooru turns it off.
+func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worker.CatalogEntry, vouched map[string][]byte, unsigned, gone string, off bool) appCell {
 	c := appCell{Target: w.Name}
 	old := len(w.Catalog) > 0 && !slices.ContainsFunc(w.Catalog, func(e worker.CatalogEntry) bool {
 		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
@@ -406,9 +424,23 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 	}
 	switch {
 	case i >= 0 && w.Models[i].State == contract.InstallInstalled:
-		c.State = "installed"
-		if w.Models[i].Enabled {
-			c.State = "installed, enabled"
+		if c.State == "" {
+			c.State = "installed"
+			if w.Models[i].Enabled {
+				c.State = "installed, enabled"
+			}
+		}
+		e, ok := catalogEntry(w, name)
+		switch {
+		case !ok || vouched == nil || !registryChanged(e, name, vouched):
+		case w.State == contract.WorkerOffline || w.State == contract.WorkerPaused || !w.Writable && w.State != contract.WorkerAsleep:
+		case signed.Gated && len(missingFiles(e, *signed)) > 0 && s.cfg.Current().Registry.HFToken == "":
+			c.State, c.Options = c.State+"; its update needs a Hugging Face token", true
+		default:
+			c.Action, c.ActionLabel = installAction(registry.KindTaggers, name, w.Name, "update")
+			if w.State == contract.WorkerAsleep {
+				c.Confirm = w.Name + " is started for the update and billed while it runs."
+			}
 		}
 		if !old {
 			c.Remove, c.RemoveConfirm = removeAction(registry.KindTaggers, name, w.Name), "Remove "+name+" from "+w.Name+"? Once no worker holds it, its thresholds and galleries go too."
@@ -548,7 +580,7 @@ func (s *Server) installTheme(ctx context.Context, name string, t registry.Theme
 }
 
 // installTagger fetches the files the worker lists for the model, sends each
-// to monbooru, then asks it to check the model.
+// to monbooru, then asks it to check the model; one installed is updated.
 func (s *Server) installTagger(ctx context.Context, name, workerName string, report registry.Report) error {
 	st, banner := s.installState(ctx, registry.KindTaggers)
 	if banner != "" {
@@ -563,6 +595,11 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 		return fmt.Errorf("%s: %w", name, manifest.ErrWithdrawn)
 	}
 	bundle, held := v.Bundle(registry.KindTaggers, name)
+	if slices.ContainsFunc(st.Workers[i].Models, func(m contract.InstallModel) bool {
+		return m.Name == name && m.State == contract.InstallInstalled
+	}) {
+		return s.updateTagger(ctx, v, st, st.Workers[i], name, bundle, held, report)
+	}
 	entry, ok := catalogEntry(st.Workers[i], name)
 	if t, inCopy := v.Copy.Taggers[name]; !ok && held && st.Signed && inCopy {
 		entry, ok = t.Entry(name), true
@@ -573,45 +610,113 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 	if !ok {
 		return fmt.Errorf("%s does not list %s", workerName, name)
 	}
-	if entry.Gated && s.cfg.Current().Registry.HFToken == "" {
+	if err := s.canFetch(entry.Gated, entry.Files); err != nil {
+		return err
+	}
+	if err := s.sendBundle(ctx, bundle, held); err != nil {
+		return err
+	}
+	if err := s.sendModelFiles(ctx, st.Workers[i], name, entry.Gated, entry.Files, report); err != nil {
+		return err
+	}
+	logx.Infof("registry: installed %s on %s", name, workerName)
+	return nil
+}
+
+// updateTagger brings an installed tagger to the copy's registry files:
+// monbooru sends the worker the bundle it is given, then the model files
+// the new model.json lists that the worker does not hold go as an install's.
+func (s *Server) updateTagger(ctx context.Context, v registry.View, st monbooru.InstallState, w monbooru.InstallWorker, name string, bundle manifest.Bundle, held bool, report registry.Report) error {
+	t, inCopy := v.Copy.Taggers[name]
+	if !inCopy || !held || !st.Signed {
+		if st.Signed && v.OutOfDate(registry.KindTaggers, name) {
+			return errOutOfDate
+		}
+		return fmt.Errorf("%s on %s has no update the registry signed", name, w.Name)
+	}
+	running, _ := catalogEntry(w, name)
+	if !registryChanged(running, name, bundle.Files) {
+		return fmt.Errorf("%s on %s is up to date", name, w.Name)
+	}
+	entry := t.Entry(name)
+	missing := missingFiles(running, entry)
+	if err := s.canFetch(entry.Gated, missing); err != nil {
+		return err
+	}
+	if err := s.client.PutManifest(ctx, bundle); err != nil {
+		return err
+	}
+	if w.State == contract.WorkerAsleep {
+		report("waking "+w.Name, 0)
+	}
+	report("sending the registry files", 0)
+	if err := s.client.UpdateRegistry(ctx, w.Name, name); err != nil {
+		return err
+	}
+	if err := s.sendModelFiles(ctx, w, name, entry.Gated, missing, report); err != nil {
+		return err
+	}
+	logx.Infof("registry: updated %s on %s", name, w.Name)
+	return nil
+}
+
+// missingFiles are the files next lists that running lacks or lists with
+// another sha256.
+func missingFiles(running, next worker.CatalogEntry) []worker.CatalogFile {
+	var missing []worker.CatalogFile
+	for _, f := range next.Files {
+		if !slices.ContainsFunc(running.Files, func(h worker.CatalogFile) bool { return h.Filename == f.Filename && h.SHA256 == f.SHA256 }) {
+			missing = append(missing, f)
+		}
+	}
+	return missing
+}
+
+// canFetch refuses files the work folder has no room for, or that are not
+// Hugging Face files, and a gated model's while no token is set.
+func (s *Server) canFetch(gated bool, files []worker.CatalogFile) error {
+	if len(files) > 0 && gated && s.cfg.Current().Registry.HFToken == "" {
 		return errors.New("it needs a Hugging Face token: set one in the options")
 	}
 	var size int64
-	for _, f := range entry.Files {
+	for _, f := range files {
 		size += f.Size
 	}
 	if _, free, err := desktop.DiskUsage(s.workRoot); err == nil && int64(free) < size+freeMargin {
 		return fmt.Errorf("the work folder has %d MiB free, %d MiB are needed", free>>20, (size+freeMargin)>>20)
 	}
-	for _, f := range entry.Files {
+	for _, f := range files {
 		if !registry.TaggerFileURL(f.URL) {
 			return fmt.Errorf("%s: %s is not a Hugging Face file", f.Filename, f.URL)
 		}
 	}
-	if err := s.sendBundle(ctx, bundle, held); err != nil {
-		return err
-	}
+	return nil
+}
+
+// sendModelFiles fetches each file and sends it to the worker, then asks
+// monbooru to check the model.
+func (s *Server) sendModelFiles(ctx context.Context, w monbooru.InstallWorker, name string, gated bool, files []worker.CatalogFile, report registry.Report) error {
 	d := registry.Download{Dir: s.downloadDir(), Client: s.fetches}
-	if entry.Gated {
+	if gated {
 		d.Token = s.cfg.Current().Registry.HFToken
 	}
-	for k, f := range entry.Files {
+	for k, f := range files {
 		path, err := d.Fetch(ctx, f.URL, f.Size, f.SHA256, func(step string, pct int) {
-			report(fmt.Sprintf("downloading %s (%d/%d)", f.Filename, k+1, len(entry.Files)), pct)
+			report(fmt.Sprintf("downloading %s (%d/%d)", f.Filename, k+1, len(files)), pct)
 		})
 		if err != nil {
 			return fmt.Errorf("%s: %w", f.Filename, err)
 		}
-		if st.Workers[i].State == contract.WorkerAsleep {
-			report("waking "+workerName, 0)
+		if w.State == contract.WorkerAsleep {
+			report("waking "+w.Name, 0)
 		}
 		file, err := os.Open(path)
 		if err != nil {
 			return err
 		}
-		step := fmt.Sprintf("sending %s (%d/%d)", f.Filename, k+1, len(entry.Files))
+		step := fmt.Sprintf("sending %s (%d/%d)", f.Filename, k+1, len(files))
 		report(step, 0)
-		err = s.client.PutModelFile(ctx, workerName, name, f.Filename, f.Size, &sendProgress{r: file, size: f.Size, report: func(pct int) { report(step, pct) }})
+		err = s.client.PutModelFile(ctx, w.Name, name, f.Filename, f.Size, &sendProgress{r: file, size: f.Size, report: func(pct int) { report(step, pct) }})
 		_ = file.Close()
 		var ie *monbooru.InstallError
 		if errors.As(err, &ie) && ie.Code == worker.CodeBadHash {
@@ -623,14 +728,13 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 		}
 	}
 	report("checking", 95)
-	ok, reason, err := s.client.CheckModel(ctx, workerName, name)
+	ok, reason, err := s.client.CheckModel(ctx, w.Name, name)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return errors.New(reason)
 	}
-	logx.Infof("registry: installed %s on %s", name, workerName)
 	return nil
 }
 
@@ -711,7 +815,7 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 		}
 		row := installRow{registryRow: registryRow{Name: name, Description: p.Description, By: p.By, Pick: slices.Contains(v.Copy.Index.Picks.Plugins, name),
 			Link: registry.HTTPSLink(cmp.Or(p.Source, p.Repo))}}
-		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindPlugins, name)
+		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindPlugins, name)
 		if banner != "" {
 			rows = append(rows, row)
 			continue

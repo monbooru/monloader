@@ -115,6 +115,7 @@ const (
 	CodeOneFile       = "pr-one-file"
 	CodeMaintainers   = "pr-maintainer-path"
 	CodeSetBy         = "pr-set-by"
+	CodeAssetsBy      = "pr-plugin-assets"
 )
 
 // Codes lists every refusal, so the tests can require one fixture each.
@@ -129,7 +130,7 @@ var Codes = []string{
 	CodePluginLang, CodePluginSource, CodePluginCommit, CodePluginAsset, CodePluginVersion, CodePluginAsks,
 	CodeAppField,
 	CodeIndexDefault, CodeIndexPick, CodeIndexWithdraw, CodeIndexStats, CodeIndexNotice,
-	CodeOneKind, CodeOneFile, CodeMaintainers, CodeSetBy,
+	CodeOneKind, CodeOneFile, CodeMaintainers, CodeSetBy, CodeAssetsBy,
 }
 
 var (
@@ -161,7 +162,10 @@ func ValidName(kind, name string) bool {
 func checkName(kind, name string) (code, msg string) {
 	switch {
 	case !ValidName(kind, name):
-		return CodeName, fmt.Sprintf("%q is not a name: lower-case letters, digits and . _ -, starting with a letter or a digit, not ending in a dot", name)
+		if kind == KindTaggers || kind == KindPlugins {
+			return CodeName, fmt.Sprintf("%q is not a name: lower-case letters, digits and _ -, starting with a letter or a digit, 32 at most", name)
+		}
+		return CodeName, fmt.Sprintf("%q is not a name: lower-case letters, digits and . _ -, starting with a letter or a digit, not ending in a dot, 40 at most", name)
 	case devices.MatchString(strings.SplitN(name, ".", 2)[0]):
 		return CodeNameDevice, fmt.Sprintf("%q is a Windows device name", name)
 	case slices.Contains(reserved[kind], name), kind == KindPlugins && contract.ReservedPluginName(name):

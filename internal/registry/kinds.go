@@ -2,6 +2,7 @@ package registry
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -570,7 +571,7 @@ func ParseTagger(name string, files map[string][]byte, o Options) (Tagger, []Pro
 		}
 		names[f.Filename] = true
 		if f.Size <= 0 || !hex64.MatchString(f.SHA256) {
-			c.addAt(f.Filename, CodeTaggerFiles, "%s needs its size and sha256", f.Filename)
+			c.addAt(f.Filename, CodeTaggerFiles, "%s needs its size and sha256", cmp.Or(f.Filename, "a file"))
 		}
 	}
 	t.Extra = map[string][]byte{}

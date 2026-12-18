@@ -142,7 +142,7 @@ type registryRow struct {
 	Name, Title, Description, By string
 	Size                         int64
 	Pick                         bool
-	Up, Stars                    int
+	Up, Down, Stars              int
 	VoteURL                      string
 	State                        string
 	Warn                         bool
@@ -233,9 +233,9 @@ func registryState(v registry.View) string {
 	return "checked " + humanSince(v.FetchedAt)
 }
 
-func vote(v registry.View, kind, name string) (up, stars int, link string) {
+func vote(v registry.View, kind, name string) (up, down, stars int, link string) {
 	x := v.Votes[kind+"/"+name]
-	return x.Up, x.Stars, x.URL
+	return x.Up, x.Down, x.Stars, x.URL
 }
 
 func (s *Server) ruleSetRows(v registry.View) []registryRow {
@@ -247,7 +247,7 @@ func (s *Server) ruleSetRows(v registry.View) []registryRow {
 	var rows []registryRow
 	for name, set := range v.Copy.Rules {
 		row := registryRow{Name: name, Description: set.Description, By: set.By, Pick: slices.Contains(v.Copy.Index.Picks.Rules, name)}
-		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindRules, name)
+		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindRules, name)
 		reason := v.Copy.Index.IsWithdrawn(registry.KindRules, name)
 		block, isAdded := added[name]
 		switch {
@@ -282,7 +282,7 @@ func (s *Server) registrySiteRows(v registry.View) []registryRow {
 			continue
 		}
 		row := registryRow{Name: name, Description: site.Description}
-		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindSites, name)
+		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindSites, name)
 		shipped, ok := s.mapper.BuiltinProfile(name)
 		switch {
 		case !ok:
@@ -317,7 +317,7 @@ func appRows(v registry.View) []registryRow {
 		}
 		row := registryRow{Name: name, Title: a.Title, Description: a.Description, By: a.By, Platform: a.Platform,
 			For: strings.Join(a.For, ", "), Link: registry.HTTPSLink(a.Source), Pick: slices.Contains(v.Copy.Index.Picks.Apps, name)}
-		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindApps, name)
+		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindApps, name)
 		rows = append(rows, row)
 	}
 	return rows

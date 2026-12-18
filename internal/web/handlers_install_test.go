@@ -58,6 +58,9 @@ type installMonbooru struct {
 
 	manifestStatus int
 	manifestAnswer string
+
+	registryStatus int
+	registryAnswer string
 }
 
 func (f *installMonbooru) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -80,6 +83,11 @@ func (f *installMonbooru) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/install/manifest" && f.manifestStatus != 0 {
 			w.WriteHeader(f.manifestStatus)
 			_, _ = w.Write([]byte(f.manifestAnswer))
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/registry") && f.registryStatus != 0 {
+			w.WriteHeader(f.registryStatus)
+			_, _ = w.Write([]byte(f.registryAnswer))
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/check") {
@@ -786,27 +794,27 @@ func TestAVoteLinkShowsEvenAtZero(t *testing.T) {
 	_ = os.MkdirAll(dir, 0o755)
 	_ = os.WriteFile(filepath.Join(dir, "meta.json"), []byte(`{"version": "`+Version+`"}`), 0o644)
 	stats, _ := json.Marshal(registry.Stats{Format: 1, At: time.Now(), Votes: map[string]registry.Vote{
-		"rules/names":   {URL: "https://github.com/monbooru/registry/pull/5"},
-		"apps/sender":   {Up: 2, Stars: 7},
-		"plugins/extra": {Stars: 3, URL: "https://github.com/monbooru/registry/pull/9"},
+		"rules/names":   {URL: "https://github.com/monbooru/registry/discussions/5"},
+		"apps/sender":   {Up: 2, Down: 1, Stars: 7},
+		"plugins/extra": {Stars: 3, URL: "https://github.com/monbooru/registry/discussions/9"},
 	}})
 	_ = os.WriteFile(filepath.Join(dir, "stats.json"), stats, 0o644)
 	srv.openRegistry()
 	ts := newTestServer(t, srv)
 
 	_, body := get(t, ts, "/registry?view=rules")
-	if row := cellOf(body, "names"); !strings.Contains(row, `<a href="https://github.com/monbooru/registry/pull/5" target="_blank" rel="noopener" class="status-dim" title="Thumbs-up on its pull request">+0</a>`) {
+	if row := cellOf(body, "names"); !strings.Contains(row, `<a href="https://github.com/monbooru/registry/discussions/5" target="_blank" rel="noopener" class="status-dim" title="Thumbs up and down on its discussion">+0</a>`) {
 		t.Errorf("a set with no thumbs-up yet has no vote link: %s", row)
 	}
 	if row := cellOf(body, "old"); strings.Contains(row, "+0") {
 		t.Errorf("a set with no stats shows a vote: %s", row)
 	}
 	_, body = get(t, ts, "/registry?view=apps")
-	if row := cellOf(body, "sender"); !strings.Contains(row, `<span class="status-dim">+2</span>`) || !strings.Contains(row, "★7") || strings.Contains(row, "Thumbs-up") {
+	if row := cellOf(body, "sender"); !strings.Contains(row, `<span class="status-dim">+2 −1</span>`) || !strings.Contains(row, "★7") || strings.Contains(row, "Thumbs up") {
 		t.Errorf("votes with no link: %s", row)
 	}
 	_, body = get(t, ts, "/registry?view=plugins")
-	if row := cellOf(body, "extra"); !strings.Contains(row, `href="https://github.com/monbooru/registry/pull/9"`) || !strings.Contains(row, ">+0</a>") || !strings.Contains(row, "★3") {
+	if row := cellOf(body, "extra"); !strings.Contains(row, `href="https://github.com/monbooru/registry/discussions/9"`) || !strings.Contains(row, ">+0</a>") || !strings.Contains(row, "★3") {
 		t.Errorf("an install row's votes: %s", row)
 	}
 }
@@ -1304,5 +1312,197 @@ func TestAnEntryTheManifestDoesNotListYetSaysSo(t *testing.T) {
 	}
 	if _, body := get(t, ts, "/registry?view=taggers"); !strings.Contains(cellOf(body, "wd-swinv2"), "not yet signed by the registry") {
 		t.Errorf("tagger: %s", cellOf(body, "wd-swinv2"))
+	}
+}
+
+func hexSum(data []byte) string {
+	h := sha256.Sum256(data)
+	return hex.EncodeToString(h[:])
+}
+
+func hfAt(file string) string { return strings.TrimSuffix(hfFile, "model.onnx") + file }
+
+func editedTagger(t *testing.T, weights, tags, extra []byte) (tree fstest.MapFS, old worker.CatalogEntry) {
+	t.Helper()
+	tree = installTree(t)
+	file := func(name string, data []byte) string {
+		return `{"url": "` + hfAt(name) + `", "filename": "` + name + `", "size": ` + strconv.Itoa(len(data)) + `, "sha256": "` + hexSum(data) + `"}`
+	}
+	model := []byte(`{"version": 1, "description": "WD", "by": "someone", "files": [` + file("model.onnx", weights) + `, ` + file("tags.csv", tags) + `, ` + file("extra.bin", extra) + `], "gated": false, "default_threshold": 0.35}`)
+	dispatch := []byte("{\"general\": 0.4}\n")
+	tree["taggers/wd-swinv2/model.json"] = &fstest.MapFile{Data: model}
+	tree["taggers/wd-swinv2/dispatch_default.json"] = &fstest.MapFile{Data: dispatch}
+	old = worker.CatalogEntry{Name: "wd-swinv2", Files: []worker.CatalogFile{
+		{URL: hfAt("model.onnx"), Filename: "model.onnx", Size: int64(len(weights)), SHA256: hexSum(weights)},
+		{URL: hfAt("tags.csv"), Filename: "tags.csv", Size: 3, SHA256: strings.Repeat("d", 64)},
+	}, Registry: map[string]string{"model.json": strings.Repeat("e", 64), "dispatch_default.json": hexSum(dispatch)}}
+	return tree, old
+}
+
+func taggerFiles(tree fstest.MapFS) map[string][]byte {
+	files := map[string][]byte{}
+	for p, f := range tree {
+		if strings.HasPrefix(p, "taggers/wd-swinv2/") {
+			files[p] = f.Data
+		}
+	}
+	return files
+}
+
+func cellFor(row, target string) string {
+	i := strings.Index(row, `data-label="`+target+`"`)
+	if i < 0 {
+		return ""
+	}
+	cell := row[i:]
+	if j := strings.Index(cell, "</td>"); j >= 0 {
+		cell = cell[:j]
+	}
+	return cell
+}
+
+func TestAnInstalledTaggerOffersItsUpdateWhenItsRegistryFilesDiffer(t *testing.T) {
+	tree, old := editedTagger(t, []byte("hello"), []byte("a,b"), []byte("x"))
+	same := old
+	same.Registry = map[string]string{}
+	for p, data := range taggerFiles(tree) {
+		same.Registry[strings.TrimPrefix(p, "taggers/wd-swinv2/")] = hexSum(data)
+	}
+	lacking := same
+	lacking.Registry = map[string]string{"model.json": same.Registry["model.json"]}
+	older := old
+	older.Registry = nil
+	installed := []contract.InstallModel{{Name: "wd-swinv2", State: contract.InstallInstalled, Enabled: true}}
+	at := func(name, state string, writable bool, e worker.CatalogEntry) monbooru.InstallWorker {
+		return monbooru.InstallWorker{Name: name, State: state, Writable: writable, Catalog: []worker.CatalogEntry{e}, Models: installed}
+	}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{
+		at("changed", "online", true, old), at("lacking", "online", true, lacking), at("same", "online", true, same),
+		at("older", "online", true, older), at("off", "offline", false, old), at("held", "paused", true, old),
+		at("readonly", "online", false, old), at("sleepy", "asleep", false, old),
+	}}}
+	srv, ts := signedWeb(t, fake, tree)
+	cells := func() string {
+		_, body := get(t, ts, "/registry?view=taggers")
+		return cellOf(body, "wd-swinv2")
+	}
+	holdManifest(t, srv, taggerFiles(tree))
+	row := cells()
+	for name, update := range map[string]bool{"changed": true, "lacking": true, "same": false, "older": false, "off": false, "held": false, "readonly": false, "sleepy": true} {
+		cell := cellFor(row, name)
+		if !strings.Contains(cell, "installed, enabled") || !strings.Contains(cell, "/registry/remove") {
+			t.Errorf("%s does not read installed with its remove: %q", name, cell)
+		}
+		if got := strings.Contains(cell, ">update<"); got != update {
+			t.Errorf("%s offers update %v: %q", name, got, cell)
+		}
+	}
+	if cell := cellFor(row, "sleepy"); !strings.Contains(cell, "sleepy is started for the update and billed while it runs") || !strings.Contains(cell, `data-confirm-ok="Update"`) {
+		t.Errorf("an asleep worker's update does not ask first: %q", cell)
+	}
+
+	gated := strings.Replace(string(tree["taggers/wd-swinv2/model.json"].Data), `"gated": false`, `"gated": true`, 1)
+	tree["taggers/wd-swinv2/model.json"] = &fstest.MapFile{Data: []byte(gated)}
+	srv.reg.Reread()
+	holdManifest(t, srv, taggerFiles(tree))
+	if cell := cellFor(cells(), "changed"); !strings.Contains(cell, "its update needs a Hugging Face token") || !strings.Contains(cell, "registry-options") || strings.Contains(cell, ">update<") {
+		t.Errorf("a gated update with no token: %q", cell)
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.HFToken = "hf_x" })
+	if cell := cellFor(cells(), "changed"); !strings.Contains(cell, ">update<") {
+		t.Errorf("a gated update with a token: %q", cell)
+	}
+
+	fake.mu.Lock()
+	fake.st.Signed = false
+	fake.mu.Unlock()
+	if cell := cellFor(cells(), "changed"); strings.Contains(cell, ">update<") {
+		t.Errorf("a monbooru without signed offers update: %q", cell)
+	}
+	fake.mu.Lock()
+	fake.st.Signed = true
+	fake.mu.Unlock()
+	other := taggerFiles(tree)
+	other["taggers/wd-swinv2/dispatch_default.json"] = []byte("{}\n")
+	holdManifest(t, srv, other)
+	if cell := cellFor(cells(), "changed"); strings.Contains(cell, ">update<") {
+		t.Errorf("a manifest that does not vouch for the copy's files offers update: %q", cell)
+	}
+	holdManifestAt(t, srv, time.Now().Add(-8*24*time.Hour), taggerFiles(tree))
+	if cell := cellFor(cells(), "changed"); strings.Contains(cell, ">update<") {
+		t.Errorf("a stale manifest offers update: %q", cell)
+	}
+}
+
+func TestATaggersUpdateSendsTheBundleThenOnlyTheChangedModelFiles(t *testing.T) {
+	weights, tags, extra := []byte("hello"), []byte("a,b"), []byte("x")
+	tree, old := editedTagger(t, weights, tags, extra)
+	served := map[string][]byte{"/model.onnx": weights, "/tags.csv": tags, "/extra.bin": extra}
+	var fetched []string
+	var fmu sync.Mutex
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Path[strings.LastIndex(r.URL.Path, "/"):]
+		fmu.Lock()
+		fetched = append(fetched, name)
+		fmu.Unlock()
+		_, _ = w.Write(served[name])
+	}))
+	t.Cleanup(files.Close)
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+		Catalog: []worker.CatalogEntry{old}, Models: []contract.InstallModel{{Name: "wd-swinv2", State: contract.InstallInstalled}}}}}}
+	srv, ts := signedWeb(t, fake, tree)
+	srv.fetches = toLocal(files)
+	holdManifest(t, srv, taggerFiles(tree))
+
+	postClosed(t, ts, srv, "/registry/install?kind=taggers&name=wd-swinv2&target=local", url.Values{})
+	if jobs := waitJobs(t, srv); len(jobs) != 1 || jobs[0].State != registry.JobDone {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	base := "/api/v1/install/workers/local/models/wd-swinv2"
+	if want := []string{"PUT /api/v1/install/manifest", "POST " + base + "/registry", "PUT " + base + "/files/tags.csv", "PUT " + base + "/files/extra.bin", "POST " + base + "/check"}; !slices.Equal(fake.got, want) {
+		t.Errorf("monbooru got %v", fake.got)
+	}
+	if b := sentBundle(t, fake); len(b.Files) != 2 || !bytes.Equal(b.Files["taggers/wd-swinv2/model.json"], tree["taggers/wd-swinv2/model.json"].Data) {
+		t.Errorf("the bundle: %v", b.Files)
+	}
+	if string(fake.body[base+"/files/tags.csv"]) != "a,b" || string(fake.body[base+"/files/extra.bin"]) != "x" {
+		t.Error("the files sent are not the new ones")
+	}
+	fmu.Lock()
+	defer fmu.Unlock()
+	if slices.Contains(fetched, "/model.onnx") {
+		t.Errorf("the unchanged weights were fetched: %v", fetched)
+	}
+}
+
+func TestATaggersUpdateRefusedByMonbooruFailsWithItsReason(t *testing.T) {
+	tree, old := editedTagger(t, []byte("hello"), []byte("a,b"), []byte("x"))
+	fake := &installMonbooru{registryStatus: http.StatusConflict, registryAnswer: `{"error": "no signed bundle kept for wd-swinv2", "code": "not_kept"}`,
+		st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+			Catalog: []worker.CatalogEntry{old}, Models: []contract.InstallModel{{Name: "wd-swinv2", State: contract.InstallInstalled}}}}}}
+	srv, ts := signedWeb(t, fake, tree)
+	gone := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(gone.Close)
+	srv.fetches = toLocal(gone)
+	holdManifest(t, srv, taggerFiles(tree))
+
+	postClosed(t, ts, srv, "/registry/install?kind=taggers&name=wd-swinv2&target=local", url.Values{})
+	jobs := waitJobs(t, srv)
+	if last := jobs[len(jobs)-1]; last.State != registry.JobFailed || last.Reason != "no signed bundle kept for wd-swinv2" {
+		t.Errorf("the job: %+v", last)
+	}
+	fake.mu.Lock()
+	if want := []string{"PUT /api/v1/install/manifest", "POST /api/v1/install/workers/local/models/wd-swinv2/registry"}; !slices.Equal(fake.got, want) {
+		t.Errorf("monbooru got %v", fake.got)
+	}
+	fake.mu.Unlock()
+	_, body := get(t, ts, "/registry?view=taggers")
+	if !strings.Contains(body, "Could not install wd-swinv2 in local: no signed bundle kept for wd-swinv2.") {
+		t.Error("the tab does not say how the update went")
+	}
+	if cell := cellFor(cellOf(body, "wd-swinv2"), "local"); !strings.Contains(cell, ">update<") {
+		t.Errorf("after a refusal the update is not offered again: %q", cell)
 	}
 }

@@ -29,7 +29,7 @@
         {{if .State}}<span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="{{if .Warn}}o-warn{{else}}status-dim{{end}}">{{.State}}</span>{{end}}
         {{with .Link}}<a href="{{.}}" target="_blank" rel="noopener">repository ↗</a>{{end}}
         {{if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">options</button>{{end}}
-        {{if .Action}}<form method="POST" action="{{.Action}}"{{with .Confirm}} hx-confirm="{{.}}" data-confirm-ok="Install"{{end}}><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{end}}
+        {{if .Action}}<form method="POST" action="{{.Action}}"{{if .Confirm}} hx-confirm="{{.Confirm}}" data-confirm-ok="{{if eq .ActionLabel "update"}}Update{{else}}Install{{end}}"{{end}}><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{end}}
         {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted."><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">remove</button></form>{{end}}
       </span></td>{{end}}
     </tr>
@@ -64,7 +64,7 @@
   </div>
   {{end}}
   <p class="field-hint reg-none" hidden>Nothing matches.</p>
-  {{if .Reg.Votes}}<p class="field-hint">+N is the thumbs-up on its pull request, ★N the stars of its repository.</p>{{end}}
+  {{if .Reg.Votes}}<p class="field-hint">+N −N are the thumbs up and down on its discussion, ★N the stars of its repository.</p>{{end}}
   <p class="field-hint">Everything here is shared by people using monloader and monbooru. <a href="{{.RegWeb}}" target="_blank" rel="noopener">The registry on GitHub ↗</a></p>
 
   <dialog id="registry-options">
