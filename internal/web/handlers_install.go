@@ -93,6 +93,8 @@ type appCell struct {
 	// Remove takes out what is installed, after RemoveConfirm.
 	Remove        string
 	RemoveConfirm string
+	// RemoveNote is what its dialog says besides the files that go.
+	RemoveNote string
 	// Link is where the entry is got by hand, when it does not install.
 	Link string
 	// JobID names the cell's queued or running job, whose poll moves it.
@@ -477,7 +479,7 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 		}
 		e, ok := catalogEntry(w, name)
 		switch {
-		case !ok || vouched == nil || !registryChanged(e, name, vouched):
+		case !ok || vouched == nil || !registryChanged(e, name, vouched) && len(e.Differs) == 0:
 		case w.State == contract.WorkerOffline || w.State == contract.WorkerPaused || !w.Writable && w.State != contract.WorkerAsleep:
 		case signed.Gated && len(missingFiles(e, *signed)) > 0 && s.cfg.Current().Registry.HFToken == "":
 			c.State, c.Options = c.State+"; its update needs a Hugging Face token", true
@@ -685,7 +687,7 @@ func (s *Server) updateTagger(ctx context.Context, v registry.View, st monbooru.
 		return fmt.Errorf("%s on %s has no update the registry signed", name, w.Name)
 	}
 	running, _ := catalogEntry(w, name)
-	if !registryChanged(running, name, bundle.Files) {
+	if !registryChanged(running, name, bundle.Files) && len(running.Differs) == 0 {
 		return fmt.Errorf("%s on %s is up to date", name, w.Name)
 	}
 	entry := t.Entry(name)
@@ -711,11 +713,11 @@ func (s *Server) updateTagger(ctx context.Context, v registry.View, st monbooru.
 }
 
 // missingFiles are the files next lists that running lacks or lists with
-// another sha256.
+// another sha256, or that its worker says differ from its own list.
 func missingFiles(running, next worker.CatalogEntry) []worker.CatalogFile {
 	var missing []worker.CatalogFile
 	for _, f := range next.Files {
-		if !slices.ContainsFunc(running.Files, func(h worker.CatalogFile) bool { return h.Filename == f.Filename && h.SHA256 == f.SHA256 }) {
+		if slices.Contains(running.Differs, f.Filename) || !slices.ContainsFunc(running.Files, func(h worker.CatalogFile) bool { return h.Filename == f.Filename && h.SHA256 == f.SHA256 }) {
 			missing = append(missing, f)
 		}
 	}
@@ -881,11 +883,13 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			row.Models = slices.DeleteFunc(row.Models, pluginModel.missing)
 		}
 		c := appCell{Target: targetMonbooru}
-		removeConfirm := "Remove plugin " + name + " from monbooru?"
-		if p.Format == registry.PluginFormat {
-			removeConfirm += " Its tags, data and settings stay until you remove it on monbooru's Settings -> Plugins."
+		remove := func() {
+			c.Remove, c.RemoveConfirm = removeAction(registry.KindPlugins, name, targetMonbooru), "Remove plugin "+name+" from monbooru?"
+			c.RemoveNote = keptModels(row.Models)
+			if p.Format == registry.PluginFormat {
+				c.RemoveNote = strings.TrimSpace("If you enabled it, its tags, data and settings stay until you remove it on monbooru's Settings -> Plugins. " + c.RemoveNote)
+			}
 		}
-		removeConfirm = strings.TrimSpace(removeConfirm + " " + keptModels(row.Models))
 		build, held := registryBuild(v, st, name)
 		_, listed := st.ListedPlugins[name]
 		_, signed := v.Bundle(registry.KindPlugins, name)
@@ -895,7 +899,7 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			if up := st.Plugins[i].State; pluginUp(up) {
 				c.State += ", " + up
 			} else {
-				c.Remove, c.RemoveConfirm = removeAction(registry.KindPlugins, name, targetMonbooru), removeConfirm
+				remove()
 			}
 			c.State += offNote(st.Plugins[i].Reason, st.Signed && v.Manifest.IsWithdrawn(registry.KindPlugins, name))
 		case s.jobCell(&c, registry.KindPlugins, name):
@@ -914,7 +918,7 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 				c.State, c.Warn = "failing "+st.Plugins[i].Reason, true
 			}
 			if !pluginUp(st.Plugins[i].State) {
-				c.Remove, c.RemoveConfirm = removeAction(registry.KindPlugins, name, targetMonbooru), removeConfirm
+				remove()
 			}
 			switch have := st.Plugins[i]; {
 			case !held || have.SHA256 == "" || have.SHA256 == build.SHA256:
@@ -1075,6 +1079,9 @@ func (s *Server) installPlugin(ctx context.Context, name string, report registry
 	}
 	if err := s.sendBundle(ctx, bundle, held); err != nil {
 		return err
+	}
+	if held && st.Signed {
+		s.passToHolders(ctx, v.Copy.Plugins[name], st, bundle.Files)
 	}
 	path, err := registry.Download{Dir: s.downloadDir(), Client: s.fetches}.Fetch(ctx, a.URL, a.Size, a.SHA256, report)
 	if err != nil {

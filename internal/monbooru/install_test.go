@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/monbooru/monloader/internal/shared/manifest"
 )
@@ -67,5 +68,23 @@ func TestUpdateRegistryAsksMonbooruAndPassesItsRefusal(t *testing.T) {
 	var ie *InstallError
 	if !errors.As(err, &ie) || ie.Code != "not_kept" || err.Error() != "no kept bundle holds wd-swinv2" {
 		t.Errorf("a refusal: %v", err)
+	}
+}
+
+func TestAnInstallCallWithoutAnAnswerDoesNotQuoteTheAddress(t *testing.T) {
+	srv := serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+	c := testClient(srv.URL, "tok")
+	if err := c.UpdateRegistry(context.Background(), "box", "wd"); err == nil || err.Error() != "monbooru stopped answering" {
+		t.Errorf("cut: %v", err)
+	}
+	late, done := context.WithDeadline(context.Background(), time.Now())
+	defer done()
+	if err := c.UpdateRegistry(late, "box", "wd"); err == nil || err.Error() != "monbooru stopped answering" {
+		t.Errorf("too late: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := c.UpdateRegistry(ctx, "box", "wd"); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled: %v", err)
 	}
 }

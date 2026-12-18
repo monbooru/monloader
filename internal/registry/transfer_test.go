@@ -285,3 +285,18 @@ func TestARunningJobNamesItsStepFromTheStart(t *testing.T) {
 	}
 	t.Fatal("the job never ran")
 }
+
+func TestADownloadThatGotNoAnswerNamesTheHostAlone(t *testing.T) {
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/model.onnx" {
+			http.Redirect(w, r, "/signed?key=secret", http.StatusFound)
+			return
+		}
+		panic(http.ErrAbortHandler)
+	}))
+	defer files.Close()
+	_, err := Download{Dir: t.TempDir()}.Fetch(context.Background(), files.URL+"/model.onnx", 5, strings.Repeat("a", 64), nil)
+	if host := strings.TrimPrefix(files.URL, "http://"); err == nil || err.Error() != host+": EOF" {
+		t.Errorf("the error: %v", err)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"net/url"
 
 	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monloader/internal/shared/logx"
 	"github.com/monbooru/monloader/internal/shared/manifest"
 	"github.com/monbooru/monloader/internal/shared/worker"
 )
@@ -106,6 +107,11 @@ func (c *Client) installCall(ctx context.Context, method, contentType string, bo
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token())
 	resp, err := c.upload.Do(req)
+	if err != nil && !errors.Is(ctx.Err(), context.Canceled) {
+		// What is shown of a failed install has no address in it.
+		logx.Warnf("monbooru: %v", err)
+		return nil, errors.New("monbooru stopped answering")
+	}
 	if err != nil {
 		return nil, err
 	}

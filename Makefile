@@ -22,9 +22,7 @@ coverage:
 REGISTRY_REPO ?= ../registry
 REGISTRY_REF ?= refs/heads/main
 REGISTRY := web/plugins
-REGISTRY_PATHS := registry.json sites rules themes taggers upscalers plugins apps
-# git archive refuses a path the ref lacks: a kind not published yet.
-REGISTRY_HELD = $$(git -C $(REGISTRY_REPO) ls-tree --name-only $(REGISTRY_REF) $(REGISTRY_PATHS))
+REGISTRY_PATHS := registry.json sites rules themes taggers plugins apps
 
 plugins-check:
-	@tmp=$$(mktemp -d); git -C $(REGISTRY_REPO) archive -o $$tmp/r.tar $(REGISTRY_REF) $(REGISTRY_HELD) && mkdir $$tmp/r && tar -x -C $$tmp/r -f $$tmp/r.tar && diff -r $$tmp/r $(REGISTRY); s=$$?; rm -rf $$tmp; exit $$s
+	@tmp=$$(mktemp -d); git -C $(REGISTRY_REPO) archive -o $$tmp/r.tar $(REGISTRY_REF) $(REGISTRY_PATHS) && mkdir $$tmp/r && tar -x -C $$tmp/r -f $$tmp/r.tar && diff -r $$tmp/r $(REGISTRY); s=$$?; rm -rf $$tmp; exit $$s

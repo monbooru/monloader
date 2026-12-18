@@ -31,7 +31,7 @@
         {{if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">options</button>{{end}}
         {{template "reg_install" dict "Cell" . "ID" (printf "reg-install-%s" $name) "CSRF" $.CSRFToken}}
         {{with .Models}}{{template "reg_install" dict "Cell" . "ID" (printf "reg-model-%s" $name) "CSRF" $.CSRFToken}}{{end}}
-        {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted."><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">remove</button></form>{{end}}
+        {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted.{{with .RemoveNote}} {{.}}{{end}}"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">remove</button></form>{{end}}
       </span></td>{{end}}
     </tr>
     {{else}}

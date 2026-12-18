@@ -584,6 +584,13 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 });
 
+document.addEventListener("change", function (e) {
+  if (!e.target.matches("dialog select[name=worker]")) return;
+  e.target.closest("dialog").querySelectorAll("[data-worker-note]").forEach(function (note) {
+    note.hidden = note.dataset.workerNote !== e.target.value;
+  });
+});
+
 onClick(".set-open", function (link, e) {
   e.preventDefault();
   htmx.ajax("GET", "/rules/sets/" + encodeURIComponent(link.dataset.set), "#set-dialog-body");

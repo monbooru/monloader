@@ -61,6 +61,8 @@ type installMonbooru struct {
 
 	registryStatus int
 	registryAnswer string
+
+	onRegistry func(st *monbooru.InstallState)
 }
 
 func (f *installMonbooru) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -89,6 +91,9 @@ func (f *installMonbooru) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(f.registryStatus)
 			_, _ = w.Write([]byte(f.registryAnswer))
 			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/registry") && f.onRegistry != nil {
+			f.onRegistry(&f.st)
 		}
 		if strings.HasSuffix(r.URL.Path, "/check") {
 			_, _ = w.Write([]byte(`{"ok": true}`))
@@ -374,7 +379,7 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 			t.Errorf("the dialog lacks %q: %s", want, row)
 		}
 	}
-	if row := cellOf(body, "idle"); !strings.Contains(row, "Its tags, data and settings stay until you remove it") {
+	if row := cellOf(body, "idle"); !strings.Contains(row, "If you enabled it, its tags, data and settings stay until you remove it") {
 		t.Errorf("the remove does not say what stays: %s", row)
 	}
 	if row := cellOf(body, "old"); !strings.Contains(row, "old asks for read and write. It adds two buttons.") || strings.Contains(row, "data-confirm-note") {
@@ -1528,6 +1533,8 @@ func TestAnInstalledTaggerOffersItsUpdateWhenItsRegistryFilesDiffer(t *testing.T
 	lacking.Registry = map[string]string{"model.json": same.Registry["model.json"]}
 	older := old
 	older.Registry = nil
+	cut := same
+	cut.Differs = []string{"tags.csv"}
 	installed := []contract.InstallModel{{Name: "wd-swinv2", State: contract.InstallInstalled, Enabled: true}}
 	at := func(name, state string, writable bool, e worker.CatalogEntry) monbooru.InstallWorker {
 		return monbooru.InstallWorker{Name: name, State: state, Writable: writable, Catalog: []worker.CatalogEntry{e}, Models: installed}
@@ -1535,7 +1542,7 @@ func TestAnInstalledTaggerOffersItsUpdateWhenItsRegistryFilesDiffer(t *testing.T
 	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{
 		at("changed", "online", true, old), at("lacking", "online", true, lacking), at("same", "online", true, same),
 		at("older", "online", true, older), at("off", "offline", false, old), at("held", "paused", true, old),
-		at("readonly", "online", false, old), at("sleepy", "asleep", false, old),
+		at("readonly", "online", false, old), at("sleepy", "asleep", false, old), at("cut", "online", true, cut),
 	}}}
 	srv, ts := signedWeb(t, fake, tree)
 	cells := func() string {
@@ -1544,7 +1551,7 @@ func TestAnInstalledTaggerOffersItsUpdateWhenItsRegistryFilesDiffer(t *testing.T
 	}
 	holdManifest(t, srv, taggerFiles(tree))
 	row := cells()
-	for name, update := range map[string]bool{"changed": true, "lacking": true, "same": false, "older": false, "off": false, "held": false, "readonly": false, "sleepy": true} {
+	for name, update := range map[string]bool{"changed": true, "lacking": true, "same": false, "older": false, "off": false, "held": false, "readonly": false, "sleepy": true, "cut": true} {
 		cell := cellFor(row, name)
 		if !strings.Contains(cell, "installed, enabled") || !strings.Contains(cell, "/registry/remove") {
 			t.Errorf("%s does not read installed with its remove: %q", name, cell)
@@ -1660,5 +1667,34 @@ func TestATaggersUpdateRefusedByMonbooruFailsWithItsReason(t *testing.T) {
 	}
 	if cell := cellFor(cellOf(body, "wd-swinv2"), "local"); !strings.Contains(cell, ">update<") {
 		t.Errorf("after a refusal the update is not offered again: %q", cell)
+	}
+}
+
+func TestATaggersUpdateCutShortSendsWhatTheWorkerLacks(t *testing.T) {
+	tree, e := editedTagger(t, []byte("hello"), []byte("a,b"), []byte("x"))
+	var doc worker.ModelFile
+	if err := json.Unmarshal(tree["taggers/wd-swinv2/model.json"].Data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	e.Files, e.Differs = doc.Files, []string{"tags.csv"}
+	for p, data := range taggerFiles(tree) {
+		e.Registry[strings.TrimPrefix(p, "taggers/wd-swinv2/")] = hexSum(data)
+	}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+		Catalog: []worker.CatalogEntry{e}, Models: []contract.InstallModel{{Name: "wd-swinv2", State: contract.InstallInstalled}}}}}}
+	srv, ts := signedWeb(t, fake, tree)
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("a,b")) }))
+	t.Cleanup(files.Close)
+	srv.fetches = toLocal(files)
+	holdManifest(t, srv, taggerFiles(tree))
+	postClosed(t, ts, srv, "/registry/install?kind=taggers&name=wd-swinv2&target=local", url.Values{})
+	if jobs := waitJobs(t, srv); len(jobs) != 1 || jobs[0].State != registry.JobDone {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	base := "/api/v1/install/workers/local/models/wd-swinv2"
+	if want := []string{"PUT /api/v1/install/manifest", "POST " + base + "/registry", "PUT " + base + "/files/tags.csv", "POST " + base + "/check"}; !slices.Equal(fake.got, want) {
+		t.Errorf("monbooru got %v", fake.got)
 	}
 }

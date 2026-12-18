@@ -301,6 +301,9 @@ func (d Download) Fetch(ctx context.Context, rawURL string, size int64, sum stri
 		req.Header.Set("Range", "bytes="+strconv.FormatInt(have, 10)+"-")
 	}
 	resp, err := d.client().Do(req)
+	if ue, ok := errors.AsType[*url.Error](err); ok && ctx.Err() == nil {
+		return "", fmt.Errorf("%s: %w", req.URL.Host, ue.Err)
+	}
 	if err != nil {
 		return "", err
 	}
