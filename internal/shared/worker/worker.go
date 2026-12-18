@@ -236,9 +236,11 @@ const (
 	CodeBadHash      = "bad_hash"
 	CodeNoSpace      = "no_space"
 	// The registry's bundle: its signature, format or a file does not
-	// check, it is older than one the worker took, or it withdraws the tagger.
+	// check, it is older than one the worker took, it is more than a week
+	// old, or it withdraws the tagger.
 	CodeBadManifest   = "bad_manifest"
 	CodeOlderManifest = "older_manifest"
+	CodeStaleManifest = "stale_manifest"
 	CodeWithdrawn     = "withdrawn"
 )
 

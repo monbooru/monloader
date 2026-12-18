@@ -78,12 +78,28 @@ type View struct {
 	// both are zero when none is held.
 	Signed   manifest.Signed
 	Manifest manifest.Manifest
+	// Stale is a manifest held more than manifest.MaxAge old: it vouches
+	// for no install.
+	Stale bool
 }
 
 // Bundle is what an install of kind/name passes along: the manifest held
 // and the copy's files of the entry, when it lists each of them with these
 // bytes and no other, and does not withdraw it.
 func (v View) Bundle(kind, name string) (manifest.Bundle, bool) {
+	if v.Stale {
+		return manifest.Bundle{}, false
+	}
+	return v.listed(kind, name)
+}
+
+// OutOfDate says whether the manifest held lists kind/name but is stale.
+func (v View) OutOfDate(kind, name string) bool {
+	_, ok := v.listed(kind, name)
+	return v.Stale && ok
+}
+
+func (v View) listed(kind, name string) (manifest.Bundle, bool) {
 	if v.Signed.Manifest == nil || v.Manifest.IsWithdrawn(kind, name) {
 		return manifest.Bundle{}, false
 	}
@@ -156,6 +172,7 @@ type Store struct {
 	refreshing bool
 	onNew      []func(Copy)
 	signing    func() Signing
+	onSigned   []func(manifest.Signed)
 	signed     manifest.Signed
 	listed     manifest.Manifest
 }
@@ -203,6 +220,14 @@ func (s *Store) OnNew(f func(Copy)) {
 	s.mu.Unlock()
 }
 
+// OnSigned is called with each manifest a refresh keeps that is newer than
+// the one held, outside the lock.
+func (s *Store) OnSigned(f func(manifest.Signed)) {
+	s.mu.Lock()
+	s.onSigned = append(s.onSigned, f)
+	s.mu.Unlock()
+}
+
 // Sign sets where a refresh reads the signed manifest, and takes the one on
 // disk when it checks with the key.
 func (s *Store) Sign(f func() Signing) {
@@ -242,6 +267,7 @@ func (s *Store) View() View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := View{Copy: s.copy, FromRelease: !s.fromDisk, FetchedAt: s.meta.FetchedAt, Err: s.err, Refreshing: s.refreshing, Signed: s.signed, Manifest: s.listed}
+	v.Stale = s.signed.Manifest != nil && s.listed.Fresh(s.now()) != nil
 	if s.stats.Format == 1 && s.now().Sub(s.stats.At) <= votesTimeout {
 		v.Votes = s.stats.Votes
 	}
@@ -333,8 +359,26 @@ func (s *Store) refresh(archiveURL, etag string) {
 			s.mu.Unlock()
 		}
 	}
+	var dropped error
+	newer := false
 	if signing.Base != "" {
-		s.fetchManifest(ctx, signing)
+		newer, dropped = s.fetchManifest(ctx, signing)
+	}
+	s.mu.Lock()
+	held, signed := s.listed, s.signed
+	stale := s.signed.Manifest != nil && held.Fresh(s.now()) != nil
+	passOn := slices.Clone(s.onSigned)
+	s.mu.Unlock()
+	switch {
+	case stale:
+		logx.Warnf("registry: the signed manifest held, from %s, is more than 7 days old: no install rests on it", held.At.Format(time.DateOnly))
+	case errors.Is(dropped, manifest.ErrStale):
+		logx.Warnf("registry: dropped the signed manifest: %v", dropped)
+	}
+	if newer {
+		for _, f := range passOn {
+			f(signed)
+		}
 	}
 }
 
@@ -417,25 +461,29 @@ func (s *Store) fetchStats(ctx context.Context, address string) *Stats {
 	return &st
 }
 
-// fetchManifest keeps the signed manifest when it checks with the key and
-// is not older than the one held; else the one held stays.
-func (s *Store) fetchManifest(ctx context.Context, sg Signing) {
+// fetchManifest keeps the signed manifest when it checks with the key, is
+// fresh and is not older than the one held, newer when it passes the one
+// held; else the one held stays, a stale one left to the caller to log.
+func (s *Store) fetchManifest(ctx context.Context, sg Signing) (newer bool, err error) {
 	data, err := s.fetchSmall(ctx, sg.Base+"manifest.json")
 	if err != nil {
 		logx.Infof("registry: no signed manifest: %v", err)
-		return
+		return false, err
 	}
 	sig, err := s.fetchSmall(ctx, sg.Base+"manifest.sig")
 	if err != nil {
 		logx.Infof("registry: no signed manifest: %v", err)
-		return
+		return false, err
 	}
+	s.mu.Lock()
+	held := s.listed.At
+	s.mu.Unlock()
 	signed := manifest.Signed{Manifest: data, Signature: strings.TrimSpace(string(sig))}
 	m, err := manifest.Verify(sg.Key, signed)
 	if err == nil {
-		s.mu.Lock()
-		held := s.listed.At
-		s.mu.Unlock()
+		err = m.Fresh(s.now())
+	}
+	if err == nil {
 		err = m.NotOlder(held)
 	}
 	if err == nil {
@@ -445,12 +493,15 @@ func (s *Store) fetchManifest(ctx context.Context, sg Signing) {
 		err = fsx.WriteFile(filepath.Join(s.dir, "manifest.sig"), sig)
 	}
 	if err != nil {
-		logx.Warnf("registry: dropped the signed manifest: %v", err)
-		return
+		if !errors.Is(err, manifest.ErrStale) {
+			logx.Warnf("registry: dropped the signed manifest: %v", err)
+		}
+		return false, err
 	}
 	s.mu.Lock()
 	s.signed, s.listed = signed, m
 	s.mu.Unlock()
+	return m.At.After(held), nil
 }
 
 func (s *Store) save(data []byte, etag string) error {

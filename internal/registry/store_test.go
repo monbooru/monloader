@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -381,7 +382,7 @@ func TestASignedManifestIsKeptOnlyWhenItChecks(t *testing.T) {
 		"taggers/wd/model.json":            tree["taggers/wd/model.json"].Data,
 		"taggers/wd/dispatch_default.json": tree["taggers/wd/dispatch_default.json"].Data,
 	}
-	at := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	at := time.Now().UTC().Truncate(time.Second)
 	good, goodSig := signManifest(t, priv, at, entry)
 	ss.body.Store(good)
 	ss.sig.Store(goodSig)
@@ -477,6 +478,109 @@ func TestABundleNeedsEveryFileOfTheEntryListedAsItIs(t *testing.T) {
 	}
 	if _, ok := (View{Copy: cp}).Bundle(KindPlugins, "simple-edit"); ok {
 		t.Error("no manifest held")
+	}
+}
+
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	return &buf
+}
+
+func TestAManifestMoreThanAWeekOldIsNotKeptAndAStaleOneHeldVouchesForNothing(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	tree := validTree(t)
+	rs := serveRegistry(t)
+	rs.archive.Store(tarball(t, treeEntries(tree)...))
+	ss := serveSigned(t)
+	entry := map[string][]byte{"plugins/simple-edit.json": tree["plugins/simple-edit.json"].Data}
+	serve := func(at time.Time) []byte {
+		body, sig := signManifest(t, priv, at, entry)
+		ss.body.Store(body)
+		ss.sig.Store(sig)
+		return body
+	}
+	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	clock := base
+	dir := t.TempDir()
+	s := OpenStore(dir, "v1.16.0", nil, storeOpts(t))
+	s.now = func() time.Time { return clock }
+	s.Sign(func() Signing { return Signing{Base: SignedBase(ss.URL, DefaultHome), Key: pub} })
+	logs := captureLog(t)
+	stale := func() int { return strings.Count(logs.String(), "more than 7 days old") }
+
+	serve(base.Add(-8 * 24 * time.Hour))
+	s.RefreshNow(rs.URL)
+	if v := s.View(); v.Signed.Manifest != nil {
+		t.Fatal("a manifest eight days old is kept")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "manifest.json")); err == nil {
+		t.Error("a manifest eight days old is written")
+	}
+	if n := stale(); n != 1 {
+		t.Errorf("a refresh logged staleness %d times:\n%s", n, logs)
+	}
+
+	good := serve(base.Add(-24 * time.Hour))
+	s.RefreshNow(rs.URL)
+	v := s.View()
+	if !bytes.Equal(v.Signed.Manifest, good) || v.Stale {
+		t.Fatalf("a manifest a day old is not kept, or is stale: %v", v.Stale)
+	}
+	if _, ok := v.Bundle(KindPlugins, "simple-edit"); !ok {
+		t.Fatal("a fresh manifest vouches for nothing")
+	}
+
+	clock = base.Add(10 * 24 * time.Hour)
+	serve(base.Add(24 * time.Hour))
+	logs.Reset()
+	s.RefreshNow(rs.URL)
+	v = s.View()
+	if !bytes.Equal(v.Signed.Manifest, good) {
+		t.Error("the last good manifest is not the one held")
+	}
+	if !v.Stale {
+		t.Error("a manifest held ten days is not stale")
+	}
+	if _, ok := v.Bundle(KindPlugins, "simple-edit"); ok {
+		t.Error("a stale manifest still vouches")
+	}
+	if n := stale(); n != 1 {
+		t.Errorf("a refresh logged staleness %d times:\n%s", n, logs)
+	}
+}
+
+func TestOnlyANewerManifestKeptIsPassedOn(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	tree := validTree(t)
+	rs := serveRegistry(t)
+	rs.archive.Store(tarball(t, treeEntries(tree)...))
+	ss := serveSigned(t)
+	serve := func(at time.Time) []byte {
+		body, sig := signManifest(t, priv, at, nil)
+		ss.body.Store(body)
+		ss.sig.Store(sig)
+		return body
+	}
+	s := OpenStore(t.TempDir(), "v1.16.0", nil, storeOpts(t))
+	s.Sign(func() Signing { return Signing{Base: SignedBase(ss.URL, DefaultHome), Key: pub} })
+	var passed [][]byte
+	s.OnSigned(func(sg manifest.Signed) { passed = append(passed, sg.Manifest) })
+	now := time.Now().UTC().Truncate(time.Second)
+
+	first := serve(now.Add(-time.Hour))
+	s.RefreshNow(rs.URL)
+	s.RefreshNow(rs.URL)
+	serve(now.Add(-2 * time.Hour))
+	s.RefreshNow(rs.URL)
+	serve(now.Add(-8 * 24 * time.Hour))
+	s.RefreshNow(rs.URL)
+	second := serve(now)
+	s.RefreshNow(rs.URL)
+	if len(passed) != 2 || !bytes.Equal(passed[0], first) || !bytes.Equal(passed[1], second) {
+		t.Errorf("passed %d manifests, want the two newer ones", len(passed))
 	}
 }
 

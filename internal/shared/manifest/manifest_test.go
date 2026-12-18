@@ -89,3 +89,13 @@ func TestTheRegistryKeyReads(t *testing.T) {
 		t.Error("the key")
 	}
 }
+
+func TestAManifestOlderThanAWeekIsStale(t *testing.T) {
+	m := Manifest{At: time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)}
+	if m.Fresh(m.At.Add(MaxAge)) != nil {
+		t.Error("a manifest exactly a week old is refused")
+	}
+	if !errors.Is(m.Fresh(m.At.Add(MaxAge+time.Second)), ErrStale) {
+		t.Error("a manifest past a week is taken")
+	}
+}

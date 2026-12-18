@@ -23,6 +23,10 @@ const (
 	WorkerAsleep  = "asleep"
 )
 
+// ReasonWithdrawn is the reason an install state gives a plugin or a model
+// monbooru turned off because the registry's manifest withdraws it.
+const ReasonWithdrawn = "withdrawn by the registry"
+
 type InstallTheme struct {
 	Name    string `json:"name"`
 	Builtin bool   `json:"builtin"`

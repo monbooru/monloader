@@ -242,6 +242,7 @@ func main() {
 	offerCtx, stopOffer := context.WithCancel(context.Background())
 	defer stopOffer()
 	go srv.OfferAtStart(offerCtx)
+	go srv.PassManifestAtStart(offerCtx)
 
 	if *desktopMode {
 		if !*noBrowser {

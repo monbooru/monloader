@@ -40,10 +40,10 @@ jobs:
 
       - name: The registry copy is the pinned registry's
         env:
-          PLUGINS_COMMIT: 1fba6b5581ded0231104156af36a34ef2d5df17f
+          PLUGINS_COMMIT: e215ec1f584ead26858a85cc835af34752371000
         run: |
           git init --quiet /tmp/monbooru-plugins
-          git -C /tmp/monbooru-plugins fetch --quiet --depth 1 https://github.com/monbooru/monbooru-plugins.git "$PLUGINS_COMMIT"
+          git -C /tmp/monbooru-plugins fetch --quiet --depth 1 https://github.com/monbooru/registry.git "$PLUGINS_COMMIT"
           make plugins-check MONBOORU_PLUGINS=/tmp/monbooru-plugins REGISTRY_REF=FETCH_HEAD
 
       - name: The site table is the pin's

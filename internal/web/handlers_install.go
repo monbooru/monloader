@@ -148,6 +148,30 @@ func withdrawnState(v registry.View, kind, name string) string {
 	return ""
 }
 
+// offNote says what monbooru does with an installed entry the manifest it
+// takes withdraws: reason is the one its install state gives the entry, off
+// whether the manifest held withdraws it and monbooru says signed.
+func offNote(reason string, off bool) string {
+	switch {
+	case reason == contract.ReasonWithdrawn:
+		return "; monbooru turned it off"
+	case off:
+		return "; monbooru turns it off"
+	}
+	return ""
+}
+
+// unsignedState says why an entry monbooru's own lists lack is not offered
+// from the manifest held.
+func unsignedState(v registry.View, kind, name string) string {
+	if v.OutOfDate(kind, name) {
+		return errOutOfDate.Error()
+	}
+	return "not yet signed by the registry"
+}
+
+var errOutOfDate = errors.New("the registry's signed list is out of date")
+
 // rowNames are the copy's entries of kind and those withdrawn, which stay
 // listed where they are installed even once the copy drops their file.
 func rowNames[T any](entries map[string]T, v registry.View, kind string) []string {
@@ -258,6 +282,54 @@ func (s *Server) sendBundle(ctx context.Context, b manifest.Bundle, held bool) e
 	return nil
 }
 
+// passManifest sends the paired monbooru a newer signed manifest with no
+// files, so it turns off what the manifest withdraws; a refusal is only
+// logged, and a monbooru without the route is left alone.
+func (s *Server) passManifest(signed manifest.Signed) {
+	if !s.hasPairedToken(contract.AppMonbooru) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	switch err := s.client.PutManifest(ctx, manifest.Bundle{Signed: signed, Files: map[string][]byte{}}); {
+	case errors.Is(err, monbooru.ErrNoManifest):
+		logx.Debugf("registry: %v", err)
+	case err != nil:
+		logx.Warnf("registry: passing the signed manifest to monbooru: %v", err)
+	default:
+		logx.Infof("registry: passed the signed manifest to monbooru")
+	}
+}
+
+// PassManifestAtStart sends the paired monbooru the fresh signed manifest
+// held, once, when monbooru says it takes one. It retries while monbooru
+// cannot be reached.
+func (s *Server) PassManifestAtStart(ctx context.Context) {
+	v := s.reg.View()
+	if v.Signed.Manifest == nil || v.Stale || !s.hasPairedToken(contract.AppMonbooru) {
+		return
+	}
+	wait := offerRetryMin
+	for {
+		askCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		st, err := s.client.Install(askCtx)
+		cancel()
+		var unreached *url.Error
+		switch {
+		case err == nil && st.Signed:
+			s.passManifest(v.Signed)
+			return
+		case !errors.As(err, &unreached):
+			return
+		}
+		logx.Debugf("registry: monbooru not reached yet: %v", err)
+		if !sleepCtx(ctx, wait) {
+			return
+		}
+		wait = min(wait*2, offerRetryMax)
+	}
+}
+
 func catalogEntry(w monbooru.InstallWorker, name string) (worker.CatalogEntry, bool) {
 	i := slices.IndexFunc(w.Catalog, func(e worker.CatalogEntry) bool { return e.Name == name })
 	if i < 0 {
@@ -286,10 +358,14 @@ func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner st
 				e := t.Entry(name)
 				signed = &e
 			}
-			unsigned := st.Signed && !held
+			unsigned := ""
+			if st.Signed && !held {
+				unsigned = unsignedState(v, registry.KindTaggers, name)
+			}
 			kept := false
+			off := st.Signed && v.Manifest.IsWithdrawn(registry.KindTaggers, name)
 			for _, w := range st.Workers {
-				c := s.taggerCell(w, name, signed, unsigned, gone)
+				c := s.taggerCell(w, name, signed, unsigned, gone, off)
 				kept = kept || c.State != ""
 				row.Cells = append(row.Cells, c)
 			}
@@ -303,10 +379,10 @@ func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner st
 }
 
 // taggerCell reads the worker's list, else signed: the registry's entry when
-// monbooru takes what the manifest lists, unsigned when the manifest held
-// does not list it yet. A withdrawn tagger, gone, shows only where it is
-// installed.
-func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worker.CatalogEntry, unsigned bool, gone string) appCell {
+// monbooru takes what the manifest lists, unsigned saying why when the
+// manifest held does not vouch for it. A withdrawn tagger, gone, shows only
+// where it is installed, off when monbooru turns it off.
+func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worker.CatalogEntry, unsigned, gone string, off bool) appCell {
 	c := appCell{Target: w.Name}
 	old := len(w.Catalog) > 0 && !slices.ContainsFunc(w.Catalog, func(e worker.CatalogEntry) bool {
 		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
@@ -314,7 +390,7 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 	i := slices.IndexFunc(w.Models, func(m contract.InstallModel) bool { return m.Name == name })
 	if gone != "" {
 		if i >= 0 {
-			c.State, c.Warn = gone, true
+			c.State, c.Warn = gone+offNote(w.Models[i].Reason, off), true
 			if !old {
 				c.Remove, c.RemoveConfirm = removeAction(registry.KindTaggers, name, w.Name), "Remove "+name+" from "+w.Name+"? Once no worker holds it, its thresholds and galleries go too."
 			}
@@ -344,8 +420,8 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 	case old || listed && slices.ContainsFunc(entry.Files, func(f worker.CatalogFile) bool { return f.SHA256 == "" }):
 		c.State = "needs monworker v1.1.0"
 		return c
-	case !listed && unsigned:
-		c.State = "not yet signed by the registry"
+	case !listed && unsigned != "":
+		c.State = unsigned
 		return c
 	case !listed:
 		c.State = "not in this worker's list"
@@ -490,6 +566,9 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 	entry, ok := catalogEntry(st.Workers[i], name)
 	if t, inCopy := v.Copy.Taggers[name]; !ok && held && st.Signed && inCopy {
 		entry, ok = t.Entry(name), true
+	}
+	if !ok && st.Signed && v.OutOfDate(registry.KindTaggers, name) {
+		return errOutOfDate
 	}
 	if !ok {
 		return fmt.Errorf("%s does not list %s", workerName, name)
@@ -649,6 +728,7 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			} else {
 				c.Remove, c.RemoveConfirm = removeAction(registry.KindPlugins, name, targetMonbooru), "Remove plugin "+name+" from monbooru?"
 			}
+			c.State += offNote(st.Plugins[i].Reason, st.Signed && v.Manifest.IsWithdrawn(registry.KindPlugins, name))
 		case s.jobCell(&c, registry.KindPlugins, name):
 		case i >= 0:
 			c.State = st.Plugins[i].State
@@ -669,7 +749,7 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 		case !listed && !st.Signed:
 			c.State = "not in this monbooru's release"
 		case !listed && !held:
-			c.State = "not yet signed by the registry"
+			c.State = unsignedState(v, registry.KindPlugins, name)
 		case !listed && !built:
 			c.State = "no build for " + st.Platform
 		default:
@@ -717,6 +797,9 @@ func (s *Server) installPlugin(ctx context.Context, name string, report registry
 		var asset registry.Asset
 		asset, ok = v.Copy.Plugins[name].Assets[st.Platform]
 		a = contract.PluginAsset(asset)
+	}
+	if !ok && st.Signed && v.OutOfDate(registry.KindPlugins, name) {
+		return errOutOfDate
 	}
 	if !ok {
 		return fmt.Errorf("%s is not in this monbooru's release", name)

@@ -91,6 +91,7 @@ func (s *Server) registryOptions() registry.Options {
 func (s *Server) openRegistry() {
 	s.reg = registry.OpenStore(filepath.Join(s.stateDir, "registry"), Version, releaseRegistry, s.registryOptions)
 	s.reg.OnNew(s.registryArrived)
+	s.reg.OnSigned(s.passManifest)
 	key, err := manifest.ParseKey(registryKey)
 	if err != nil {
 		logx.Warnf("registry: the signing key: %v", err)

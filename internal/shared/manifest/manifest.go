@@ -24,7 +24,12 @@ var (
 	ErrNotListed = errors.New("the registry's manifest does not list this file")
 	ErrWithdrawn = errors.New("the registry withdrew it")
 	ErrOlder     = errors.New("the registry's manifest is older than one already seen")
+	ErrStale     = errors.New("the registry's manifest is more than 7 days old")
 )
+
+// MaxAge is how old a manifest may be: the registry signs one every day, so
+// an older one is a replay or a registry that stopped signing.
+const MaxAge = 7 * 24 * time.Hour
 
 type Withdrawn struct {
 	Kind string `json:"kind"`
@@ -85,6 +90,14 @@ func (m Manifest) IsWithdrawn(kind, name string) bool {
 		}
 	}
 	return false
+}
+
+// Fresh is nil unless the manifest is more than MaxAge old at now.
+func (m Manifest) Fresh(now time.Time) error {
+	if now.Sub(m.At) > MaxAge {
+		return ErrStale
+	}
+	return nil
 }
 
 // NotOlder is nil unless the manifest is older than seen, the newest one

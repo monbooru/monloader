@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -556,8 +557,13 @@ func TestAThemeInUseIsOfferedItsUpdateAndNoRemove(t *testing.T) {
 
 func holdManifest(t *testing.T, srv *Server, files map[string][]byte, withdrawn ...manifest.Withdrawn) {
 	t.Helper()
+	holdManifestAt(t, srv, time.Now().UTC(), files, withdrawn...)
+}
+
+func holdManifestAt(t *testing.T, srv *Server, at time.Time, files map[string][]byte, withdrawn ...manifest.Withdrawn) {
+	t.Helper()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
-	m := manifest.Manifest{Format: 1, At: time.Now().UTC(), Files: map[string]string{}, Withdrawn: withdrawn}
+	m := manifest.Manifest{Format: 1, At: at, Files: map[string]string{}, Withdrawn: withdrawn}
 	for p, data := range files {
 		sum := sha256.Sum256(data)
 		m.Files[p] = hex.EncodeToString(sum[:])
@@ -864,6 +870,59 @@ func TestAWithdrawnEntryStaysWhereItIsInstalledWithItsRemove(t *testing.T) {
 	}
 }
 
+func TestAWithdrawnEntryInstalledSaysMonbooruTurnsItOff(t *testing.T) {
+	tree := installTree(t)
+	tree["plugins/simple-edit.json"] = &fstest.MapFile{Data: pluginFile("simple-edit", "go")}
+	var withdrawn []string
+	for _, w := range [][3]string{{"taggers", "wd-swinv2", "unsafe"}, {"plugins", "simple-edit", "malware"}, {"plugins", "ghost", "gone for good"}} {
+		withdrawn = append(withdrawn, `{"kind": "`+w[0]+`", "name": "`+w[1]+`", "reason": "`+w[2]+`", "since": "2026-12-01"}`)
+	}
+	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", strings.Join(withdrawn, ", "), "NOTICE", "").Replace(regIndex))}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true,
+		Plugins: []contract.InstallPlugin{{Name: "simple-edit", State: "running"}, {Name: "ghost", State: "stopped"}},
+		Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true, Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}},
+			Models: []contract.InstallModel{{Name: "wd-swinv2", State: "installed", Enabled: true}}}}}}
+	srv, ts := signedWeb(t, fake, tree)
+	holdManifest(t, srv, nil, manifest.Withdrawn{Kind: registry.KindPlugins, Name: "simple-edit"}, manifest.Withdrawn{Kind: registry.KindTaggers, Name: "wd-swinv2"})
+	cells := func() (plugin, ghost, tagger string) {
+		_, body := get(t, ts, "/registry?view=plugins")
+		plugin, ghost = cellOf(body, "simple-edit"), cellOf(body, "ghost")
+		_, body = get(t, ts, "/registry?view=taggers")
+		return plugin, ghost, cellOf(body, "wd-swinv2")
+	}
+
+	plugin, ghost, tagger := cells()
+	if !strings.Contains(plugin, "withdrawn: malware, running; monbooru turns it off") {
+		t.Errorf("a running plugin the manifest withdraws: %s", plugin)
+	}
+	if !strings.Contains(tagger, "withdrawn: unsafe; monbooru turns it off") || !strings.Contains(tagger, "/registry/remove?") {
+		t.Errorf("an enabled tagger the manifest withdraws: %s", tagger)
+	}
+	if !strings.Contains(ghost, "withdrawn: gone for good") || strings.Contains(ghost, "monbooru turn") {
+		t.Errorf("a plugin only registry.json withdraws: %s", ghost)
+	}
+
+	fake.mu.Lock()
+	fake.st.Plugins[0] = contract.InstallPlugin{Name: "simple-edit", State: "installed", Reason: "withdrawn by the registry"}
+	fake.st.Workers[0].Models[0] = contract.InstallModel{Name: "wd-swinv2", State: "installed", Reason: "withdrawn by the registry"}
+	fake.mu.Unlock()
+	plugin, _, tagger = cells()
+	if !strings.Contains(plugin, "withdrawn: malware; monbooru turned it off") || !strings.Contains(plugin, "/registry/remove?") {
+		t.Errorf("a plugin monbooru turned off: %s", plugin)
+	}
+	if !strings.Contains(tagger, "withdrawn: unsafe; monbooru turned it off") {
+		t.Errorf("a tagger monbooru turned off: %s", tagger)
+	}
+
+	fake.mu.Lock()
+	fake.st.Signed = false
+	fake.st.Plugins[0] = contract.InstallPlugin{Name: "simple-edit", State: "installed"}
+	fake.mu.Unlock()
+	if plugin, _, _ := cells(); !strings.Contains(plugin, "withdrawn: malware") || strings.Contains(plugin, "monbooru turn") {
+		t.Errorf("a monbooru that takes no manifest: %s", plugin)
+	}
+}
+
 func TestAnEntryOfANewerFormatIsGreyedInEveryInstallView(t *testing.T) {
 	tree := installTree(t)
 	tree["themes/future/theme.json"] = &fstest.MapFile{Data: []byte(`{"format": 2, "description": "Later", "by": "someone"}`)}
@@ -1055,6 +1114,173 @@ func TestAGatedTaggerAsksForATokenBeforeItsInstall(t *testing.T) {
 	_, body = get(t, ts, "/registry?view=taggers")
 	if row := cellOf(body, "wd-swinv2"); !strings.Contains(row, ">install<") {
 		t.Errorf("with a token: %s", row)
+	}
+}
+
+func signedBranch(t *testing.T, srv *Server) (archive string, sign func(at time.Time) []byte) {
+	t.Helper()
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	var body, sig atomic.Value
+	branch := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/signed/manifest.json":
+			_, _ = w.Write(body.Load().([]byte))
+		case "/signed/manifest.sig":
+			_, _ = w.Write(sig.Load().([]byte))
+		default:
+			w.WriteHeader(http.StatusNotModified)
+		}
+	}))
+	t.Cleanup(branch.Close)
+	srv.reg.Sign(func() registry.Signing { return registry.Signing{Base: branch.URL + "/signed/", Key: pub} })
+	return branch.URL + "/registry.tar.gz", func(at time.Time) []byte {
+		m, _ := json.Marshal(manifest.Manifest{Format: 1, At: at, Files: map[string]string{}})
+		body.Store(m)
+		sig.Store([]byte(base64.StdEncoding.EncodeToString(ed25519.Sign(priv, m))))
+		return m
+	}
+}
+
+func TestARefreshPassesANewerManifestToMonbooruWithNoFiles(t *testing.T) {
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true}}
+	srv, ts := signedWeb(t, fake, installTree(t))
+	archive, sign := signedBranch(t, srv)
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	now := time.Now().UTC().Truncate(time.Second)
+
+	m := sign(now)
+	srv.reg.RefreshNow(archive)
+	fake.mu.Lock()
+	if want := []string{"PUT /api/v1/install/manifest"}; !slices.Equal(fake.got, want) {
+		t.Fatalf("monbooru got %v", fake.got)
+	}
+	if b := sentBundle(t, fake); !bytes.Equal(b.Manifest, m) || b.Signature == "" || len(b.Files) != 0 {
+		t.Errorf("the bundle: %d files, %s", len(b.Files), b.Manifest)
+	}
+	fake.got = nil
+	fake.mu.Unlock()
+	srv.reg.RefreshNow(archive)
+	fake.mu.Lock()
+	if len(fake.got) != 0 {
+		t.Errorf("the same manifest is passed again: %v", fake.got)
+	}
+	fake.mu.Unlock()
+
+	for i, c := range []struct {
+		status int
+		answer string
+		logged string
+	}{
+		{http.StatusNotFound, "", ""},
+		{http.StatusConflict, `{"code": "older_manifest", "error": "the registry's manifest is older than one already seen"}`, "older than one already seen"},
+		{http.StatusConflict, `{"code": "stale_manifest", "error": "the registry's manifest is more than 7 days old"}`, "more than 7 days old"},
+	} {
+		fake.mu.Lock()
+		fake.manifestStatus, fake.manifestAnswer, fake.got = c.status, c.answer, nil
+		fake.mu.Unlock()
+		logs.Reset()
+		sign(now.Add(time.Duration(i+1) * time.Minute))
+		srv.reg.RefreshNow(archive)
+		fake.mu.Lock()
+		got := fake.got
+		fake.mu.Unlock()
+		if len(got) != 1 {
+			t.Errorf("%d: monbooru got %v", c.status, got)
+		}
+		_, body := get(t, ts, "/registry?view=plugins")
+		if srv.reg.View().Err != "" || strings.Contains(body, "already seen") || strings.Contains(body, "7 days old") {
+			t.Errorf("%d: a refusal is shown: %q", c.status, srv.reg.View().Err)
+		}
+		warned := strings.Contains(logs.String(), "WARN registry: passing the signed manifest to monbooru")
+		if warned != (c.logged != "") || !strings.Contains(logs.String(), c.logged) {
+			t.Errorf("%d: logged %q", c.status, logs.String())
+		}
+	}
+}
+
+func TestTheManifestHeldIsPassedAtStartToASignedMonbooru(t *testing.T) {
+	fastOffer(t)
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true}}
+	var cut atomic.Int32
+	cut.Store(1)
+	mb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if cut.Add(-1) >= 0 {
+			conn, _, _ := w.(http.Hijacker).Hijack()
+			_ = conn.Close()
+			return
+		}
+		fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(mb.Close)
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	start := func() []string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.PassManifestAtStart(ctx)
+		if ctx.Err() != nil {
+			t.Fatal("it did not return")
+		}
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		got := fake.got
+		fake.got = nil
+		return got
+	}
+
+	if got := start(); len(got) != 0 {
+		t.Errorf("no manifest held: monbooru got %v", got)
+	}
+	holdManifest(t, srv, nil)
+	cut.Store(1)
+	if got := start(); len(got) != 0 {
+		t.Errorf("a monbooru that does not say signed got %v", got)
+	}
+	fake.mu.Lock()
+	fake.st.Signed = true
+	fake.mu.Unlock()
+	cut.Store(1)
+	if got := start(); !slices.Equal(got, []string{"PUT /api/v1/install/manifest"}) {
+		t.Fatalf("a signed monbooru got %v", got)
+	}
+	fake.mu.Lock()
+	if b := sentBundle(t, fake); !bytes.Equal(b.Manifest, srv.reg.View().Signed.Manifest) || len(b.Files) != 0 {
+		t.Errorf("the bundle: %d files, %s", len(b.Files), b.Manifest)
+	}
+	fake.mu.Unlock()
+	holdManifestAt(t, srv, time.Now().Add(-8*24*time.Hour), nil)
+	if got := start(); len(got) != 0 {
+		t.Errorf("a stale manifest is passed: %v", got)
+	}
+}
+
+func TestAStaleManifestHeldOffersNothingAndSendsNoBundle(t *testing.T) {
+	tree := installTree(t)
+	tree["plugins/extra.json"] = &fstest.MapFile{Data: pluginFile("extra", "go")}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64",
+		Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true}}}}
+	srv, ts := signedWeb(t, fake, tree)
+	holdManifestAt(t, srv, time.Now().Add(-8*24*time.Hour), map[string][]byte{"plugins/extra.json": tree["plugins/extra.json"].Data, "taggers/wd-swinv2/model.json": tree["taggers/wd-swinv2/model.json"].Data})
+	const outOfDate = "the registry&#39;s signed list is out of date"
+	if _, body := get(t, ts, "/registry?view=plugins"); !strings.Contains(cellOf(body, "extra"), outOfDate) || strings.Contains(cellOf(body, "extra"), ">install<") {
+		t.Errorf("plugin: %s", cellOf(body, "extra"))
+	}
+	if _, body := get(t, ts, "/registry?view=taggers"); !strings.Contains(cellOf(body, "wd-swinv2"), outOfDate) || strings.Contains(cellOf(body, "wd-swinv2"), ">install<") {
+		t.Errorf("tagger: %s", cellOf(body, "wd-swinv2"))
+	}
+	if err := srv.installPlugin(context.Background(), "extra", func(string, int) {}); err == nil || !strings.Contains(err.Error(), "the registry's signed list is out of date") {
+		t.Errorf("a plugin install: %v", err)
+	}
+	if err := srv.installTagger(context.Background(), "wd-swinv2", "local", func(string, int) {}); err == nil || !strings.Contains(err.Error(), "the registry's signed list is out of date") {
+		t.Errorf("a tagger install: %v", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.got) != 0 {
+		t.Errorf("monbooru got %v", fake.got)
 	}
 }
 
