@@ -1646,9 +1646,12 @@ func TestATaggersUpdateRefusedByMonbooruFailsWithItsReason(t *testing.T) {
 		st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
 			Catalog: []worker.CatalogEntry{old}, Models: []contract.InstallModel{{Name: "wd-swinv2", State: contract.InstallInstalled}}}}}}
 	srv, ts := signedWeb(t, fake, tree)
-	gone := httptest.NewServer(http.NotFoundHandler())
-	t.Cleanup(gone.Close)
-	srv.fetches = toLocal(gone)
+	served := map[string]string{"tags.csv": "a,b", "extra.bin": "x"}
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(served[filepath.Base(r.URL.Path)]))
+	}))
+	t.Cleanup(files.Close)
+	srv.fetches = toLocal(files)
 	holdManifest(t, srv, taggerFiles(tree))
 
 	postClosed(t, ts, srv, "/registry/install?kind=taggers&name=wd-swinv2&target=local", url.Values{})
@@ -1667,6 +1670,26 @@ func TestATaggersUpdateRefusedByMonbooruFailsWithItsReason(t *testing.T) {
 	}
 	if cell := cellFor(cellOf(body, "wd-swinv2"), "local"); !strings.Contains(cell, ">update<") {
 		t.Errorf("after a refusal the update is not offered again: %q", cell)
+	}
+}
+
+func TestATaggersUpdateThatCannotBeFetchedLeavesTheWorkerAsItIs(t *testing.T) {
+	tree, old := editedTagger(t, []byte("hello"), []byte("a,b"), []byte("x"))
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+		Catalog: []worker.CatalogEntry{old}, Models: []contract.InstallModel{{Name: "wd-swinv2", State: contract.InstallInstalled}}}}}}
+	srv, ts := signedWeb(t, fake, tree)
+	gone := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(gone.Close)
+	srv.fetches = toLocal(gone)
+	holdManifest(t, srv, taggerFiles(tree))
+	postClosed(t, ts, srv, "/registry/install?kind=taggers&name=wd-swinv2&target=local", url.Values{})
+	if jobs := waitJobs(t, srv); jobs[len(jobs)-1].State != registry.JobFailed {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if want := []string{"PUT /api/v1/install/manifest"}; !slices.Equal(fake.got, want) {
+		t.Errorf("monbooru got %v", fake.got)
 	}
 }
 

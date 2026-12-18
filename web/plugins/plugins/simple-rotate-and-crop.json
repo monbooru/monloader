@@ -1,0 +1,46 @@
+{
+  "format": 2,
+  "description": "Rotates and crops images",
+  "by": "leqwin",
+  "source": "https://github.com/monbooru/registry/tree/main/examples/plugins/simple-rotate-and-crop",
+  "language": "go",
+  "contract": 2,
+  "monbooru": "v1.26.0",
+  "asks": {
+    "grants": [
+      "read",
+      "write"
+    ],
+    "models": [],
+    "events": []
+  },
+  "adds": [
+    "rotate 90",
+    "crop"
+  ],
+  "repo": "https://github.com/monbooru/registry",
+  "path": "examples/plugins/simple-rotate-and-crop",
+  "commit": "247bf304f15c2aff964a5214b1a5b690dea017d7",
+  "assets": {
+    "linux_amd64": {
+      "url": "https://github.com/monbooru/registry/releases/download/plugin-simple-rotate-and-crop-247bf304f15c/simple-rotate-and-crop_linux_amd64.tar.gz",
+      "size": 4212895,
+      "sha256": "5e1f7c38396a591ffb840185e0b52adbdde45667894d480d5e9b55236fdf0614"
+    },
+    "linux_arm64": {
+      "url": "https://github.com/monbooru/registry/releases/download/plugin-simple-rotate-and-crop-247bf304f15c/simple-rotate-and-crop_linux_arm64.tar.gz",
+      "size": 3782309,
+      "sha256": "b7a64d2810175d722adcfc49d7f4a85e4625150861bc58168990a82a54595fea"
+    },
+    "windows_amd64": {
+      "url": "https://github.com/monbooru/registry/releases/download/plugin-simple-rotate-and-crop-247bf304f15c/simple-rotate-and-crop_windows_amd64.zip",
+      "size": 4309337,
+      "sha256": "3ae123cc5ef741daa7cfce70c6697acbf5f713c3866caae881251c2ab192edef"
+    },
+    "windows_arm64": {
+      "url": "https://github.com/monbooru/registry/releases/download/plugin-simple-rotate-and-crop-247bf304f15c/simple-rotate-and-crop_windows_arm64.zip",
+      "size": 3832007,
+      "sha256": "d40e8d41c2cc5955850c52f790525fa94e54af29375d8301a6e2d00dc25c86bf"
+    }
+  }
+}

@@ -698,6 +698,13 @@ func (s *Server) updateTagger(ctx context.Context, v registry.View, st monbooru.
 	if err := s.client.PutManifest(ctx, bundle); err != nil {
 		return err
 	}
+	// The worker runs the files it holds with the new registry files from the
+	// moment it has them, so what replaces them is here first.
+	for k := range missing {
+		if _, err := s.fetchModelFile(ctx, entry.Gated, missing, k, report); err != nil {
+			return err
+		}
+	}
 	if w.State == contract.WorkerAsleep {
 		report("waking "+w.Name, 0)
 	}
@@ -745,19 +752,29 @@ func (s *Server) canFetch(gated bool, files []worker.CatalogFile) error {
 	return nil
 }
 
-// sendModelFiles fetches each file and sends it to the worker, then asks
-// monbooru to check the model.
-func (s *Server) sendModelFiles(ctx context.Context, w monbooru.InstallWorker, name string, gated bool, files []worker.CatalogFile, report registry.Report) error {
+// fetchModelFile downloads files[k], or finds it in the work folder.
+func (s *Server) fetchModelFile(ctx context.Context, gated bool, files []worker.CatalogFile, k int, report registry.Report) (string, error) {
 	d := registry.Download{Dir: s.downloadDir(), Client: s.fetches}
 	if gated {
 		d.Token = s.cfg.Current().Registry.HFToken
 	}
+	f := files[k]
+	path, err := d.Fetch(ctx, f.URL, f.Size, f.SHA256, func(_ string, pct int) {
+		report(fmt.Sprintf("downloading %s (%d/%d)", f.Filename, k+1, len(files)), pct)
+	})
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", f.Filename, err)
+	}
+	return path, nil
+}
+
+// sendModelFiles fetches each file and sends it to the worker, then asks
+// monbooru to check the model.
+func (s *Server) sendModelFiles(ctx context.Context, w monbooru.InstallWorker, name string, gated bool, files []worker.CatalogFile, report registry.Report) error {
 	for k, f := range files {
-		path, err := d.Fetch(ctx, f.URL, f.Size, f.SHA256, func(step string, pct int) {
-			report(fmt.Sprintf("downloading %s (%d/%d)", f.Filename, k+1, len(files)), pct)
-		})
+		path, err := s.fetchModelFile(ctx, gated, files, k, report)
 		if err != nil {
-			return fmt.Errorf("%s: %w", f.Filename, err)
+			return err
 		}
 		if w.State == contract.WorkerAsleep {
 			report("waking "+w.Name, 0)
