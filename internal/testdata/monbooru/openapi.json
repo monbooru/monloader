@@ -698,6 +698,10 @@
                     "reason": {
                         "type": "string"
                     },
+                    "sha256": {
+                        "description": "Of the archive it was installed from; absent for a folder put there by hand",
+                        "type": "string"
+                    },
                     "state": {
                         "enum": [
                             "installed",

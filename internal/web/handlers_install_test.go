@@ -369,7 +369,7 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 	}
 	row := cellOf(body, "fresh")
 	for _, want := range []string{`hx-confirm="Install fresh?"`, "may: read the library; edit tags and fields, move and rename files; run models on your workers\n",
-		"runs: realesrgan-x4\n", "hears: image.added; image.deleted\n", "shows: 4x; upscale now\n", "It is installed, not started"} {
+		"runs: realesrgan-x4\n", "hears: images added; images deleted\n", "shows: 4x; upscale now\n", "It is installed, not started"} {
 		if !strings.Contains(row, want) {
 			t.Errorf("the dialog lacks %q: %s", want, row)
 		}
@@ -395,14 +395,82 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 	}
 }
 
-func TestAVersionReadsOlderByItsNumbers(t *testing.T) {
-	for _, c := range []struct {
-		have, want string
-		older      bool
-	}{{"v1.26.0", "v1.27.0", true}, {"v1.9.0", "v1.26.0", true}, {"v1.26.0-3-gabc", "v1.26.1", true}, {"v1.26.0", "v1.26.0", false}, {"v2.0.0", "v1.27.0", false}, {"dev", "v1.27.0", false}, {"", "v1.27.0", false}} {
-		if got := olderThan(c.have, c.want); got != c.older {
-			t.Errorf("%q older than %q: %v", c.have, c.want, got)
+func TestAnInstalledPluginIsUpdatedToTheRegistrysBuild(t *testing.T) {
+	older, asset := []byte("older"), []byte("tarball")
+	sumOf := func(b []byte) string {
+		h := sha256.Sum256(b)
+		return hex.EncodeToString(h[:])
+	}
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(asset) }))
+	t.Cleanup(files.Close)
+	tree := installTree(t)
+	held := map[string][]byte{}
+	listed := map[string]contract.PluginAsset{}
+	var installed []contract.InstallPlugin
+	for _, p := range []contract.InstallPlugin{
+		{Name: "idle", State: contract.InstallInstalled}, {Name: "halted", State: contract.InstallStopped}, {Name: "broken", State: contract.InstallFailing, Reason: "exits at once"},
+		{Name: "more", State: contract.InstallAsksMore, Reason: "infer"}, {Name: "pending", State: contract.InstallWaiting},
+		{Name: "busy", State: contract.InstallRunning}, {Name: "hello", State: contract.InstallStarting}, {Name: "later", State: contract.InstallInstalled},
+		{Name: "same", State: contract.InstallInstalled, SHA256: sumOf(asset)}, {Name: "by-hand", State: contract.InstallInstalled}, {Name: "unheld", State: contract.InstallInstalled},
+	} {
+		if p.SHA256 == "" && p.Name != "by-hand" {
+			p.SHA256 = sumOf(older)
 		}
+		installed = append(installed, p)
+		data := pluginBuilt(p.Name, asset)
+		if p.Name == "later" {
+			data = []byte(strings.Replace(string(data), "v1.22.1", "v1.27.0", 1))
+		}
+		path := "plugins/" + p.Name + ".json"
+		tree[path] = &fstest.MapFile{Data: data}
+		if p.Name != "unheld" {
+			held[path] = data
+		}
+		listed[p.Name] = contract.PluginAsset{URL: registry.DefaultHome + "/releases/download/plugin-" + p.Name + "-aaaaaaaaaaaa/a.tar.gz", Size: int64(len(older)), SHA256: sumOf(older)}
+	}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Version: "v1.26.0", Platform: "linux_amd64", ListedPlugins: listed, Plugins: installed}}
+	srv, ts := signedWeb(t, fake, tree)
+	srv.fetches = toLocal(files)
+	holdManifest(t, srv, held)
+	_, body := get(t, ts, "/registry?view=plugins")
+	const update, remove = ">update<", ">remove<"
+	for name, c := range map[string]struct {
+		state   string
+		buttons []string
+	}{
+		"idle": {">installed<", []string{update, remove}}, "halted": {">stopped<", []string{update, remove}}, "broken": {">failing exits at once<", []string{update, remove}},
+		"more": {">asks for more: infer<", []string{update, remove}}, "pending": {">waiting for approval<", []string{update, remove}},
+		"busy": {">running; stop it to update<", nil}, "hello": {">starting; stop it to update<", nil}, "later": {">installed; its update needs monbooru v1.27.0<", []string{remove}},
+		"same": {">installed<", []string{remove}}, "by-hand": {">installed<", []string{remove}}, "unheld": {">installed<", []string{remove}},
+	} {
+		row := cellOf(body, name)
+		if !strings.Contains(row, c.state) {
+			t.Errorf("%s: %q lacks %q", name, row, c.state)
+		}
+		for _, b := range []string{update, remove} {
+			if strings.Contains(row, b) != slices.Contains(c.buttons, b) {
+				t.Errorf("%s: want the buttons %v: %s", name, c.buttons, row)
+			}
+		}
+	}
+	if row := cellOf(body, "idle"); !strings.Contains(row, `data-confirm-ok="Update"`) || !strings.Contains(row, "It is installed, not started") {
+		t.Errorf("the update's dialog: %s", row)
+	}
+
+	for name, want := range map[string]string{"idle": "", "busy": "busy is running: stop it first", "same": "same is up to date", "unheld": "unheld has no update the registry signed"} {
+		fake.mu.Lock()
+		fake.got = nil
+		fake.mu.Unlock()
+		postClosed(t, ts, srv, "/registry/install?kind=plugins&name="+name+"&target=monbooru", url.Values{})
+		waitJobs(t, srv)
+		if j, _ := srv.jobFor(registry.KindPlugins, name, targetMonbooru); j.Reason != want {
+			t.Errorf("%s: job %+v, want %q", name, j, want)
+		}
+		fake.mu.Lock()
+		if sent := string(fake.body["/api/v1/install/plugins/"+name]); (sent == "tarball") != (want == "") {
+			t.Errorf("%s: monbooru got %v, %q", name, fake.got, sent)
+		}
+		fake.mu.Unlock()
 	}
 }
 

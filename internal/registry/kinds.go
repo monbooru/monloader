@@ -691,6 +691,21 @@ func sortedAsks(a plugin.Asks) plugin.Asks {
 // Installable is a Go plugin whose assets are released.
 func (p Plugin) Installable() bool { return p.Language == "go" && len(p.Assets) > 0 }
 
+// contract2Since is the first monbooru that speaks plugin contract 2.
+const contract2Since = "v1.26.0"
+
+// Older compares two vX.Y.Z; one that does not read so is not older.
+func Older(have, want string) bool {
+	var h, w [3]int
+	if n, _ := fmt.Sscanf(have, "v%d.%d.%d", &h[0], &h[1], &h[2]); n < 3 {
+		return false
+	}
+	if n, _ := fmt.Sscanf(want, "v%d.%d.%d", &w[0], &w[1], &w[2]); n < 3 {
+		return false
+	}
+	return slices.Compare(h[:], w[:]) < 0
+}
+
 func ParsePlugin(name string, data []byte, o Options) (Plugin, []Problem) {
 	c := &checker{path: KindPlugins + "/" + name + ".json", data: data, reader: o.Reader}
 	var p Plugin
@@ -716,6 +731,8 @@ func ParsePlugin(name string, data []byte, o Options) (Plugin, []Problem) {
 	}
 	if !version.MatchString(p.Monbooru) {
 		c.addAt(`"monbooru"`, CodePluginVersion, "monbooru %q: the oldest monbooru it runs with, as vX.Y.Z", p.Monbooru)
+	} else if p.Format == PluginFormat && Older(p.Monbooru, contract2Since) {
+		c.addAt(`"monbooru"`, CodePluginVersion, "monbooru %q: a contract 2 plugin runs on %s or later", p.Monbooru, contract2Since)
 	}
 	for _, a := range p.Asks {
 		if !slices.Contains(pluginScopes, a) {

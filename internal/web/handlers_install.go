@@ -46,22 +46,10 @@ const (
 	needsInstalls = "Installing into monbooru needs monbooru " + installsSince + "."
 )
 
-// olderThan compares two vX.Y.Z; one that does not read so is not older.
-func olderThan(have, want string) bool {
-	var h, w [3]int
-	if n, _ := fmt.Sscanf(have, "v%d.%d.%d", &h[0], &h[1], &h[2]); n < 3 {
-		return false
-	}
-	if n, _ := fmt.Sscanf(want, "v%d.%d.%d", &w[0], &w[1], &w[2]); n < 3 {
-		return false
-	}
-	return slices.Compare(h[:], w[:]) < 0
-}
-
 // tooOld says whether the plugin needs a later monbooru than the one that
 // answered.
 func tooOld(p registry.Plugin, st monbooru.InstallState) bool {
-	return olderThan(st.Version, p.Monbooru) && olderThan(installsSince, p.Monbooru)
+	return registry.Older(st.Version, p.Monbooru) && registry.Older(installsSince, p.Monbooru)
 }
 
 func (s *Server) downloadDir() string { return filepath.Join(s.workRoot, "registry") }
@@ -880,9 +868,9 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 		if p.Format == registry.PluginFormat {
 			removeConfirm += " Its tags, data and settings stay until you remove it on monbooru's Settings -> Plugins."
 		}
+		build, held := registryBuild(v, st, name)
 		_, listed := st.ListedPlugins[name]
-		_, held := v.Bundle(registry.KindPlugins, name)
-		_, built := p.Assets[st.Platform]
+		_, signed := v.Bundle(registry.KindPlugins, name)
 		switch {
 		case gone != "":
 			c.State, c.Warn = gone, true
@@ -894,7 +882,8 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			c.State += offNote(st.Plugins[i].Reason, st.Signed && v.Manifest.IsWithdrawn(registry.KindPlugins, name))
 		case s.jobCell(&c, registry.KindPlugins, name):
 		case i >= 0:
-			c.State = st.Plugins[i].State
+			failed := c.State
+			c.State, c.Warn = st.Plugins[i].State, false
 			switch c.State {
 			case contract.InstallWaiting:
 				c.State = "waiting for approval"
@@ -909,6 +898,19 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			if !pluginUp(st.Plugins[i].State) {
 				c.Remove, c.RemoveConfirm = removeAction(registry.KindPlugins, name, targetMonbooru), removeConfirm
 			}
+			switch have := st.Plugins[i]; {
+			case !held || have.SHA256 == "" || have.SHA256 == build.SHA256:
+			case pluginUp(have.State):
+				c.State += "; stop it to update"
+			case tooOld(p, st):
+				c.State += "; its update needs monbooru " + p.Monbooru
+			default:
+				c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "update")
+				c.Confirm, c.ConfirmNote = pluginConfirm("Update", name, p)
+				if failed != "" {
+					c.State, c.Warn = failed, true
+				}
+			}
 		case !p.Installable():
 			c.Link = row.Link
 			if c.Link == "" {
@@ -918,18 +920,26 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			c.State, row.Off = "needs monbooru "+p.Monbooru, true
 		case !listed && !st.Signed:
 			c.State = "not in this monbooru's release"
-		case !listed && !held:
+		case !listed && !signed:
 			c.State = unsignedState(v, registry.KindPlugins, name)
-		case !listed && !built:
+		case !listed && !held:
 			c.State = "no build for " + st.Platform
 		default:
 			c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "install")
-			c.Confirm, c.ConfirmNote = pluginConfirm(name, p)
+			c.Confirm, c.ConfirmNote = pluginConfirm("Install", name, p)
 		}
 		row.Cells = []appCell{c}
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// registryBuild is the registry's build of a plugin for monbooru's platform,
+// when monbooru takes what the manifest held lists.
+func registryBuild(v registry.View, st monbooru.InstallState, name string) (contract.PluginAsset, bool) {
+	a, built := v.Copy.Plugins[name].Assets[st.Platform]
+	_, held := v.Bundle(registry.KindPlugins, name)
+	return contract.PluginAsset(a), built && held && st.Signed
 }
 
 // pluginUp says whether monbooru runs the plugin's program, whose files it
@@ -938,28 +948,24 @@ func pluginUp(state string) bool {
 	return state == contract.InstallRunning || state == contract.InstallStarting
 }
 
-var grantWords = map[string]string{
-	plugin.GrantRead:   "read the library",
-	plugin.GrantWrite:  "edit tags and fields, move and rename files",
-	plugin.GrantDelete: "delete images, tags and collections",
-	plugin.GrantInfer:  "run models on your workers",
-}
-
 const notStarted = "It is installed, not started: Enable it on monbooru's Settings -> Plugins."
 
 // needsNote is what a contract 2 plugin's Enable asks, a line each.
 func needsNote(p registry.Plugin) string {
-	var may []string
+	var may, hears []string
+	for _, e := range p.Needs.Events {
+		hears = append(hears, cmp.Or(plugin.EventWords[e], e))
+	}
 	for _, g := range plugin.Grants {
 		if slices.Contains(p.Needs.Grants, g) {
-			may = append(may, grantWords[g])
+			may = append(may, plugin.GrantWords[g])
 		}
 	}
 	var b strings.Builder
 	for _, l := range []struct {
 		word string
 		list []string
-	}{{"may", may}, {"runs", p.Needs.Models}, {"hears", p.Needs.Events}, {"shows", p.Labels}} {
+	}{{"may", may}, {"runs", p.Needs.Models}, {"hears", hears}, {"shows", p.Labels}} {
 		if len(l.list) > 0 {
 			b.WriteString(l.word + ": " + strings.Join(l.list, "; ") + "\n")
 		}
@@ -969,9 +975,9 @@ func needsNote(p registry.Plugin) string {
 
 // pluginConfirm says what a plugin asks for and what it adds before it is
 // installed.
-func pluginConfirm(name string, p registry.Plugin) (msg, note string) {
+func pluginConfirm(verb, name string, p registry.Plugin) (msg, note string) {
 	if p.Format == registry.PluginFormat {
-		return "Install " + name + "?", needsNote(p)
+		return verb + " " + name + "?", needsNote(p)
 	}
 	asks := "nothing"
 	if n := len(p.Asks); n > 0 {
@@ -987,9 +993,10 @@ func pluginConfirm(name string, p registry.Plugin) (msg, note string) {
 	return msg + " " + notStarted, ""
 }
 
-// installPlugin fetches the asset monbooru's release lists for the
-// plugin, else the registry's when monbooru takes what the signed manifest
-// lists, and sends it; monbooru checks it against the same list.
+// installPlugin fetches the registry's build of the plugin when monbooru takes
+// what the signed manifest lists, else the one monbooru's release lists, and
+// sends it; monbooru checks it against the same lists. One installed from an
+// archive is only updated to another build the registry signed.
 func (s *Server) installPlugin(ctx context.Context, name string, report registry.Report) error {
 	st, banner := s.installState(ctx, registry.KindPlugins)
 	if banner != "" {
@@ -1003,11 +1010,22 @@ func (s *Server) installPlugin(ctx context.Context, name string, report registry
 		return fmt.Errorf("%s needs monbooru %s", name, p.Monbooru)
 	}
 	bundle, held := v.Bundle(registry.KindPlugins, name)
-	a, ok := st.ListedPlugins[name]
-	if !ok && held && st.Signed {
-		var asset registry.Asset
-		asset, ok = v.Copy.Plugins[name].Assets[st.Platform]
-		a = contract.PluginAsset(asset)
+	a, ok := registryBuild(v, st, name)
+	if i := slices.IndexFunc(st.Plugins, func(x contract.InstallPlugin) bool { return x.Name == name }); i >= 0 {
+		switch have := st.Plugins[i]; {
+		case pluginUp(have.State):
+			return fmt.Errorf("%s is %s: stop it first", name, have.State)
+		case have.SHA256 == "":
+		case ok && a.SHA256 == have.SHA256:
+			return fmt.Errorf("%s is up to date", name)
+		case !ok && v.OutOfDate(registry.KindPlugins, name):
+			return errOutOfDate
+		case !ok:
+			return fmt.Errorf("%s has no update the registry signed", name)
+		}
+	}
+	if !ok {
+		a, ok = st.ListedPlugins[name]
 	}
 	if !ok && st.Signed && v.OutOfDate(registry.KindPlugins, name) {
 		return errOutOfDate

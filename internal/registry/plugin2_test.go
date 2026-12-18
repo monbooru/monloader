@@ -139,6 +139,7 @@ func TestAFormat2PluginIsRefusedForEachRuleAlone(t *testing.T) {
 		"a moving commit":   {`"commit": "` + pcom + `"`, `"commit": "main"`, CodePluginCommit, "40 hex"},
 		"a path outside":    {`"path": "examples/plugins/upscale"`, `"path": "../upscale"`, CodePluginSource, "path"},
 		"no oldest version": {`"monbooru": "v1.26.0"`, `"monbooru": ""`, CodePluginVersion, "vX.Y.Z"},
+		"before contract 2": {`"monbooru": "v1.26.0"`, `"monbooru": "v1.25.9"`, CodePluginVersion, "v1.26.0 or later"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if strings.Count(upscale2, c.from) != 1 {
@@ -323,5 +324,16 @@ func TestAFormat1FileIsAContract1PluginsAlone(t *testing.T) {
 	_, ps := ParsePlugin("simple-edit", bytes.Replace(data, []byte(`"contract": 1`), []byte(`"contract": 2`), 1), Options{})
 	if len(ps) != 1 || ps[0].Code != CodePluginVersion || !strings.Contains(ps[0].Msg, "format 2") {
 		t.Errorf("contract 2 in format 1: %v", ps)
+	}
+}
+
+func TestAVersionReadsOlderByItsNumbers(t *testing.T) {
+	for _, c := range []struct {
+		have, want string
+		older      bool
+	}{{"v1.26.0", "v1.27.0", true}, {"v1.9.0", "v1.26.0", true}, {"v1.26.0-3-gabc", "v1.26.1", true}, {"v1.26.0", "v1.26.0", false}, {"v2.0.0", "v1.27.0", false}, {"dev", "v1.27.0", false}, {"", "v1.27.0", false}} {
+		if got := Older(c.have, c.want); got != c.older {
+			t.Errorf("%q older than %q: %v", c.have, c.want, got)
+		}
 	}
 }
