@@ -10,8 +10,8 @@
     <button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">options</button>
   </div>
   {{if eq .FlashSection "registry"}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}</div>{{end}}
-  {{with .InstallBanner}}<div class="flash flash-warn reg-banner">{{.}}{{if and $.MonbooruWeb (eq (slice . 0 7) "The ins")}} <a href="{{$.MonbooruWeb}}/settings#plugins" target="_blank" rel="noopener">Open monbooru's Settings ↗</a>{{end}}</div>{{end}}
   {{range .Ended}}<div class="flash flash-{{.Kind}}">{{.Msg}}</div>{{end}}
+  {{with .InstallBanner}}<div class="flash flash-warn reg-banner">{{.}}{{if and $.MonbooruWeb (eq (slice . 0 7) "The ins")}} <a href="{{$.MonbooruWeb}}/settings#plugins" target="_blank" rel="noopener">Open monbooru's Settings ↗</a>{{end}}</div>{{end}}
   <div id="registry-jobs"{{if .Busy}} hx-get="/internal/registry-status?view={{.View}}" hx-trigger="every 1s" hx-swap="innerHTML"{{end}}>{{template "registry_jobs" (dict "Jobs" .Jobs "Busy" .Busy "CSRF" .CSRFToken "View" .View)}}</div>
   <div class="search-input-wrap reg-search"><input type="search" id="reg-search" aria-label="Search the registry" placeholder="Search {{.View}} by name or description" autocomplete="off"></div>
   {{if .Install}}{{$heads := .AppHeads}}
@@ -27,6 +27,7 @@
       <td data-label="By" class="status-dim">{{.By}}</td>{{end}}
       {{range .Cells}}<td data-label="{{.Target}}" class="reg-cell"><span class="actions">
         {{if .State}}<span class="{{if .Warn}}o-warn{{else}}status-dim{{end}}">{{.State}}</span>{{end}}
+        {{with .Link}}<a href="{{.}}" target="_blank" rel="noopener">repository ↗</a>{{end}}
         {{if .Action}}<form method="POST" action="{{.Action}}"{{with .Confirm}} hx-confirm="{{.}}" data-confirm-ok="Install"{{end}}><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{end}}
         {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted."><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">remove</button></form>{{end}}
       </span></td>{{end}}

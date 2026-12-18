@@ -52,6 +52,14 @@ type Stats struct {
 	Votes  map[string]Vote `json:"votes"`
 }
 
+// clean keeps a vote's link only when it is https.
+func (st *Stats) clean() {
+	for k, v := range st.Votes {
+		v.URL = HTTPSLink(v.URL)
+		st.Votes[k] = v
+	}
+}
+
 type meta struct {
 	ETag      string    `json:"etag"`
 	FetchedAt time.Time `json:"fetched_at"`
@@ -167,8 +175,8 @@ func OpenStore(dir, version string, release fs.FS, opts func() Options) *Store {
 				s.fromDisk, s.meta = true, m
 			}
 		}
-		if data, err := os.ReadFile(filepath.Join(dir, "stats.json")); err == nil {
-			_ = json.Unmarshal(data, &s.stats)
+		if data, err := os.ReadFile(filepath.Join(dir, "stats.json")); err == nil && json.Unmarshal(data, &s.stats) == nil {
+			s.stats.clean()
 		}
 	} else {
 		for _, f := range []string{"registry.tar.gz", "stats.json", "meta.json", "manifest.json", "manifest.sig"} {
@@ -340,7 +348,7 @@ func (s *Store) fetchArchive(ctx context.Context, archiveURL, etag string) (fres
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return false, nil, "", errors.New("GitHub unreachable")
+		return false, nil, "", errors.New(hostLabel(req.URL) + " unreachable")
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
@@ -348,7 +356,7 @@ func (s *Store) fetchArchive(ctx context.Context, archiveURL, etag string) (fres
 		return false, nil, etag, nil
 	case http.StatusOK:
 	default:
-		return false, nil, "", fmt.Errorf("the registry answered %s", resp.Status)
+		return false, nil, "", fmt.Errorf("%s answered %s", hostLabel(req.URL), resp.Status)
 	}
 	data, err = io.ReadAll(io.LimitReader(resp.Body, maxArchive+1))
 	if err != nil {
@@ -358,6 +366,15 @@ func (s *Store) fetchArchive(ctx context.Context, archiveURL, etag string) (fres
 		return false, nil, "", fmt.Errorf("the archive is larger than %d MiB", maxArchive>>20)
 	}
 	return true, data, resp.Header.Get("ETag"), nil
+}
+
+// hostLabel names the host a failed refresh asked: GitHub for its own.
+func hostLabel(u *url.URL) string {
+	h := u.Hostname()
+	if h == "github.com" || strings.HasSuffix(h, ".github.com") || strings.HasSuffix(h, ".githubusercontent.com") {
+		return "GitHub"
+	}
+	return h
 }
 
 // fetchSmall reads a file of at most 1 MiB.
@@ -393,10 +410,7 @@ func (s *Store) fetchStats(ctx context.Context, address string) *Stats {
 	if json.Unmarshal(data, &st) != nil || st.Format != 1 {
 		return nil
 	}
-	for k, v := range st.Votes {
-		v.URL = HTTPSLink(v.URL)
-		st.Votes[k] = v
-	}
+	st.clean()
 	if fsx.WriteFile(filepath.Join(s.dir, "stats.json"), data) != nil {
 		return nil
 	}

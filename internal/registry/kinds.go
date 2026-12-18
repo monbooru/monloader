@@ -535,6 +535,8 @@ var (
 	hex40   = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	version = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 	fileRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+	// A plugin's path reaches the release workflow's shell and its outputs.
+	pathRE = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
 )
 
 var taggerExtra = []string{"dispatch_default.json", "profile_default.json"}
@@ -654,8 +656,8 @@ func ParsePlugin(name string, data []byte, o Options) (Plugin, []Problem) {
 	if ok && (repo.Host != "github.com" || len(strings.Split(strings.Trim(repo.Path, "/"), "/")) != 2) {
 		c.addAt(p.Repo, CodePluginSource, "repo %q: a repository on github.com", p.Repo)
 	}
-	if p.Path == "" || strings.Contains(p.Path, "..") || strings.HasPrefix(p.Path, "/") {
-		c.addAt(`"path"`, CodePluginSource, "path %q: a folder of the repository", p.Path)
+	if !pathRE.MatchString(p.Path) || strings.Contains(p.Path, "..") {
+		c.addAt(`"path"`, CodePluginSource, "path %q: a folder of the repository, letters, digits and . _ - between slashes", p.Path)
 	}
 	if !hex40.MatchString(p.Commit) {
 		c.addAt(`"commit"`, CodePluginCommit, "commit %q: 40 hex", p.Commit)
@@ -710,7 +712,7 @@ func ParseApp(name string, data []byte, o Options) (App, []Problem) {
 	if a.Title == "" || len([]rune(a.Title)) > maxBy || strings.ContainsAny(a.Title, "\r\n") {
 		c.addAt(`"title"`, CodeAppField, "the title is a line of 1 to %d characters", maxBy)
 	}
-	if a.Platform == "" || len([]rune(a.Platform)) > maxBy {
+	if a.Platform == "" || len([]rune(a.Platform)) > maxBy || strings.ContainsAny(a.Platform, "\r\n") {
 		c.addAt(`"platform"`, CodeAppField, "the platform is a line of 1 to %d characters", maxBy)
 	}
 	if len(a.For) == 0 || slices.ContainsFunc(a.For, func(f string) bool { return !slices.Contains(appFor, f) }) {

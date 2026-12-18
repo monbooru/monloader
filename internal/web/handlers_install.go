@@ -69,6 +69,8 @@ type appCell struct {
 	// Remove takes out what is installed, after RemoveConfirm.
 	Remove        string
 	RemoveConfirm string
+	// Link is where the entry is got by hand, when it does not install.
+	Link string
 }
 
 type installRow struct {
@@ -637,7 +639,10 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 				c.Remove, c.RemoveConfirm = removeAction(registry.KindPlugins, name, targetMonbooru), "Remove plugin "+name+" from monbooru?"
 			}
 		case !p.Installable():
-			c.State = "repository link"
+			c.Link = row.Link
+			if c.Link == "" {
+				c.State = "-"
+			}
 		case !listed && (!held || !st.Signed):
 			c.State = "not in this monbooru's release"
 		case !listed && !built:

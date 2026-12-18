@@ -294,7 +294,7 @@ func TestAPluginsCellReadsEveryState(t *testing.T) {
 	_, body := get(t, ts, "/registry?view=plugins")
 	for name, want := range map[string]string{
 		"fresh": "two buttons. It is installed, not started", "idle": "installed", "busy": "running", "halted": "stopped",
-		"broken": "failing exits at once", "pending": "waiting for approval", "unlisted": "not in this monbooru&#39;s release", "scripted": "repository link",
+		"broken": "failing exits at once", "pending": "waiting for approval", "unlisted": "not in this monbooru&#39;s release", "scripted": "repository ↗",
 	} {
 		if row := cellOf(body, name); !strings.Contains(row, want) {
 			t.Errorf("%s: %q lacks %q", name, row, want)
@@ -900,5 +900,48 @@ func TestWithInstallsNotOfferedThemesInstallIntoMonloaderAlone(t *testing.T) {
 	defer fake.mu.Unlock()
 	if len(fake.got) != 0 {
 		t.Errorf("monbooru got %v", fake.got)
+	}
+}
+
+func TestAnEndedInstallSaysHowItWentOnAnyViewAboveTheBanner(t *testing.T) {
+	srv, ts := installWeb(t, &installMonbooru{status: http.StatusNotFound})
+	postClosed(t, ts, srv, "/registry/install?kind=themes&name=mine&target=monloader", url.Values{})
+	waitJobs(t, srv)
+	_, body := get(t, ts, "/registry?view=rules")
+	if !strings.Contains(body, "Installed mine in monloader.") {
+		t.Fatal("the rules view does not say how the install went")
+	}
+	_, body = get(t, ts, "/registry?view=themes&kind=ok&msg=Removed+mine+from+monloader.")
+	banner := strings.Index(body, "reg-banner")
+	if removed := strings.Index(body, "Removed mine"); banner < 0 || removed < 0 || removed > banner {
+		t.Errorf("removed at %d, banner at %d", removed, banner)
+	}
+	srv.transfers.Add(registry.KindThemes, "mine", targetMonloader, func(context.Context, registry.Report) error { return nil })
+	waitJobs(t, srv)
+	_, body = get(t, ts, "/registry?view=themes")
+	banner = strings.Index(body, "reg-banner")
+	if installed := strings.Index(body, "Installed mine"); banner < 0 || installed < 0 || installed > banner {
+		t.Errorf("installed at %d, banner at %d", installed, banner)
+	}
+}
+
+func TestAPluginNotInGoIsItsRepositoryLink(t *testing.T) {
+	tree := installTree(t)
+	tree["plugins/scripted.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "scripted", "by": "someone", "source": "https://github.com/x/scripted", "language": "python", "contract": 1, "monbooru": "v1.22.1", "asks": ["read"], "adds": "a tag cloud"}`)}
+	mb := httptest.NewServer(&installMonbooru{st: monbooru.InstallState{Allowed: true}})
+	t.Cleanup(mb.Close)
+	old := releaseRegistry
+	releaseRegistry = tree
+	t.Cleanup(func() { releaseRegistry = old })
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
+	srv.reg.Reread()
+	ts := newTestServer(t, srv)
+	_, body := get(t, ts, "/registry?view=plugins")
+	row := cellOf(body, "scripted")
+	cell := row[strings.Index(row, `class="reg-cell"`):]
+	if !strings.Contains(cell, `<a href="https://github.com/x/scripted"`) {
+		t.Errorf("the cell is not the repository's link: %s", cell)
 	}
 }

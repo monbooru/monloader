@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -225,7 +226,7 @@ func fixtures(t *testing.T) map[string]func(fstest.MapFS) {
 	}
 }
 
-var pullRequestCodes = []string{CodeOneKind, CodeOneFile, CodeMaintainers}
+var pullRequestCodes = []string{CodeOneKind, CodeOneFile, CodeMaintainers, CodeSetBy}
 
 func TestEveryRefusalHasAFixtureThatFailsForItAlone(t *testing.T) {
 	fx := fixtures(t)
@@ -527,5 +528,81 @@ func TestANameDoesNotEndInADot(t *testing.T) {
 	_, ps := Read(tree, opts(t))
 	if got := codes(ps); !slices.Equal(got, []string{CodeName}) {
 		t.Errorf("codes = %v", ps)
+	}
+}
+
+func TestAContributorChangesNothingOutsideTheSixKinds(t *testing.T) {
+	base := validTree(t)
+	for _, p := range []string{"publish.sh", ".gitattributes", ".github/workflows/sync.yml", ".github/CODEOWNERS", "README.md", "POLICY.md"} {
+		head := maps.Clone(base)
+		head[p] = &fstest.MapFile{Data: []byte("changed\n")}
+		_, ps := PullRequest(base, head, "someone", "leqwin", opts(t))
+		if got := codes(ps); !slices.Equal(got, []string{CodeMaintainers}) || !slices.ContainsFunc(ps, func(x Problem) bool { return x.Path == p }) {
+			t.Errorf("%s: %v", p, ps)
+		}
+		if _, ps := PullRequest(base, head, "leqwin", "leqwin", opts(t)); len(ps) != 0 {
+			t.Errorf("%s: the maintainer may: %v", p, ps)
+		}
+	}
+}
+
+func TestAPullRequestReadsNoGitFolder(t *testing.T) {
+	base := validTree(t)
+	base[".git/HEAD"] = &fstest.MapFile{Data: []byte("ref: refs/heads/main\n")}
+	head := maps.Clone(base)
+	head[".git/HEAD"] = &fstest.MapFile{Data: []byte("0123\n")}
+	head[".git/objects/ab/cd"] = &fstest.MapFile{Data: []byte("x")}
+	head["apps/b.json"] = head["apps/sender.json"]
+	if ch, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); len(ps) != 0 || !slices.Equal(ch.Paths, []string{"apps/b.json"}) {
+		t.Errorf("paths %v, problems %v", ch.Paths, ps)
+	}
+}
+
+func TestASetsAuthorIsThePullRequestsAndStaysTheirs(t *testing.T) {
+	base := validTree(t)
+	set := func(by string) *fstest.MapFile {
+		return &fstest.MapFile{Data: WrittenRuleSet(RuleSet{Format: 1, Description: "Mine", By: by, Rules: []Rule{{Tag: "tagme", Drop: true}}})}
+	}
+	for name, c := range map[string]struct {
+		path, by, author string
+		refused          bool
+	}{
+		"a new set by its author":        {"rules/mine.json", "Someone", "someone", false},
+		"a new set by another":           {"rules/mine.json", "leqwin", "someone", true},
+		"an edit keeping the author":     {"rules/names.json", "a-contributor", "someone", false},
+		"an edit changing the author":    {"rules/names.json", "someone", "someone", true},
+		"the maintainer sets any author": {"rules/mine.json", "someone", "leqwin", false},
+	} {
+		head := maps.Clone(base)
+		if c.path == "rules/names.json" {
+			head[c.path] = &fstest.MapFile{Data: []byte(strings.Replace(strings.Replace(string(base[c.path].Data), `"by": "a-contributor"`, `"by": "`+c.by+`"`, 1), `"blonde_hair"`, `"yellow_hair"`, 1))}
+		} else {
+			head[c.path] = set(c.by)
+		}
+		_, ps := PullRequest(base, head, c.author, "leqwin", opts(t))
+		if got := slices.Equal(codes(ps), []string{CodeSetBy}); got != c.refused || (!c.refused && len(ps) != 0) {
+			t.Errorf("%s: %v", name, ps)
+		}
+	}
+}
+
+func TestAPluginsPathAndAnAppsPlatformAreOneLineOfPlainCharacters(t *testing.T) {
+	plugin := func(path string) []byte {
+		var p Plugin
+		if err := json.Unmarshal(validTree(t)["plugins/simple-edit.json"].Data, &p); err != nil {
+			t.Fatal(err)
+		}
+		p.Path = path
+		return indent(p)
+	}
+	for path, ok := range map[string]bool{"examples/simple-edit": true, "cmd/v1.2_x": true, "a\nb": false, "a/../b": false, "..": false, "/abs": false, "a//b": false, "a b": false, "a/": false, "a$(x)": false} {
+		_, ps := ParsePlugin("simple-edit", plugin(path), opts(t))
+		if refused := slices.Contains(codes(ps), CodePluginSource); refused == ok {
+			t.Errorf("path %q: %v", path, ps)
+		}
+	}
+	app := strings.Replace(string(validTree(t)["apps/sender.json"].Data), `"platform": "Android"`, `"platform": "Android\nwindows"`, 1)
+	if _, ps := ParseApp("sender", []byte(app), opts(t)); !slices.Contains(codes(ps), CodeAppField) {
+		t.Errorf("a platform of two lines: %v", ps)
 	}
 }

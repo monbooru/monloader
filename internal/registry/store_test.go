@@ -10,6 +10,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -193,7 +195,7 @@ func TestWithTheNetworkOffTheReleaseCopyIsRead(t *testing.T) {
 	s := OpenStore(t.TempDir(), "v1.16.0", validTree(t), storeOpts(t))
 	s.RefreshNow("http://127.0.0.1:1/")
 	v := s.View()
-	if !v.FromRelease || len(v.Copy.Sites) == 0 || v.Err != "GitHub unreachable" {
+	if !v.FromRelease || len(v.Copy.Sites) == 0 || v.Err != "127.0.0.1 unreachable" {
 		t.Errorf("from release %v, sites %d, err %q", v.FromRelease, len(v.Copy.Sites), v.Err)
 	}
 }
@@ -477,3 +479,46 @@ func TestABundleNeedsEveryFileOfTheEntryListedAsItIs(t *testing.T) {
 		t.Error("no manifest held")
 	}
 }
+
+func TestStatsReadBackAtStartKeepOnlyHTTPSLinks(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "meta.json"), []byte(`{"version": "v1.16.0"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stats := `{"format": 1, "at": "` + time.Now().UTC().Format(time.RFC3339) + `", "votes": {"rules/a": {"up": 2, "url": "javascript:alert(1)"}, "rules/b": {"up": 1, "url": "https://github.com/monbooru/registry/pull/3"}}}`
+	if err := os.WriteFile(filepath.Join(dir, "stats.json"), []byte(stats), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v := OpenStore(dir, "v1.16.0", nil, storeOpts(t)).View()
+	if v.Votes["rules/a"].URL != "" || v.Votes["rules/a"].Up != 2 || v.Votes["rules/b"].URL != "https://github.com/monbooru/registry/pull/3" {
+		t.Errorf("votes = %+v", v.Votes)
+	}
+}
+
+func TestAFailedRefreshNamesTheHostItAsked(t *testing.T) {
+	down := func(*http.Request) (*http.Response, error) { return nil, errors.New("dial: refused") }
+	notFound := func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+	}
+	for _, c := range []struct {
+		url  string
+		rt   func(*http.Request) (*http.Response, error)
+		want string
+	}{
+		{DefaultArchive, down, "GitHub unreachable"},
+		{DefaultArchive, notFound, "GitHub answered 404 Not Found"},
+		{"https://git.example.org/registry/archive/main.tar.gz", down, "git.example.org unreachable"},
+		{"https://git.example.org/registry/archive/main.tar.gz", notFound, "git.example.org answered 404 Not Found"},
+	} {
+		s := OpenStore(t.TempDir(), "v1.16.0", nil, storeOpts(t))
+		s.client = &http.Client{Transport: roundTripFunc(c.rt)}
+		s.RefreshNow(c.url)
+		if got := s.View().Err; got != c.want {
+			t.Errorf("%s: %q, want %q", c.url, got, c.want)
+		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

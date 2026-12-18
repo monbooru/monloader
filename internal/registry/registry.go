@@ -114,6 +114,7 @@ const (
 	CodeOneKind       = "pr-one-kind"
 	CodeOneFile       = "pr-one-file"
 	CodeMaintainers   = "pr-maintainer-path"
+	CodeSetBy         = "pr-set-by"
 )
 
 // Codes lists every refusal, so the tests can require one fixture each.
@@ -128,7 +129,7 @@ var Codes = []string{
 	CodePluginLang, CodePluginSource, CodePluginCommit, CodePluginAsset, CodePluginVersion, CodePluginAsks,
 	CodeAppField,
 	CodeIndexDefault, CodeIndexPick, CodeIndexWithdraw, CodeIndexStats, CodeIndexNotice,
-	CodeOneKind, CodeOneFile, CodeMaintainers,
+	CodeOneKind, CodeOneFile, CodeMaintainers, CodeSetBy,
 }
 
 var (
@@ -281,6 +282,10 @@ func (c *checker) written(want []byte) {
 	}
 	c.problems = append(c.problems, Problem{Path: c.path, Line: line, Code: CodeWrittenForm, Msg: "not in the written form: UTF-8, LF, two-space indent, the fields in their order (registry-check -fix writes it)"})
 }
+
+// WrittenFile is the written form of a theme.json, a model.json, a
+// plugin's or an app's file.
+func WrittenFile(v any) []byte { return indent(v) }
 
 // indent is the written form of a JSON file: two-space indent and a final
 // LF, without HTML escaping.

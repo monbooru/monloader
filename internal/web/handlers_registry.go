@@ -166,6 +166,9 @@ func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
 	if view == registry.KindThemes || view == registry.KindTaggers || view == registry.KindPlugins {
 		s.fillInstall(r, data, view)
 	}
+	data["Jobs"] = s.transfers.Jobs()
+	data["Busy"] = s.transfers.Busy()
+	data["Ended"] = s.endedJobs()
 	if msg := r.URL.Query().Get("msg"); msg != "" {
 		setFlash(data, pageRegistry, cmp.Or(r.URL.Query().Get("kind"), "ok"), "registry", msg)
 		data["CanonicalURL"] = "/registry?view=" + view
@@ -512,8 +515,10 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) 
 		rows = append(rows, installRow{registryRow: registryRow{Name: name, State: "needs a newer monloader", Newer: true}})
 	}
 	data["InstallRows"] = sortedInstall(rows)
-	data["Jobs"] = s.transfers.Jobs()
-	data["Busy"] = s.transfers.Busy()
+}
+
+// endedJobs says how each job that ended since the last full render went.
+func (s *Server) endedJobs() []endedLine {
 	var ended []endedLine
 	for _, j := range s.transfers.Ended() {
 		if j.State == registry.JobDone {
@@ -522,7 +527,7 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) 
 			ended = append(ended, endedLine{"err", "Could not install " + j.Name + " in " + j.Target + ": " + strings.TrimSuffix(j.Reason, ".") + "."})
 		}
 	}
-	data["Ended"] = ended
+	return ended
 }
 
 type endedLine struct{ Kind, Msg string }

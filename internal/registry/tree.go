@@ -2,6 +2,7 @@ package registry
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -225,10 +226,16 @@ func (o Options) statsHosts() []string {
 }
 
 // files lists every regular file of a tree with its content, and every
-// link with its target, never read through.
+// link with its target, never read through; git's own folder is left out.
 func files(fsys fs.FS) map[string][]byte {
 	out := map[string][]byte{}
 	_ = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if d != nil && d.Name() == ".git" && p != "." {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
 		if err != nil || d.IsDir() {
 			return nil
 		}
@@ -248,7 +255,9 @@ func files(fsys fs.FS) map[string][]byte {
 	return out
 }
 
-var maintainerPaths = []string{".github/", "examples/", KindPlugins + "/", KindTaggers + "/", "registry.json"}
+// maintainerKinds are the kinds only the maintainer changes, as every path
+// outside the six kinds.
+var maintainerKinds = []string{KindPlugins, KindTaggers}
 
 // Change is what a pull request does, for the checker's summary.
 type Change struct {
@@ -257,8 +266,8 @@ type Change struct {
 }
 
 // PullRequest checks head against base as main's workflow does: a
-// contributor changes one file of one kind, never the maintainer's paths,
-// and the problems reported are the changed files' own and any the change
+// contributor changes one file of one kind, never plugins/, taggers/ or a
+// path outside the six kinds, and the problems reported are the changed files' own and any the change
 // brings to another file; one base already had is left out.
 func PullRequest(base, head fs.FS, author, maintainer string, o Options) (Change, []Problem) {
 	before, after := files(base), files(head)
@@ -279,16 +288,18 @@ func PullRequest(base, head fs.FS, author, maintainer string, o Options) (Change
 		units := map[string]bool{}
 		kinds := map[string]bool{}
 		for _, p := range ch.Paths {
-			if slices.ContainsFunc(maintainerPaths, func(m string) bool { return strings.HasPrefix(p, m) }) {
-				problems = append(problems, Problem{Path: p, Code: CodeMaintainers, Msg: "only the maintainer changes " + p})
-				continue
-			}
 			parts := strings.SplitN(p, "/", 3)
-			if !slices.Contains(Kinds, parts[0]) {
+			if len(parts) < 2 || !slices.Contains(Kinds, parts[0]) || slices.Contains(maintainerKinds, parts[0]) {
+				problems = append(problems, Problem{Path: p, Code: CodeMaintainers, Msg: "only the maintainer changes " + p})
 				continue
 			}
 			kinds[parts[0]] = true
 			units[unit(p)] = true
+			if parts[0] == KindRules {
+				if pr, ok := setBy(p, before[p], after[p], author); !ok {
+					problems = append(problems, pr)
+				}
+			}
 		}
 		if len(kinds) > 1 {
 			problems = append(problems, Problem{Path: ch.Paths[0], Code: CodeOneKind, Msg: "a pull request changes files of one kind: " + strings.Join(slices.Sorted(maps.Keys(kinds)), ", ")})
@@ -310,6 +321,28 @@ func PullRequest(base, head fs.FS, author, maintainer string, o Options) (Change
 	}
 	ch.Lines = summarize(cpBase, cpHead)
 	return ch, problems
+}
+
+// setBy checks a contributor's set: a new one names its pull request's
+// author in by, a changed one keeps the by it had.
+func setBy(p string, old, data []byte, author string) (Problem, bool) {
+	var was, is struct {
+		By string `json:"by"`
+	}
+	if data == nil || json.Unmarshal(data, &is) != nil {
+		return Problem{}, true
+	}
+	line := 1
+	if i := bytes.Index(data, []byte(`"by"`)); i >= 0 {
+		line += bytes.Count(data[:i], []byte("\n"))
+	}
+	switch {
+	case old == nil && !strings.EqualFold(is.By, author):
+		return Problem{Path: p, Line: line, Code: CodeSetBy, Msg: fmt.Sprintf("by %q: a new set is by its pull request's author, %s", is.By, author)}, false
+	case old != nil && json.Unmarshal(old, &was) == nil && is.By != was.By:
+		return Problem{Path: p, Line: line, Code: CodeSetBy, Msg: fmt.Sprintf("by %q: a set stays by %s", is.By, was.By)}, false
+	}
+	return Problem{}, true
 }
 
 // unit is the file or the folder a path belongs to: kind/NAME, or the path.
