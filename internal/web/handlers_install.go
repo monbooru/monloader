@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -40,19 +41,26 @@ const (
 func (s *Server) downloadDir() string { return filepath.Join(s.workRoot, "registry") }
 
 // installState asks the paired monbooru what it holds; banner says why
-// installs cannot go there, empty when they can.
-func (s *Server) installState(ctx context.Context) (monbooru.InstallState, string) {
+// installs of the view's kind cannot go there, empty when they can.
+func (s *Server) installState(ctx context.Context, view string) (monbooru.InstallState, string) {
 	if !s.hasPairedToken(contract.AppMonbooru) {
-		return monbooru.InstallState{}, "No monbooru is paired: installs go to monloader only."
+		switch view {
+		case registry.KindThemes:
+			return monbooru.InstallState{}, "No monbooru is paired: themes install into monloader only."
+		case registry.KindTaggers:
+			return monbooru.InstallState{}, "Pair a monbooru to install taggers into its workers."
+		}
+		return monbooru.InstallState{}, "Pair a monbooru to install plugins."
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	st, err := s.client.Install(ctx)
 	switch {
 	case errors.Is(err, monbooru.ErrNoInstall):
-		return st, "Installing needs monbooru v1.26.0."
+		return st, "Installing into monbooru needs monbooru v1.26.0."
 	case err != nil:
-		return st, "monbooru does not answer: " + err.Error()
+		logx.Warnf("registry: asking monbooru what it holds: %v", err)
+		return st, "monbooru does not answer."
 	case !st.Allowed:
 		return st, "The installs switch is off in monbooru: Settings -> Plugins, monloader's row."
 	}
@@ -71,6 +79,10 @@ type appCell struct {
 	RemoveConfirm string
 	// Link is where the entry is got by hand, when it does not install.
 	Link string
+	// JobID names the cell's queued or running job, whose poll moves it.
+	JobID int
+	// Options points to the options dialog, where what the cell lacks is set.
+	Options bool
 }
 
 type installRow struct {
@@ -103,9 +115,9 @@ func (s *Server) jobCell(c *appCell, kind, name string) bool {
 	}
 	switch j.State {
 	case registry.JobQueued:
-		c.State = "queued"
+		c.State, c.JobID = "queued", j.ID
 	case registry.JobRunning:
-		c.State = fmt.Sprintf("%s %d%%", j.Step, j.Percent)
+		c.State, c.JobID = fmt.Sprintf("%s %d%%", j.Step, j.Percent), j.ID
 	case registry.JobFailed:
 		c.State, c.Warn = "failed: "+j.Reason, true
 		return false
@@ -159,9 +171,9 @@ func rowNames[T any](entries map[string]T, v registry.View, kind string) []strin
 }
 
 // themeTargets are the apps a theme installs into: monbooru only while
-// installs into it are offered.
-func (s *Server) themeTargets() []string {
-	if s.cfg.Current().Registry.Install {
+// installs into it are offered and no banner says why they cannot go there.
+func (s *Server) themeTargets(banner string) []string {
+	if s.cfg.Current().Registry.Install && banner == "" {
 		return []string{targetMonloader, targetMonbooru}
 	}
 	return []string{targetMonloader}
@@ -178,7 +190,7 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 		row := installRow{registryRow: registryRow{Name: name, Description: t.Description, By: t.By, Pick: slices.Contains(v.Copy.Index.Picks.Themes, name), Link: registry.HTTPSLink(t.Source)}}
 		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindThemes, name)
 		want := cssSum([]byte(t.CSS))
-		for _, target := range s.themeTargets() {
+		for _, target := range s.themeTargets(banner) {
 			c := appCell{Target: target}
 			have, inUse, builtin := "", false, false
 			switch target {
@@ -189,11 +201,6 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 				}
 				inUse = active == name
 			case targetMonbooru:
-				if banner != "" {
-					c.State = "-"
-					row.Cells = append(row.Cells, c)
-					continue
-				}
 				if i := slices.IndexFunc(st.Themes, func(x contract.InstallTheme) bool { return x.Name == name }); i >= 0 {
 					have, inUse, builtin = st.Themes[i].SHA256, st.Themes[i].Active, st.Themes[i].Builtin
 				}
@@ -274,13 +281,15 @@ func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner st
 		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindTaggers, name)
 		if banner == "" {
 			var signed *worker.CatalogEntry
-			if _, held := v.Bundle(registry.KindTaggers, name); held && st.Signed {
+			_, held := v.Bundle(registry.KindTaggers, name)
+			if held && st.Signed {
 				e := t.Entry(name)
 				signed = &e
 			}
+			unsigned := st.Signed && !held
 			kept := false
 			for _, w := range st.Workers {
-				c := s.taggerCell(w, name, signed, gone)
+				c := s.taggerCell(w, name, signed, unsigned, gone)
 				kept = kept || c.State != ""
 				row.Cells = append(row.Cells, c)
 			}
@@ -294,9 +303,10 @@ func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner st
 }
 
 // taggerCell reads the worker's list, else signed: the registry's entry when
-// monbooru takes what the manifest lists. A withdrawn tagger, gone, shows
-// only where it is installed.
-func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worker.CatalogEntry, gone string) appCell {
+// monbooru takes what the manifest lists, unsigned when the manifest held
+// does not list it yet. A withdrawn tagger, gone, shows only where it is
+// installed.
+func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worker.CatalogEntry, unsigned bool, gone string) appCell {
 	c := appCell{Target: w.Name}
 	old := len(w.Catalog) > 0 && !slices.ContainsFunc(w.Catalog, func(e worker.CatalogEntry) bool {
 		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
@@ -334,6 +344,9 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 	case old || listed && slices.ContainsFunc(entry.Files, func(f worker.CatalogFile) bool { return f.SHA256 == "" }):
 		c.State = "needs monworker v1.1.0"
 		return c
+	case !listed && unsigned:
+		c.State = "not yet signed by the registry"
+		return c
 	case !listed:
 		c.State = "not in this worker's list"
 		return c
@@ -345,6 +358,10 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 		return c
 	case !w.Writable && w.State != contract.WorkerAsleep:
 		c.State, c.Warn = "read-only", true
+		return c
+	}
+	if entry.Gated && s.cfg.Current().Registry.HFToken == "" {
+		c.State, c.Options = "needs a Hugging Face token", true
 		return c
 	}
 	var size int64
@@ -385,7 +402,7 @@ func (s *Server) installPost(w http.ResponseWriter, r *http.Request) {
 	switch kind {
 	case registry.KindThemes:
 		t, ok := v.Copy.Themes[name]
-		if !ok || t.Link || !slices.Contains(s.themeTargets(), target) {
+		if !ok || t.Link || !slices.Contains(s.themeTargets(""), target) {
 			http.NotFound(w, r)
 			return
 		}
@@ -457,7 +474,7 @@ func (s *Server) installTheme(ctx context.Context, name string, t registry.Theme
 // installTagger fetches the files the worker lists for the model, sends each
 // to monbooru, then asks it to check the model.
 func (s *Server) installTagger(ctx context.Context, name, workerName string, report registry.Report) error {
-	st, banner := s.installState(ctx)
+	st, banner := s.installState(ctx, registry.KindTaggers)
 	if banner != "" {
 		return errors.New(banner)
 	}
@@ -476,6 +493,9 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 	}
 	if !ok {
 		return fmt.Errorf("%s does not list %s", workerName, name)
+	}
+	if entry.Gated && s.cfg.Current().Registry.HFToken == "" {
+		return errors.New("it needs a Hugging Face token: set one in the options")
 	}
 	var size int64
 	for _, f := range entry.Files {
@@ -510,8 +530,9 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 		if err != nil {
 			return err
 		}
-		report(fmt.Sprintf("sending %s (%d/%d)", f.Filename, k+1, len(entry.Files)), 0)
-		err = s.client.PutModelFile(ctx, workerName, name, f.Filename, f.Size, file)
+		step := fmt.Sprintf("sending %s (%d/%d)", f.Filename, k+1, len(entry.Files))
+		report(step, 0)
+		err = s.client.PutModelFile(ctx, workerName, name, f.Filename, f.Size, &sendProgress{r: file, size: f.Size, report: func(pct int) { report(step, pct) }})
 		_ = file.Close()
 		var ie *monbooru.InstallError
 		if errors.As(err, &ie) && ie.Code == worker.CodeBadHash {
@@ -580,7 +601,7 @@ func (s *Server) registryStatus(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("HX-Refresh", "true")
 		return
 	}
-	s.render(w, "registry_jobs", map[string]any{"Jobs": s.transfers.Jobs(), "Busy": s.transfers.Busy(), "CSRF": s.csrf(r), "View": r.URL.Query().Get("view")})
+	s.render(w, "registry_jobs", map[string]any{"Jobs": s.transfers.Jobs(), "Busy": s.transfers.Busy(), "CSRF": s.csrf(r), "View": r.URL.Query().Get("view"), "Cells": true})
 }
 
 // writeFolder puts files in dir/name, a reader never seeing half of it.
@@ -612,13 +633,15 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 		row := installRow{registryRow: registryRow{Name: name, Description: p.Description, By: p.By, Pick: slices.Contains(v.Copy.Index.Picks.Plugins, name),
 			Link: registry.HTTPSLink(cmp.Or(p.Source, p.Repo))}}
 		row.Up, row.Stars, row.VoteURL = vote(v, registry.KindPlugins, name)
+		if banner != "" {
+			rows = append(rows, row)
+			continue
+		}
 		c := appCell{Target: targetMonbooru}
 		_, listed := st.ListedPlugins[name]
 		_, held := v.Bundle(registry.KindPlugins, name)
 		_, built := p.Assets[st.Platform]
 		switch {
-		case banner != "":
-			c.State = "-"
 		case gone != "":
 			c.State, c.Warn = gone, true
 			if st.Plugins[i].State == contract.InstallRunning {
@@ -643,13 +666,15 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			if c.Link == "" {
 				c.State = "-"
 			}
-		case !listed && (!held || !st.Signed):
+		case !listed && !st.Signed:
 			c.State = "not in this monbooru's release"
+		case !listed && !held:
+			c.State = "not yet signed by the registry"
 		case !listed && !built:
 			c.State = "no build for " + st.Platform
 		default:
 			c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "install")
-			c.Confirm = fmt.Sprintf("%s asks for %s and adds %s. It is installed, not started: Enable it on monbooru's Settings -> Plugins.", name, strings.Join(p.Asks, ", "), p.Adds)
+			c.Confirm = pluginConfirm(name, p)
 		}
 		row.Cells = []appCell{c}
 		rows = append(rows, row)
@@ -657,11 +682,28 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 	return rows
 }
 
+// pluginConfirm says what a plugin asks for and what it adds, a sentence
+// each, before it is installed.
+func pluginConfirm(name string, p registry.Plugin) string {
+	asks := "nothing"
+	if n := len(p.Asks); n > 0 {
+		asks = p.Asks[n-1]
+		if n > 1 {
+			asks = strings.Join(p.Asks[:n-1], ", ") + " and " + asks
+		}
+	}
+	msg := name + " asks for " + asks + "."
+	if adds := strings.TrimSuffix(strings.TrimSpace(p.Adds), "."); adds != "" {
+		msg += " It adds " + adds + "."
+	}
+	return msg + " It is installed, not started: Enable it on monbooru's Settings -> Plugins."
+}
+
 // installPlugin fetches the asset monbooru's release lists for the
 // plugin, else the registry's when monbooru takes what the signed manifest
 // lists, and sends it; monbooru checks it against the same list.
 func (s *Server) installPlugin(ctx context.Context, name string, report registry.Report) error {
-	st, banner := s.installState(ctx)
+	st, banner := s.installState(ctx, registry.KindPlugins)
 	if banner != "" {
 		return errors.New(banner)
 	}
@@ -697,6 +739,22 @@ func (s *Server) installPlugin(ctx context.Context, name string, report registry
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	report("sending", 90)
-	return s.client.PutPlugin(ctx, name, a.Size, f)
+	report("sending", 0)
+	return s.client.PutPlugin(ctx, name, a.Size, &sendProgress{r: f, size: a.Size, report: func(pct int) { report("sending", pct) }})
+}
+
+// sendProgress reports how much of a file monbooru has read.
+type sendProgress struct {
+	r          io.Reader
+	sent, size int64
+	report     func(pct int)
+}
+
+func (p *sendProgress) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 && p.size > 0 {
+		p.sent += int64(n)
+		p.report(int(min(p.sent*100/p.size, 100)))
+	}
+	return n, err
 }

@@ -96,7 +96,7 @@ func (t *Transfers) start(ctx context.Context, j *Job) (started, canceled bool) 
 			return false, false
 		}
 	}
-	j.State = JobRunning
+	j.State, j.Step = JobRunning, "starting"
 	return true, false
 }
 

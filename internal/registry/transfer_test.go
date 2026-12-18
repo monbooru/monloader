@@ -265,3 +265,23 @@ func TestADownloadGivesUpOnAHostThatSendsNoHeaders(t *testing.T) {
 		t.Error("the download still waits for headers")
 	}
 }
+
+func TestARunningJobNamesItsStepFromTheStart(t *testing.T) {
+	tr := NewTransfers()
+	release := make(chan struct{})
+	tr.Add(KindTaggers, "wd", "local", func(ctx context.Context, report Report) error {
+		<-release
+		return nil
+	})
+	defer close(release)
+	for i := 0; i < 100; i++ {
+		if j := tr.Jobs()[0]; j.State == JobRunning {
+			if j.Step == "" {
+				t.Fatal("a running job has no step")
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the job never ran")
+}

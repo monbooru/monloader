@@ -507,5 +507,7 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .reg-state { margin-left: auto; }
 .reg-search { margin-bottom: 8px; }
 .reg-size { white-space: nowrap; }
-.reg-job { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.registry-table tr.lk-off > td:nth-child(n) { color: var(--fg-dim); }
+.reg-job { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; }
+.reg-job > b { white-space: nowrap; }
 .reg-meter { width: 160px; min-width: 80px; }

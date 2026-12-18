@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -284,5 +285,60 @@ func TestANewConfigGetsTheReleasesDefaultSetsOn(t *testing.T) {
 	cfg, err = config.Load(path, "", WithDefaultSets(nil, filepath.Join(dir, "rules")))
 	if err != nil || len(cfg.RuleSets) != 1 {
 		t.Fatalf("an existing config is seeded again: %+v, %v", cfg.RuleSets, err)
+	}
+}
+
+func TestTheOptionsCountOneFileNotReadInTheSingular(t *testing.T) {
+	tree := registryTree(t, "", "")
+	tree["apps/broken.json"] = &fstest.MapFile{Data: []byte("{")}
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "1 file not read: it fails this version's checks.") {
+		t.Error("one file not read is not said in the singular")
+	}
+	tree["apps/broken2.json"] = &fstest.MapFile{Data: []byte("{")}
+	srv.reg.Reread()
+	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "2 files not read: they fail this version's checks.") {
+		t.Error("two files not read")
+	}
+}
+
+func TestTheRegistrysAddressIsCheckedBeforeItLeavesTheBrowser(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, `id="reg-web-url" type="url" name="web_url" pattern="https://.+"`) {
+		t.Error("the address field takes an http address the server then refuses")
+	}
+}
+
+func TestAnEmptyViewsLineSpansEveryColumn(t *testing.T) {
+	tree := fstest.MapFS{"registry.json": registryTree(t, "", "")["registry.json"]}
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	for view, cols := range map[string]int{"rules": 4, "sites": 3, "apps": 6, "themes": 4} {
+		_, body := get(t, ts, "/registry?view="+view)
+		head := body[strings.Index(body, "<thead>"):]
+		head = head[:strings.Index(head, "</thead>")]
+		if n := strings.Count(head, "<th>") + strings.Count(head, "<th "); n != cols {
+			t.Errorf("%s has %d columns, want %d", view, n, cols)
+		}
+		if !strings.Contains(body, fmt.Sprintf(`<td colspan="%d" class="status-dim">Nothing here yet.</td>`, cols)) {
+			t.Errorf("%s: the empty line does not span its %d columns", view, cols)
+		}
+	}
+}
+
+func TestTheVotesAreExplainedInTextWhenThereAreAny(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	if _, body := get(t, ts, "/registry?view=rules"); strings.Contains(body, "thumbs-up on its pull request,") {
+		t.Error("a legend for votes no row has")
+	}
+	dir := filepath.Join(srv.stateDir, "registry")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "meta.json"), []byte(`{"version": "`+Version+`"}`), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "stats.json"), []byte(`{"format": 1, "at": "`+time.Now().UTC().Format(time.RFC3339)+`", "votes": {"rules/names": {"up": 2, "stars": 3}}}`), 0o644)
+	srv.openRegistry()
+	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "+N is the thumbs-up on its pull request, ★N the stars of its repository.") {
+		t.Error("the votes are explained only in a hover title")
 	}
 }

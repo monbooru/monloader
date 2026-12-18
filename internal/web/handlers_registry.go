@@ -208,6 +208,14 @@ func (s *Server) fillRegistry(data map[string]any, view string) {
 		return strings.Compare(a.Name, b.Name)
 	})
 	data["Rows"] = rows
+	cols := 4
+	switch view {
+	case registry.KindSites:
+		cols = 3
+	case registry.KindApps:
+		cols = 6
+	}
+	data["Cols"] = cols
 }
 
 func registryState(v registry.View) string {
@@ -485,7 +493,7 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) 
 	var st monbooru.InstallState
 	banner := ""
 	if s.cfg.Current().Registry.Install {
-		st, banner = s.installState(r.Context())
+		st, banner = s.installState(r.Context(), view)
 	}
 	data["Install"] = true
 	data["InstallBanner"] = banner
@@ -493,7 +501,7 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) 
 	var rows []installRow
 	switch view {
 	case registry.KindThemes:
-		data["AppHeads"] = s.themeTargets()
+		data["AppHeads"] = s.themeTargets(banner)
 		rows = s.themeRows(v, st, banner)
 	case registry.KindTaggers:
 		var heads []string
@@ -508,9 +516,13 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) 
 		data["AppHeads"] = heads
 		rows = s.taggerRows(v, st, banner)
 	case registry.KindPlugins:
-		data["AppHeads"] = []string{targetMonbooru}
+		if banner == "" {
+			data["AppHeads"] = []string{targetMonbooru}
+		}
 		rows = s.pluginRows(v, st, banner)
 	}
+	heads, _ := data["AppHeads"].([]string)
+	data["Cols"] = 3 + len(heads)
 	for _, name := range v.Copy.Newer[view] {
 		rows = append(rows, installRow{registryRow: registryRow{Name: name, State: "needs a newer monloader", Newer: true}})
 	}

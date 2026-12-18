@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -201,9 +202,9 @@ func TestATaggersCellReadsEveryStateOfTheWorker(t *testing.T) {
 
 func TestTheBannersSayWhyNothingInstalls(t *testing.T) {
 	for want, fake := range map[string]*installMonbooru{
-		"Installing needs monbooru v1.26.0": {status: http.StatusNotFound},
-		"The installs switch is off":        {st: monbooru.InstallState{Allowed: false}},
-		"monbooru has no worker":            {st: monbooru.InstallState{Allowed: true}},
+		"Installing into monbooru needs monbooru v1.26.0": {status: http.StatusNotFound},
+		"The installs switch is off":                      {st: monbooru.InstallState{Allowed: false}},
+		"monbooru has no worker":                          {st: monbooru.InstallState{Allowed: true}},
 	} {
 		_, ts := installWeb(t, fake)
 		_, body := get(t, ts, "/registry?view=taggers")
@@ -293,7 +294,7 @@ func TestAPluginsCellReadsEveryState(t *testing.T) {
 	ts := newTestServer(t, srv)
 	_, body := get(t, ts, "/registry?view=plugins")
 	for name, want := range map[string]string{
-		"fresh": "two buttons. It is installed, not started", "idle": "installed", "busy": "running", "halted": "stopped",
+		"fresh": "fresh asks for read and write. It adds two buttons. It is installed, not started", "idle": "installed", "busy": "running", "halted": "stopped",
 		"broken": "failing exits at once", "pending": "waiting for approval", "unlisted": "not in this monbooru&#39;s release", "scripted": "repository ↗",
 	} {
 		if row := cellOf(body, name); !strings.Contains(row, want) {
@@ -624,12 +625,15 @@ func TestASignedEntryIsOfferedBeyondMonboorusOwnLists(t *testing.T) {
 
 	signedTo(true, "linux_amd64")
 	offered("no manifest held", false)
-	if plugin, tagger := cells(); !strings.Contains(plugin, "not in this monbooru&#39;s release") || !strings.Contains(tagger, "not in this worker&#39;s list") {
-		t.Errorf("without a manifest the cells read as before: %s / %s", plugin, tagger)
+	if plugin, tagger := cells(); !strings.Contains(plugin, "not yet signed by the registry") || !strings.Contains(tagger, "not yet signed by the registry") {
+		t.Errorf("without a manifest the cells say it is not signed yet: %s / %s", plugin, tagger)
 	}
 	holdManifest(t, srv, map[string][]byte{"plugins/extra.json": tree["plugins/extra.json"].Data, "taggers/wd-swinv2/model.json": tree["taggers/wd-swinv2/model.json"].Data})
 	signedTo(false, "linux_amd64")
 	offered("a monbooru without signed", false)
+	if plugin, tagger := cells(); !strings.Contains(plugin, "not in this monbooru&#39;s release") || !strings.Contains(tagger, "not in this worker&#39;s list") {
+		t.Errorf("a monbooru without signed reads as before: %s / %s", plugin, tagger)
+	}
 	signedTo(true, "linux_amd64")
 	offered("signed and listed", true)
 	signedTo(true, "windows_arm64")
@@ -943,5 +947,135 @@ func TestAPluginNotInGoIsItsRepositoryLink(t *testing.T) {
 	cell := row[strings.Index(row, `class="reg-cell"`):]
 	if !strings.Contains(cell, `<a href="https://github.com/x/scripted"`) {
 		t.Errorf("the cell is not the repository's link: %s", cell)
+	}
+}
+
+func TestEachViewsBannerSaysWhatItMeansThere(t *testing.T) {
+	tree := installTree(t)
+	tree["plugins/simple-edit.json"] = &fstest.MapFile{Data: pluginFile("simple-edit", "go")}
+	old := releaseRegistry
+	releaseRegistry = tree
+	t.Cleanup(func() { releaseRegistry = old })
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	down.Close()
+	srv := newWebServer(t, down.URL, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
+	srv.reg.Reread()
+	ts := newTestServer(t, srv)
+	for _, view := range []string{"themes", "taggers", "plugins"} {
+		_, body := get(t, ts, "/registry?view="+view)
+		if !strings.Contains(body, "monbooru does not answer.</div>") || strings.Contains(body, "dial tcp") {
+			t.Errorf("%s: the banner is not plain", view)
+		}
+		if strings.Contains(body, "<th>monbooru</th>") || strings.Contains(body, `data-label="monbooru"`) {
+			t.Errorf("%s keeps monbooru's column under the banner", view)
+		}
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Auth.Tokens = nil })
+	for view, want := range map[string]string{
+		"themes":  "No monbooru is paired: themes install into monloader only.",
+		"taggers": "Pair a monbooru to install taggers into its workers.",
+		"plugins": "Pair a monbooru to install plugins.",
+	} {
+		if _, body := get(t, ts, "/registry?view="+view); !strings.Contains(body, want) {
+			t.Errorf("%s lacks %q", view, want)
+		}
+	}
+	srv, ts = installWeb(t, &installMonbooru{status: http.StatusNotFound})
+	_ = srv
+	if _, body := get(t, ts, "/registry?view=themes"); !strings.Contains(body, "Installing into monbooru needs monbooru v1.26.0.") || !strings.Contains(body, "target=monloader") {
+		t.Error("an old monbooru's banner on themes")
+	}
+}
+
+func TestSendingATaggersFileReportsItsProgress(t *testing.T) {
+	weights := []byte(strings.Repeat("w", 600<<10))
+	h := sha256.Sum256(weights)
+	sum := hex.EncodeToString(h[:])
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(weights) }))
+	t.Cleanup(files.Close)
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: int64(len(weights)), SHA256: sum}}}}}}}}
+	srv, _ := installWeb(t, fake)
+	srv.fetches = toLocal(files)
+	var sent []int
+	err := srv.installTagger(context.Background(), "wd-swinv2", "local", func(step string, pct int) {
+		if step == "sending model.onnx (1/1)" {
+			sent = append(sent, pct)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) < 3 || sent[len(sent)-1] != 100 || !slices.IsSorted(sent) {
+		t.Errorf("the send reported %v", sent)
+	}
+}
+
+func TestARunningJobsCellMovesWithTheJobLine(t *testing.T) {
+	srv, ts := installWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true}})
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	srv.transfers.Add(registry.KindThemes, "mine", targetMonloader, func(ctx context.Context, report registry.Report) error {
+		report("writing", 40)
+		<-release
+		return nil
+	})
+	for i := 0; i < 100 && srv.transfers.Jobs()[0].Step != "writing"; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	_, body := get(t, ts, "/registry?view=themes")
+	id := fmt.Sprintf(`id="reg-job-%d"`, srv.transfers.Jobs()[0].ID)
+	if !strings.Contains(cellOf(body, "mine"), id) {
+		t.Fatalf("the cell carries no id the poll can reach: %s", cellOf(body, "mine"))
+	}
+	_, poll := get(t, ts, "/internal/registry-status?view=themes")
+	if !strings.Contains(poll, id+` hx-swap-oob="true"`) || !strings.Contains(poll, "writing 40%") {
+		t.Errorf("the poll does not move the cell: %s", poll)
+	}
+	if _, poll = get(t, ts, "/internal/registry-status?view=rules"); strings.Contains(poll, "hx-swap-oob") {
+		t.Errorf("the poll sends a cell the view does not draw: %s", poll)
+	}
+}
+
+func TestAGatedTaggerAsksForATokenBeforeItsInstall(t *testing.T) {
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Gated: true, Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}}}}}}
+	srv, ts := installWeb(t, fake)
+	_, body := get(t, ts, "/registry?view=taggers")
+	if row := cellOf(body, "wd-swinv2"); !strings.Contains(row, "needs a Hugging Face token") || !strings.Contains(row, "registry-options") || strings.Contains(row, ">install<") {
+		t.Errorf("no token: %s", row)
+	}
+	if err := srv.installTagger(context.Background(), "wd-swinv2", "local", func(string, int) {}); err == nil || !strings.Contains(err.Error(), "Hugging Face token") {
+		t.Errorf("an install with no token: %v", err)
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.HFToken = "hf_x" })
+	_, body = get(t, ts, "/registry?view=taggers")
+	if row := cellOf(body, "wd-swinv2"); !strings.Contains(row, ">install<") {
+		t.Errorf("with a token: %s", row)
+	}
+}
+
+func TestAnEntryTheManifestDoesNotListYetSaysSo(t *testing.T) {
+	tree := installTree(t)
+	tree["plugins/fresh.json"] = &fstest.MapFile{Data: pluginFile("fresh", "go")}
+	st := monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64", Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+		Catalog: []worker.CatalogEntry{{Name: "joytag", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}}}}}
+	mb := httptest.NewServer(&installMonbooru{st: st})
+	t.Cleanup(mb.Close)
+	old := releaseRegistry
+	releaseRegistry = tree
+	t.Cleanup(func() { releaseRegistry = old })
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
+	srv.reg.Reread()
+	ts := newTestServer(t, srv)
+	if _, body := get(t, ts, "/registry?view=plugins"); !strings.Contains(cellOf(body, "fresh"), "not yet signed by the registry") {
+		t.Errorf("plugin: %s", cellOf(body, "fresh"))
+	}
+	if _, body := get(t, ts, "/registry?view=taggers"); !strings.Contains(cellOf(body, "wd-swinv2"), "not yet signed by the registry") {
+		t.Errorf("tagger: %s", cellOf(body, "wd-swinv2"))
 	}
 }
