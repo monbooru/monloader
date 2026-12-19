@@ -448,6 +448,14 @@ func parentDomain(host string) string {
 	return host[i+1:]
 }
 
+func (m *Mapper) dropAllTags(category string, meta map[string]any) bool {
+	if category == CategoryDirectlink {
+		category = m.HostSite(kwdict.String(meta, "domain"))
+	}
+	site := m.cfg.Current().FindSite(category)
+	return site != nil && site.DropAllTags
+}
+
 func (m *Mapper) Map(meta map[string]any) PushFields {
 	category := kwdict.String(meta, "category")
 	profile := m.profileFor(category)
@@ -474,7 +482,9 @@ func (m *Mapper) Map(meta map[string]any) PushFields {
 	}
 	dropped := func(_, s string) { withheld = append(withheld, normalizeTag(s)) }
 
-	m.eachTag(category, profile, meta, add, dropped)
+	if !m.dropAllTags(category, meta) {
+		m.eachTag(category, profile, meta, add, dropped)
+	}
 
 	pf.Rating = m.postRating(category, profile, meta)
 	if pf.Rating != "" {

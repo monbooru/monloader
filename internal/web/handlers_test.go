@@ -530,6 +530,25 @@ func TestSiteDialogKeepsItsMapsInTheProfileTab(t *testing.T) {
 	}
 }
 
+func TestSiteDropAllTags(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	form := url.Values{"drop_all_tags_present": {"1"}, "drop_all_tags": {"1"}}
+	postForm(t, ts, srv, "/sites/pixiv", form).Body.Close()
+	_, body := get(t, ts, "/sites/pixiv/dialog")
+	if !strings.Contains(body, `name="drop_all_tags" value="1" checked`) {
+		t.Fatal("drop option did not persist")
+	}
+	meta := map[string]any{"category": "pixiv", "tags": []any{"original"}, "rating": "s"}
+	if got := srv.mapper.Map(meta).Tags; !slices.Equal(got, []string{"rating:general"}) {
+		t.Fatalf("tags = %v, want only the mapped rating", got)
+	}
+	form.Del("drop_all_tags")
+	postForm(t, ts, srv, "/sites/pixiv", form).Body.Close()
+	if got := srv.mapper.Map(meta).Tags; !slices.Contains(got, "original") {
+		t.Fatalf("tags = %v after clearing the option", got)
+	}
+}
+
 func TestASiteSaveLeavesItsRulesAlone(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	postForm(t, ts, srv, "/rules", rulesForm([4]string{"skip", "feral", "", "newgrounds"}, [4]string{"rename", "a", "b", "newgrounds"})).Body.Close()
