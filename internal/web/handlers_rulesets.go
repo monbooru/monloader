@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -227,13 +228,20 @@ func (s *Server) dismissDefault(w http.ResponseWriter, r *http.Request) {
 }
 
 type setRuleRow struct {
-	mapping.SetRule
-	Text, Use, Edit string
+	Kind, Site, Key string
+	Act, To         string
+	Why, Link       string
 	Off, Changed    bool
-	Drops           bool
-	Rename          string
-	Kind, Key       string
-	Link            string
+	CanEdit         bool
+	// Theirs is what the registry's rule does, beside an edit of yours.
+	Theirs string
+	// Refused is why the edit typed for the rule was not saved.
+	Refused, Draft string
+}
+
+// setEditForm is an edit as it was posted, with why it was refused.
+type setEditForm struct {
+	kind, site, key, rename, refused string
 }
 
 // taggerLink is where monbooru shows what a tagger does with a label,
@@ -247,123 +255,135 @@ func (s *Server) taggerLink(tagger, label string) string {
 }
 
 func (s *Server) setDialog(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	if data, ok := s.setDialogData(r, r.PathValue("name"), setEditForm{}); ok {
+		s.render(w, "set_dialog", data)
+		return
+	}
+	http.NotFound(w, r)
+}
+
+func (s *Server) setDialogData(r *http.Request, name string, posted setEditForm) (map[string]any, bool) {
 	cfg := s.cfg.Current()
 	i := slices.IndexFunc(cfg.RuleSets, func(rs config.RuleSet) bool { return rs.Name == name })
+	if i < 0 {
+		return nil, false
+	}
+	ref := cfg.RuleSets[i]
+	var rules, taggers []setRuleRow
+	for _, rule := range s.mapper.SetRules(name) {
+		row := setRuleRow{Kind: rule.EditKind(), Site: rule.EditSite(), Key: rule.EditKey(), CanEdit: rule.Tag != ""}
+		now := rule
+		if j := slices.IndexFunc(ref.Edits, func(e config.RuleEdit) bool {
+			return e.Kind == row.Kind && e.Site == row.Site && e.Key == row.Key
+		}); j >= 0 {
+			e := ref.Edits[j]
+			row.Off = e.Off
+			if row.CanEdit && (e.Drop || e.Rename != "") {
+				row.Changed, row.Theirs = true, cmp.Or(rule.Rename, "drop")
+				now.Rename, now.Drop = e.Rename, e.Rename == ""
+			}
+		}
+		row.Act, row.To = "rename", now.Rename
+		switch {
+		case rule.Skip != "":
+			row.Act = "skip post"
+		case rule.Category != "" && rule.Tagger == "":
+			row.Act = "drop category"
+		case now.Drop:
+			row.Act = "drop"
+		case rule.Tagger != "":
+			row.Act, row.To = "map", strings.TrimSuffix(rule.Category+":"+rule.Rename, ":")
+		}
+		if ref.On && !row.Off {
+			row.Why = s.mapper.SetRuleUse(name, now)
+		}
+		row.Draft = row.To
+		if posted.refused != "" && posted.kind == row.Kind && posted.site == row.Site && posted.key == row.Key {
+			row.Refused, row.Draft = posted.refused, posted.rename
+		}
+		if rule.Tagger != "" {
+			row.Link = s.taggerLink(rule.Tagger, rule.Label)
+			taggers = append(taggers, row)
+		} else {
+			rules = append(rules, row)
+		}
+	}
+	set := s.reg.View().Copy.Rules[name]
+	return map[string]any{
+		"Name": name, "On": ref.On, "Rules": rules, "Taggers": taggers, "CSRF": s.csrf(r),
+		"Description": set.Description, "By": set.By, "Problem": s.mapper.SetProblem(name),
+		"Paired": s.hasPairedToken(contract.AppMonbooru),
+	}, true
+}
+
+// setEdit writes one edit of a set's rule: off, on again, a rename, a drop,
+// or back to the registry's, and answers the dialog as it is then.
+func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
+	name, do := r.PathValue("name"), r.FormValue("do")
+	posted := setEditForm{kind: r.FormValue("kind"), site: r.FormValue("site"), key: r.FormValue("key"), rename: r.FormValue("rename")}
+	rename := mapping.NormalizeRuleTarget(posted.rename)
+	rules := s.mapper.SetRules(name)
+	i := slices.IndexFunc(rules, func(rule mapping.SetRule) bool {
+		return rule.EditKind() == posted.kind && rule.EditSite() == posted.site && rule.EditKey() == posted.key
+	})
 	if i < 0 {
 		http.NotFound(w, r)
 		return
 	}
-	ref := cfg.RuleSets[i]
-	var rows []setRuleRow
-	taggers := false
-	for _, rule := range s.mapper.SetRules(name) {
-		row := setRuleRow{SetRule: rule, Text: ruleText(rule), Kind: rule.EditKind(), Key: rule.EditKey(), Rename: rule.Rename}
-		if rule.Tagger != "" {
-			row.Link = s.taggerLink(rule.Tagger, rule.Label)
-			taggers = true
-		}
-		if j := slices.IndexFunc(ref.Edits, func(e config.RuleEdit) bool {
-			return e.Kind == rule.EditKind() && e.Site == rule.EditSite() && e.Key == rule.EditKey()
-		}); j >= 0 {
-			e := ref.Edits[j]
-			switch {
-			case e.Off:
-				row.Off = true
-			case e.Drop:
-				row.Changed, row.Edit = true, "drop "+rule.Tag
-			case e.Rename != "":
-				row.Changed, row.Edit, row.Rename = true, rule.Tag+" to "+e.Rename, e.Rename
-			}
-		}
-		row.Drops = rule.Tag != "" && (row.Edit == "drop "+rule.Tag || (rule.Drop && !row.Changed))
-		switch {
-		case !ref.On:
-			row.Use = "the set is off"
-		case row.Off:
-			row.Use = "off by you"
-		default:
-			edited := rule
-			if row.Changed {
-				edited.Rename, edited.Drop = row.Rename, row.Rename == ""
-			}
-			if why := s.mapper.SetRuleUse(name, edited); why != "" {
-				row.Use = "not used: " + why
-			}
-		}
-		rows = append(rows, row)
-	}
-	v := s.reg.View()
-	data := map[string]any{
-		"Name": name, "On": ref.On, "Rows": rows, "CSRF": s.csrf(r),
-		"Description": v.Copy.Rules[name].Description, "By": v.Copy.Rules[name].By,
-		"Problem": s.mapper.SetProblem(name),
-		"Taggers": taggers, "Paired": s.hasPairedToken(contract.AppMonbooru),
-	}
-	s.render(w, "set_dialog", data)
-}
-
-// setEdit writes one edit of a set's rule: off, on again, a rename, a
-// drop, or back to the registry's.
-func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	kind, site, key := r.FormValue("kind"), r.FormValue("site"), r.FormValue("key")
-	rename := mapping.NormalizeRuleTarget(r.FormValue("rename"))
-	rules := s.mapper.SetRules(name)
-	if !slices.ContainsFunc(rules, func(rule mapping.SetRule) bool {
-		return rule.EditKind() == kind && rule.EditSite() == site && rule.EditKey() == key
-	}) {
+	rule := rules[i]
+	if rule.Tag == "" && (do == "rename" || do == "drop") {
 		http.NotFound(w, r)
 		return
 	}
-	if r.FormValue("do") == "rename" && rename == "" {
-		s.setBack(w, r, "err", "A rename needs a tag name.")
-		return
+	switch {
+	case do != "rename":
+	case rename == "":
+		posted.refused = "A rename needs a tag name."
+	case mapping.CheckTagRules(map[string]string{posted.key: rename}) != nil:
+		posted.refused = fmt.Sprintf("%s to %s is not a rule a save would keep.", posted.key, rename)
 	}
-	if rename != "" && mapping.CheckTagRules(map[string]string{key: rename}) != nil {
-		s.setBack(w, r, "err", fmt.Sprintf("%s to %s is not a rule a save would keep.", key, rename))
-		return
-	}
-	what := editText(config.RuleEdit{Kind: kind, Site: site, Key: key})
-	msg := what + " in set " + name + " is the registry's rule again."
-	err := s.cfg.Update(func(c *config.Config) error {
-		i := slices.IndexFunc(c.RuleSets, func(rs config.RuleSet) bool { return rs.Name == name })
-		if i < 0 {
-			return errNotFound
-		}
-		was := slices.IndexFunc(c.RuleSets[i].Edits, func(e config.RuleEdit) bool {
-			return e.Kind == kind && e.Site == site && e.Key == key
-		})
-		if was >= 0 && c.RuleSets[i].Edits[was].Off {
-			msg = "Turned " + what + " on again in set " + name + "."
-		}
-		edits := slices.DeleteFunc(c.RuleSets[i].Edits, func(e config.RuleEdit) bool {
-			return e.Kind == kind && e.Site == site && e.Key == key
-		})
-		e := config.RuleEdit{Kind: kind, Site: site, Key: key}
-		switch r.FormValue("do") {
-		case "off":
-			e.Off = true
-			msg = "Turned off " + what + " in set " + name + "."
-		case "drop":
-			e.Drop = kind == "rename"
-			if e.Drop {
-				msg = "Set " + name + " now drops " + what + ", by your edit."
+	if posted.refused == "" {
+		if err := s.cfg.Update(func(c *config.Config) error {
+			i := slices.IndexFunc(c.RuleSets, func(rs config.RuleSet) bool { return rs.Name == name })
+			if i < 0 {
+				return errNotFound
 			}
-		case "rename":
-			e.Rename = rename
-			msg = "Set " + name + " now renames " + what + " to " + rename + ", by your edit."
+			same := func(e config.RuleEdit) bool {
+				return e.Kind == posted.kind && e.Site == posted.site && e.Key == posted.key
+			}
+			e := config.RuleEdit{Kind: posted.kind, Site: posted.site, Key: posted.key}
+			if was := slices.IndexFunc(c.RuleSets[i].Edits, same); was >= 0 {
+				e = c.RuleSets[i].Edits[was]
+			}
+			switch do {
+			case "on", "off":
+				e.Off = do == "off"
+			case "drop":
+				e.Drop, e.Rename = !rule.Drop, ""
+			case "rename":
+				e.Drop, e.Rename = false, rename
+				if rename == rule.Rename {
+					e.Rename = ""
+				}
+			default:
+				e.Drop, e.Rename = false, ""
+			}
+			edits := slices.DeleteFunc(c.RuleSets[i].Edits, same)
+			if e.Off || e.Drop || e.Rename != "" {
+				edits = append(edits, e)
+			}
+			c.RuleSets[i].Edits = edits
+			return nil
+		}); err != nil {
+			posted.refused = err.Error()
 		}
-		if e.Off || e.Drop || e.Rename != "" {
-			edits = append(edits, e)
-		}
-		c.RuleSets[i].Edits = edits
-		return nil
-	})
-	if err != nil {
-		s.setBack(w, r, "err", err.Error())
+		s.mapper.ReloadSets()
+	}
+	data, ok := s.setDialogData(r, name, posted)
+	if !ok {
+		http.NotFound(w, r)
 		return
 	}
-	s.mapper.ReloadSets()
-	http.Redirect(w, r, "/rules?set="+url.QueryEscape(name)+"&kind=ok&section=rules&msg="+url.QueryEscape(msg)+"#set-"+name, http.StatusSeeOther)
+	s.render(w, "set_dialog", data)
+	s.render(w, "rule_sets", map[string]any{"SetBlocks": s.setBlocks(s.reg.View()), "SetOffers": s.setOffers(s.reg.View()), "CSRFToken": s.csrf(r), "OOB": true})
 }

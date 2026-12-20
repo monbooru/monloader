@@ -1,8 +1,10 @@
 package web
 
 import (
+	"html"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -69,6 +71,15 @@ func TestARefreshEndsWithAReloadOfTheTab(t *testing.T) {
 	}
 }
 
+func setRuleLine(body, key string) string {
+	i := strings.Index(body, `<td title="`+key+`">`)
+	if i < 0 {
+		return ""
+	}
+	row := body[i : i+strings.Index(body[i:], "</tr>")]
+	return strings.Join(strings.Fields(html.UnescapeString(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(row, " "))), " ")
+}
+
 func TestASetsDialogSaysHowEachRuleIsUsed(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
 	srv.reg.Reread()
@@ -82,10 +93,21 @@ func TestASetsDialogSaysHowEachRuleIsUsed(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("dialog: %d", code)
 	}
-	for _, want := range []string{"Names as danbooru spells them", "someone", "yellow_hair", "off by you"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the dialog lacks %q", want)
+	if !strings.Contains(body, "Names as danbooru spells them · by someone") {
+		t.Error("the dialog lacks the set's description")
+	}
+	for key, want := range map[string]string{
+		"blonde": "blonde rename yellow_hair yours every site edit on",
+		"gone":   "gone drop every site edit off",
+		"gore":   "gore skip post every site on",
+	} {
+		if got := setRuleLine(body, key); got != want {
+			t.Errorf("%s reads %q, want %q", key, got, want)
 		}
+	}
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"rename", "blonde", "fair_hair", ""}))
+	if _, body = get(t, ts, "/rules/sets/names"); !strings.Contains(body, `<td title="blonde">blonde<div class="set-why">not used: `) {
+		t.Errorf("a rule above it is not said under the tag: %s", body)
 	}
 	_, body = get(t, ts, "/rules/share?set=names")
 	if !strings.Contains(body, "yellow_hair") || strings.Contains(body, "blonde_hair") {
@@ -177,16 +199,14 @@ func TestASetsTaggerRuleShowsItsTaggerAndTurnsOff(t *testing.T) {
 		t.Fatalf("after add: %+v", got)
 	}
 	_, body := get(t, ts, "/rules/sets/tg")
-	for _, want := range []string{"label monochrome to medium", "tagger wd-swinv2", `name="site" value="wd-swinv2"`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the dialog lacks %q", want)
-		}
+	if got := setRuleLine(body, "monochrome"); got != "monochrome map medium wd-swinv2 on" || !strings.Contains(body, `name="site" value="wd-swinv2"`) {
+		t.Errorf("the rule reads %q", got)
 	}
 	postClosed(t, ts, srv, "/rules/sets/tg/edit", url.Values{"kind": {"tagger"}, "site": {"wd-swinv2"}, "key": {"monochrome"}, "do": {"off"}})
 	if got := srv.mapper.SetTaggerRules(); len(got) != 0 {
 		t.Errorf("a rule turned off is still sent: %+v", got)
 	}
-	if _, body := get(t, ts, "/rules/sets/tg"); !strings.Contains(body, "off by you") {
+	if _, body := get(t, ts, "/rules/sets/tg"); !strings.HasSuffix(setRuleLine(body, "monochrome"), "wd-swinv2 off") {
 		t.Error("the dialog does not say the rule is off")
 	}
 }
@@ -227,10 +247,8 @@ func TestASetsTaggerRuleSaysItAppliesInMonbooru(t *testing.T) {
 	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
 	_, body := get(t, ts, "/rules/sets/tg")
-	for _, want := range []string{"monbooru applies tagger rules when it tags. Your own mappings there win.", "not sent: monbooru is not paired", `<span class="o-created">used</span>`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("unpaired, the dialog lacks %q", want)
-		}
+	if !strings.Contains(body, `<h4>Tagger rules, used by monbooru · <span class="o-warn">not sent: monbooru is not paired</span></h4>`) {
+		t.Errorf("unpaired: %s", body)
 	}
 	box := func() string {
 		return readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"english_text"}}))
@@ -242,18 +260,19 @@ func TestASetsTaggerRuleSaysItAppliesInMonbooru(t *testing.T) {
 	pairMB(t, srv)
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "http://booru.example/" })
 	link := `<a href="http://booru.example/settings?tagger=wd-swinv2&amp;panel=mappings&amp;q=english_text" target="_blank" rel="noopener" class="tagger-now">sent to monbooru ↗</a>`
-	if _, body := get(t, ts, "/rules/sets/tg"); !strings.Contains(body, link) {
-		t.Errorf("paired, the dialog lacks the link: %q", truncate(body))
+	if _, body := get(t, ts, "/rules/sets/tg"); !strings.Contains(body, "<h4>Tagger rules, used by monbooru</h4>") ||
+		!strings.Contains(body, `<a href="http://booru.example/settings?tagger=wd-swinv2&amp;panel=mappings&amp;q=english_text" target="_blank" rel="noopener">english_text</a>`) {
+		t.Errorf("paired, the dialog lacks the link: %s", body)
 	}
 	if body := box(); !strings.Contains(body, link) {
 		t.Errorf("paired, the box lacks the link: %q", truncate(body))
 	}
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "" })
-	if _, body := get(t, ts, "/rules/sets/tg"); !strings.Contains(body, `<span class="o-created">sent to monbooru</span>`) {
+	if body := box(); !strings.Contains(body, `<span class="o-created">sent to monbooru</span>`) {
 		t.Error("paired with no known address, the rule should still say where it applies")
 	}
 	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
-	if _, body := get(t, ts, "/rules/sets/names"); strings.Contains(body, "Tagger rules apply") {
+	if _, body := get(t, ts, "/rules/sets/names"); strings.Contains(body, "Tagger rules") {
 		t.Error("a set with no tagger rule has no word on monbooru")
 	}
 }
@@ -302,34 +321,49 @@ func TestSharingASetFillsItsNameOnlyForItsAuthor(t *testing.T) {
 	}
 }
 
-func TestASetsDialogOffersDropOnlyWhenItChangesTheRule(t *testing.T) {
+func TestASetsRuleKeepsYourEditWhileItIsOff(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
 	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
-	offersDrop := func(key string) bool {
-		_, body := get(t, ts, "/rules/sets/names")
-		for _, row := range strings.Split(body, "<tr")[1:] {
-			if strings.Contains(row, `name="key" value="`+key+`"`) {
-				return strings.Contains(row, `name="do" value="drop"`)
-			}
+	for _, c := range []struct{ kind, key, do, rename, line string }{
+		{"rename", "blonde", "rename", "yellow_hair", "blonde rename yellow_hair yours every site edit on"},
+		{"rename", "blonde", "off", "", "blonde rename yellow_hair yours every site edit off"},
+		{"rename", "blonde", "on", "", "blonde rename yellow_hair yours every site edit on"},
+		{"rename", "blonde", "drop", "", "blonde drop yours every site edit on"},
+		{"rename", "blonde", "", "", "blonde rename blonde_hair every site edit on"},
+		{"rename", "blonde", "rename", "blonde_hair", "blonde rename blonde_hair every site edit on"},
+		{"drop", "gone", "rename", "went", "gone rename went yours every site edit on"},
+		{"drop", "gone", "drop", "went", "gone drop every site edit on"},
+	} {
+		resp := postForm(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {c.kind}, "key": {c.key}, "do": {c.do}, "rename": {c.rename}})
+		if got := setRuleLine(readBody(t, resp), c.key); got != c.line {
+			t.Errorf("%s %s: reads %q, want %q", c.do, c.key, got, c.line)
 		}
-		t.Fatalf("no row for %s", key)
-		return false
 	}
-	if !offersDrop("blonde") || offersDrop("gone") {
-		t.Error("drop is offered on the rule that drops, or not on the rename")
+	if edits := srv.cfg.Current().RuleSets[0].Edits; len(edits) != 0 {
+		t.Errorf("edits that change nothing are kept: %+v", edits)
 	}
-	edit := func(kind, key, do, rename string) {
-		postClosed(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {kind}, "key": {key}, "do": {do}, "rename": {rename}})
+	if resp := postClosed(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"skip"}, "key": {"gore"}, "do": {"drop"}}); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("dropping a skip rule answers %d", resp.StatusCode)
 	}
-	edit("rename", "blonde", "drop", "")
-	edit("drop", "gone", "rename", "went")
-	if offersDrop("blonde") || !offersDrop("gone") {
-		t.Error("after the edits, drop follows what the rule does now")
+}
+
+func TestASetsEditAnswersTheDialogAndTheSetsBehindIt(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
+	edit := func(rename string) string {
+		return readBody(t, postForm(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"rename"}, "key": {"blonde"}, "do": {"rename"}, "rename": {rename}}))
 	}
-	edit("drop", "gone", "drop", "went")
-	if edits := srv.cfg.Current().RuleSets[0].Edits; len(edits) != 1 || edits[0].Key != "blonde" {
-		t.Errorf("dropping a rule that drops is the registry's rule again: %+v", edits)
+	body := edit("golden")
+	for _, want := range []string{`<div id="rule-sets" hx-swap-oob="true">`, `<span class="sub">1 edit of yours</span>`, "back to the registry's: blonde_hair", `<tr class="set-ed" hidden>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("after a rename the answer lacks %q: %s", want, body)
+		}
+	}
+	body = edit("a*")
+	if !strings.Contains(body, `<tr class="set-ed"><td`) || !strings.Contains(body, `value="a*"`) || !strings.Contains(body, `set-refused">blonde to `) {
+		t.Errorf("a refused rename does not stay open on what was typed: %s", body)
 	}
 }
 

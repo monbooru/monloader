@@ -451,35 +451,14 @@ func TestAnUpdateSaysWhatBecameOfYourEditsPlainly(t *testing.T) {
 	}
 }
 
-func TestASetEditSaysWhatItDidAndTheBoxCallsItYours(t *testing.T) {
+func TestTheBoxCallsASetsEditedRuleYours(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
 	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
-	edit := func(do, rename string) string {
-		resp := postForm(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"rename"}, "key": {"blonde"}, "do": {do}, "rename": {rename}})
-		resp.Body.Close()
-		_, body := get(t, ts, resp.Header.Get("Location"))
-		return body
-	}
-	body := edit("rename", "golden")
-	for _, want := range []string{`id="rules-flash">Set names now renames blonde to golden, by your edit.</div>`, `data-open="names"`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("after a rename the page lacks %q: %s", want, truncate(body))
-		}
-	}
+	postClosed(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"rename"}, "key": {"blonde"}, "do": {"rename"}, "rename": {"golden"}})
 	box := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"blonde"}}))
 	if !strings.Contains(box, `blonde rename to golden <span class="status-dim">(yours)</span>`) {
 		t.Errorf("the box does not say the rename is yours: %s", truncate(box))
-	}
-	for _, c := range [][2]string{
-		{"off", "Turned off blonde in set names."},
-		{"", "Turned blonde on again in set names."},
-		{"drop", "Set names now drops blonde, by your edit."},
-		{"", "blonde in set names is the registry's rule again."},
-	} {
-		if body := edit(c[0], ""); !strings.Contains(html.UnescapeString(body), c[1]) {
-			t.Errorf("%q: the page lacks %q", c[0], c[1])
-		}
 	}
 }
 

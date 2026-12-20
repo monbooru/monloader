@@ -462,6 +462,14 @@ document.addEventListener("keydown", function (e) {
     }
   });
 
+  if (new URLSearchParams(location.search).get("q")) {
+    var asked = document.getElementById("trace");
+    asked.scrollIntoView();
+    document.getElementById("rules-answer").addEventListener("htmx:afterSwap", function () {
+      asked.scrollIntoView();
+    }, { once: true });
+  }
+
   var pick = document.getElementById("rules-for-pick");
   var pop = document.getElementById("rules-for-pop");
   var find = pop.querySelector('input[type="search"]');
@@ -607,6 +615,29 @@ document.addEventListener("change", function (e) {
 onClick(".set-open", function (link, e) {
   e.preventDefault();
   htmx.ajax("GET", "/rules/sets/" + encodeURIComponent(link.dataset.set), "#set-dialog-body");
+});
+
+onClick(".set-edit", function (btn) {
+  var line = btn.closest("tr").nextElementSibling;
+  line.hidden = !line.hidden;
+  btn.setAttribute("aria-expanded", String(!line.hidden));
+  if (!line.hidden) {
+    line.querySelector("select").focus();
+  }
+});
+onClick(".set-cancel", function (btn) {
+  var line = btn.closest("tr");
+  btn.form.reset();
+  btn.form.elements.rename.hidden = btn.form.elements.do.value === "drop";
+  line.hidden = true;
+  var edit = line.previousElementSibling.querySelector(".set-edit");
+  edit.setAttribute("aria-expanded", "false");
+  edit.focus();
+});
+document.addEventListener("change", function (e) {
+  if (e.target.matches(".set-edl select")) {
+    e.target.form.elements.rename.hidden = e.target.value === "drop";
+  }
 });
 
 // ?set=X opens X's dialog.

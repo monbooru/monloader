@@ -2,16 +2,6 @@
 {{template "topbar" .}}
 <div class="content-scroll">
 <main id="content" class="content-wide rules-page">
-  <form class="add-bar rules-box" id="rules-box" hx-post="/rules/test" hx-target="#rules-answer" hx-swap="innerHTML"{{if .RulesQ}} hx-trigger="load, submit"{{end}}
-        hx-on::before-request="document.getElementById('rules-answer').innerHTML='<span class=&quot;field-hint&quot;>testing...</span>'">
-    <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-    <input type="hidden" name="site" value="{{.RulesFor}}">
-    <div class="add-row">
-      <div class="search-input-wrap"><input type="text" name="q" id="rules-q" aria-label="A post address or a tag" placeholder="Paste a post address or type a tag to see what the rules do to it" autocomplete="off" value="{{.RulesQ}}"></div>
-      <button type="submit">Test</button>
-    </div>
-  </form>
-  <div id="rules-answer"></div>
   {{if .Flash}}<div class="flash flash-{{.FlashKind}}" id="rules-flash">{{.Flash}}</div>{{end}}
   {{template "set_lines" .}}
   <div class="rl-bar">
@@ -57,24 +47,21 @@
       </div>
     </div>
   </form>
-  {{range .SetBlocks}}{{$b := .}}
-  <div class="rlist rl-set{{if not .On}} lk-off{{end}}" id="set-{{.Name}}">
-    <div class="rl-h"><span class="ord">{{.Ord}}</span><span class="nm"><b><a href="/rules/sets/{{.Name}}" class="set-open" data-set="{{.Name}}">set {{.Name}}</a></b>{{with .Description}} <span class="sub">{{.}}</span>{{end}}{{if .Edits}}<span class="sub">{{.Edits}} edit{{if ne .Edits 1}}s{{end}} of yours</span>{{end}}{{with .State}}<span class="sub{{if $b.Warn}} o-warn{{end}}">{{.}}</span>{{end}}</span>
-      <span class="actions">
-        {{if .Update}}<form method="POST" action="/rules/sets/{{.Name}}/update"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">update</button></form>{{end}}
-        {{if not .First}}<form method="POST" action="/rules/sets/{{.Name}}/up" class="lk-mv"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="rm" title="Read it earlier">[↑]</button></form>{{else}}<span class="lk-mv-pad"></span>{{end}}
-        {{if not .Last}}<form method="POST" action="/rules/sets/{{.Name}}/down" class="lk-mv"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="rm" title="Read it later">[↓]</button></form>{{else}}<span class="lk-mv-pad"></span>{{end}}
-        <form method="POST" action="/rules/sets/{{.Name}}/{{if .On}}off{{else}}on{{end}}"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do{{if .On}} ok{{end}}">{{if .On}}on{{else}}off{{end}}</button></form>
-        {{template "postbtn_x" dict "Action" (printf "/rules/sets/%s/remove" .Name) "CSRF" $.CSRFToken "Title" "Remove this set" "Confirm" (printf "Remove the set %s?" .Name) "ConfirmDanger" "Your edits on it go too."}}
-      </span></div>
-  </div>
-  {{end}}
-  {{if .SetOffers}}<div class="set-offers"><span class="field-hint">This release suggests:</span>
-    {{range .SetOffers}}<div class="set-offer"><b>{{.Name}}</b> <span class="field-hint">{{.Description}}</span>
-      <form method="POST" action="/rules/sets/{{.Name}}/add"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">add</button></form>
-      <form method="POST" action="/rules/defaults/{{.Name}}/dismiss"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="btn-link-accent">[not now]</button></form></div>{{end}}
-  </div>{{end}}
+  {{template "rule_sets" .}}
   <p class="field-hint rl-sets-hint">For the same tag: a site's rule wins over one for all sites, an exact tag over one with a *, your rules over the sets.</p>
+  <section class="rules-try" id="trace">
+  <h3 class="sites-group">Try your rules</h3>
+  <form class="add-bar rules-box" id="rules-box" hx-post="/rules/test" hx-target="#rules-answer" hx-swap="innerHTML"{{if .RulesQ}} hx-trigger="load, submit"{{end}}
+        hx-on::before-request="document.getElementById('rules-answer').innerHTML='<span class=&quot;field-hint&quot;>testing...</span>'">
+    <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+    <input type="hidden" name="site" value="{{.RulesFor}}">
+    <div class="add-row">
+      <div class="search-input-wrap"><input type="text" name="q" id="rules-q" aria-label="A post address or a tag" placeholder="A post address or a tag" autocomplete="off" value="{{.RulesQ}}"></div>
+      <button type="submit">Test</button>
+    </div>
+  </form>
+  <div id="rules-answer"></div>
+  </section>
   <dialog id="set-dialog"{{with .OpenSet}} data-open="{{.}}"{{end}}><div id="set-dialog-body"></div></dialog>
 </main>
 </div>

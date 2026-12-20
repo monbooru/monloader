@@ -1,0 +1,19 @@
+{{define "rule_sets"}}<div id="rule-sets"{{if .OOB}} hx-swap-oob="true"{{end}}>
+  {{range .SetBlocks}}{{$b := .}}
+  <div class="rlist rl-set{{if not .On}} lk-off{{end}}" id="set-{{.Name}}">
+    <div class="rl-h"><span class="ord">{{.Ord}}</span><span class="nm"><b><a href="/rules/sets/{{.Name}}" class="set-open" data-set="{{.Name}}">set {{.Name}}</a></b>{{with .Description}} <span class="sub">{{.}}</span>{{end}}{{if .Edits}}<span class="sub">{{.Edits}} edit{{if ne .Edits 1}}s{{end}} of yours</span>{{end}}{{with .State}}<span class="sub{{if $b.Warn}} o-warn{{end}}">{{.}}</span>{{end}}</span>
+      <span class="actions">
+        {{if .Update}}<form method="POST" action="/rules/sets/{{.Name}}/update"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">update</button></form>{{end}}
+        {{if not .First}}<form method="POST" action="/rules/sets/{{.Name}}/up" class="lk-mv"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="rm" title="Read it earlier">[↑]</button></form>{{else}}<span class="lk-mv-pad"></span>{{end}}
+        {{if not .Last}}<form method="POST" action="/rules/sets/{{.Name}}/down" class="lk-mv"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="rm" title="Read it later">[↓]</button></form>{{else}}<span class="lk-mv-pad"></span>{{end}}
+        <form method="POST" action="/rules/sets/{{.Name}}/{{if .On}}off{{else}}on{{end}}"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do{{if .On}} ok{{end}}">{{if .On}}on{{else}}off{{end}}</button></form>
+        {{template "postbtn_x" dict "Action" (printf "/rules/sets/%s/remove" .Name) "CSRF" $.CSRFToken "Title" "Remove this set" "Confirm" (printf "Remove the set %s?" .Name) "ConfirmDanger" "Your edits on it go too."}}
+      </span></div>
+  </div>
+  {{end}}
+  {{if .SetOffers}}<div class="set-offers"><span class="field-hint">This release suggests:</span>
+    {{range .SetOffers}}<div class="set-offer"><b>{{.Name}}</b> <span class="field-hint">{{.Description}}</span>
+      <form method="POST" action="/rules/sets/{{.Name}}/add"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">add</button></form>
+      <form method="POST" action="/rules/defaults/{{.Name}}/dismiss"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="btn-link-accent">[not now]</button></form></div>{{end}}
+  </div>{{end}}
+</div>{{end}}

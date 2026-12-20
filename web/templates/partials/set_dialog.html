@@ -1,26 +1,35 @@
 {{define "tagger_now"}}{{if not .Paired}}<span class="status-dim">not sent: monbooru is not paired</span>{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener" class="tagger-now">sent to monbooru ↗</a>{{else}}<span class="o-created">sent to monbooru</span>{{end}}{{end}}
 {{define "set_dialog"}}
 <p class="dlg-title">Set <strong>{{.Name}}</strong>{{if not .On}} <span class="status-dim">off</span>{{end}}{{template "webui/dialog_x"}}</p>
-{{if .Taggers}}<p class="field-hint">monbooru applies tagger rules when it tags. Your own mappings there win.</p>{{end}}
 {{if .Description}}<p class="field-hint">{{.Description}}{{with .By}} · by {{.}}{{end}}</p>{{end}}
 {{with .Problem}}<div class="flash flash-warn">Not read: {{.}}. Jobs go on without it.</div>{{end}}
-<div class="table-scroll"><table class="grid-table set-rules stack-table">
-  <thead><tr><th>Rule</th><th>Sites</th><th>Now</th><th class="c-act"></th></tr></thead>
-  <tbody>{{range .Rows}}
-  <tr{{if .Off}} class="lk-off"{{end}}>
-    <td class="stack-head">{{if .Changed}}<s class="status-dim">{{.Text}}</s> {{.Edit}} <span class="status-dim">(yours)</span>{{else}}{{.Text}}{{end}}</td>
-    <td class="status-dim" data-label="Sites">{{if .Tagger}}tagger {{.Tagger}}{{else if .Site}}{{.Site}}{{else}}all{{end}}</td>
-    <td data-label="Now">{{if .Use}}<span class="status-dim">{{.Use}}</span>{{else if .Tagger}}{{template "tagger_now" (dict "Paired" $.Paired "Link" .Link)}}{{else}}<span class="o-created">used</span>{{end}}</td>
-    <td class="c-act"><form method="POST" action="/rules/sets/{{$.Name}}/edit" class="set-edit">
-      <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="site" value="{{.EditSite}}"><input type="hidden" name="key" value="{{.Key}}">
-      {{if and .Tag (not .Off)}}<input type="text" name="rename" aria-label="Rename {{.Tag}} to" placeholder="rename to" value="{{.Rename}}" class="set-rename"><button type="submit" name="do" value="rename" class="chip do">rename</button>{{if not .Drops}}<button type="submit" name="do" value="drop" class="chip do">drop</button>{{end}}{{end}}
-      {{if .Off}}<button type="submit" name="do" value="" class="chip do">on</button>{{else}}<button type="submit" name="do" value="off" class="chip do">off</button>{{end}}
-      {{if .Changed}}<button type="submit" name="do" value="" class="chip do" title="Back to the registry's rule">the registry's</button>{{end}}
-    </form></td>
-  </tr>{{end}}
-  </tbody></table></div>
+{{if .Rules}}<table class="grid-table set-rules">
+  <thead><tr><th>Tag</th><th class="c-act">Action</th><th>Becomes</th><th class="c-site">Site</th><th class="c-do"></th></tr></thead>
+  <tbody>{{range $i, $r := .Rules}}{{template "set_rule" dict "R" $r "ID" (printf "set-rule-%d" $i) "Name" $.Name "CSRF" $.CSRF}}{{end}}</tbody>
+</table>{{end}}
+{{if .Taggers}}<h4>Tagger rules, used by monbooru{{if not .Paired}} · <span class="o-warn">not sent: monbooru is not paired</span>{{end}}</h4>
+<table class="grid-table set-rules">
+  <thead><tr><th>Label</th><th class="c-act">Action</th><th>Becomes</th><th class="c-site">Tagger</th><th class="c-do"></th></tr></thead>
+  <tbody>{{range $i, $r := .Taggers}}{{template "set_rule" dict "R" $r "ID" (printf "set-label-%d" $i) "Name" $.Name "CSRF" $.CSRF}}{{end}}</tbody>
+</table>{{end}}
 <div class="set-dialog-actions">
   <form method="GET" action="/rules/share"><input type="hidden" name="set" value="{{.Name}}"><button type="submit" title="Share it, with your edits, as a new set">Share</button></form>
   <form method="POST" action="/rules/sets/{{.Name}}/remove" hx-confirm="Remove the set {{.Name}}?" data-confirm-ok="Remove" data-confirm-danger="Your edits on it go too."><input type="hidden" name="_csrf" value="{{.CSRF}}"><button type="submit">Remove set</button></form>
 </div>
 {{end}}
+
+{{define "set_rule"}}{{with .R}}
+<tr{{if .Off}} class="lk-off"{{end}}>
+  <td title="{{.Key}}">{{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">{{.Key}}</a>{{else}}{{.Key}}{{end}}{{with .Why}}<div class="set-why">not used: {{.}}</div>{{end}}</td>
+  <td class="c-act{{if or (eq .Act "drop") (eq .Act "drop category")}} act-drop{{else if eq .Act "skip post"}} act-skip{{end}}">{{.Act}}</td>
+  <td{{with .To}} title="{{.}}"{{end}}>{{.To}}{{if .Changed}}<span class="set-yours">yours</span>{{end}}</td>
+  <td class="c-site status-dim">{{with .Site}}{{.}}{{else}}every site{{end}}</td>
+  <td class="c-do">{{if .CanEdit}}<button type="button" class="chip do set-edit" id="{{$.ID}}-edit" aria-expanded="{{if .Refused}}true{{else}}false{{end}}">edit</button>{{end}}{{template "set_rule_form" $}}<button type="submit" name="do" value="{{if .Off}}on{{else}}off{{end}}" id="{{$.ID}}-on" class="chip do{{if not .Off}} ok{{end}}">{{if .Off}}off{{else}}on{{end}}</button></form></td>
+</tr>
+{{if .CanEdit}}<tr class="set-ed"{{if not .Refused}} hidden{{end}}><td colspan="5"><div class="set-edl">
+  {{template "set_rule_form" $}}<select name="do" aria-label="Action"><option value="rename">rename to</option><option value="drop"{{if and (eq .Act "drop") (not .Refused)}} selected{{end}}>drop</option></select><input type="text" name="rename" aria-label="Rename {{.Key}} to" value="{{.Draft}}"{{if and (eq .Act "drop") (not .Refused)}} hidden{{end}}><button type="submit" class="chip do ok">save</button><button type="button" class="chip do set-cancel">cancel</button></form>
+  {{if .Changed}}{{template "set_rule_form" $}}<button type="submit" name="do" value="" class="btn-link-accent">back to the registry's: {{.Theirs}}</button></form>{{end}}
+  {{with .Refused}}<div class="o-warn set-refused">{{.}}</div>{{end}}
+</div></td></tr>{{end}}{{end}}{{end}}
+
+{{define "set_rule_form"}}<form hx-post="/rules/sets/{{.Name}}/edit" hx-target="#set-dialog-body" hx-swap="innerHTML"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="kind" value="{{.R.Kind}}"><input type="hidden" name="site" value="{{.R.Site}}"><input type="hidden" name="key" value="{{.R.Key}}">{{end}}
