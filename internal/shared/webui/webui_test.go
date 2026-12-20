@@ -182,7 +182,7 @@ func TestTheTokenTableShowsAClassAndItsRevokeNote(t *testing.T) {
 		{"with a note", map[string]string{"feature": "Its addresses go off."},
 			[]string{`status-badge status-ok">feature</span>`, `data-confirm-danger="Its addresses go off."`, "removes the pairing with app"}},
 		{"without notes", nil,
-			[]string{`status-badge status-ok">feature</span>`, "stops working immediately"}},
+			[]string{`status-badge status-ok">feature</span>`, "Apps using it stop working"}},
 	}
 	for _, tc := range cases {
 		var buf strings.Builder

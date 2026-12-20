@@ -9,7 +9,7 @@
   <div id="flash-token-cfg-{{.ID}}"></div>
   <div class="dialog-actions">
     {{if .Paired}}<span class="field-hint">Managed by a pairing.</span>{{else if .ManagedBy}}<span class="field-hint">Managed by {{.ManagedBy}}.</span>{{else}}<button type="submit">Save</button>{{end}}
-    <button type="button" onclick="this.closest('dialog').close()">Close</button>
+    <button type="button" onclick="this.closest('dialog').close()">{{if or .Paired .ManagedBy}}Close{{else}}Cancel{{end}}</button>
   </div>
 </form>
 {{end}}

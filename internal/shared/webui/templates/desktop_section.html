@@ -1,7 +1,6 @@
 {{define "webui/desktop_section"}}{{$dk := .Desktop}}<section id="desktop" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Desktop"}}
-    <div id="flash-desktop"></div>
-    <form id="desktop-switches" hx-post="/settings/desktop" hx-target="#flash-desktop" hx-swap="innerHTML">
+    <form id="desktop-switches" hx-post="/settings/desktop" hx-target="#action-flash" hx-swap="innerHTML">
       <div class="settings-cols">
         <div class="field">
           <label>Folders</label>
@@ -9,7 +8,7 @@
             {{range $kind := .Folders}}
             <button type="button" class="btn-sm" hx-post="{{$.FolderURL}}" hx-params="kind"
                     hx-vals='{"kind":"{{$kind}}"}'
-                    hx-target="#flash-desktop" hx-swap="innerHTML">{{$kind}}</button>
+                    hx-target="#action-flash" hx-swap="innerHTML">{{$kind}}</button>
             {{end}}
           </div>
         </div>

@@ -14,16 +14,15 @@
           <button type="button" class="btn-sm"
                   hx-get="/settings/auth/tokens/{{.ID}}/privileges"
                   hx-target="#token-cfg-{{.ID}}-body"
-                  hx-trigger="click once"
                   onclick="document.getElementById('token-cfg-{{.ID}}').showModal()">Config</button>
         </td>
         <td class="cell-action">
           <button class="btn-sm btn-danger"
                   hx-delete="/settings/auth/tokens/{{.ID}}"
-                  hx-target="#flash-auth" hx-swap="innerHTML"
+                  hx-target="#action-flash" hx-swap="innerHTML"
                   hx-confirm="Revoke token {{.Name}}?"
                   data-confirm-ok="Revoke"
-                  data-confirm-danger="{{if .Paired}}This also removes the pairing with {{.Paired}}, which must pair again to connect.{{else if and .Class $.RevokeNotes (index $.RevokeNotes .Class)}}{{index $.RevokeNotes .Class}}{{else}}Any integration using this token stops working immediately.{{end}}">Revoke</button>
+                  data-confirm-danger="{{if .Paired}}This also removes the pairing with {{.Paired}}.{{else if and .Class $.RevokeNotes (index $.RevokeNotes .Class)}}{{index $.RevokeNotes .Class}}{{else}}Apps using it stop working.{{end}}">Revoke</button>
         </td>
       </tr>
       {{end}}

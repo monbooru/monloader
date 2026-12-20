@@ -1,10 +1,10 @@
 {{define "webui/theme_cluster"}}
 <div id="theme-cluster" class="theme-cluster">
   {{$active := .Active}}{{$post := .PostURL}}{{$remove := .RemoveURL}}{{$removable := .Removable}}
-  {{range $i, $n := .Names}}{{if $i}}<span class="footer-sep">·</span>{{end}}{{if eq $n $active}}<span class="theme-cluster-active">[{{$n}}]</span>{{else}}<form hx-post="{{$post}}" hx-swap="none" style="display:inline">
+  {{range $i, $n := .Names}}{{if $i}}<span class="footer-sep">·</span>{{end}}{{if eq $n $active}}<span class="theme-cluster-active">[{{$n}}]</span>{{else}}<form hx-post="{{$post}}" hx-swap="none" data-reloads style="display:inline">
     <input type="hidden" name="theme" value="{{$n}}">
     <button type="submit">{{$n}}</button>
-  </form>{{end}}{{if and $remove (index $removable $n)}}<form hx-post="{{$remove}}" hx-swap="none" hx-confirm="Remove theme {{$n}}?" data-confirm-ok="Remove" data-confirm-danger="Its files in the themes folder are deleted." style="display:inline">
+  </form>{{end}}{{if and $remove (index $removable $n)}}<form hx-post="{{$remove}}" hx-swap="none" data-reloads hx-confirm="Remove theme {{$n}}?" data-confirm-ok="Remove" data-confirm-danger="Its files in the themes folder are deleted." style="display:inline">
     <input type="hidden" name="theme" value="{{$n}}">
     <button type="submit" class="theme-remove" title="Remove theme {{$n}}" aria-label="Remove theme {{$n}}">[x]</button>
   </form>{{end}}{{end}}
