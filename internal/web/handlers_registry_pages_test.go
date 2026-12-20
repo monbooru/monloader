@@ -157,7 +157,7 @@ func TestOnlyTheSitesViewHasNoAuthorColumn(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
 	srv.reg.Reread()
 	for view, want := range map[string]bool{"sites": false, "rules": true, "apps": true} {
-		if _, body := get(t, ts, "/registry?view="+view); strings.Contains(body, "<th>By</th>") != want {
+		if _, body := get(t, ts, "/registry?view="+view); strings.Contains(body, `<th class="c-by">By</th>`) != want {
 			t.Errorf("%s view: a By column is %v, want %v", view, !want, want)
 		}
 	}

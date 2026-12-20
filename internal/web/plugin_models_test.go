@@ -2,16 +2,19 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
+	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monloader/internal/shared/contract"
@@ -62,6 +65,17 @@ func upscaleWeb(t *testing.T, lang string, plugins []contract.InstallPlugin, wor
 	return srv, ts, fake, plugin
 }
 
+func modelLine(row string) string {
+	i := strings.Index(row, `<div class="reg-model">`)
+	if i < 0 {
+		return ""
+	}
+	line := row[i:]
+	line = line[:strings.Index(line, "</td>")]
+	line = regexp.MustCompile(`<[^>]*>`).ReplaceAllString(strings.ReplaceAll(line, "<div", " <div"), "")
+	return strings.Join(strings.Fields(html.UnescapeString(strings.ReplaceAll(line, "[x]", ""))), " ")
+}
+
 func upscaleRow(t *testing.T, ts *httptest.Server) string {
 	t.Helper()
 	_, body := get(t, ts, "/registry?view=plugins")
@@ -98,7 +112,7 @@ func TestAPluginsRowSaysWhichModelItRunsAndWhereItIs(t *testing.T) {
 	listsTagger := with(taking("box"), func(w *monbooru.InstallWorker) {
 		w.Catalog = append(slices.Clone(taggerList), worker.CatalogEntry{Name: "realesrgan-x4"})
 	})
-	const install, update = ">install its model<", ">update its model<"
+	const install, update, retry, add = "[install]", "[update]", "[retry]", "[add to a worker]"
 	for name, c := range map[string]struct {
 		workers []monbooru.InstallWorker
 		state   string
@@ -106,7 +120,7 @@ func TestAPluginsRowSaysWhichModelItRunsAndWhereItIs(t *testing.T) {
 	}{
 		"none":                  {nil, "on no worker: monbooru has none", ""},
 		"one that can":          {[]monbooru.InstallWorker{taking("box")}, "on no worker", install},
-		"on one":                {[]monbooru.InstallWorker{taking("attic"), holding("box", contract.InstallInstalled, entry)}, "on box", ""},
+		"on one":                {[]monbooru.InstallWorker{taking("attic"), holding("box", contract.InstallInstalled, entry)}, "on box", add},
 		"on two":                {[]monbooru.InstallWorker{holding("attic", contract.InstallInstalled, entry), holding("box", contract.InstallInstalled, entry)}, "on attic, box", ""},
 		"on one offline":        {[]monbooru.InstallWorker{with(holding("box", contract.InstallInstalled, entry), offline)}, "on box (offline)", ""},
 		"put there by hand":     {[]monbooru.InstallWorker{holding("box", contract.InstallInstalled, byHand)}, "on box", ""},
@@ -119,8 +133,8 @@ func TestAPluginsRowSaysWhichModelItRunsAndWhereItIs(t *testing.T) {
 		"a tagger's name alone": {[]monbooru.InstallWorker{tagger}, "on no worker: box has a tagger named realesrgan-x4", ""},
 		"a listed tagger's":     {[]monbooru.InstallWorker{listsTagger}, "on no worker: box has a tagger named realesrgan-x4", ""},
 		"a tagger's and on one": {[]monbooru.InstallWorker{tagger, holding("attic", contract.InstallInstalled, entry)}, "on attic", ""},
-		"failing":               {[]monbooru.InstallWorker{holding("box", contract.InstallFailing, entry)}, "failing on box", install},
-		"partly sent":           {[]monbooru.InstallWorker{holding("box", contract.InstallPartial, entry)}, "partial on box", install},
+		"failing":               {[]monbooru.InstallWorker{holding("box", contract.InstallFailing, entry)}, "failing on box", retry},
+		"partly sent":           {[]monbooru.InstallWorker{holding("box", contract.InstallPartial, entry)}, "partial on box", retry},
 		"offline":               {[]monbooru.InstallWorker{with(taking("box"), offline)}, "on no worker: box is offline", ""},
 		"paused":                {[]monbooru.InstallWorker{with(taking("box"), func(w *monbooru.InstallWorker) { w.State = contract.WorkerPaused })}, "on no worker: box is paused", ""},
 		"too old": {[]monbooru.InstallWorker{with(taking("box"), func(w *monbooru.InstallWorker) {
@@ -133,15 +147,15 @@ func TestAPluginsRowSaysWhichModelItRunsAndWhereItIs(t *testing.T) {
 		for _, lang := range []string{"go", "python"} {
 			t.Run(name+" "+lang, func(t *testing.T) {
 				_, ts, _, _ := upscaleWeb(t, lang, []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, c.workers...)
-				row := upscaleRow(t, ts)
-				for _, want := range []string{"runs realesrgan-x4 ", "· 5 B</span>", ">" + c.state + "</span>"} {
-					if !strings.Contains(row, want) {
-						t.Errorf("lacks %q: %s", want, row)
+				line := modelLine(upscaleRow(t, ts))
+				for _, want := range []string{"runs realesrgan-x4 · 5 B", c.state} {
+					if !strings.Contains(line, want) {
+						t.Errorf("lacks %q: %s", want, line)
 					}
 				}
-				for _, b := range []string{install, update} {
-					if got := strings.Contains(row, b); got != (b == c.action) {
-						t.Errorf("offers %s %v: %s", b, got, row)
+				for _, b := range []string{install, update, retry, add} {
+					if got := strings.Contains(line, b); got != (b == c.action) {
+						t.Errorf("offers %s %v: %s", b, got, line)
 					}
 				}
 			})
@@ -152,11 +166,11 @@ func TestAPluginsRowSaysWhichModelItRunsAndWhereItIs(t *testing.T) {
 func TestTheRowWarnsOfAMissingModelOnceThePluginIsInstalled(t *testing.T) {
 	const warns = `<span class="o-warn">on no worker</span>`
 	_, ts, _, _ := upscaleWeb(t, "go", nil, taking("box"))
-	if row := upscaleRow(t, ts); strings.Contains(row, warns) || strings.Contains(row, ">install its model<") || !strings.Contains(row, ">install<") {
+	if row := upscaleRow(t, ts); strings.Contains(row, warns) || strings.Contains(row, "[install]") || !strings.Contains(row, ">install<") {
 		t.Errorf("not installed, its install sends both: %s", row)
 	}
 	_, ts, _, _ = upscaleWeb(t, "go", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, taking("box"))
-	if row := upscaleRow(t, ts); !strings.Contains(row, warns) || !strings.Contains(row, ">install its model<") {
+	if row := upscaleRow(t, ts); !strings.Contains(row, warns) || !strings.Contains(row, "[install]") {
 		t.Errorf("installed: %s", row)
 	}
 }
@@ -177,23 +191,47 @@ func TestAnInstallAsksWhichWorkerGetsTheModel(t *testing.T) {
 		"one":             {[]monbooru.InstallWorker{taking("box"), off}, []string{"runs: realesrgan-x4 (5 B), sent to box\n", `name="worker" value="box"`}, []string{choice, "billed"}},
 		"one on demand":   {[]monbooru.InstallWorker{asleep}, []string{"sent to attic\n", "attic is started for it and billed while it runs."}, []string{choice}},
 		"on demand first": {[]monbooru.InstallWorker{asleep, taking("box")}, []string{billed + `>attic is started for it and billed while it runs.</div>`}, []string{"sent to"}},
-		"two": {[]monbooru.InstallWorker{taking("box"), asleep, off}, []string{choice + `<option value="box">box</option><option value="attic">attic</option></select>`, "Worker for realesrgan-x4",
+		"two": {[]monbooru.InstallWorker{taking("box"), asleep, off}, []string{choice + `<option value="box">box</option><option value="attic">attic</option></select>`, `<label for="reg-install-upscale-worker">Worker</label>`,
 			"runs: realesrgan-x4 (5 B)\n", billed + ` hidden>attic is started for it and billed while it runs.</div>`}, []string{"sent to"}},
-		"none that can": {[]monbooru.InstallWorker{off}, []string{"runs: realesrgan-x4 (5 B), on no worker: cellar is offline\n"}, []string{choice, `name="worker"`}},
+		"none that can": {[]monbooru.InstallWorker{off}, []string{"runs: realesrgan-x4 (5 B)\n", "realesrgan-x4 cannot be installed now: cellar is offline. upscale will not run until a worker has it."}, []string{choice, `name="worker"`}},
 		"held by one":   {[]monbooru.InstallWorker{taking("attic"), holding("box", contract.InstallInstalled, entry)}, []string{"runs: realesrgan-x4 (5 B), on box\n"}, []string{choice, `name="worker"`}},
 	} {
 		_, ts, _, _ := upscaleWeb(t, "go", nil, c.workers...)
 		row := upscaleRow(t, ts)
-		for _, want := range append(c.has, "It is installed, not started") {
+		for _, want := range append(c.has, "After the install, enable it in monbooru: Settings, Plugins.") {
 			if !strings.Contains(row, want) {
 				t.Errorf("%s: lacks %q: %s", name, want, row)
 			}
 		}
+		install := row[strings.Index(row, `class="reg-cell"`):]
 		for _, no := range c.lacks {
-			if strings.Contains(row, no) {
-				t.Errorf("%s: has %q: %s", name, no, row)
+			if strings.Contains(install, no) {
+				t.Errorf("%s: has %q: %s", name, no, install)
 			}
 		}
+	}
+}
+
+func TestAnInstallWhoseModelNoWorkerCanTakeEndsWithAWarning(t *testing.T) {
+	off := taking("box")
+	off.State = contract.WorkerOffline
+	srv, ts, fake, _ := upscaleWeb(t, "go", nil, off)
+	srv.transfers.Add(registry.KindPlugins, "upscale", targetMonbooru, func(context.Context, registry.Report) error {
+		fake.mu.Lock()
+		fake.st.Plugins = []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}
+		fake.mu.Unlock()
+		return nil
+	})
+	waitJobs(t, srv)
+	_, body := get(t, ts, "/registry?view=plugins")
+	if !strings.Contains(body, `<div class="flash flash-ok">Installed upscale. Enable it in monbooru: Settings, Plugins.</div>`) ||
+		!strings.Contains(body, `<div class="flash flash-warn">realesrgan-x4 cannot be installed now: box is offline. upscale will not run until a worker has it.</div>`) {
+		t.Errorf("no warning after the install: %s", truncate(body))
+	}
+	srv.transfers.Add(registry.KindThemes, "mine", targetMonloader, func(context.Context, registry.Report) error { return nil })
+	waitJobs(t, srv)
+	if _, body = get(t, ts, "/registry?view=plugins"); strings.Contains(body, "flash-warn") {
+		t.Error("a theme's install warns of a plugin's model")
 	}
 }
 
@@ -252,7 +290,7 @@ func TestAPluginInstallsAloneWhereNoWorkerTakesItsModel(t *testing.T) {
 func TestItsModelIsInstalledForAPluginThatIsALink(t *testing.T) {
 	srv, ts, fake, _ := upscaleWeb(t, "python", nil, taking("box"))
 	srv.fetches = served(t, []byte("hello"))
-	if row := upscaleRow(t, ts); !strings.Contains(row, `action="/registry/models?plugin=upscale" hx-confirm="Install realesrgan-x4 on box?" data-confirm-note="5 B, fetched from Hugging Face." data-confirm-ok="Install"`) {
+	if row := upscaleRow(t, ts); !strings.Contains(row, `action="/registry/models?model=realesrgan-x4&amp;plugin=upscale" hx-confirm="Install realesrgan-x4 on box?" data-confirm-note="5 B, fetched from Hugging Face." data-confirm-ok="Install"`) {
 		t.Errorf("the row: %s", row)
 	}
 	postClosed(t, ts, srv, "/registry/models?plugin=upscale", url.Values{"worker": {"box"}})
@@ -292,7 +330,7 @@ func TestAModelTheRegistryChangedIsSentAgainWhereItIs(t *testing.T) {
 	fake.st.Workers[1] = holding("box", contract.InstallInstalled, cut)
 	fake.got = nil
 	fake.mu.Unlock()
-	if row := upscaleRow(t, ts); !strings.Contains(row, "failed on box: model.onnx: checksum mismatch") || !strings.Contains(row, ">update its model<") {
+	if row := upscaleRow(t, ts); !strings.Contains(row, "failed on box: model.onnx: checksum mismatch") || !strings.Contains(row, "[update]") {
 		t.Errorf("after a send that failed: %s", row)
 	}
 	srv.fetches = served(t, []byte("hello"))
@@ -306,8 +344,67 @@ func TestAModelTheRegistryChangedIsSentAgainWhereItIs(t *testing.T) {
 	}
 	fake.st.Workers[1] = holding("box", contract.InstallInstalled, current)
 	fake.mu.Unlock()
-	if row := upscaleRow(t, ts); !strings.Contains(row, ">on attic, box<") || strings.Contains(row, ">update its model<") {
+	if row := upscaleRow(t, ts); !strings.Contains(modelLine(row), "on attic, box") || strings.Contains(row, "[update]") {
 		t.Errorf("once sent: %s", row)
+	}
+}
+
+func TestAModelOnOneWorkerGoesToAnotherAndComesOffEach(t *testing.T) {
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	srv, ts, fake, _ := upscaleWeb(t, "go", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, holding("box", contract.InstallInstalled, entry), taking("attic"))
+	row := upscaleRow(t, ts)
+	for _, want := range []string{
+		`<form method="POST" action="/registry/remove?kind=model&amp;name=realesrgan-x4&amp;target=box" hx-confirm="Remove realesrgan-x4 from box?" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted. upscale will not run until a worker has it.">`,
+		`<button type="submit" class="rm" title="Remove realesrgan-x4 from box">[x]</button>`,
+		`action="/registry/models?model=realesrgan-x4&amp;plugin=upscale" hx-confirm="Install realesrgan-x4 on attic?" data-confirm-note="5 B, fetched from Hugging Face. box has it already."`,
+		`<input type="hidden" name="worker" value="attic"><button type="submit" class="btn-link-accent">[add to a worker]</button>`,
+	} {
+		if !strings.Contains(row, want) {
+			t.Errorf("lacks %q: %s", want, row)
+		}
+	}
+	if cell := cellFor(row, "monbooru"); strings.Contains(cell, "/registry/models") {
+		t.Errorf("the model's actions are in the cell: %s", cell)
+	}
+	srv.fetches = served(t, []byte("hello"))
+	postClosed(t, ts, srv, "/registry/models?plugin=upscale&model=realesrgan-x4", url.Values{"worker": {"attic"}})
+	if jobs := waitJobs(t, srv); len(jobs) != 1 || jobs[0].Name != "realesrgan-x4" || jobs[0].Target != "attic" {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	fake.mu.Lock()
+	fake.st.Workers[1] = holding("attic", contract.InstallInstalled, entry)
+	fake.got = nil
+	fake.mu.Unlock()
+	row = upscaleRow(t, ts)
+	if line := modelLine(row); !strings.HasSuffix(line, "· on box, attic") || !strings.Contains(row, `data-confirm-danger="Its files are deleted."`) {
+		t.Errorf("on both: %s", line)
+	}
+	resp := postForm(t, ts, srv, "/registry/remove?kind=model&name=realesrgan-x4&target=box", url.Values{"view": {"plugins"}})
+	resp.Body.Close()
+	loc, _ := url.Parse(resp.Header.Get("Location"))
+	if loc.Query().Get("view") != "plugins" || loc.Query().Get("msg") != "Removed realesrgan-x4 from box." {
+		t.Errorf("the remove goes to %s", loc)
+	}
+	fake.mu.Lock()
+	if want := []string{"POST /api/v1/install/workers/box/models/realesrgan-x4/remove"}; !slices.Equal(fake.got, want) {
+		t.Errorf("monbooru got %v", fake.got)
+	}
+	fake.mu.Unlock()
+}
+
+func TestAModelGoesToOneMoreOfSeveralWorkersByTheDialog(t *testing.T) {
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	_, ts, _, _ := upscaleWeb(t, "go", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, holding("box", contract.InstallInstalled, entry), taking("attic"), taking("cellar"))
+	row := upscaleRow(t, ts)
+	for _, want := range []string{
+		`<button type="button" class="btn-link-accent" onclick="document.getElementById('reg-add-upscale-realesrgan-x4').showModal()">[add to a worker]</button>`,
+		`<dialog id="reg-add-upscale-realesrgan-x4" class="reg-ask">`,
+		`<option value="attic">attic</option><option value="cellar">cellar</option></select>`,
+		"Install realesrgan-x4 on a worker?",
+	} {
+		if !strings.Contains(row, want) {
+			t.Errorf("lacks %q: %s", want, row)
+		}
 	}
 }
 
@@ -317,26 +414,72 @@ func TestASendThatFailedIsForgottenOnceAnotherWorkerHoldsTheModel(t *testing.T) 
 	srv.fetches = served(t, []byte("other"))
 	postClosed(t, ts, srv, "/registry/models?plugin=upscale", url.Values{"worker": {"box"}})
 	waitJobs(t, srv)
-	if row := upscaleRow(t, ts); !strings.Contains(row, "failed on box: model.onnx: checksum mismatch") || !strings.Contains(row, ">install its model<") {
+	if row := upscaleRow(t, ts); !strings.Contains(row, "failed on box: model.onnx: checksum mismatch") || !strings.Contains(row, "[retry]") {
 		t.Errorf("after it failed: %s", row)
 	}
 	fake.mu.Lock()
 	fake.st.Workers[1] = holding("attic", contract.InstallInstalled, entry)
 	fake.mu.Unlock()
-	if row := upscaleRow(t, ts); !strings.Contains(row, ">on attic<") || strings.Contains(row, "its model<") {
+	if row := upscaleRow(t, ts); !strings.Contains(modelLine(row), "on attic [add to a worker]") || strings.Contains(row, "[retry]") {
 		t.Errorf("held by the other: %s", row)
+	}
+}
+
+func TestAFailureIsALineOfItsOwnWithItsWholeTextInItsTitle(t *testing.T) {
+	failing := holding("box", contract.InstallFailing, x4Entry(t, pluginFile2("upscale", "go", "v1.26.0")))
+	failing.Models[0].Reason = "libonnxruntime.so is too old"
+	_, ts, _, _ := upscaleWeb(t, "go", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, failing)
+	row := upscaleRow(t, ts)
+	if !strings.Contains(row, `<div class="reg-why o-warn" title="failing on box: libonnxruntime.so is too old">failing on box: libonnxruntime.so is too old</div>`) {
+		t.Errorf("the failure: %s", row)
+	}
+	if cell := cellFor(row, "monbooru"); !strings.Contains(cell, `<span class="reg-st status-dim" title="installed · stopped">installed · stopped</span>`) || !strings.Contains(cell, `<span class="reg-acts">`) {
+		t.Errorf("the cell: %s", cell)
+	}
+}
+
+func TestAFailureIsForgottenOnceItsWorkerHeldTheModelOrALaterSendWentWell(t *testing.T) {
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	srv, ts, fake, _ := upscaleWeb(t, "python", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, taking("box"))
+	srv.fetches = served(t, []byte("other"))
+	postClosed(t, ts, srv, "/registry/models?plugin=upscale", url.Values{"worker": {"box"}})
+	waitJobs(t, srv)
+	if row := upscaleRow(t, ts); !strings.Contains(row, "failed on box: model.onnx: checksum mismatch") {
+		t.Fatalf("after it failed: %s", row)
+	}
+	for _, w := range []monbooru.InstallWorker{holding("box", contract.InstallInstalled, entry), taking("box")} {
+		fake.mu.Lock()
+		fake.st.Workers[0] = w
+		fake.mu.Unlock()
+		if row := upscaleRow(t, ts); strings.Contains(row, "failed") {
+			t.Errorf("box with %v: %s", w.Models, row)
+		}
+	}
+	if row := upscaleRow(t, ts); !strings.Contains(row, ">on no worker</span>") {
+		t.Errorf("once removed: %s", row)
+	}
+
+	postClosed(t, ts, srv, "/registry/models?plugin=upscale", url.Values{"worker": {"box"}})
+	waitJobs(t, srv)
+	if row := upscaleRow(t, ts); !strings.Contains(row, "failed on box") {
+		t.Fatalf("after it failed again: %s", row)
+	}
+	srv.transfers.Add(jobModel, "realesrgan-x4", "box", func(context.Context, registry.Report) error { return nil })
+	waitJobs(t, srv)
+	if row := upscaleRow(t, ts); strings.Contains(row, "failed") || !strings.Contains(row, ">on no worker</span>") {
+		t.Errorf("after a send that went well: %s", row)
 	}
 }
 
 func TestNothingIsSentForAPluginWithdrawnOrUnsigned(t *testing.T) {
 	srv, ts, fake, _ := upscaleWeb(t, "go", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, taking("box"))
 	holdManifest(t, srv, map[string][]byte{"plugins/upscale.json": []byte("{}")})
-	if row := upscaleRow(t, ts); !strings.Contains(row, "on no worker: not yet signed by the registry") || strings.Contains(row, "its model<") {
+	if row := upscaleRow(t, ts); !strings.Contains(row, "on no worker: not yet signed by the registry") || strings.Contains(row, "[install]") {
 		t.Errorf("unsigned: %s", row)
 	}
 	postClosed(t, ts, srv, "/registry/models?plugin=upscale", url.Values{"worker": {"box"}})
 	holdManifest(t, srv, nil, manifest.Withdrawn{Kind: registry.KindPlugins, Name: "upscale"})
-	if row := upscaleRow(t, ts); !strings.Contains(row, "withdrawn") || strings.Contains(row, "its model<") || strings.Contains(row, "on no worker") {
+	if row := upscaleRow(t, ts); !strings.Contains(row, "withdrawn") || strings.Contains(row, "[install]") || strings.Contains(row, "on no worker") {
 		t.Errorf("withdrawn: %s", row)
 	}
 	if resp := postClosed(t, ts, srv, "/registry/models?plugin=upscale", url.Values{"worker": {"box"}}); resp.StatusCode != http.StatusNotFound {
@@ -353,7 +496,7 @@ func TestAGatedModelWaitsForAToken(t *testing.T) {
 	tree["plugins/upscale.json"] = &fstest.MapFile{Data: plugin}
 	srv, ts := signedWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64", Workers: []monbooru.InstallWorker{taking("box")}}}, tree)
 	holdManifest(t, srv, map[string][]byte{"plugins/upscale.json": plugin})
-	if row := upscaleRow(t, ts); !strings.Contains(row, "on no worker: it needs a Hugging Face token") || strings.Contains(row, "its model<") || !strings.Contains(row, ">options<") || !strings.Contains(row, ">install<") {
+	if row := upscaleRow(t, ts); !strings.Contains(row, "on no worker: it needs a Hugging Face token") || strings.Contains(row, "[install]") || !strings.Contains(row, ">set token<") || !strings.Contains(row, ">install<") {
 		t.Errorf("without a token: %s", row)
 	}
 }
@@ -367,8 +510,22 @@ func TestRemovingAPluginSaysItsModelStays(t *testing.T) {
 	}
 	resp := postForm(t, ts, srv, "/registry/remove?kind=plugins&name=upscale&target=monbooru", url.Values{})
 	resp.Body.Close()
-	if to, _ := url.QueryUnescape(resp.Header.Get("Location")); !strings.Contains(to, "Removed upscale from monbooru. "+stays) {
+	if to, _ := url.QueryUnescape(resp.Header.Get("Location")); !strings.HasSuffix(to, "Removed upscale. "+stays+" Its tags, data and settings are still in monbooru: Settings, Plugins.") {
 		t.Errorf("the flash: %s", to)
+	}
+
+	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "http://booru.lan" })
+	resp = postForm(t, ts, srv, "/registry/remove?kind=plugins&name=upscale&target=monbooru", url.Values{})
+	resp.Body.Close()
+	loc := resp.Header.Get("Location")
+	if q, _ := url.Parse(loc); q.Query().Get("to") != "plugins" || !strings.HasSuffix(q.Query().Get("msg"), "still in monbooru:") {
+		t.Fatalf("the flash with monbooru's address: %s", loc)
+	}
+	if _, body := get(t, ts, loc); !strings.Contains(body, `still in monbooru: <a href="http://booru.lan/settings#plugins" target="_blank" rel="noopener">Settings ↗</a></div>`) {
+		t.Errorf("the flash has no link: %s", truncate(body))
+	}
+	if _, body := get(t, ts, "/registry?view=plugins&kind=ok&msg=x&to=elsewhere"); strings.Contains(body, "Settings ↗</a></div>") {
+		t.Error("a link for a section the flash does not name")
 	}
 }
 
@@ -383,7 +540,7 @@ func TestASendCutShortIsForgottenOnceTheWorkerHoldsTheFile(t *testing.T) {
 	fake.mu.Lock()
 	fake.st.Workers[0] = holding("box", contract.InstallInstalled, entry)
 	fake.mu.Unlock()
-	if row := upscaleRow(t, ts); !strings.Contains(row, ">on box<") || strings.Contains(row, "its model<") {
+	if row := upscaleRow(t, ts); !strings.Contains(modelLine(row), "on box") || strings.Contains(row, "[install]") || strings.Contains(row, "[update]") {
 		t.Errorf("the row: %s", row)
 	}
 }

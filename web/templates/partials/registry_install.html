@@ -1,14 +1,16 @@
-{{define "reg_install"}}{{with .Cell}}{{if gt (len .Workers) 1}}<button type="button" class="chip do" onclick="document.getElementById('{{$.ID}}').showModal()">{{.ActionLabel}}</button>{{else if .Action}}<form method="POST" action="{{.Action}}"{{if .Confirm}} hx-confirm="{{.Confirm}}"{{with .ConfirmNote}} data-confirm-note="{{.}}"{{end}} data-confirm-ok="{{.OK}}"{{end}}><input type="hidden" name="_csrf" value="{{$.CSRF}}">{{range .Workers}}<input type="hidden" name="worker" value="{{.Name}}">{{end}}<button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{end}}{{end}}{{end}}
+{{define "reg_install"}}{{with .Cell}}{{if or (gt (len .Workers) 1) .Warning}}<button type="button" class="{{if $.Line}}btn-link-accent{{else}}chip do{{end}}" onclick="document.getElementById('{{$.ID}}').showModal()">{{if $.Line}}[{{.ActionLabel}}]{{else}}{{.ActionLabel}}{{end}}</button>{{else if .Action}}<form method="POST" action="{{.Action}}"{{if .Confirm}} hx-confirm="{{.Confirm}}"{{with .ConfirmNote}} data-confirm-note="{{.}}"{{end}} data-confirm-ok="{{.OK}}"{{end}}><input type="hidden" name="_csrf" value="{{$.CSRF}}">{{range .Workers}}<input type="hidden" name="worker" value="{{.Name}}">{{end}}<button type="submit" class="{{if $.Line}}btn-link-accent{{else}}chip do{{end}}">{{if $.Line}}[{{.ActionLabel}}]{{else}}{{.ActionLabel}}{{end}}</button></form>{{end}}{{end}}{{end}}
 
-{{define "reg_ask"}}{{with .Cell}}{{if gt (len .Workers) 1}}
-  <dialog id="{{$.ID}}">
+{{define "reg_ask"}}{{with .Cell}}{{if or (gt (len .Workers) 1) .Warning}}
+  <dialog id="{{$.ID}}" class="reg-ask">
     <form method="POST" action="{{.Action}}">
       <input type="hidden" name="_csrf" value="{{$.CSRF}}">
       <p class="dlg-title">{{.Confirm}}{{template "webui/dialog_x"}}</p>
       <p class="confirm-dialog-danger confirm-dialog-note">{{.ConfirmNote}}</p>
-      <div class="field"><label for="{{$.ID}}-worker">Worker for {{.Sends}}</label>
+      {{if gt (len .Workers) 1}}<div class="field"><label for="{{$.ID}}-worker">Worker</label>
         <select id="{{$.ID}}-worker" name="worker" autocomplete="off">{{range .Workers}}<option value="{{.Name}}">{{.Name}}</option>{{end}}</select>
         {{range $i, $w := .Workers}}{{if eq .State "asleep"}}<div class="field-hint" data-worker-note="{{.Name}}"{{if $i}} hidden{{end}}>{{.Name}} is started for it and billed while it runs.</div>{{end}}{{end}}</div>
+      {{else}}{{range .Workers}}<input type="hidden" name="worker" value="{{.Name}}">{{end}}{{end}}
+      {{with .Warning}}<p class="o-warn confirm-dialog-warn">{{.}}</p>{{end}}
       {{template "webui/dialog_actions" dict "ID" $.ID "Submit" .OK}}
     </form>
   </dialog>{{end}}{{end}}{{end}}

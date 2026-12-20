@@ -88,3 +88,35 @@ func TestAnInstallCallWithoutAnAnswerDoesNotQuoteTheAddress(t *testing.T) {
 		t.Errorf("canceled: %v", err)
 	}
 }
+
+func TestStopPluginAsksMonbooruAndReadsAnOlderOne(t *testing.T) {
+	var method, path, auth string
+	status, answer := http.StatusNoContent, ""
+	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path, auth = r.Method, r.URL.Path, r.Header.Get("Authorization")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(answer))
+	}))
+	c := testClient(srv.URL, "tok")
+	if err := c.StopPlugin(context.Background(), "upscale"); err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPost || path != "/api/v1/install/plugins/upscale/stop" || auth != "Bearer tok" {
+		t.Errorf("%s %s, %q", method, path, auth)
+	}
+	status, answer = http.StatusNotFound, `{"error": "upscale is not installed", "code": "not_installed"}`
+	err := c.StopPlugin(context.Background(), "upscale")
+	var ie *InstallError
+	if !errors.As(err, &ie) || ie.Code != "not_installed" || errors.Is(err, ErrNoStop) {
+		t.Errorf("not installed: %v", err)
+	}
+	for old, ans := range map[int]string{
+		http.StatusNotFound:         `{"error": "endpoint not found: POST /api/v1/install/plugins/upscale/stop", "code": "not_found"}`,
+		http.StatusMethodNotAllowed: "Method Not Allowed\n",
+	} {
+		status, answer = old, ans
+		if err := c.StopPlugin(context.Background(), "upscale"); !errors.Is(err, ErrNoStop) {
+			t.Errorf("an older monbooru's %d: %v", old, err)
+		}
+	}
+}

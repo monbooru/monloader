@@ -68,7 +68,7 @@ func TestTheRegistryTabListsRowsWithTheirState(t *testing.T) {
 	srv, ts := registryServer(t, tree)
 	srv.reg.Reread()
 	_, body := get(t, ts, "/registry?view=rules")
-	for _, want := range []string{"Moving soon", `id="reg-names"`, `class="reg-pick"`, "/rules/sets/names/add", "list from this release", "1 file not read"} {
+	for _, want := range []string{"Moving soon", `id="reg-names"`, `class="reg-pick"`, "/rules/sets/names/add", "list from this release", "1 entry skipped"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("rules view lacks %q", want)
 		}
@@ -163,6 +163,12 @@ func TestASiteIsUpdatedOrAddedFromTheCopy(t *testing.T) {
 	}
 	if _, ok := srv.mapper.Lookup("onlyhere"); !ok {
 		t.Error("the added site has no profile")
+	}
+	_, body = get(t, ts, "/registry?view=sites")
+	for _, name := range []string{"safebooru", "onlyhere"} {
+		if row := cellOf(body, name); !strings.Contains(row, `<b><a href="/sites?site=`+name+`">`+name+`</a></b>`) || !strings.Contains(row, "up to date") || strings.Contains(row, "chip") {
+			t.Errorf("an added site does not link to its page: %s", row)
+		}
 	}
 }
 
@@ -294,13 +300,18 @@ func TestTheOptionsCountOneFileNotReadInTheSingular(t *testing.T) {
 	tree["apps/broken.json"] = &fstest.MapFile{Data: []byte("{")}
 	srv, ts := registryServer(t, tree)
 	srv.reg.Reread()
-	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "1 file not read: it fails this version's checks.") {
+	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "1 entry skipped: this monloader is too old to read it.") {
 		t.Error("one file not read is not said in the singular")
 	}
 	tree["apps/broken2.json"] = &fstest.MapFile{Data: []byte("{")}
 	srv.reg.Reread()
-	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "2 files not read: they fail this version's checks.") {
+	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "2 entries skipped: this monloader is too old to read them.") {
 		t.Error("two files not read")
+	}
+	srv, ts = registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	if _, body := get(t, ts, "/registry?view=rules"); strings.Contains(body, "skipped") || strings.Contains(body, "Every file") {
+		t.Error("a list read whole says so")
 	}
 }
 
@@ -316,7 +327,7 @@ func TestAnEmptyViewsLineSpansEveryColumn(t *testing.T) {
 	tree := fstest.MapFS{"registry.json": registryTree(t, "", "")["registry.json"]}
 	srv, ts := registryServer(t, tree)
 	srv.reg.Reread()
-	for view, cols := range map[string]int{"rules": 4, "sites": 3, "apps": 6, "themes": 4} {
+	for view, cols := range map[string]int{"rules": 6, "sites": 5, "apps": 8, "themes": 6} {
 		_, body := get(t, ts, "/registry?view="+view)
 		head := body[strings.Index(body, "<thead>"):]
 		head = head[:strings.Index(head, "</thead>")]
@@ -329,17 +340,18 @@ func TestAnEmptyViewsLineSpansEveryColumn(t *testing.T) {
 	}
 }
 
-func TestTheVotesAreExplainedInTextWhenThereAreAny(t *testing.T) {
+func TestTheVotesAreExplainedInTheirColumnsHeaders(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	if _, body := get(t, ts, "/registry?view=rules"); strings.Contains(body, "thumbs up and down on its discussion,") {
-		t.Error("a legend for votes no row has")
-	}
 	dir := filepath.Join(srv.stateDir, "registry")
 	_ = os.MkdirAll(dir, 0o755)
 	_ = os.WriteFile(filepath.Join(dir, "meta.json"), []byte(`{"version": "`+Version+`"}`), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "stats.json"), []byte(`{"format": 1, "at": "`+time.Now().UTC().Format(time.RFC3339)+`", "votes": {"rules/names": {"up": 2, "stars": 3}}}`), 0o644)
 	srv.openRegistry()
-	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "+N −N are the thumbs up and down on its discussion, ★N the stars of its repository.") {
-		t.Error("the votes are explained only in a hover title")
+	_, body := get(t, ts, "/registry?view=rules")
+	if !strings.Contains(body, `<th class="c-votes" title="Thumbs up and down on its discussion">Votes</th><th class="c-stars" title="Stars of its repository">Stars</th>`) {
+		t.Error("the headers do not say what they count")
+	}
+	if strings.Contains(body, "+N −N are") || !strings.Contains(body, "A community registry: what is here was shared by people who use monloader and monbooru.") {
+		t.Error("the footer is not the one line")
 	}
 }

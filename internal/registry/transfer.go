@@ -171,6 +171,14 @@ func (t *Transfers) Ended() []Job {
 	return out
 }
 
+func (t *Transfers) Forget(kind, name, target string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.jobs = slices.DeleteFunc(t.jobs, func(j *Job) bool {
+		return j.Kind == kind && j.Name == name && j.Target == target && j.State == JobFailed && j.told
+	})
+}
+
 // Busy says whether a job is queued or running.
 func (t *Transfers) Busy() bool {
 	t.mu.Lock()

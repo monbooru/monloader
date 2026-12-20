@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -163,15 +164,18 @@ func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
 		s.reg.Refresh(s.registryArchive())
 	}
 	data := s.base(r, pageRegistry, "Registry - "+s.titleName())
+	data["Ended"] = s.endedJobs(r.Context())
+	data["Jobs"] = s.transfers.Jobs()
+	data["Busy"] = s.transfers.Busy()
 	s.fillRegistry(data, view)
 	if view == registry.KindThemes || view == registry.KindTaggers || view == registry.KindPlugins {
 		s.fillInstall(r, data, view)
 	}
-	data["Jobs"] = s.transfers.Jobs()
-	data["Busy"] = s.transfers.Busy()
-	data["Ended"] = s.endedJobs()
 	if msg := r.URL.Query().Get("msg"); msg != "" {
 		setFlash(data, pageRegistry, cmp.Or(r.URL.Query().Get("kind"), "ok"), "registry", msg)
+		if r.URL.Query().Get("to") == registry.KindPlugins {
+			data["FlashLink"] = s.monbooruSettings(nil, registry.KindPlugins)
+		}
 		data["CanonicalURL"] = "/registry?view=" + view
 	}
 	s.render(w, pageRegistry, data)
@@ -209,12 +213,12 @@ func (s *Server) fillRegistry(data map[string]any, view string) {
 		return strings.Compare(a.Name, b.Name)
 	})
 	data["Rows"] = rows
-	cols := 4
+	cols := 6
 	switch view {
 	case registry.KindSites:
-		cols = 3
+		cols = 5
 	case registry.KindApps:
-		cols = 6
+		cols = 8
 	}
 	data["Cols"] = cols
 }
@@ -288,7 +292,7 @@ func (s *Server) registrySiteRows(v registry.View) []registryRow {
 		case !ok:
 			row.Action, row.ActionLabel = "/sites/"+name+"/update", "add"
 		case reflect.DeepEqual(withoutTagRules(shipped), site.Profile()):
-			row.State = "up to date"
+			row.State, row.Href = "up to date", "/sites?site="+url.QueryEscape(name)
 		default:
 			row.State, row.Href, row.ActionLabel = "", "/sites?site="+url.QueryEscape(name)+"&update=1", "update"
 		}
@@ -371,8 +375,16 @@ func (s *Server) registryOptionsPost(w http.ResponseWriter, r *http.Request) {
 // registryFlash goes back to the view the form names, or for an install
 // or a remove to its kind's.
 func (s *Server) registryFlash(w http.ResponseWriter, r *http.Request, kind, msg string) {
+	s.registryFlashTo(w, r, kind, msg, "")
+}
+
+func (s *Server) registryFlashTo(w http.ResponseWriter, r *http.Request, kind, msg, section string) {
 	view := cmp.Or(r.FormValue("view"), r.FormValue("kind"))
-	http.Redirect(w, r, "/registry?view="+url.QueryEscape(view)+"&kind="+kind+"&msg="+url.QueryEscape(msg), http.StatusSeeOther)
+	to := ""
+	if section != "" {
+		to = "&to=" + url.QueryEscape(section)
+	}
+	http.Redirect(w, r, "/registry?view="+url.QueryEscape(view)+"&kind="+kind+"&msg="+url.QueryEscape(msg)+to, http.StatusSeeOther)
 }
 
 type fieldRow struct {
@@ -523,27 +535,41 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) 
 		rows = s.pluginRows(v, st, banner)
 	}
 	heads, _ := data["AppHeads"].([]string)
-	data["Cols"] = 3 + len(heads)
+	data["Cols"] = 5 + len(heads)
 	for _, name := range v.Copy.Newer[view] {
 		rows = append(rows, installRow{registryRow: registryRow{Name: name, State: "needs a newer monloader", Newer: true}})
 	}
 	data["InstallRows"] = sortedInstall(rows)
 }
 
-// endedJobs says how each job that ended since the last full render went.
-func (s *Server) endedJobs() []endedLine {
+// endedJobs says how each job that ended since the last full render went,
+// and after a plugin's install which of its models no worker can be sent.
+func (s *Server) endedJobs(ctx context.Context) []endedLine {
 	var ended []endedLine
 	for _, j := range s.transfers.Ended() {
 		if j.State == registry.JobDone {
-			ended = append(ended, endedLine{"ok", "Installed " + j.Name + " in " + j.Target + "."})
+			if j.Kind != registry.KindPlugins {
+				ended = append(ended, endedLine{Kind: "ok", Msg: "Installed " + j.Name + " in " + j.Target + "."})
+				continue
+			}
+			line := endedLine{Kind: "ok", Msg: "Installed " + j.Name + ". Enable it in monbooru: Settings, Plugins."}
+			if link := s.monbooruSettings(url.Values{"enable": {j.Name}}, "plugins"); link != "" {
+				line.Msg, line.Link, line.LinkText = "Installed "+j.Name+".", link, "Enable it in monbooru ↗"
+			}
+			ended = append(ended, line)
+			if st, banner := s.installState(ctx, registry.KindPlugins); banner == "" {
+				if warn := cannotRun(j.Name, s.pluginModels(s.reg.View(), st, j.Name)); warn != "" {
+					ended = append(ended, endedLine{Kind: "warn", Msg: warn})
+				}
+			}
 		} else {
-			ended = append(ended, endedLine{"err", "Could not install " + j.Name + " in " + j.Target + ": " + strings.TrimSuffix(j.Reason, ".") + "."})
+			ended = append(ended, endedLine{Kind: "err", Msg: "Could not install " + j.Name + " in " + j.Target + ": " + strings.TrimSuffix(j.Reason, ".") + "."})
 		}
 	}
 	return ended
 }
 
-type endedLine struct{ Kind, Msg string }
+type endedLine struct{ Kind, Msg, Link, LinkText string }
 
 func sortedInstall(rows []installRow) []installRow {
 	slices.SortStableFunc(rows, func(a, b installRow) int {

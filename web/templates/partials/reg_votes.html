@@ -1,1 +1,7 @@
 {{define "reg_votes"}}{{if .VoteURL}} <a href="{{.VoteURL}}" target="_blank" rel="noopener" class="status-dim" title="Thumbs up and down on its discussion">+{{.Up}}{{if .Down}} −{{.Down}}{{end}}</a>{{else if or .Up .Down}} <span class="status-dim">+{{.Up}}{{if .Down}} −{{.Down}}{{end}}</span>{{end}}{{if .Stars}} <span class="status-dim" title="Stars of its repository">★{{.Stars}}</span>{{end}}{{end}}
+
+{{define "reg_votes_inline"}}{{if or .VoteURL .Up .Down .Stars}}<span class="reg-inline-votes">{{template "reg_votes" .}}</span>{{end}}{{end}}
+
+{{define "reg_votes_heads"}}<th class="c-votes" title="Thumbs up and down on its discussion">Votes</th><th class="c-stars" title="Stars of its repository">Stars</th>{{end}}
+
+{{define "reg_votes_cells"}}<td class="c-votes">{{if .VoteURL}}<a href="{{.VoteURL}}" target="_blank" rel="noopener" title="Thumbs up and down on its discussion">+{{.Up}}{{if .Down}} −{{.Down}}{{end}}</a>{{else if or .Up .Down}}+{{.Up}}{{if .Down}} −{{.Down}}{{end}}{{else}}<span class="status-dim">-</span>{{end}}</td><td class="c-stars">{{if .Stars}}{{.Stars}}{{else}}<span class="status-dim">-</span>{{end}}</td>{{end}}

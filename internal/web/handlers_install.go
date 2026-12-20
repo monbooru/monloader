@@ -100,13 +100,32 @@ type appCell struct {
 	// JobID names the cell's queued or running job, whose poll moves it.
 	JobID int
 	// Options points to the options dialog, where what the cell lacks is set.
-	Options bool
+	Options         bool
+	Warning         string
+	StateLink       string
+	Open, OpenLabel string
+	Disable         string
 	// Workers are those that can take Sends, the models an install brings:
 	// its dialog names the one there is, or asks which.
 	Workers []monbooru.InstallWorker
 	Sends   string
-	// Models is the action on the models a plugin declares.
-	Models *appCell
+}
+
+func (c appCell) Acts() bool {
+	return c.Link != "" || c.Options || c.Action != "" || c.Remove != "" || c.Open != "" || c.Disable != ""
+}
+
+func (c appCell) StateOut() bool { return !strings.HasPrefix(c.StateLink, "/") }
+
+func (s *Server) monbooruSettings(query url.Values, section string) string {
+	base := s.monbooruWebBase()
+	if base == "" {
+		return ""
+	}
+	if len(query) > 0 {
+		return base + "/settings?" + query.Encode() + "#" + section
+	}
+	return base + "/settings#" + section
 }
 
 // OK is the button of the cell's dialog.
@@ -142,9 +161,14 @@ func (s *Server) jobFor(kind, name, target string) (registry.Job, bool) {
 	return registry.Job{}, false
 }
 
+const stepChecking = "checking"
+
 func jobState(j registry.Job) string {
-	if j.State == registry.JobQueued {
+	switch {
+	case j.State == registry.JobQueued:
 		return "queued"
+	case j.Step == stepChecking:
+		return stepChecking + "..."
 	}
 	return fmt.Sprintf("%s %d%%", j.Step, j.Percent)
 }
@@ -290,7 +314,10 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 			case have == "":
 				c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "install")
 			case inUse:
-				c.State = "in use"
+				c.State, c.StateLink = "in use: pick another in Settings to remove it", "/settings#themes"
+				if target == targetMonbooru {
+					c.StateLink = s.monbooruSettings(nil, "themes")
+				}
 				if have != want {
 					c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
 				}
@@ -475,6 +502,8 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 			c.State = "installed"
 			if w.Models[i].Enabled {
 				c.State = "installed, enabled"
+			} else if c.Open = s.monbooruSettings(nil, "tagger"); c.Open != "" {
+				c.OpenLabel = "turn on ↗"
 			}
 		}
 		e, ok := catalogEntry(w, name)
@@ -796,7 +825,7 @@ func (s *Server) sendModelFiles(ctx context.Context, w monbooru.InstallWorker, n
 			return fmt.Errorf("%s: %w", f.Filename, err)
 		}
 	}
-	report("checking", 95)
+	report(stepChecking, 95)
 	ok, reason, err := s.client.CheckModel(ctx, w.Name, name)
 	if err != nil {
 		return err
@@ -809,7 +838,11 @@ func (s *Server) sendModelFiles(ctx context.Context, w monbooru.InstallWorker, n
 
 func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
 	kind, name, target := r.FormValue("kind"), r.FormValue("name"), r.FormValue("target")
-	if !slices.Contains(s.registryViews(), kind) {
+	view := kind
+	if kind == jobModel {
+		view = registry.KindPlugins
+	}
+	if !slices.Contains(s.registryViews(), view) {
 		http.NotFound(w, r)
 		return
 	}
@@ -826,6 +859,8 @@ func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
 		err = s.client.RemoveTheme(ctx, name)
 	case kind == registry.KindTaggers:
 		err = s.client.RemoveModel(ctx, target, name)
+	case kind == jobModel:
+		err = s.client.RemoveModel(ctx, target, name)
 	case kind == registry.KindPlugins && target == targetMonbooru:
 		if st, banner := s.installState(ctx, kind); banner == "" {
 			kept = keptModels(s.pluginModels(s.reg.View(), st, name))
@@ -839,7 +874,34 @@ func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
 		s.registryFlash(w, r, "err", err.Error())
 		return
 	}
+	if kind == registry.KindPlugins && s.reg.View().Copy.Plugins[name].Format == registry.PluginFormat {
+		msg := strings.TrimSpace("Removed "+name+". "+kept) + " Its tags, data and settings are still in monbooru:"
+		if s.monbooruWebBase() == "" {
+			s.registryFlash(w, r, "ok", msg+" Settings, Plugins.")
+			return
+		}
+		s.registryFlashTo(w, r, "ok", msg, registry.KindPlugins)
+		return
+	}
 	s.registryFlash(w, r, "ok", strings.TrimSpace("Removed "+name+" from "+target+". "+kept))
+}
+
+func (s *Server) disablePost(w http.ResponseWriter, r *http.Request) {
+	name := r.FormValue("name")
+	if !slices.Contains(s.registryViews(), registry.KindPlugins) || !registry.ValidName(registry.KindPlugins, name) {
+		http.NotFound(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	switch err := s.client.StopPlugin(ctx, name); {
+	case errors.Is(err, monbooru.ErrNoStop):
+		s.registryFlash(w, r, "err", "This monbooru cannot disable a plugin from here: disable it in its Settings.")
+	case err != nil:
+		s.registryFlash(w, r, "err", err.Error())
+	default:
+		s.registryFlash(w, r, "ok", "Disabled "+name+" in monbooru.")
+	}
 }
 
 func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request) {
@@ -923,24 +985,30 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 		case i >= 0:
 			failed := c.State
 			c.State, c.Warn = st.Plugins[i].State, false
+			enable := s.monbooruSettings(url.Values{"enable": {name}}, "plugins")
 			switch c.State {
 			case contract.InstallWaiting:
-				c.State = "waiting for approval"
+				c.State, c.StateLink = "waiting for approval", enable
 			case contract.InstallAsksMore:
-				c.State = "asks for more"
+				c.State, c.StateLink = "asks for more", enable
 				if why := st.Plugins[i].Reason; why != "" {
 					c.State += ": " + why
 				}
 			case contract.InstallFailing:
 				c.State, c.Warn = "failing "+st.Plugins[i].Reason, true
+			case contract.InstallInstalled, contract.InstallStopped:
+				c.State = "installed · stopped"
+				if enable != "" {
+					c.Open, c.OpenLabel = enable, "enable ↗"
+				}
+			case contract.InstallRunning, contract.InstallStarting:
+				c.State, c.Disable = contract.InstallRunning, "/registry/disable?"+url.Values{"name": {name}}.Encode()
 			}
 			if !pluginUp(st.Plugins[i].State) {
 				remove()
 			}
 			switch have := st.Plugins[i]; {
-			case !held || have.SHA256 == "" || have.SHA256 == build.SHA256:
-			case pluginUp(have.State):
-				c.State += "; stop it to update"
+			case !held || have.SHA256 == "" || have.SHA256 == build.SHA256, pluginUp(have.State):
 			case tooOld(p, st):
 				c.State += "; its update needs monbooru " + p.Monbooru
 			default:
@@ -968,8 +1036,8 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			c.confirmPlugin("Install", name, p, row.Models)
 		}
 		if gone == "" && !tooOld(p, st) {
-			if c.Models = modelsCell(name, row.Models); i < 0 && c.Action != "" && c.Models != nil && c.Models.OK() == "Install" {
-				c.Models = nil
+			for j := range row.Models {
+				row.Models[j].acts(name, i < 0 && c.Action != "")
 			}
 			c.Options = slices.ContainsFunc(row.Models, func(m pluginModel) bool { return m.token })
 		}
@@ -996,7 +1064,7 @@ func pluginUp(state string) bool {
 	return state == contract.InstallRunning || state == contract.InstallStarting
 }
 
-const notStarted = "It is installed, not started: Enable it on monbooru's Settings -> Plugins."
+const notStarted = "After the install, enable it in monbooru: Settings, Plugins."
 
 // needsNote is what a contract 2 plugin's Enable asks, a line each, runs
 // saying the models it runs.
@@ -1032,6 +1100,7 @@ func (c *appCell) confirmPlugin(verb, name string, p registry.Plugin, models []p
 	if p.Format == registry.PluginFormat {
 		c.Confirm, c.ConfirmNote = verb+" "+name+"?", needsNote(p, runsText(models, takers(models)))
 		c.askWorkers(models)
+		c.Warning = cannotRun(name, models)
 		return
 	}
 	asks := "nothing"
