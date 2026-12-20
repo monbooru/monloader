@@ -304,7 +304,7 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .dialog-panel .field > select, .dialog-panel .field > textarea { max-width: none; }
 .sd-propose-row { display: flex; gap: 8px; align-items: stretch; }
 .sd-propose-row .chip { height: auto; }
-#sd-share-result .share-file { display: none; }
+#sd-export:has(.share-file) .sd-export-file { display: none; }
 .export-block {
   padding: 8px 10px;
   max-height: 50vh;
@@ -444,6 +444,9 @@ dialog textarea { resize: vertical; max-height: 60vh; }
   .ur.nt { grid-template-areas: "m m m x" "s s s s" "a . . ." "w w w w"; }
   .ur-comment { grid-template-areas: "n n n x" "s s s s"; }
 }
+@media (max-width: 840px) and (pointer: coarse) {
+  .ur { grid-template-columns: 168px minmax(0, 1fr) 168px 22px; }
+}
 @media (max-width: 600px) and (pointer: coarse) {
   .ur { grid-template-columns: 168px minmax(0, 1fr) 80px 22px; }
 }
@@ -486,7 +489,7 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
   .sites-table .lk + .lk-by { margin-left: 10px; }
 }
 @media (min-width: 601px) and (max-width: 1020px) {
-  .sites-table .lk-by { display: none; }
+  .sites-table .lk + .lk-by { display: none; }
   .sites-table td.site-state > span { width: 11ch; }
 }
 .sites-below { display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 1fr); gap: 0 40px; margin-top: 18px; }
@@ -503,7 +506,7 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 @media (max-width: 600px) {
   .sites-table th, .sites-table td { white-space: normal; }
   .sites-table td .chip { white-space: normal; height: auto; min-height: 26px; padding-top: 2px; padding-bottom: 2px; }
-  .sites-table .lk { margin-right: 10px; }
+  .sites-table .lk { margin-right: 6px; }
   .sites-table .lk + .lk-by { margin-left: 0; }
   .sites-table td.site-state > span { width: auto; white-space: normal; overflow: visible; }
 }
@@ -539,6 +542,11 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .tagger-now { white-space: nowrap; }
 .set-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .set-dialog-actions button { min-width: 150px; }
+@media (max-width: 480px) {
+  .dialog-actions:has(.btn-side) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+  .dialog-actions .btn-side { grid-column: 2 / -1; justify-self: end; }
+  .dialog-actions .btn-side + button { grid-column: 2; }
+}
 .reg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
 .reg-views { display: flex; flex-wrap: wrap; }
 .reg-view { padding: 4px 10px; border-bottom: 2px solid transparent; color: var(--fg-dim); }

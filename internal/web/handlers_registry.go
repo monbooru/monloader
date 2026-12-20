@@ -542,8 +542,6 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) 
 	data["InstallRows"] = sortedInstall(rows)
 }
 
-// endedJobs says how each job that ended since the last full render went,
-// and after a plugin's install which of its models no worker can be sent.
 func (s *Server) endedJobs(ctx context.Context) []endedLine {
 	var ended []endedLine
 	for _, j := range s.transfers.Ended() {

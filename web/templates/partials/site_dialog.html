@@ -130,7 +130,7 @@
 
   <div class="dialog-panel" id="sd-export" hidden>
     <p class="field-hint">Copies the profile as last saved. Save first to include your edits.</p>
-    <div class="field"><label>Site profile <span class="field-hint">profiles/{{.Category}}.json</span>
+    <div class="field sd-export-file"><label>Site profile <span class="field-hint">profiles/{{.Category}}.json</span>
         <button type="button" class="btn-link-accent" data-copy-from="#sd-export-json" title="Copy the profile file">[copy]</button>
         <span class="copy-flash" hidden>copied</span></label>
       <pre class="export-block">{{range .ExportLines}}<span{{if .Mark}} class="exp-{{.Mark}}"{{end}}>{{.Text}}</span>{{end}}</pre>

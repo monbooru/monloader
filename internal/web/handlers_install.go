@@ -322,6 +322,7 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 					c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
 				}
 			case have != want:
+				c.State = "installed"
 				c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
 				c.Remove, c.RemoveConfirm = removeAction(registry.KindThemes, name, target), "Remove theme "+name+" from "+target+"?"
 			default:
@@ -502,7 +503,7 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 			c.State = "installed"
 			if w.Models[i].Enabled {
 				c.State = "installed, enabled"
-			} else if c.Open = s.monbooruSettings(nil, "tagger"); c.Open != "" {
+			} else if c.Open = s.monbooruSettings(nil, "tagger-config-summary-"+name); c.Open != "" {
 				c.OpenLabel = "turn on ↗"
 			}
 		}
@@ -1008,7 +1009,9 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 				remove()
 			}
 			switch have := st.Plugins[i]; {
-			case !held || have.SHA256 == "" || have.SHA256 == build.SHA256, pluginUp(have.State):
+			case !held || have.SHA256 == "" || have.SHA256 == build.SHA256:
+			case pluginUp(have.State):
+				c.State += " · update waits"
 			case tooOld(p, st):
 				c.State += "; its update needs monbooru " + p.Monbooru
 			default:

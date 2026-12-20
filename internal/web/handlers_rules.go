@@ -279,10 +279,15 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 		c.Tags.Rules = save.globalRules
 		c.Tags.DropCategories = save.globalDrop
 		c.Tags.Blacklist = save.globalSkip
+		hadRules := map[string]bool{}
 		for i := range c.Sites {
+			hadRules[c.Sites[i].Name] = len(c.Sites[i].Blacklist)+len(c.Sites[i].DropCategories) > 0
 			c.Sites[i].DropCategories = save.siteDrop[c.Sites[i].Name]
 			c.Sites[i].Blacklist = save.siteSkip[c.Sites[i].Name]
 		}
+		c.Sites = slices.DeleteFunc(c.Sites, func(site config.Site) bool {
+			return hadRules[site.Name] && !site.HasUserData() && site.LookupOrder == 0 && !site.Listed && !config.DefaultChainSite(site.Name)
+		})
 		for _, site := range slices.Sorted(maps.Keys(save.siteDrop)) {
 			if c.FindSite(site) == nil {
 				c.Sites = append(c.Sites, config.Site{Name: site, DropCategories: save.siteDrop[site]})

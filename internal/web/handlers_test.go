@@ -976,6 +976,78 @@ func TestASiteOnlyItsRulesNameHasNoRow(t *testing.T) {
 	}
 }
 
+func TestASiteYouAddedKeepsItsRowWhenRulesNameIt(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	postClosed(t, ts, srv, "/sites/weasyl", url.Values{"family": {"generic"}, "kind": {"other"}, "auth": {"none"}})
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "gore", "", "weasyl"}, [4]string{"category", "lore", "", "weasyl"}))
+	if site := srv.cfg.Current().FindSite("weasyl"); site == nil || len(site.Blacklist) != 1 || len(site.DropCategories) != 1 {
+		t.Fatalf("site = %+v, want its rules saved", site)
+	}
+	if _, page := get(t, ts, "/sites"); !strings.Contains(page, `id="lookup-weasyl"`) || !strings.Contains(page, `action="/sites/weasyl/reset"`) {
+		t.Error("a site you added left Sites once Rules named it")
+	}
+	postClosed(t, ts, srv, "/rules", rulesForm())
+	if site := srv.cfg.Current().FindSite("weasyl"); site == nil {
+		t.Fatal("removing its rules took the block of a site you added")
+	}
+	if _, page := get(t, ts, "/sites"); !strings.Contains(page, `id="lookup-weasyl"`) {
+		t.Error("a site you added left Sites once its rules went")
+	}
+}
+
+func TestRemovingASiteYouAddedKeepsItsSkipRule(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	postClosed(t, ts, srv, "/sites/weasyl", url.Values{"gallery": {"art"}})
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "gore", "", "weasyl"}))
+	postClosed(t, ts, srv, "/sites/weasyl/reset", url.Values{})
+	if site := srv.cfg.Current().FindSite("weasyl"); site == nil || !reflect.DeepEqual(*site, config.Site{Name: "weasyl", Blacklist: []string{"gore"}}) {
+		t.Errorf("site = %+v, want only its skip rule left", site)
+	}
+	if _, page := get(t, ts, "/sites"); strings.Contains(page, `id="lookup-weasyl"`) {
+		t.Error("the removed site keeps its row for its skip rule")
+	}
+	if _, page := get(t, ts, "/rules"); !strings.Contains(page, `<div class="ur nt" data-site="weasyl">`) {
+		t.Error("the removed site's skip rule left Rules")
+	}
+}
+
+func TestRulesTakeTheBlockTheirLastRuleLeaves(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	mustUpdate(t, srv, func(c *config.Config) {
+		c.Sites = append(c.Sites, config.Site{Name: "kemono", Gallery: "art", Blacklist: []string{"gore"}})
+	})
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "gore", "", "weasyl"}, [4]string{"category", "lore", "", "fanbox"}))
+	postClosed(t, ts, srv, "/rules", rulesForm())
+	for _, name := range []string{"weasyl", "fanbox"} {
+		if site := srv.cfg.Current().FindSite(name); site != nil {
+			t.Errorf("Rules left %+v behind", site)
+		}
+	}
+	if site := srv.cfg.Current().FindSite("kemono"); site == nil || site.Gallery != "art" {
+		t.Errorf("kemono = %+v, want its gallery kept", site)
+	}
+	if site := srv.cfg.Current().FindSite("danbooru"); site == nil || site.LookupOrder == 0 {
+		t.Errorf("danbooru = %+v, want its seeded block kept", site)
+	}
+	if _, page := get(t, ts, "/sites"); strings.Contains(page, `id="lookup-weasyl"`) {
+		t.Error("a site whose skip rule went has a row")
+	}
+}
+
+func TestAnEmptyBlockWithoutTheMarkHasNoRow(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	mustUpdate(t, srv, func(c *config.Config) {
+		c.Sites = append(c.Sites, config.Site{Name: "weasyl"}, config.Site{Name: "kemono", Listed: true})
+	})
+	_, page := get(t, ts, "/sites")
+	if strings.Contains(page, `id="lookup-weasyl"`) {
+		t.Error("an empty block from before the mark has a row")
+	}
+	if !strings.Contains(page, `id="lookup-kemono"`) {
+		t.Error("a marked block has no row")
+	}
+}
+
 func TestABuiltInSiteResetsFromItsDialog(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	_, dialog := get(t, ts, "/sites/danbooru/dialog")

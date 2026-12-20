@@ -40,7 +40,7 @@ jobs:
 
       - name: The registry copy is the pinned registry's
         env:
-          PLUGINS_COMMIT: ad8484c185f36ef2ce7aeaa732fcd7b042dfad90
+          PLUGINS_COMMIT: f737302d0c204630af515364182c397fe5b0cb13
         run: |
           git init --quiet /tmp/registry
           git -C /tmp/registry fetch --quiet --depth 1 https://github.com/monbooru/registry.git "$PLUGINS_COMMIT"

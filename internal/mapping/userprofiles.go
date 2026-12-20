@@ -171,8 +171,6 @@ func (m *Mapper) ProfileEdited(category string) bool {
 	return m.CustomProfile(category) && !m.RulesOnly(category)
 }
 
-// RulesOnly is whether your file holds the site's tag rules and nothing else:
-// the shipped profile, or a blank one where none ships, with your rules.
 func (m *Mapper) RulesOnly(category string) bool {
 	f, ok := m.view().files[category]
 	if !ok {

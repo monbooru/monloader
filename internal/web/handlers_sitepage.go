@@ -81,8 +81,6 @@ func lookupOrder(cfg *config.Config) []lookupEntry {
 	return out
 }
 
-// Every site with something of yours set here, the two services and then
-// the PTR: those in the lookup order first, by it.
 func (s *Server) siteLines() []siteLine {
 	cfg := s.cfg.Current()
 	order := lookupOrder(cfg)

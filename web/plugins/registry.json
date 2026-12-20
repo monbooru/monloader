@@ -10,7 +10,11 @@
       "wd-swinv2"
     ],
     "themes": [],
-    "plugins": [],
+    "plugins": [
+      "image-converter",
+      "quality",
+      "upscale"
+    ],
     "apps": []
   },
   "withdrawn": [],

@@ -525,6 +525,9 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 		if pastedCookies != "" {
 			site.Cookies = pastedCookies
 		}
+		if !builtinSite(name) {
+			site.Listed = true
+		}
 		if r.Form.Has("user_agent") {
 			site.Agent = agent
 		}
@@ -667,46 +670,31 @@ func authSet(site *config.Site) string {
 	return strings.Join(parts, ", ") + " set"
 }
 
-// A built-in site is one the release lists: the seeded lookup sites, the
-// two services and the PTR. Any other is one you added.
 func builtinSite(name string) bool {
 	return config.DefaultChainSite(name) || slices.Contains(config.LookupServices, name) || name == config.SitePTR
 }
 
-// What a reset keeps of a site's block: its place in the lookup order and its
-// rules, which are on Rules.
 func keptOnReset(site config.Site) config.Site {
-	return config.Site{Name: site.Name, LookupOrder: site.LookupOrder, Blacklist: site.Blacklist, DropCategories: site.DropCategories}
+	return config.Site{Name: site.Name, LookupOrder: site.LookupOrder, Blacklist: site.Blacklist, DropCategories: site.DropCategories, Listed: site.Listed}
 }
 
-// Something of Sites is set on the site: more than its place in the lookup
-// order and its rules.
 func (s *Server) hasSettings(name string) bool {
 	site := s.cfg.Current().FindSite(name)
 	return s.mapper.ProfileEdited(name) || (site != nil && !reflect.DeepEqual(*site, keptOnReset(*site)))
 }
 
-// A site has a row on Sites when something of Sites is set on it, or when it
-// was added there with nothing set; one only its rules on Rules name has none.
 func (s *Server) onSites(name string) bool {
-	if site := s.cfg.Current().FindSite(name); site != nil {
-		rules := config.Site{Name: name, Blacklist: site.Blacklist, DropCategories: site.DropCategories}
-		if config.DefaultChainSite(name) || len(site.Blacklist)+len(site.DropCategories) == 0 || !reflect.DeepEqual(*site, rules) {
-			return true
-		}
+	if builtinSite(name) || s.hasSettings(name) {
+		return true
 	}
-	return s.mapper.ProfileEdited(name)
+	site := s.cfg.Current().FindSite(name)
+	return site != nil && (site.Listed || site.LookupOrder > 0)
 }
 
-// The profile the dialog shows a site with none: saved as it opened, it sets
-// nothing.
 func (s *Server) unsetProfile(name string) mapping.Profile {
 	return mapping.Profile{Family: mapping.FamilyGeneric, Kind: mapping.KindOther, Auth: s.siteView(name).Auth}
 }
 
-// A site you added is removed whole, its place in the lookup order and its
-// profile with it; a built-in one is reset and keeps its place. Its rules stay
-// either way: they are on Rules.
 func (s *Server) resetSite(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	remove := !builtinSite(name)
@@ -719,9 +707,9 @@ func (s *Server) resetSite(w http.ResponseWriter, r *http.Request) {
 		}
 		return s.mapper.DeleteUserProfile(name)
 	}
-	// A reset does the profile first: it may refuse (the lookup order needs
-	// its search), and a refusal must leave the block alone. A removal takes
-	// the site out of the order first, which the profile then no longer needs.
+	// The profile may refuse while the site is in the lookup order, and a
+	// refusal must leave the block alone: a reset writes it first, a removal
+	// once the site is out of the order.
 	if !remove {
 		if err := keepRules(); err != nil {
 			s.redirectFlash(w, r, "err", err.Error())
@@ -738,7 +726,7 @@ func (s *Server) resetSite(w http.ResponseWriter, r *http.Request) {
 		}
 		kept := keptOnReset(*site)
 		if remove {
-			kept.LookupOrder = 0
+			kept.LookupOrder, kept.Listed = 0, false
 		}
 		// A seeded lookup site keeps its block even at 0, or a load would
 		// re-seed its default position.

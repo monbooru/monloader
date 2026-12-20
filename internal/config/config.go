@@ -296,6 +296,7 @@ type Site struct {
 	// a preference, where a profile is a shareable fact about the site.
 	Blacklist      []string `toml:"blacklist,omitempty"`
 	DropCategories []string `toml:"drop_categories,omitempty"`
+	Listed         bool     `toml:"listed,omitempty"`
 }
 
 // UserAgent is the operator's agent, else the account named as Danbooru asks

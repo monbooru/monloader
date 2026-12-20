@@ -50,7 +50,7 @@ type pluginModel struct {
 }
 
 type heldOn struct {
-	Worker, Away                  string
+	Worker, Away, Why             string
 	Remove, RemoveConfirm, Danger string
 }
 
@@ -189,9 +189,8 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st monbooru.Install
 			held := heldOn{Worker: w.Name}
 			if away {
 				on[len(on)-1] += " (" + w.State + ")"
-				held.Away = w.State
-			}
-			if !oldWorker(w) {
+				held.Away, held.Why = w.State, w.Name+" is "+w.State+": "+m.Name+" can be removed from it once it is back"
+			} else if !oldWorker(w) {
 				held.Remove, held.RemoveConfirm = removeAction(jobModel, m.Name, w.Name), "Remove "+m.Name+" from "+w.Name+"?"
 			}
 			m.On = append(m.On, held)
@@ -366,7 +365,7 @@ func runsText(models []pluginModel, to []monbooru.InstallWorker) string {
 }
 
 // keptModels says which of the plugin's models stay on the workers once it
-// is removed, and where they are removed.
+// is removed.
 func keptModels(models []pluginModel) string {
 	var out []string
 	for _, m := range models {
@@ -374,15 +373,9 @@ func keptModels(models []pluginModel) string {
 			out = append(out, m.Name+" stays on "+strings.Join(m.on, ", ")+".")
 		}
 	}
-	if it := map[bool]string{true: "it", false: "them"}[len(out) == 1]; len(out) > 0 {
-		out = append(out, "To remove "+it+" too, see the worker's row on monbooru's Settings -> Auto-Tagger.")
-	}
 	return strings.Join(out, " ")
 }
 
-// queueModels adds a job for each model no worker holds that the worker to
-// could take, and with stale for each copy the registry changed and for one
-// more worker to.
 func (s *Server) queueModels(plugin string, models []pluginModel, to string, stale bool) (queued bool) {
 	isTo := func(w monbooru.InstallWorker) bool { return w.Name == to }
 	for _, m := range models {
@@ -402,8 +395,6 @@ func (s *Server) queueModels(plugin string, models []pluginModel, to string, sta
 	return queued
 }
 
-// modelsPost sends what the plugin's models lack, or the model named, the
-// missing ones to the worker chosen.
 func (s *Server) modelsPost(w http.ResponseWriter, r *http.Request) {
 	name, model := r.FormValue("plugin"), r.FormValue("model")
 	v := s.reg.View()

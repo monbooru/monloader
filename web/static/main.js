@@ -587,6 +587,16 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 });
 
+function showActiveRegView() {
+  var views = document.querySelector(".reg-views");
+  var active = views && views.querySelector(".reg-view.active");
+  if (!active) return;
+  var over = active.getBoundingClientRect().right - views.getBoundingClientRect().right;
+  if (over > 0) views.scrollLeft += over;
+}
+document.addEventListener("DOMContentLoaded", showActiveRegView);
+document.fonts.ready.then(showActiveRegView);
+
 document.addEventListener("change", function (e) {
   if (!e.target.matches("dialog select[name=worker]")) return;
   e.target.closest("dialog").querySelectorAll("[data-worker-note]").forEach(function (note) {

@@ -392,6 +392,22 @@ func TestAModelOnOneWorkerGoesToAnotherAndComesOffEach(t *testing.T) {
 	fake.mu.Unlock()
 }
 
+func TestAModelOnAnAwayWorkerOffersNoRemove(t *testing.T) {
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	for _, state := range []string{contract.WorkerOffline, contract.WorkerPaused} {
+		away := holding("box", contract.InstallInstalled, entry)
+		away.State = state
+		_, ts, _, _ := upscaleWeb(t, "go", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, away)
+		row := upscaleRow(t, ts)
+		if strings.Contains(row, "kind=model") || strings.Contains(row, "Remove realesrgan-x4 from box") {
+			t.Errorf("%s: the model's [x] is offered: %s", state, modelLine(row))
+		}
+		if want := `<span class="status-dim" title="box is ` + state + `: realesrgan-x4 can be removed from it once it is back">box (` + state + `)</span>`; !strings.Contains(row, want) {
+			t.Errorf("%s: lacks %q: %s", state, want, row)
+		}
+	}
+}
+
 func TestAModelGoesToOneMoreOfSeveralWorkersByTheDialog(t *testing.T) {
 	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
 	_, ts, _, _ := upscaleWeb(t, "go", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, holding("box", contract.InstallInstalled, entry), taking("attic"), taking("cellar"))
@@ -504,9 +520,12 @@ func TestAGatedModelWaitsForAToken(t *testing.T) {
 func TestRemovingAPluginSaysItsModelStays(t *testing.T) {
 	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
 	srv, ts, _, _ := upscaleWeb(t, "go", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, holding("box", contract.InstallInstalled, entry))
-	const stays = "realesrgan-x4 stays on box. To remove it too, see the worker's row on monbooru's Settings -> Auto-Tagger."
+	const stays = "realesrgan-x4 stays on box."
 	if row := html.UnescapeString(upscaleRow(t, ts)); !strings.Contains(row, `hx-confirm="Remove plugin upscale from monbooru?"`) || !strings.Contains(row, "Its files are deleted. If you enabled it, its tags, data and settings stay until you remove it on monbooru's Settings -> Plugins. "+stays) {
 		t.Errorf("the confirm: %s", row)
+	}
+	if row := upscaleRow(t, ts); strings.Contains(row, "Auto-Tagger") {
+		t.Errorf("the confirm points to monbooru for what the model line does: %s", row)
 	}
 	resp := postForm(t, ts, srv, "/registry/remove?kind=plugins&name=upscale&target=monbooru", url.Values{})
 	resp.Body.Close()

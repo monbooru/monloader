@@ -458,7 +458,7 @@ func TestAnInstalledPluginIsUpdatedToTheRegistrysBuild(t *testing.T) {
 	}{
 		"idle": {">installed · stopped<", []string{update, remove}}, "halted": {">installed · stopped<", []string{update, remove}}, "broken": {">failing exits at once<", []string{update, remove}},
 		"more": {">asks for more: infer<", []string{update, remove}}, "pending": {">waiting for approval<", []string{update, remove}},
-		"busy": {">running<", nil}, "hello": {">running<", nil}, "later": {">installed · stopped; its update needs monbooru v1.27.0<", []string{remove}},
+		"busy": {">running · update waits<", nil}, "hello": {">running · update waits<", nil}, "later": {">installed · stopped; its update needs monbooru v1.27.0<", []string{remove}},
 		"same": {">installed · stopped<", []string{remove}}, "by-hand": {">installed · stopped<", []string{remove}}, "unheld": {">installed · stopped<", []string{remove}},
 	} {
 		row := cellOf(body, name)
@@ -473,6 +473,9 @@ func TestAnInstalledPluginIsUpdatedToTheRegistrysBuild(t *testing.T) {
 	}
 	if row := cellOf(body, "idle"); !strings.Contains(row, `data-confirm-ok="Update"`) || !strings.Contains(row, "After the install, enable it in monbooru: Settings, Plugins.") {
 		t.Errorf("the update's dialog: %s", row)
+	}
+	if row := cellOf(body, "busy"); !strings.Contains(row, ">disable<") {
+		t.Errorf("a running plugin with an update waiting offers no disable: %s", row)
 	}
 
 	for name, want := range map[string]string{"idle": "", "busy": "busy is running: stop it first", "same": "same is up to date", "unheld": "unheld has no update the registry signed"} {
@@ -762,6 +765,17 @@ func TestAThemeInUseIsOfferedItsUpdateAndNoRemove(t *testing.T) {
 	row := cellOf(body, "mine")
 	if strings.Count(row, ">update<") != 2 || strings.Count(row, "in use: pick another in Settings to remove it</") != 2 || strings.Contains(row, "/registry/remove?") {
 		t.Errorf("an outdated theme in use: %s", row)
+	}
+}
+
+func TestAnOutdatedThemeSaysItIsInstalled(t *testing.T) {
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []contract.InstallTheme{{Name: "mine", SHA256: cssSum([]byte("old"))}}}}
+	_, ts := installWeb(t, fake)
+	_, body := get(t, ts, "/registry?view=themes")
+	cell := cellFor(cellOf(body, "mine"), "monbooru")
+	st, upd, rm := strings.Index(cell, `title="installed">installed<`), strings.Index(cell, ">update<"), strings.Index(cell, ">remove<")
+	if st < 0 || upd < st || rm < upd {
+		t.Errorf("an outdated theme's cell: %s", cell)
 	}
 }
 
@@ -1832,7 +1846,7 @@ func TestEveryStateOfAnInstallHasItsWayBackFromTheTab(t *testing.T) {
 		t.Errorf("a running plugin: %s", row)
 	}
 	_, body = get(t, ts, "/registry?view=taggers")
-	if row := cellOf(body, "wd-swinv2"); !strings.Contains(row, `<a href="http://booru.lan/settings#tagger" target="_blank" rel="noopener" class="chip do">turn on ↗</a>`) {
+	if row := cellOf(body, "wd-swinv2"); !strings.Contains(row, `<a href="http://booru.lan/settings#tagger-config-summary-wd-swinv2" target="_blank" rel="noopener" class="chip do">turn on ↗</a>`) {
 		t.Errorf("a tagger not turned on: %s", row)
 	}
 	fake.mu.Lock()
