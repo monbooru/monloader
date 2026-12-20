@@ -9,6 +9,8 @@
 <body{{with .CanonicalURL}} data-canonical-url="{{.}}"{{end}}>
 {{end}}
 
+{{define "in_place"}} hx-target="{{.}}" hx-select="{{.}}" hx-swap="outerHTML" hx-disinherit="*"{{end}}
+
 {{define "topbar"}}
   <div id="topbar">
     <a href="/" id="logo" data-chord="g g"><img src="{{.BooruLogo}}" alt="" class="topbar-logo"><span>{{wordmark .BooruName}}</span></a>
@@ -33,6 +35,7 @@
 {{end}}
 
 {{define "footer"}}
+  {{template "webui/action_flash" (flashes .Flash)}}
   <footer id="footer">
     <div id="footer-left"></div>
     <div id="footer-right">{{template "webui/peer_light" .MonbooruLight}}{{if .MonbooruPaired}}<span class="footer-peer-sep"> &middot; </span>{{end}}<span class="footer-wide"><a href="{{.RepoURL}}" target="_blank" rel="noopener">monloader{{if .Build}} ({{.Build}}){{end}}</a> {{.Version}}{{if .GalleryDLVersion}} &middot; <a href="https://github.com/mikf/gallery-dl" target="_blank" rel="noopener">gallery-dl</a> {{.GalleryDLVersion}}{{end}} &middot; </span>{{template "webui/footer_links" .DocURL}}</div>

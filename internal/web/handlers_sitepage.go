@@ -206,6 +206,7 @@ func (s *Server) moveLookup(w http.ResponseWriter, r *http.Request) {
 		s.redirectFlash(w, r, "err", name+" cannot be asked: its profile has no hash search.")
 		return
 	}
+	said := map[string]string{lookupOn: "Lookups ask " + name + ".", lookupOff: "Lookups no longer ask " + name + ".", "up": "Moved " + name + " up.", "down": "Moved " + name + " down."}[dir]
 	err := s.cfg.Update(func(c *config.Config) error {
 		order := lookupOrder(c)
 		set := func(name string, n int) {
@@ -256,11 +257,7 @@ func (s *Server) moveLookup(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
-	if err != nil {
-		s.redirectFlash(w, r, "err", "Could not save: "+err.Error())
-		return
-	}
-	http.Redirect(w, r, "/sites#lookup-"+name, http.StatusSeeOther)
+	s.saveFlash(w, r, err, said)
 }
 
 type stateLine struct {

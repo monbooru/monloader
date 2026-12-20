@@ -48,11 +48,10 @@ func (s *Server) hasPairedToken(peer string) bool {
 	return slices.ContainsFunc(s.cfg.Current().Auth.Tokens, func(t apitoken.Token) bool { return t.Paired == peer })
 }
 
-func (s *Server) monbooruPairData(r *http.Request, msg string) map[string]any {
+func (s *Server) monbooruPairData() map[string]any {
 	return map[string]any{
 		"Paired":  s.hasPairedToken(contract.AppMonbooru),
 		"Waiting": s.getPairAttempt() != nil,
-		"Message": msg,
 	}
 }
 
@@ -68,10 +67,10 @@ func pairSelfURL(cfg *config.Config) string {
 func (s *Server) monbooruPairConnect(w http.ResponseWriter, r *http.Request) {
 	s.offerDone.Store(true)
 	if err := s.startMonbooruPairing(r.Context()); err != nil {
-		s.render(w, "monbooru_pair", s.monbooruPairData(r, err.Error()))
+		cornerRefused(w, sentence(err.Error()))
 		return
 	}
-	s.render(w, "monbooru_pair", s.monbooruPairData(r, ""))
+	s.render(w, "monbooru_pair", s.monbooruPairData())
 }
 
 func (s *Server) startMonbooruPairing(ctx context.Context) error {
@@ -97,7 +96,7 @@ func (s *Server) monbooruPairPoll(w http.ResponseWriter, r *http.Request) {
 	att := s.getPairAttempt()
 	if att == nil {
 		// The footer light may have committed it since the last poll.
-		s.render(w, "monbooru_pair", s.monbooruPairData(r, ""))
+		s.render(w, "monbooru_pair", s.monbooruPairData())
 		s.renderAuthTokensOOB(w)
 		s.renderDefaultGalleryOOB(w, r)
 		return
@@ -105,7 +104,13 @@ func (s *Server) monbooruPairPoll(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	msg, committed := s.claimMonbooruPair(ctx, att)
-	s.render(w, "monbooru_pair", s.monbooruPairData(r, msg))
+	switch {
+	case msg != "":
+		cornerSaid(w, "err", msg)
+	case committed:
+		cornerSaid(w, "ok", "Connected to monbooru.")
+	}
+	s.render(w, "monbooru_pair", s.monbooruPairData())
 	if committed {
 		s.renderAuthTokensOOB(w)
 		s.renderDefaultGalleryOOB(w, r)
@@ -177,24 +182,25 @@ func (s *Server) monbooruPairCancel(w http.ResponseWriter, r *http.Request) {
 	s.offerDone.Store(true)
 	s.setPairAttempt(nil)
 	logx.Infof("pairing: canceled the pending monbooru attempt")
-	s.render(w, "monbooru_pair", s.monbooruPairData(r, ""))
+	s.render(w, "monbooru_pair", s.monbooruPairData())
 }
 
 func (s *Server) monbooruPairRemove(w http.ResponseWriter, r *http.Request) {
 	peerToken := s.cfg.Current().Monbooru.APIToken
 	if err := s.removePairingLocal(contract.AppMonbooru); err != nil {
 		logx.Errorf("pairing: remove failed: %v", err)
-		s.render(w, "monbooru_pair", s.monbooruPairData(r, "Could not save: "+err.Error()))
+		cornerRefused(w, "Could not save: "+err.Error())
 		return
 	}
 	s.setPairAttempt(nil)
-	msg := ""
+	kind, msg := "ok", "Pairing removed."
 	if err := s.notifyMonbooruTeardown(peerToken); err != nil {
 		logx.Errorf("pairing: could not notify monbooru of teardown: %v", err)
-		msg = "Removed here, but could not reach monbooru - remove the pairing in monbooru too."
+		kind, msg = "warn", "Removed here, but could not reach monbooru - remove the pairing in monbooru too."
 	}
 	logx.Infof("pairing: removed monbooru pairing")
-	s.render(w, "monbooru_pair", s.monbooruPairData(r, msg))
+	cornerSaid(w, kind, msg)
+	s.render(w, "monbooru_pair", s.monbooruPairData())
 	s.renderAuthTokensOOB(w)
 	s.renderDefaultGalleryOOB(w, r)
 }

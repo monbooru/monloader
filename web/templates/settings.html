@@ -24,8 +24,7 @@
 
   <section class="settings-section" id="monbooru">
     {{template "webui/settings_section_header" dict "Title" "Monbooru"}}
-    {{if eq .FlashSection "monbooru"}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}</div>{{end}}
-    <form method="POST" action="/settings/monbooru">
+    <form method="POST" action="/settings/monbooru" hx-post="/settings/monbooru"{{template "in_place" "#monbooru"}}>
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
       <div class="settings-cols">
         <div class="field">
@@ -50,7 +49,6 @@
 
   <section class="settings-section" id="pairing">
     {{template "webui/settings_section_header" dict "Title" "Pairing"}}
-    {{if eq .FlashSection "pairing"}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}</div>{{end}}
     <div class="settings-cols">
       <div class="settings-sub">
         <h4>Monbooru</h4>
@@ -67,14 +65,14 @@
 
   <section class="settings-section" id="auth">
     {{template "webui/settings_section_header" dict "Title" "Authentication"}}
-    <div id="flash-auth"></div>
     <div class="settings-cols">
       {{template "webui/auth_password_section" (dict "AuthEnabled" .Cfg.Auth.EnablePassword "HasPassword" (ne .Cfg.Auth.PasswordHash ""))}}
       <div class="settings-sub">
         <h4>API Tokens</h4>
         <p class="field-hint">For scripts and apps that talk to monloader.</p>
         {{template "webui/auth_tokens" (dict "Tokens" .Cfg.Auth.Tokens)}}
-        <form hx-post="/settings/auth/tokens" hx-target="#flash-auth" hx-swap="innerHTML" style="margin-top:8px"
+        <div id="new-token"></div>
+        <form hx-post="/settings/auth/tokens" hx-target="#new-token" hx-swap="beforeend" style="margin-top:8px"
               hx-on:token-created="this.reset()">
           <input type="text" name="name" placeholder="token name" maxlength="64" required>
           <button type="submit">Create token</button>
@@ -85,8 +83,7 @@
 
   <section class="settings-section" id="downloads">
     {{template "webui/settings_section_header" dict "Title" "Downloads"}}
-    {{if eq .FlashSection "downloads"}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}</div>{{end}}
-    <form method="POST" action="/settings/downloader">
+    <form method="POST" action="/settings/downloader" hx-post="/settings/downloader"{{template "in_place" "#downloads"}}>
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
       <div class="downloads-grid">
         {{template "field" (dict "ID" "dl-concurrency" "Label" "Parallel downloads" "Name" "concurrency"
@@ -114,8 +111,7 @@
 
   <section class="settings-section" id="ptr">
     {{template "webui/settings_section_header" dict "Title" "PTR"}}
-    {{if eq .FlashSection "ptr"}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}</div>{{end}}
-    <form method="POST" action="/settings/ptr" id="ptr-form">
+    <form method="POST" action="/settings/ptr" hx-post="/settings/ptr"{{template "in_place" "#ptr"}} id="ptr-form">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
       <div class="field">
         <label class="checkbox-inline"><input type="checkbox" name="enabled" value="1"{{if .PTREnabled}} checked{{end}}> Enable the PTR</label>
@@ -156,11 +152,11 @@
         </div>
       </div>
     </form>
-    <form method="POST" id="ptr-delete-form" action="/settings/ptr/delete" hx-confirm="Delete the PTR index and turn off the lookup?" data-confirm-ok="Delete" data-confirm-danger="Pending and past contributions go with it. Enabling it again syncs from scratch.">
+    <form method="POST" id="ptr-delete-form" action="/settings/ptr/delete" hx-post="/settings/ptr/delete"{{template "in_place" "#ptr"}} hx-confirm="Delete the PTR index and turn off the lookup?" data-confirm-ok="Delete" data-confirm-danger="Pending and past contributions go with it. Enabling it again syncs from scratch.">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     </form>
     {{if .Cfg.PTR.AccessKey}}
-    <form method="POST" id="ptr-clearkey-form" action="/settings/ptr/clear-key" hx-confirm="Clear the PTR access key?" data-confirm-ok="Clear key" data-confirm-danger="There is no recovery without a backup of the key.">
+    <form method="POST" id="ptr-clearkey-form" action="/settings/ptr/clear-key" hx-post="/settings/ptr/clear-key"{{template "in_place" "#ptr"}} hx-confirm="Clear the PTR access key?" data-confirm-ok="Clear key" data-confirm-danger="There is no recovery without a backup of the key.">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     </form>
     {{end}}
@@ -171,8 +167,6 @@
 
   <section class="settings-section" id="themes">
     {{template "webui/settings_section_header" dict "Title" "Themes"}}
-    {{if eq .FlashSection "themes"}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}</div>{{end}}
-    <div id="theme-flash" class="field-hint"></div>
     <div class="settings-sub">
       {{template "webui/theme_cluster" (dict "Names" .Themes.Names "Active" .Themes.Active "PostURL" "/settings/theme" "Removable" .Themes.Removable "RemoveURL" "/settings/theme/remove")}}
       <p class="field-hint"><a href="/registry?view=themes" id="registry-themes">Get themes in the Registry</a></p>
@@ -181,15 +175,14 @@
 
   <section class="settings-section" id="advanced">
     {{template "webui/settings_section_header" dict "Title" "Advanced"}}
-    {{if eq .FlashSection "advanced"}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}</div>{{end}}
     <div class="settings-cols">
       <div class="settings-sub">
         <h4>gallery-dl version</h4>
         {{template "gallerydl_panel" .GDLPanel}}
       </div>
-      <div class="settings-sub gdl-raw">
+      <div class="settings-sub gdl-raw" id="gdl-raw">
         <h4>Raw gallery-dl config (JSON)</h4>
-        <form method="POST" action="/settings/raw">
+        <form method="POST" action="/settings/raw" hx-post="/settings/raw"{{template "in_place" "#gdl-raw"}}>
           <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
           {{$rawSet := .Cfg.GalleryDL.RawConfig}}
           <textarea id="raw-config" name="raw_config"{{if $rawSet}} placeholder="(set - reveal to edit, blank leaves it)"{{end}}>{{index .Draft "raw_config"}}</textarea>
@@ -198,7 +191,7 @@
             hx-get="/settings/raw" hx-target="#raw-config" hx-swap="innerHTML"
             hx-on::after-request="if (event.detail.successful) { document.getElementById('raw-config-edit').value = '1'; this.remove() }">Reveal</button></span>{{end}}
           <div class="settings-actions">
-            <button type="submit">Save raw config</button>
+            <button type="submit">Save</button>
           </div>
         </form>
       </div>

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -93,17 +94,18 @@ func (s *Server) settingsThemePost(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimSpace(r.FormValue("theme"))
 	if name != "" && !slices.ContainsFunc(s.themes.List(), func(t webui.Theme) bool { return t.Name == name }) {
-		themeRefused(w, "No theme named "+name+".")
+		cornerRefused(w, "No theme named "+name+".")
 		return
 	}
 	if err := s.cfg.Update(func(c *config.Config) error {
 		c.Server.Theme = name
 		return nil
 	}); err != nil {
-		themeRefused(w, "Could not save: "+err.Error())
+		cornerRefused(w, "Could not save: "+err.Error())
 		return
 	}
 	logx.Infof("settings: theme set to %q", name)
+	cornerSaid(w, "ok", "Theme set to "+cmp.Or(name, "the default")+".")
 	w.Header().Set("HX-Refresh", "true")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -115,15 +117,11 @@ func (s *Server) settingsThemeRemovePost(w http.ResponseWriter, r *http.Request)
 	}
 	name := strings.TrimSpace(r.FormValue("theme"))
 	if err := s.themes.Remove(name); err != nil {
-		themeRefused(w, "Could not remove "+name+": "+err.Error()+".")
+		cornerRefused(w, "Could not remove "+name+": "+err.Error()+".")
 		return
 	}
 	logx.Infof("settings: theme %q removed", name)
-	w.Header().Set("HX-Redirect", "/settings?kind=ok&section=themes&msg="+url.QueryEscape("Removed theme "+name+".")+"#themes")
+	cornerSaid(w, "ok", "Removed theme "+name+".")
+	w.Header().Set("HX-Refresh", "true")
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// The cluster's buttons swap nothing, and htmx drops an error status.
-func themeRefused(w http.ResponseWriter, msg string) {
-	retargetFlash(w, "#theme-flash", msg)
 }

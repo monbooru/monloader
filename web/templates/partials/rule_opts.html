@@ -1,0 +1,10 @@
+{{define "rule_opts"}}<div class="rl-opts" id="rules-for-opts"{{if .OOB}} hx-swap-oob="innerHTML"{{end}}>
+          <button type="button" class="rl-opt" data-site=""><span>every site</span><span class="n">{{.RuleChooser.Total}} rule{{if ne .RuleChooser.Total 1}}s{{end}}</span></button>
+          {{with .RuleChooser.Own}}<div class="rl-grp"><div class="rl-grp-h">With rules of their own</div>
+            {{range .}}<button type="button" class="rl-opt" data-site="{{.Name}}" data-sets="{{.Sets}}"><span>{{.Name}}</span><span class="n">{{with .Count}}{{.}} rule{{if ne . 1}}s{{end}}{{end}}{{if and .Count .Sets}} · {{end}}{{with .Sets}}{{.}} in sets{{end}}</span></button>{{end}}
+          </div>{{end}}
+          <div class="rl-grp"><div class="rl-grp-h">Other sites</div>
+            {{range .RuleChooser.Other}}<button type="button" class="rl-opt other" data-site="{{.}}"><span>{{.}}</span></button>{{end}}
+          </div>
+          <p class="rl-none" hidden>No site has that name.</p>
+        </div>{{end}}

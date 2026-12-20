@@ -98,7 +98,7 @@ func TestWatchTagsDialog(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, body := get(t, ts, "/internal/watch-tags?"+tc.query)
+			body := getAnswer(t, ts, "/internal/watch-tags?"+tc.query)
 			wantInBody(t, body, tc.want, tc.wantNot)
 		})
 	}
@@ -176,8 +176,8 @@ func TestAnAddedWatchEmptiesTheBarsTags(t *testing.T) {
 	_, page := get(t, ts, "/watches")
 	wantInBody(t, page, []string{`id="watch-add-tags-box" hx-get="/internal/watch-add-tags" hx-trigger="watch-added from:body"`}, nil)
 	resp := postForm(t, ts, srv, "/watches", url.Values{"url": {"https://danbooru.donmai.us/posts?tags=a"}, "interval_hours": {"24"}, "tags": {"wip"}})
-	readBody(t, resp)
-	if got := resp.Header.Get("HX-Trigger"); got != "watch-added" {
+	readAnswer(t, resp)
+	if got := resp.Header.Get("HX-Trigger"); !strings.Contains(got, `"watch-added":""`) || !strings.Contains(cornerOf(resp.Header), "Watch added.") {
 		t.Errorf("HX-Trigger = %q, want watch-added", got)
 	}
 	_, box := get(t, ts, "/internal/watch-add-tags")
@@ -197,11 +197,11 @@ func TestWatchRowsCountTheirTags(t *testing.T) {
 func TestAddWatchTakesTheBarsTags(t *testing.T) {
 	srv, ts := serveWatches(t, noopProc{})
 	vals := url.Values{"url": {"https://danbooru.donmai.us/posts?tags=a"}, "interval_hours": {"24"}, "tags": {manyTags(queue.MaxOptionTags + 1)}}
-	if body := readBody(t, postForm(t, ts, srv, "/watches", vals)); !strings.Contains(body, "At most 64 tags.") || len(srv.queue.Watches()) != 0 {
+	if body := readAnswer(t, postForm(t, ts, srv, "/watches", vals)); !strings.Contains(body, "At most 64 tags.") || len(srv.queue.Watches()) != 0 {
 		t.Fatalf("too many tags = %q with %d watches, want the refusal and none", truncate(body), len(srv.queue.Watches()))
 	}
 	vals.Set("tags", "user_a WIP user_a")
-	readBody(t, postForm(t, ts, srv, "/watches", vals))
+	readAnswer(t, postForm(t, ts, srv, "/watches", vals))
 	if ws := srv.queue.Watches(); len(ws) != 1 || !slices.Equal(ws[0].Tags, []string{"user_a", "wip"}) {
 		t.Errorf("watches = %+v, want one with the bar's tags", ws)
 	}

@@ -238,7 +238,7 @@ func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
 		s.reg.Refresh(s.registryArchive())
 	}
 	data := s.base(r, pageRegistry, "Registry - "+s.titleName())
-	data["Ended"] = s.endedJobs(r.Context())
+	addFlash(data, s.endedJobs(r.Context())...)
 	data["Jobs"] = s.transfers.Jobs()
 	data["Busy"] = s.transfers.Busy()
 	place := s.registryPlace(r, view)
@@ -248,13 +248,14 @@ func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
 		s.fillInstall(r, data, place)
 	}
 	if msg := r.URL.Query().Get("msg"); msg != "" {
-		setFlash(data, pageRegistry, cmp.Or(r.URL.Query().Get("kind"), "ok"), "registry", msg)
+		line := flashLine{Kind: cmp.Or(r.URL.Query().Get("kind"), "ok"), Msg: msg}
 		if r.URL.Query().Get("to") == registry.KindPlugins {
-			data["FlashLink"] = s.monbooruSettings(nil, registry.KindPlugins)
+			line.Link, line.LinkText = s.monbooruSettings(nil, registry.KindPlugins), "Settings ↗"
 		}
+		addFlash(data, line)
 		data["CanonicalURL"] = place.URL()
 	}
-	s.render(w, pageRegistry, data)
+	s.renderPage(w, r, pageRegistry, data)
 }
 
 func (s *Server) fillRegistry(data map[string]any, place registryPlace) {
@@ -404,7 +405,8 @@ func (s *Server) registryRefresh(w http.ResponseWriter, r *http.Request) {
 // once it ends the page loads again.
 func (s *Server) registryStateFragment(w http.ResponseWriter, r *http.Request) {
 	if !s.reg.View().Refreshing {
-		w.Header().Set("HX-Refresh", "true")
+		w.Header().Set("HX-Trigger", "registry-changed")
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -415,7 +417,7 @@ func (s *Server) registryOptionsPost(w http.ResponseWriter, r *http.Request) {
 	web := strings.TrimSpace(r.FormValue("web_url"))
 	if web != "" {
 		if u, err := url.Parse(web); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-			s.registryFlash(w, r, "err", "The registry's address is an https address.")
+			s.refuseOptions(w, r, "The registry's address is an https address.")
 			return
 		}
 	}
@@ -433,11 +435,19 @@ func (s *Server) registryOptionsPost(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		s.registryFlash(w, r, "err", err.Error())
+		s.refuseOptions(w, r, err.Error())
 		return
 	}
 	s.reg.Reread()
 	s.registryFlash(w, r, "ok", "Options saved.")
+}
+
+func (s *Server) refuseOptions(w http.ResponseWriter, r *http.Request, msg string) {
+	if inPlace(r) {
+		retargetFlash(w, "#registry-options-flash", msg)
+		return
+	}
+	s.registryFlash(w, r, "err", msg)
 }
 
 // registryFlash goes back to the view the form names, or for an install
@@ -480,12 +490,17 @@ func (s *Server) siteProfileState(v registry.View, name string) string {
 }
 
 func (s *Server) siteUpdateDialog(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	v := s.reg.View()
-	site, ok := v.Copy.Sites[name]
-	if !mapping.ValidCategoryName(name) || !ok {
-		http.NotFound(w, r)
+	if data, ok := s.siteUpdateData(r, r.PathValue("name")); ok {
+		s.render(w, "site_update", data)
 		return
+	}
+	http.NotFound(w, r)
+}
+
+func (s *Server) siteUpdateData(r *http.Request, name string) (map[string]any, bool) {
+	site, ok := s.reg.View().Copy.Sites[name]
+	if !mapping.ValidCategoryName(name) || !ok {
+		return nil, false
 	}
 	theirs := site.Profile()
 	shipped, _ := s.mapper.BuiltinProfile(name)
@@ -513,7 +528,7 @@ func (s *Server) siteUpdateDialog(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, row)
 	}
-	s.render(w, "site_update", map[string]any{"Name": name, "Rows": rows, "CSRF": s.csrf(r), "Description": site.Description})
+	return map[string]any{"Name": name, "Rows": rows, "CSRF": s.csrf(r), "Description": site.Description}, true
 }
 
 // siteUpdate makes the registry's profile the site's shipped one; for a
@@ -536,6 +551,10 @@ func (s *Server) siteUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reg.Reread()
+	if !shipped && inPlace(r) && r.FormValue("from") == "registry" {
+		w.Header().Set("HX-Redirect", "/sites?site="+url.QueryEscape(name))
+		return
+	}
 	if !shipped {
 		http.Redirect(w, r, "/sites?site="+url.QueryEscape(name), http.StatusSeeOther)
 		return
@@ -611,29 +630,27 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, place registr
 	data["InstallRows"] = rows
 }
 
-func (s *Server) endedJobs(ctx context.Context) []endedLine {
-	var ended []endedLine
+func (s *Server) endedJobs(ctx context.Context) []flashLine {
+	var ended []flashLine
 	for _, j := range s.transfers.Ended() {
 		if j.State == registry.JobDone {
 			if j.Kind != registry.KindPlugins {
-				ended = append(ended, endedLine{Kind: "ok", Msg: "Installed " + j.Name + " in " + j.Target + "."})
+				ended = append(ended, flashLine{Kind: "ok", Msg: "Installed " + j.Name + " in " + j.Target + "."})
 				continue
 			}
-			line := endedLine{Kind: "ok", Msg: "Installed " + j.Name + ". Enable it in monbooru: Settings, Plugins."}
+			line := flashLine{Kind: "ok", Msg: "Installed " + j.Name + ". Enable it in monbooru: Settings, Plugins."}
 			if link := s.monbooruSettings(url.Values{"enable": {j.Name}}, "plugins"); link != "" {
 				line.Msg, line.Link, line.LinkText = "Installed "+j.Name+".", link, "Enable it in monbooru ↗"
 			}
 			ended = append(ended, line)
 			if st, banner := s.installState(ctx, registry.KindPlugins); banner == "" {
 				if warn := cannotRun(j.Name, s.pluginModels(s.reg.View(), st, j.Name)); warn != "" {
-					ended = append(ended, endedLine{Kind: "warn", Msg: warn})
+					ended = append(ended, flashLine{Kind: "warn", Msg: warn})
 				}
 			}
 		} else {
-			ended = append(ended, endedLine{Kind: "err", Msg: "Could not install " + j.Name + " in " + j.Target + ": " + strings.TrimSuffix(j.Reason, ".") + "."})
+			ended = append(ended, flashLine{Kind: "err", Msg: "Could not install " + j.Name + " in " + j.Target + ": " + strings.TrimSuffix(j.Reason, ".") + "."})
 		}
 	}
 	return ended
 }
-
-type endedLine struct{ Kind, Msg, Link, LinkText string }

@@ -857,9 +857,6 @@ func TestEnqueueFromQueueRefreshesInPlace(t *testing.T) {
 	if m == nil {
 		t.Fatal("no CSRF token in the add form")
 	}
-	if !strings.Contains(body, "getResponseHeader('HX-Retarget')) this.reset();") {
-		t.Error("the queue add form should reset after an in-place add")
-	}
 
 	form := url.Values{"_csrf": {m[1]}, "url": {"https://example.com/posts/1"}}
 	req, _ := http.NewRequest("POST", ts.URL+"/", strings.NewReader(form.Encode()))
@@ -1119,7 +1116,7 @@ func TestConnLightPausesTheLink(t *testing.T) {
 		t.Errorf("a connected light should offer the kill switch, got %q", body)
 	}
 
-	frag := readBody(t, postForm(t, ts, srv, "/internal/monbooru/pause", url.Values{}))
+	frag := readAnswer(t, postForm(t, ts, srv, "/internal/monbooru/pause", url.Values{}))
 	if !srv.cfg.Current().Monbooru.Paused {
 		t.Error("pause should persist the hold")
 	}
@@ -1132,18 +1129,18 @@ func TestConnLightPausesTheLink(t *testing.T) {
 	if _, page := get(t, ts, "/queue"); !strings.Contains(page, `data-conn="paused"`) {
 		t.Errorf("page seed should render paused, got %q", page)
 	}
-	flash := readBody(t, postForm(t, ts, srv, "/", url.Values{"url": {"https://danbooru.donmai.us/posts/1"}}))
+	flash := readAnswer(t, postForm(t, ts, srv, "/", url.Values{"url": {"https://danbooru.donmai.us/posts/1"}}))
 	if !strings.Contains(flash, "connection is paused") {
 		t.Errorf("a paused link should refuse the add bar, got %q", flash)
 	}
 	for _, path := range []string{"/queue/1/retry", "/queue/1/retry?force=1", "/queue/1/continue", "/queue/1/continue-all"} {
-		row := readBody(t, postForm(t, ts, srv, path, url.Values{}))
+		row := readAnswer(t, postForm(t, ts, srv, path, url.Values{}))
 		if !strings.Contains(row, "connection is paused") {
 			t.Errorf("a paused link should refuse %s, got %q", path, row)
 		}
 	}
 
-	frag = readBody(t, postForm(t, ts, srv, "/internal/monbooru/resume", url.Values{}))
+	frag = readAnswer(t, postForm(t, ts, srv, "/internal/monbooru/resume", url.Values{}))
 	if srv.cfg.Current().Monbooru.Paused {
 		t.Error("resume should lift the hold")
 	}

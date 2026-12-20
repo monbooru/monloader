@@ -921,7 +921,8 @@ func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request) {
 // registryStatus is the job list the tab polls while a job runs.
 func (s *Server) registryStatus(w http.ResponseWriter, r *http.Request) {
 	if !s.transfers.Busy() {
-		w.Header().Set("HX-Refresh", "true")
+		w.Header().Set("HX-Trigger", "registry-changed")
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	s.render(w, "registry_jobs", map[string]any{"Jobs": s.transfers.Jobs(), "Busy": s.transfers.Busy(), "Place": s.registryPlace(r, r.FormValue("view")), "Cells": true})

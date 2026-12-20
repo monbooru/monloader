@@ -14,7 +14,7 @@
 </table>{{end}}
 <div class="set-dialog-actions">
   <form method="GET" action="/rules/share"><input type="hidden" name="set" value="{{.Name}}"><button type="submit" title="Share it, with your edits, as a new set">Share</button></form>
-  <form method="POST" action="/rules/sets/{{.Name}}/remove" hx-confirm="Remove the set {{.Name}}?" data-confirm-ok="Remove" data-confirm-danger="Your edits on it go too."><input type="hidden" name="_csrf" value="{{.CSRF}}"><button type="submit">Remove set</button></form>
+  <form method="POST" action="/rules/sets/{{.Name}}/remove" hx-post="/rules/sets/{{.Name}}/remove"{{template "in_place" "#rule-sets"}} hx-select-oob="#rules-for-opts:innerHTML" hx-on::after-request="if (event.detail.successful) document.getElementById('set-dialog').close()" hx-confirm="Remove the set {{.Name}}?" data-confirm-ok="Remove" data-confirm-danger="Your edits on it go too."><input type="hidden" name="_csrf" value="{{.CSRF}}"><button type="submit">Remove set</button></form>
 </div>
 {{end}}
 

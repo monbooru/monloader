@@ -122,18 +122,18 @@ func (s *Server) logoutPost(w http.ResponseWriter, r *http.Request) {
 func (s *Server) settingsPasswordPost(w http.ResponseWriter, r *http.Request) {
 	newPass := r.FormValue("new_password")
 	if newPass == "" {
-		flashFragment(w, "err", "New password required.")
+		writeInlineFlash(w, "err", "New password required.")
 		return
 	}
 	if s.cfg.Current().Auth.PasswordHash != "" {
 		if bcrypt.CompareHashAndPassword([]byte(s.cfg.Current().Auth.PasswordHash), []byte(r.FormValue("current_password"))) != nil {
-			flashFragment(w, "err", "Current password is incorrect.")
+			writeInlineFlash(w, "err", "Current password is incorrect.")
 			return
 		}
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(newPass), bcrypt.DefaultCost)
 	if err != nil {
-		flashFragment(w, "err", "Error hashing password.")
+		writeInlineFlash(w, "err", "Error hashing password.")
 		return
 	}
 	wasOn := s.cfg.Current().Auth.EnablePassword
@@ -142,7 +142,7 @@ func (s *Server) settingsPasswordPost(w http.ResponseWriter, r *http.Request) {
 		c.Auth.EnablePassword = true
 		return nil
 	}); err != nil {
-		flashFragment(w, "err", "Could not save: "+err.Error())
+		writeInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	// A password is often changed because the old one leaked: every other
@@ -156,7 +156,12 @@ func (s *Server) settingsPasswordPost(w http.ResponseWriter, r *http.Request) {
 		session.SetCookie(w, r, sessionCookie, keep, days*24*3600)
 	}
 	s.sessions.ClearExcept(keep)
-	flashFragment(w, "ok", "Password updated.")
+	if !wasOn {
+		cornerSaid(w, "ok", "Password updated.")
+		w.Header().Set("HX-Refresh", "true")
+		return
+	}
+	writeInlineFlash(w, "ok", "Password updated.")
 	s.renderAuthPasswordOOB(w)
 }
 
@@ -165,7 +170,7 @@ func (s *Server) settingsPasswordPost(w http.ResponseWriter, r *http.Request) {
 func (s *Server) settingsRemovePasswordPost(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Current().Auth.PasswordHash != "" {
 		if bcrypt.CompareHashAndPassword([]byte(s.cfg.Current().Auth.PasswordHash), []byte(r.FormValue("current_password"))) != nil {
-			flashFragment(w, "err", "Current password is incorrect.")
+			writeInlineFlash(w, "err", "Current password is incorrect.")
 			return
 		}
 	}
@@ -174,12 +179,12 @@ func (s *Server) settingsRemovePasswordPost(w http.ResponseWriter, r *http.Reque
 		c.Auth.PasswordHash = ""
 		return nil
 	}); err != nil {
-		flashFragment(w, "err", "Could not save: "+err.Error())
+		writeInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	logx.Infof("settings: password removed from %s", session.ClientIP(r))
 	s.sessions.Clear()
-	flashFragment(w, "ok", "Password removed. Authentication is now disabled.")
+	writeInlineFlash(w, "ok", "Password removed. Authentication is now disabled.")
 	s.renderAuthPasswordOOB(w)
 }
 
@@ -188,14 +193,14 @@ func (s *Server) settingsRemovePasswordPost(w http.ResponseWriter, r *http.Reque
 func (s *Server) settingsTokenCreate(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.FormValue("name"))
 	if err := apitoken.ValidateName(name); err != nil {
-		flashFragment(w, "err", err.Error())
+		cornerRefused(w, sentence(err.Error()))
 		return
 	}
 	tok, secret := apitoken.New(name, config.AllScopes)
 	if err := s.cfg.Update(func(c *config.Config) error {
 		return c.Auth.Tokens.Add(tok)
 	}); err != nil {
-		flashFragment(w, "err", err.Error())
+		cornerRefused(w, sentence(err.Error()))
 		return
 	}
 	logx.Infof("settings: API token %q created from %s", name, session.ClientIP(r))
@@ -210,17 +215,17 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfg.Current()
 	tok := cfg.Auth.Tokens.ByID(id)
 	if tok == nil {
-		flashFragment(w, "err", "Token not found.")
+		writeInlineFlash(w, "err", "Token not found.")
 		return
 	}
 	peer, peerToken := tok.Paired, cfg.Monbooru.APIToken
 	if err := s.removeToken(id); err != nil {
-		flashFragment(w, "err", "Could not save: "+err.Error())
+		writeInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	logx.Infof("settings: API token %s revoked from %s", id, session.ClientIP(r))
 	if peer != contract.AppMonbooru {
-		flashFragment(w, "ok", "Token revoked.")
+		writeInlineFlash(w, "ok", "Token revoked.")
 		s.renderAuthTokensOOB(w)
 		return
 	}
@@ -228,12 +233,12 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 	logx.Infof("pairing: removed monbooru pairing")
 	if err := s.notifyMonbooruTeardown(peerToken); err != nil {
 		logx.Errorf("pairing: could not notify monbooru of teardown: %v", err)
-		flashFragment(w, "warn", "Revoked here, but could not reach monbooru - remove the pairing in monbooru too.")
+		writeInlineFlash(w, "warn", "Revoked here, but could not reach monbooru - remove the pairing in monbooru too.")
 	} else {
-		flashFragment(w, "ok", "Token revoked, monbooru pairing removed.")
+		writeInlineFlash(w, "ok", "Token revoked, monbooru pairing removed.")
 	}
 	s.renderAuthTokensOOB(w)
-	data := s.monbooruPairData(r, "")
+	data := s.monbooruPairData()
 	data["OOB"] = true
 	s.render(w, "monbooru_pair", data)
 	s.renderDefaultGalleryOOB(w, r)
@@ -285,7 +290,7 @@ func (s *Server) settingsTokenPrivilegesPost(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	logx.Infof("settings: API token %s privileges updated from %s", id, session.ClientIP(r))
-	w.Header().Set("HX-Trigger", fmt.Sprintf(`{"token-saved":{"dialog":"token-cfg-%s"}}`, id))
+	cornerFlash(w, []flashLine{{Kind: "ok", Msg: "Token privileges saved."}}, map[string]any{"token-saved": map[string]string{"dialog": "token-cfg-" + id}})
 	s.render(w, "webui/token_scopes_saved", map[string]string{"ID": id, "Scopes": strings.Join(scopes, " ")})
 }
 

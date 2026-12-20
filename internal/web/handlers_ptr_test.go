@@ -278,7 +278,7 @@ func TestPTRDeleteConfirmMarkup(t *testing.T) {
 
 	_, body := get(t, ts, "/settings")
 	for _, want := range []string{
-		`action="/settings/ptr/delete" hx-confirm=`, `data-confirm-ok="Delete"`, "data-confirm-danger",
+		`action="/settings/ptr/delete" hx-post="/settings/ptr/delete" hx-target="#ptr" hx-select="#ptr" hx-swap="outerHTML" hx-disinherit="*" hx-confirm=`, `data-confirm-ok="Delete"`, "data-confirm-danger",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("settings ptr delete form missing %q", want)
@@ -538,7 +538,7 @@ func TestSavePTRRefusesWhatDoesNotParseByName(t *testing.T) {
 		"fetch_sleep": {"abc"},
 		"min_free_gb": {"-1"},
 	}))
-	for _, want := range []string{"address must be an http(s) URL", "delay between updates must be a number", "free space needed must be a whole number", "nothing was saved"} {
+	for _, want := range []string{"Address must be an http(s) URL", "delay between updates must be a number", "free space needed must be a whole number", "nothing was saved"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("refusal lacks %q", want)
 		}
@@ -549,7 +549,7 @@ func TestSavePTRRefusesWhatDoesNotParseByName(t *testing.T) {
 	if got := srv.cfg.Current().PTR; got.Address != "https://kept.example" || got.FetchSleep != 2.5 || got.MinFreeGB != 120 || eng.Enabled() {
 		t.Errorf("a refused save moved something: %+v, enabled %v", got, eng.Enabled())
 	}
-	if refused := refusedSave(t, postForm(t, ts, srv, "/settings/ptr", url.Values{"data_path": {t.TempDir()}, "fetch_sleep": {"Inf"}})); !strings.Contains(refused, "delay between updates must be a number") {
+	if refused := refusedSave(t, postForm(t, ts, srv, "/settings/ptr", url.Values{"data_path": {t.TempDir()}, "fetch_sleep": {"Inf"}})); !strings.Contains(refused, "Delay between updates must be a number") {
 		t.Error("an infinite sleep should be refused")
 	}
 }
@@ -723,7 +723,7 @@ func TestPTRContribCardStates(t *testing.T) {
 	if unsent, _, _ := store.Counts(); unsent != 0 {
 		t.Errorf("unsent after rescind = %d", unsent)
 	}
-	body = readBody(t, postForm(t, ts, srv, "/ptr/contrib/"+strconv.FormatInt(id, 10)+"/rescind", url.Values{}))
+	body = readAnswer(t, postForm(t, ts, srv, "/ptr/contrib/"+strconv.FormatInt(id, 10)+"/rescind", url.Values{}))
 	if !strings.Contains(body, "already on its way out") {
 		t.Errorf("rescind of a gone row = %q", truncate(body))
 	}
@@ -901,7 +901,7 @@ func TestPTRContribSendGatedOnWeb(t *testing.T) {
 		rawKnown: map[string]bool{strings.Repeat("cc", 32) + "|a tag": true}}
 	srv, ts := serveEngine(t, eng)
 	post := func(path string) string {
-		return readBody(t, postForm(t, ts, srv, path, url.Values{}))
+		return readAnswer(t, postForm(t, ts, srv, path, url.Values{}))
 	}
 	rescindPath := "/ptr/contrib/log/" + strconv.FormatInt(logID, 10) + "/rescind"
 
@@ -943,13 +943,13 @@ func TestPTRContribLogRescindWebRefusals(t *testing.T) {
 	}
 	srv, ts := serveEngine(t, eng)
 	rescind := func(id int64) string {
-		return readBody(t, postForm(t, ts, srv, "/ptr/contrib/log/"+strconv.FormatInt(id, 10)+"/rescind", url.Values{}))
+		return readAnswer(t, postForm(t, ts, srv, "/ptr/contrib/log/"+strconv.FormatInt(id, 10)+"/rescind", url.Values{}))
 	}
 
-	if got := rescind(9999); !strings.Contains(got, "no ledger row with that id") {
+	if got := rescind(9999); !strings.Contains(got, "No ledger row with that id.") {
 		t.Errorf("unknown id: %q", truncate(got))
 	}
-	if got := rescind(sibLog); !strings.Contains(got, "only a committed mapping add can be rescinded") {
+	if got := rescind(sibLog); !strings.Contains(got, "Only a committed mapping add can be rescinded.") {
 		t.Errorf("sibling row: %q", truncate(got))
 	}
 

@@ -154,7 +154,7 @@ func (s *Server) gdlSwitchGuard() (done func(), reason string) {
 	}
 	if s.queueCounts().Running > 0 {
 		done()
-		return nil, "a download is running - wait for it to finish before switching gallery-dl"
+		return nil, "A download is running - wait for it to finish before switching gallery-dl."
 	}
 	return done, ""
 }
@@ -169,20 +169,20 @@ func (s *Server) gdlInstall(w http.ResponseWriter, r *http.Request) {
 	case version == "":
 		v, err := gdl.LatestVersion(r.Context())
 		if err != nil {
-			s.renderGDLPanel(w, r, "err", "could not ask PyPI for the latest release: "+err.Error())
+			s.renderGDLPanel(w, r, "err", "Could not ask PyPI for the latest release: "+err.Error())
 			return
 		}
 		version = v
 	case strings.EqualFold(version, gdl.NightlyLatest):
 		v, err := latestNightly(r.Context())
 		if err != nil {
-			s.renderGDLPanel(w, r, "err", "could not ask GitHub for the latest nightly: "+err.Error())
+			s.renderGDLPanel(w, r, "err", "Could not ask GitHub for the latest nightly: "+err.Error())
 			return
 		}
 		version = v
 	}
 	if !gdl.ValidVersion(version) {
-		s.renderGDLPanel(w, r, "err", version+" is not a release number like 1.32.9 or a nightly like 2026.11.12")
+		s.renderGDLPanel(w, r, "err", version+" is not a release number like 1.32.9 or a nightly like 2026.11.12.")
 		return
 	}
 	done, reason := s.gdlSwitchGuard()
@@ -233,8 +233,11 @@ func (s *Server) gdlStatusFragment(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renderGDLPanel(w http.ResponseWriter, r *http.Request, kind, msg string) {
 	panel := s.gdlPanel(s.csrf(r))
 	panel.StatsOOB, panel.Extractors = true, len(s.catalog.Extractors())
+	if msg == "" {
+		kind, msg = panel.MsgKind, panel.Msg
+	}
 	if msg != "" {
-		panel.MsgKind, panel.Msg = kind, msg
+		cornerSaid(w, kind, msg)
 	}
 	s.render(w, "gallerydl_panel", panel)
 }

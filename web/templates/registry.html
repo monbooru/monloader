@@ -2,18 +2,17 @@
 {{template "topbar" .}}
 <div class="content-scroll">
 <main id="content" class="content-wide registry-page">
+  <div id="reg-body" hx-get="{{.Place.URL}}" hx-trigger="registry-changed[!document.querySelector('dialog[open]')] from:body" hx-target="#reg-body" hx-select="#reg-body" hx-swap="outerHTML">
   {{with .RegNotice}}<div class="flash flash-warn reg-notice">{{.}}</div>{{end}}
   <div class="reg-head">
     <nav class="reg-views" aria-label="Kinds">{{range .Views}}<a href="{{$.Place.In .}}" class="reg-view{{if eq . $.View}} active{{end}}">{{.}}</a>{{end}}</nav>
-    <span class="reg-state{{if .RegWarn}} o-warn{{else}} field-hint{{end}}"{{if .Reg.Refreshing}} hx-get="/internal/registry-refresh" hx-trigger="every 1s" hx-swap="innerHTML"{{end}}>{{.RegState}}</span>
-    <form method="POST" action="/registry/refresh" class="reg-refresh">{{template "reg_back" .Place}}<button type="submit" class="chip do"{{if .Reg.Refreshing}} disabled{{end}}>refresh</button></form>
+    <span class="reg-state{{if .RegWarn}} o-warn{{else}} field-hint{{end}}"{{if .Reg.Refreshing}} hx-get="/internal/registry-refresh" hx-trigger="every 1s" hx-target="this" hx-select="unset" hx-swap="innerHTML"{{end}}>{{.RegState}}</span>
+    <form method="POST" action="/registry/refresh" hx-post="/registry/refresh" class="reg-refresh">{{template "reg_back" .Place}}<button type="submit" class="chip do"{{if .Reg.Refreshing}} disabled{{end}}>refresh</button></form>
     <button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">options</button>
   </div>
-  {{if eq .FlashSection "registry"}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}{{with .FlashLink}} <a href="{{.}}" target="_blank" rel="noopener">Settings ↗</a>{{end}}</div>{{end}}
-  {{range .Ended}}<div class="flash flash-{{.Kind}}">{{.Msg}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener">{{.LinkText}}</a>{{end}}</div>{{end}}
   {{with .InstallBanner}}<div class="flash flash-warn reg-banner">{{.}}{{if and $.MonbooruWeb (eq (slice . 0 7) "The ins")}} <a href="{{$.MonbooruWeb}}/settings#plugins" target="_blank" rel="noopener">Open monbooru's Settings ↗</a>{{end}}</div>{{end}}
-  <div id="registry-jobs"{{if .Busy}} hx-get="{{.Place.Status}}" hx-trigger="every 1s" hx-swap="innerHTML"{{end}}>{{template "registry_jobs" (dict "Jobs" .Jobs "Busy" .Busy "Place" .Place)}}</div>
-  <div class="search-input-wrap reg-search"><input type="search" id="reg-search" aria-label="Search the registry" placeholder="Search {{.View}} by name or description" autocomplete="off"></div>
+  <div id="registry-jobs"{{if .Busy}} hx-get="{{.Place.Status}}" hx-trigger="every 1s" hx-target="this" hx-select="unset" hx-swap="innerHTML"{{end}}>{{template "registry_jobs" (dict "Jobs" .Jobs "Busy" .Busy "Place" .Place)}}</div>
+  <div class="search-input-wrap reg-search" id="reg-search-box" hx-preserve><input type="search" id="reg-search" aria-label="Search the registry" placeholder="Search {{.View}} by name or description" autocomplete="off"></div>
   {{if .Install}}{{$heads := .AppHeads}}
   <div class="table-scroll">
   <table class="grid-table registry-table stack-table reg-install"{{with $heads}} style="--reg-targets: {{len .}}"{{end}}>
@@ -28,7 +27,7 @@
         {{- if .Rows}}<div class="reg-workers">{{range .Rows}}<span>{{.Worker}}</span><span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{.State}}">{{.State}}</span><span class="reg-acts">
           {{- if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">set token</button>{{end}}
           {{- with .Act}}{{template "reg_install" dict "Cell" . "ID" "" "Place" $.Place}}{{end}}
-          {{- if .Remove}}<form method="POST" action="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="{{.Danger}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do" title="Remove {{$m}} from {{.Worker}}">remove</button></form>{{end}}</span>{{end}}</div>{{end}}</div>{{end}}</td>
+          {{- if .Remove}}<form method="POST" action="{{.Remove}}" hx-post="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="{{.Danger}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do" title="Remove {{$m}} from {{.Worker}}">remove</button></form>{{end}}</span>{{end}}</div>{{end}}</div>{{end}}</td>
       <td data-label="By" class="status-dim c-by" title="{{.By}}">{{.By}}</td>{{template "reg_votes_cells" .}}{{end}}
       {{range .Cells}}<td data-label="{{.Target}}" class="reg-cell"><span class="actions">
         {{if .State}}<span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{.State}}">{{if .StateLink}}<a href="{{.StateLink}}"{{if .StateOut}} target="_blank" rel="noopener"{{end}}>{{.State}}{{if .StateOut}} ↗{{end}}</a>{{else}}{{.State}}{{end}}</span>{{end}}
@@ -37,8 +36,8 @@
         {{if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">set token</button>{{end}}
         {{template "reg_install" dict "Cell" . "ID" (printf "reg-install-%s" $name) "Place" $.Place}}
         {{if .Open}}<a href="{{.Open}}" target="_blank" rel="noopener" class="chip do">{{.OpenLabel}}</a>{{end}}
-        {{if .Disable}}<form method="POST" action="{{.Disable}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">disable</button></form>{{end}}
-        {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted.{{with .RemoveNote}} {{.}}{{end}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">remove</button></form>{{end}}
+        {{if .Disable}}<form method="POST" action="{{.Disable}}" hx-post="{{.Disable}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">disable</button></form>{{end}}
+        {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-post="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted.{{with .RemoveNote}} {{.}}{{end}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">remove</button></form>{{end}}
         </span>{{end}}
       </span></td>{{end}}
     </tr>
@@ -63,7 +62,7 @@
       <td class="c-act"><span class="actions">
         {{if .State}}<span class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{.State}}">{{.State}}</span>{{end}}
         {{if or .Action (and .Href .ActionLabel) .Link}}<span class="reg-acts">
-        {{if .Action}}<form method="POST" action="{{.Action}}">{{template "reg_back" $.Place}}<input type="hidden" name="from" value="registry"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{else if and .Href .ActionLabel}}<a class="chip do" href="{{.Href}}">{{.ActionLabel}}</a>{{end}}
+        {{if .Action}}<form method="POST" action="{{.Action}}" hx-post="{{.Action}}">{{template "reg_back" $.Place}}<input type="hidden" name="from" value="registry"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{else if and .Href .ActionLabel}}<a class="chip do" href="{{.Href}}">{{.ActionLabel}}</a>{{end}}
         {{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener" class="chip do">source ↗</a>{{end}}
         </span>{{end}}
       </span></td>
@@ -79,7 +78,7 @@
   <p class="field-hint">Shared by people who use monloader and monbooru. <a href="{{.RegWeb}}" target="_blank" rel="noopener">Source on GitHub ↗</a></p>
 
   <dialog id="registry-options">
-    <form method="POST" action="/registry/options">
+    <form method="POST" action="/registry/options" hx-post="/registry/options">
       {{template "reg_back" .Place}}
       <p class="dlg-title">Registry options{{template "webui/dialog_x"}}</p>
       <div class="field"><label class="checkbox-inline"><input type="checkbox" name="check_on_open" value="1"{{if .RegCfg.CheckOnOpen}} checked{{end}}> Check for changes when this page opens</label></div>
@@ -90,9 +89,11 @@
       <div class="field"><label for="reg-web-url">The registry's address</label>
         <input id="reg-web-url" type="url" name="web_url" pattern="https://.+" title="An https address" value="{{.RegCfg.WebURL}}" placeholder="{{.RegWeb}}"></div>
       {{with .Reg.Copy.NotRead}}<p class="field-hint">{{if eq . 1}}1 entry skipped: this monloader is too old to read it.{{else}}{{.}} entries skipped: this monloader is too old to read them.{{end}}</p>{{end}}
-      {{template "webui/dialog_actions" dict "ID" "registry-options" "Submit" "Save options"}}
+      <div id="registry-options-flash"></div>
+      {{template "webui/dialog_actions" dict "ID" "registry-options" "Submit" "Save"}}
     </form>
   </dialog>
+  </div>
 </main>
 </div>
 {{template "footer" .}}

@@ -283,7 +283,7 @@ func TestAPluginInstallsAloneWhereNoWorkerTakesItsModel(t *testing.T) {
 func TestItsModelIsInstalledForAPluginThatIsALink(t *testing.T) {
 	srv, ts, fake, _ := upscaleWeb(t, "python", nil, taking("box"))
 	srv.fetches = served(t, []byte("hello"))
-	if row := upscaleRow(t, ts); !strings.Contains(row, `action="/registry/models?model=realesrgan-x4&amp;plugin=upscale" hx-confirm="Install realesrgan-x4 on box?" data-confirm-note="5 B, fetched from Hugging Face." data-confirm-ok="Install"`) {
+	if row := upscaleRow(t, ts); !strings.Contains(row, `action="/registry/models?model=realesrgan-x4&amp;plugin=upscale" hx-post="/registry/models?model=realesrgan-x4&amp;plugin=upscale" hx-confirm="Install realesrgan-x4 on box?" data-confirm-note="5 B, fetched from Hugging Face." data-confirm-ok="Install"`) {
 		t.Errorf("the row: %s", row)
 	}
 	postClosed(t, ts, srv, "/registry/models?plugin=upscale", url.Values{"worker": {"box"}})
@@ -347,9 +347,9 @@ func TestAModelOnOneWorkerGoesToAnotherAndComesOffEach(t *testing.T) {
 	srv, ts, fake, _ := upscaleWeb(t, "go", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, holding("box", contract.InstallInstalled, entry), taking("attic"))
 	row := upscaleRow(t, ts)
 	for _, want := range []string{
-		`<form method="POST" action="/registry/remove?kind=model&amp;name=realesrgan-x4&amp;target=box" hx-confirm="Remove realesrgan-x4 from box?" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted. upscale will not run until a worker has it.">`,
+		`<form method="POST" action="/registry/remove?kind=model&amp;name=realesrgan-x4&amp;target=box" hx-post="/registry/remove?kind=model&amp;name=realesrgan-x4&amp;target=box" hx-confirm="Remove realesrgan-x4 from box?" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted. upscale will not run until a worker has it.">`,
 		`<button type="submit" class="chip do" title="Remove realesrgan-x4 from box">remove</button>`,
-		`action="/registry/models?model=realesrgan-x4&amp;plugin=upscale" hx-confirm="Install realesrgan-x4 on attic?" data-confirm-note="5 B, fetched from Hugging Face."`,
+		`action="/registry/models?model=realesrgan-x4&amp;plugin=upscale" hx-post="/registry/models?model=realesrgan-x4&amp;plugin=upscale" hx-confirm="Install realesrgan-x4 on attic?" data-confirm-note="5 B, fetched from Hugging Face."`,
 		`<input type="hidden" name="worker" value="attic"><button type="submit" class="chip do">install</button>`,
 	} {
 		if !strings.Contains(row, want) {

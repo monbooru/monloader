@@ -6,7 +6,7 @@
 <main id="content" class="content-wide">
   {{template "set_lines" .}}
   <form class="add-bar" hx-post="/" hx-target="#add-flash" hx-swap="innerHTML" hx-vals='js:{page: queuePageNum()}'
-        hx-on::after-request="if (event.detail.xhr.getResponseHeader('HX-Retarget')) this.reset();">
+        hx-on::before-request="document.getElementById('add-flash').textContent = ''">
     <div class="add-row">
       <div class="search-input-wrap">
         <input type="text" name="url" autocomplete="off" data-peer-title=""{{if not .MonbooruConfigured}} disabled{{end}} placeholder="Paste post, pool, search or artist URLs, or MD5 hashes" data-short-placeholder="Paste URLs or MD5 hashes">

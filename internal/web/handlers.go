@@ -2,13 +2,18 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"html"
+	"html/template"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/monbooru/monloader/internal/api"
 	"github.com/monbooru/monloader/internal/config"
@@ -38,7 +43,7 @@ func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) enqueueForm(w http.ResponseWriter, r *http.Request) {
 	if msg := s.monbooruBlocked(); msg != "" {
-		flashFragment(w, "err", msg)
+		cornerRefused(w, msg)
 		return
 	}
 	if fields := strings.Fields(r.FormValue("url")); len(fields) > 1 {
@@ -47,25 +52,25 @@ func (s *Server) enqueueForm(w http.ResponseWriter, r *http.Request) {
 	}
 	target := config.NormalizeURL(strings.TrimSpace(r.FormValue("url")))
 	if target == "" {
-		flashFragment(w, "err", "Enter a URL or an MD5 hash.")
+		cornerRefused(w, "Enter a URL or an MD5 hash.")
 		return
 	}
 	if md5, ok := hashImportTarget(target); ok {
 		if len(s.mapper.LookupSites()) == 0 {
-			flashFragment(w, "err", "MD5 lookup is off: no site in the lookup chain. Add one on Sites.")
+			cornerRefused(w, "MD5 lookup is off: no site in the lookup chain. Add one on Sites.")
 			return
 		}
 		s.queue.EnqueueHashImport(md5, queue.Options{})
 	} else if looksLikeSHA256(target) {
-		flashFragment(w, "err", sha256AddHint(s.ptr.Status()))
+		cornerRefused(w, sha256AddHint(s.ptr.Status()))
 		return
 	} else if !config.IsHTTPURL(target) {
-		flashFragment(w, "err", "Enter a valid http(s) URL or an MD5 hash.")
+		cornerRefused(w, "Enter a valid http(s) URL or an MD5 hash.")
 		return
 	} else {
 		items, ok := parseItems(r.FormValue("items"))
 		if !ok {
-			flashFragment(w, "err", "Pick how many posts to fetch.")
+			cornerRefused(w, "Pick how many posts to fetch.")
 			return
 		}
 		s.queue.Enqueue(target, queue.Options{}.WithItems(items))
@@ -76,7 +81,7 @@ func (s *Server) enqueueForm(w http.ResponseWriter, r *http.Request) {
 func (s *Server) enqueueList(w http.ResponseWriter, r *http.Request, fields []string) {
 	items, ok := parseItems(r.FormValue("items"))
 	if !ok {
-		flashFragment(w, "err", "Pick how many posts to fetch.")
+		cornerRefused(w, "Pick how many posts to fetch.")
 		return
 	}
 	lookupOff := len(s.mapper.LookupSites()) == 0
@@ -110,14 +115,14 @@ func (s *Server) enqueueList(w http.ResponseWriter, r *http.Request, fields []st
 			queued++
 		}
 	}
-	var lines []flashLine
-	if queued > 0 {
-		msg := fmt.Sprintf("Queued %d.", queued)
-		if repeats > 0 {
-			msg = fmt.Sprintf("Queued %d, repeats left out: %d.", queued, repeats)
-		}
-		lines = append(lines, flashLine{"ok", msg})
+	msg := fmt.Sprintf("Queued %d.", queued)
+	if repeats > 0 {
+		msg = fmt.Sprintf("Queued %d, repeats left out: %d.", queued, repeats)
 	}
+	if queued > 0 {
+		cornerSaid(w, "ok", msg)
+	}
+	var lines []flashLine
 	kind := "warn"
 	if queued == 0 {
 		kind = "err"
@@ -131,14 +136,14 @@ func (s *Server) enqueueList(w http.ResponseWriter, r *http.Request, fields []st
 		{"MD5 lookup is off, no site is in the lookup chain", md5Off},
 	} {
 		if len(refused.entries) > 0 {
-			lines = append(lines, flashLine{kind, "Not queued, " + refused.why + ": " + listShort(refused.entries)})
+			lines = append(lines, flashLine{Kind: kind, Msg: "Not queued, " + refused.why + ": " + listShort(refused.entries)})
 		}
 	}
 	if queued == 0 {
 		flashLines(w, lines)
 		return
 	}
-	if len(lines) > 1 && !onQueueScreen(r) {
+	if len(lines) > 0 && !onQueueScreen(r) {
 		w.Header().Set("HX-Retarget", "#add-flash")
 		flashLines(w, lines)
 		return
@@ -268,22 +273,74 @@ func (s *Server) md5LookupOff() bool {
 func retargetFlash(w http.ResponseWriter, target, msg string) {
 	w.Header().Set("HX-Retarget", target)
 	w.Header().Set("HX-Reswap", "innerHTML")
+	w.Header().Set("HX-Reselect", "unset")
 	flashFragment(w, "err", msg)
+}
+
+type flashLine struct{ Kind, Msg, Link, LinkText string }
+
+func flashHTML(lines []flashLine) template.HTML {
+	var b strings.Builder
+	for _, l := range lines {
+		fmt.Fprintf(&b, `<div class="flash flash-%s">%s`, l.Kind, html.EscapeString(l.Msg))
+		if l.Link != "" {
+			fmt.Fprintf(&b, ` <a href="%s" target="_blank" rel="noopener">%s</a>`, html.EscapeString(l.Link), html.EscapeString(l.LinkText))
+		}
+		b.WriteString("</div>")
+	}
+	return template.HTML(b.String())
 }
 
 func writeInlineFlash(w http.ResponseWriter, kind, msg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprintf(w, `<div class="flash flash-%s">%s</div>`, kind, html.EscapeString(msg))
+	fmt.Fprint(w, flashHTML([]flashLine{{Kind: kind, Msg: msg}}))
 }
 
-type flashLine struct{ kind, msg string }
+func cornerFlash(w http.ResponseWriter, lines []flashLine, events map[string]any) {
+	triggers := map[string]any{"action-flash": map[string]any{"text": flashHTML(lines)}}
+	maps.Copy(triggers, events)
+	if b, err := json.Marshal(triggers); err == nil {
+		w.Header().Set("HX-Trigger", asciiJSON(b))
+	}
+}
+
+func cornerSaid(w http.ResponseWriter, kind, msg string) {
+	cornerFlash(w, []flashLine{{Kind: kind, Msg: msg}}, nil)
+}
+
+func capital(msg string) string {
+	if msg == "" {
+		return ""
+	}
+	return strings.ToUpper(msg[:1]) + msg[1:]
+}
+
+func sentence(msg string) string { return strings.TrimSuffix(capital(msg), ".") + "." }
+
+func cornerRefused(w http.ResponseWriter, msg string) {
+	cornerSaid(w, "err", msg)
+	w.Header().Set("HX-Reswap", "none")
+	writeInlineFlash(w, "err", msg)
+}
+
+func asciiJSON(b []byte) string {
+	var sb strings.Builder
+	for _, u := range utf16.Encode([]rune(string(b))) {
+		if u < utf8.RuneSelf {
+			sb.WriteByte(byte(u))
+		} else {
+			fmt.Fprintf(&sb, `\u%04x`, u)
+		}
+	}
+	return sb.String()
+}
 
 func flashLines(w http.ResponseWriter, lines []flashLine) {
 	for i, l := range lines {
 		if i > 0 {
 			fmt.Fprint(w, "<br>")
 		}
-		flashFragment(w, l.kind, l.msg)
+		flashFragment(w, l.Kind, l.Msg)
 	}
 }
 

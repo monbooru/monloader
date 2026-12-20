@@ -292,8 +292,8 @@ func (s *Server) refuseSiteSave(w http.ResponseWriter, r *http.Request, name, ta
 	dialog["Refusal"], dialog["RefusedTab"] = msg, tab
 	data := s.sitesData(r)
 	data["SiteDialog"] = dialog
-	setFlash(data, pageSites, "err", "sites", msg)
-	s.render(w, pageSites, data)
+	data["CanonicalURL"] = "/" + pageSites
+	s.renderPage(w, r, pageSites, data)
 }
 
 // Mark is "", "add" or "del"; a del line shows struck and is left out of

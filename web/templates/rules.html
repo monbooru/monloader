@@ -2,29 +2,20 @@
 {{template "topbar" .}}
 <div class="content-scroll">
 <main id="content" class="content-wide rules-page">
-  {{if .Flash}}<div class="flash flash-{{.FlashKind}}" id="rules-flash">{{.Flash}}</div>{{end}}
   {{template "set_lines" .}}
+  <div id="your-rules">
   <div class="rl-bar">
     <div class="rl-for"><span id="rules-for-label">Rules for</span>
       <input type="hidden" id="rules-for" value="{{.RulesFor}}">
       <button type="button" class="rl-pick" id="rules-for-pick" aria-labelledby="rules-for-label rules-for-pick" aria-haspopup="true" aria-expanded="false"><span class="rl-pick-name">{{with .RulesFor}}{{.}}{{else}}every site{{end}}</span></button>
       <div class="rl-pop" id="rules-for-pop" hidden>
         <input type="search" aria-label="Find a site" placeholder="Find a site" autocomplete="off">
-        <div class="rl-opts">
-          <button type="button" class="rl-opt" data-site=""><span>every site</span><span class="n">{{.RuleChooser.Total}} rule{{if ne .RuleChooser.Total 1}}s{{end}}</span></button>
-          {{with .RuleChooser.Own}}<div class="rl-grp"><div class="rl-grp-h">With rules of their own</div>
-            {{range .}}<button type="button" class="rl-opt" data-site="{{.Name}}" data-sets="{{.Sets}}"><span>{{.Name}}</span><span class="n">{{with .Count}}{{.}} rule{{if ne . 1}}s{{end}}{{end}}{{if and .Count .Sets}} · {{end}}{{with .Sets}}{{.}} in sets{{end}}</span></button>{{end}}
-          </div>{{end}}
-          <div class="rl-grp"><div class="rl-grp-h">Other sites</div>
-            {{range .RuleChooser.Other}}<button type="button" class="rl-opt other" data-site="{{.}}"><span>{{.}}</span></button>{{end}}
-          </div>
-          <p class="rl-none" hidden>No site has that name.</p>
-        </div>
+        {{template "rule_opts" .}}
       </div>
     </div>
     <span class="rl-links"><a href="/registry?view=rules">Rule sets in the registry</a> · <a href="/rules/share">Share your rules</a></span>
   </div>
-  <form method="POST" action="/rules" id="rules"{{with .RulesSaved}} data-saved="{{.}}"{{end}}>
+  <form method="POST" action="/rules" hx-post="/rules"{{template "in_place" "#your-rules"}} id="rules"{{with .RulesSaved}} data-saved="{{.}}"{{end}}>
     <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     <input type="hidden" name="site" value="{{.RulesFor}}">
     <div class="rlist">
@@ -42,11 +33,12 @@
         {{range .Rules}}{{template "rule_row" (dict "Row" . "Sites" $.RuleChooser "Cats" $.RuleCategories)}}{{end}}
         <div class="ur-foot">
           <button type="button" class="btn-link-accent" id="rules-add">[+ add rule]</button>
-          <button type="submit">Save rules</button>
+          <button type="submit">Save</button>
         </div>
       </div>
     </div>
   </form>
+  </div>
   {{template "rule_sets" .}}
   <p class="field-hint rl-sets-hint">For the same tag: a site's rule wins over one for all sites, an exact tag over one with a *, your rules over the sets.</p>
   <section class="rules-try" id="trace">

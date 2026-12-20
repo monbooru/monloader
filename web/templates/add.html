@@ -6,7 +6,7 @@
   {{with index .Mascot .LandingFace}}<img src="{{.}}" alt="" class="mascot">{{else}}<img src="{{.BooruLogo}}" alt="" class="landing-logo">{{end}}
   <h1>{{wordmark .BooruName}}</h1>
   <form id="add-form" class="add-form" hx-post="/" hx-target="#add-flash" hx-swap="innerHTML"
-        hx-on::after-request="if (event.detail.xhr.getResponseHeader('HX-Retarget')) this.reset();">
+        hx-on::before-request="document.getElementById('add-flash').textContent = ''">
     <div class="add-row">
       <div class="search-input-wrap">
         <input id="add-input" type="text" name="url" autocomplete="off" data-peer-title=""{{if not .MonbooruConfigured}} disabled{{end}}

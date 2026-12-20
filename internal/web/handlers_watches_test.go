@@ -106,7 +106,7 @@ func TestAddWatchFromTheAddBar(t *testing.T) {
 		{"not a url", "24", "valid http(s) URL"},
 		{"https://danbooru.donmai.us/posts?tags=a", "5", "Pick how often"},
 	} {
-		body := readBody(t, postForm(t, ts, srv, "/watches", url.Values{"url": {tc.url}, "interval_hours": {tc.hours}}))
+		body := readAnswer(t, postForm(t, ts, srv, "/watches", url.Values{"url": {tc.url}, "interval_hours": {tc.hours}}))
 		if !strings.Contains(body, tc.want) {
 			t.Errorf("add %q every %s = %q, want %q", tc.url, tc.hours, truncate(body), tc.want)
 		}
@@ -120,7 +120,7 @@ func TestAddWatchFromTheAddBar(t *testing.T) {
 	if got := resp.Header.Get("HX-Retarget"); got != "#watch-rows" {
 		t.Errorf("HX-Retarget = %q, want #watch-rows", got)
 	}
-	if body := readBody(t, resp); !strings.Contains(body, target) {
+	if body := readAnswer(t, resp); !strings.Contains(body, target) {
 		t.Errorf("rows after the add lack the URL: %q", truncate(body))
 	}
 	ws := srv.queue.Watches()
@@ -128,7 +128,7 @@ func TestAddWatchFromTheAddBar(t *testing.T) {
 		t.Fatalf("watches = %+v, want one every 72h", ws)
 	}
 	waitWatchChecked(t, srv)
-	if body := readBody(t, postForm(t, ts, srv, "/watches", url.Values{"url": {target}, "interval_hours": {"24"}})); !strings.Contains(body, "already watched") {
+	if body := readAnswer(t, postForm(t, ts, srv, "/watches", url.Values{"url": {target}, "interval_hours": {"24"}})); !strings.Contains(body, "already watched") {
 		t.Errorf("a duplicate add = %q, want the already-watched refusal", truncate(body))
 	}
 }
@@ -141,7 +141,7 @@ func TestQueueRowWatchButton(t *testing.T) {
 		t.Fatalf("a finished search row has no watch button")
 	}
 
-	body := readBody(t, postForm(t, ts, srv, "/queue/"+itoa(search)+"/watch", url.Values{}))
+	body := readAnswer(t, postForm(t, ts, srv, "/queue/"+itoa(search)+"/watch", url.Values{}))
 	if strings.Contains(body, button) || !strings.Contains(body, `<span class="job-lane">watched</span></td>`) || strings.Contains(body, `href="/watches"`) {
 		t.Errorf("the row after watching = %q, want watched in the status cell, with no button and no link", truncate(body))
 	}
@@ -149,10 +149,10 @@ func TestQueueRowWatchButton(t *testing.T) {
 	if len(ws) != 1 || ws[0].IntervalHours != defaultWatchHours || ws[0].Last.JobID != search || ws[0].Last.Created != 2 {
 		t.Fatalf("watches = %+v, want one daily watch carrying the row's run", ws)
 	}
-	if body := readBody(t, postForm(t, ts, srv, "/queue/"+itoa(search)+"/watch", url.Values{})); !strings.Contains(body, "already watched") {
+	if body := readAnswer(t, postForm(t, ts, srv, "/queue/"+itoa(search)+"/watch", url.Values{})); !strings.Contains(body, "already watched") {
 		t.Errorf("watching twice = %q, want the refusal", truncate(body))
 	}
-	if body := readBody(t, postForm(t, ts, srv, "/queue/99999/watch", url.Values{})); !strings.Contains(body, "no longer in the queue") {
+	if body := readAnswer(t, postForm(t, ts, srv, "/queue/99999/watch", url.Values{})); !strings.Contains(body, "no longer in the queue") {
 		t.Errorf("watching a gone job = %q, want the gone notice", truncate(body))
 	}
 }
@@ -194,7 +194,7 @@ func TestQueueRowWatchButtonSkipsWhatCannotBeWatched(t *testing.T) {
 			if _, body := get(t, ts, "/internal/queue-rows"); strings.Contains(body, "/watch\"") {
 				t.Errorf("a %s row offers watch", name)
 			}
-			if body := readBody(t, postForm(t, ts, srv, "/queue/"+itoa(id)+"/watch", url.Values{})); !strings.Contains(body, "Only a finished search") {
+			if body := readAnswer(t, postForm(t, ts, srv, "/queue/"+itoa(id)+"/watch", url.Values{})); !strings.Contains(body, "Only a finished search") {
 				t.Errorf("watching a %s = %q, want the refusal", name, truncate(body))
 			}
 		})
@@ -209,31 +209,31 @@ func TestWatchRowActions(t *testing.T) {
 	}
 	path := "/watches/" + strconv.FormatInt(id, 10)
 
-	readBody(t, postForm(t, ts, srv, path+"/interval", url.Values{"interval_hours": {"168"}}))
+	readAnswer(t, postForm(t, ts, srv, path+"/interval", url.Values{"interval_hours": {"168"}}))
 	if got := srv.queue.Watches()[0].IntervalHours; got != 168 {
 		t.Errorf("interval after the change = %d, want 168", got)
 	}
 	resp := postForm(t, ts, srv, path+"/interval", url.Values{"interval_hours": {"3"}})
-	if body := readBody(t, resp); resp.Header.Get("HX-Retarget") != "#watch-flash" || !strings.Contains(body, "Pick how often") {
-		t.Errorf("an off-list interval = %q, want the refusal in the watch flash", truncate(body))
+	if body := readAnswer(t, resp); resp.Header.Get("HX-Reswap") != "none" || !strings.Contains(body, "Pick how often") {
+		t.Errorf("an off-list interval = %q, want the refusal", truncate(body))
 	}
 
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.Paused = true })
-	if body := readBody(t, postForm(t, ts, srv, path+"/check", url.Values{})); !strings.Contains(body, "paused") {
+	if body := readAnswer(t, postForm(t, ts, srv, path+"/check", url.Values{})); !strings.Contains(body, "paused") {
 		t.Errorf("check now while paused = %q, want the paused refusal", truncate(body))
 	}
 	if _, body := get(t, ts, "/internal/watch-rows"); !strings.Contains(body, ">held<") {
 		t.Error("a watch held by the paused link does not read held")
 	}
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.Paused = false })
-	readBody(t, postForm(t, ts, srv, path+"/check", url.Values{}))
+	readAnswer(t, postForm(t, ts, srv, path+"/check", url.Values{}))
 	waitWatchChecked(t, srv)
 
-	readBody(t, deleteReq(t, ts, srv, path))
+	readAnswer(t, deleteReq(t, ts, srv, path))
 	if ws := srv.queue.Watches(); len(ws) != 0 {
 		t.Errorf("watches after remove = %+v, want none", ws)
 	}
-	if body := readBody(t, deleteReq(t, ts, srv, path)); !strings.Contains(body, "That watch is gone") {
+	if body := readAnswer(t, deleteReq(t, ts, srv, path)); !strings.Contains(body, "That watch is gone") {
 		t.Errorf("removing twice = %q, want the gone notice", truncate(body))
 	}
 }
@@ -316,7 +316,7 @@ func TestAddBarTakesTheItemCount(t *testing.T) {
 	postForm(t, ts, srv, "/", url.Values{"url": {"https://danbooru.donmai.us/posts?tags=a"}, "items": {"10"}}).Body.Close()
 	postForm(t, ts, srv, "/", url.Values{"url": {"https://danbooru.donmai.us/posts?tags=b"}, "items": {"all"}}).Body.Close()
 	postForm(t, ts, srv, "/", url.Values{"url": {"https://danbooru.donmai.us/posts?tags=d"}, "items": {"500"}}).Body.Close()
-	if body := readBody(t, postForm(t, ts, srv, "/", url.Values{"url": {"https://danbooru.donmai.us/posts?tags=c"}, "items": {"-3"}})); !strings.Contains(body, "Pick how many posts") {
+	if body := readAnswer(t, postForm(t, ts, srv, "/", url.Values{"url": {"https://danbooru.donmai.us/posts?tags=c"}, "items": {"-3"}})); !strings.Contains(body, "Pick how many posts") {
 		t.Errorf("a bad item count = %q, want the refusal", truncate(body))
 	}
 	jobs, _ := srv.queue.List(queue.ListOptions{})
@@ -340,20 +340,20 @@ func TestAddBarTakesTheItemCount(t *testing.T) {
 
 func TestWatchItems(t *testing.T) {
 	srv, ts := serveWatches(t, noopProc{})
-	readBody(t, postForm(t, ts, srv, "/watches", url.Values{"url": {"https://danbooru.donmai.us/posts?tags=a"}, "interval_hours": {"24"}, "items": {"all"}}))
+	readAnswer(t, postForm(t, ts, srv, "/watches", url.Values{"url": {"https://danbooru.donmai.us/posts?tags=a"}, "interval_hours": {"24"}, "items": {"all"}}))
 	ws := srv.queue.Watches()
 	if len(ws) != 1 || ws[0].MaxItems != queue.ItemsAll {
 		t.Fatalf("watches = %+v, want one fetching all", ws)
 	}
 	path := "/watches/" + strconv.FormatInt(ws[0].ID, 10) + "/items"
-	body := readBody(t, postForm(t, ts, srv, path, url.Values{"items": {"50"}}))
+	body := readAnswer(t, postForm(t, ts, srv, path, url.Values{"items": {"50"}}))
 	if got := srv.queue.Watches()[0].MaxItems; got != 50 {
 		t.Errorf("items after the change = %d, want 50", got)
 	}
 	if !strings.Contains(body, `<option value="50" selected>`) {
 		t.Errorf("the row does not show its pick: %q", truncate(body))
 	}
-	if body := readBody(t, postForm(t, ts, srv, path, url.Values{"items": {"x"}})); !strings.Contains(body, "Pick how many posts") {
+	if body := readAnswer(t, postForm(t, ts, srv, path, url.Values{"items": {"x"}})); !strings.Contains(body, "Pick how many posts") {
 		t.Errorf("a bad count = %q, want the refusal", truncate(body))
 	}
 }
@@ -425,7 +425,7 @@ func TestUnpairedRefusesEverythingThatFetches(t *testing.T) {
 	}
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.APIToken = "" })
 	for _, path := range []string{"/", "/watches/" + itoa(wid) + "/check"} {
-		body := readBody(t, postForm(t, ts, srv, path, url.Values{"url": {"https://danbooru.donmai.us/posts/1"}}))
+		body := readAnswer(t, postForm(t, ts, srv, path, url.Values{"url": {"https://danbooru.donmai.us/posts/1"}}))
 		if !strings.Contains(body, "Not paired with monbooru") {
 			t.Errorf("POST %s while unpaired = %q, want the refusal", path, truncate(body))
 		}

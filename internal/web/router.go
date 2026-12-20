@@ -227,8 +227,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /ptr", s.ptrScreen)
 	mux.HandleFunc("GET /internal/ptr-status", s.ptrStatusFragment)
 	mux.HandleFunc("POST /ptr/enable", s.ptrEnable)
-	mux.HandleFunc("POST /ptr/pause", s.ptrHold(s.ptr.Pause, true, "ptr sync paused"))
-	mux.HandleFunc("POST /ptr/resume", s.ptrHold(s.ptr.Resume, false, "ptr sync resumed"))
+	mux.HandleFunc("POST /ptr/pause", s.ptrHold(s.ptr.Pause, true, "PTR sync paused."))
+	mux.HandleFunc("POST /ptr/resume", s.ptrHold(s.ptr.Resume, false, "PTR sync resumed."))
 	mux.HandleFunc("POST /ptr/retry", s.ptrRetry)
 	mux.HandleFunc("POST /ptr/account", s.ptrAccountCreate)
 	mux.HandleFunc("GET /internal/ptr-account", s.ptrAccountFragment)
@@ -348,6 +348,7 @@ func (s *Server) hostMiddleware(next http.Handler) http.Handler {
 
 func templateFuncs() template.FuncMap {
 	return template.FuncMap{
+		"flashes":      func(v any) template.HTML { lines, _ := v.([]flashLine); return flashHTML(lines) },
 		"humanSince":   humanSince,
 		"humanDue":     humanDue,
 		"humanAgo":     humanAgo,
@@ -530,6 +531,15 @@ func (s *Server) render(w http.ResponseWriter, name string, data any) {
 	}
 	_, _ = buf.WriteTo(w)
 }
+
+func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, name string, data map[string]any) {
+	if lines, _ := data["Flash"].([]flashLine); len(lines) > 0 && inPlace(r) {
+		cornerFlash(w, lines, nil)
+	}
+	s.render(w, name, data)
+}
+
+func inPlace(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
 
 func (s *Server) booruName() string {
 	return cmp.Or(s.cfg.Current().Server.BooruName, "monloader")

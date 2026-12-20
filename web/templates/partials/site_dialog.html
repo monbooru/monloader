@@ -1,5 +1,5 @@
 {{define "site_dialog"}}
-<form method="POST" action="/sites/{{.Category}}"{{with .RefusedTab}} data-refused-tab="{{.}}"{{end}}>
+<form method="POST" action="/sites/{{.Category}}" hx-post="/sites/{{.Category}}"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML"{{with .RefusedTab}} data-refused-tab="{{.}}"{{end}}>
   <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
   <p class="dlg-title">Edit <strong>{{.Category}}</strong>{{if and .Custom (not .PTR)}} <span class="dlg-title-sub" title="A user profile file overrides the shipped mapping">(custom profile)</span>{{end}}{{template "webui/dialog_x"}}</p>
   {{with .Refusal}}<div class="flash flash-err">{{.}}</div>{{end}}
@@ -145,29 +145,29 @@
   {{end}}
 
   {{$side := ""}}{{if .Reset}}{{$side = dict "Form" "sd-site-reset-form" "Label" "Reset settings" "Title" "Clear what you set on this site; it stays in the list"}}{{end}}
-  {{template "webui/dialog_actions" dict "ID" "site-edit-dialog" "Submit" "Save site" "Side" $side}}
+  {{template "webui/dialog_actions" dict "ID" "site-edit-dialog" "Submit" "Save" "Side" $side}}
 </form>
 {{if .HasPassword}}
-<form method="POST" id="sd-clear-password" action="/sites/{{.Category}}/clear/password"
+<form method="POST" id="sd-clear-password" action="/sites/{{.Category}}/clear/password" hx-post="/sites/{{.Category}}/clear/password"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML"
       hx-confirm="Clear {{.Category}}'s stored password?" data-confirm-ok="Clear" data-confirm-danger>
   <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
 </form>
 {{end}}
 {{if .HasAPIKey}}
-<form method="POST" id="sd-clear-api-key" action="/sites/{{.Category}}/clear/api_key"
+<form method="POST" id="sd-clear-api-key" action="/sites/{{.Category}}/clear/api_key" hx-post="/sites/{{.Category}}/clear/api_key"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML"
       hx-confirm="Clear {{.Category}}'s stored API key?" data-confirm-ok="Clear" data-confirm-danger>
   <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
 </form>
 {{end}}
 {{if .Reset}}
-<form method="POST" id="sd-site-reset-form" action="/sites/{{.Category}}/reset"
+<form method="POST" id="sd-site-reset-form" action="/sites/{{.Category}}/reset" hx-post="/sites/{{.Category}}/reset"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML"
       hx-confirm="Reset {{.Category}}'s settings?" data-confirm-ok="Reset"
       data-confirm-danger="{{if .PTR}}Your rating and category maps go.{{else}}Its login, gallery, folder, label, cookies, user agent, options and profile changes go.{{end}}">
   <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
 </form>
 {{end}}
 {{if and .Custom (not .PTR)}}
-<form method="POST" id="sd-reset-form" action="/sites/{{.Category}}/profile/reset"
+<form method="POST" id="sd-reset-form" action="/sites/{{.Category}}/profile/reset" hx-post="/sites/{{.Category}}/profile/reset"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML"
       hx-confirm="Reset the mapping for {{.Category}} to the shipped one?" data-confirm-ok="Reset"
       data-confirm-danger="Deletes your profiles/{{.Category}}.json; the tag rules and templates in it are gone.">
   <input type="hidden" name="_csrf" value="{{.CSRFToken}}">

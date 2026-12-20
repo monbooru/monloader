@@ -33,6 +33,35 @@ import (
 	"github.com/monbooru/monloader/internal/similarity"
 )
 
+func cornerOf(h http.Header) string {
+	var events struct {
+		Flash struct {
+			Text string `json:"text"`
+		} `json:"action-flash"`
+	}
+	_ = json.Unmarshal([]byte(h.Get("HX-Trigger")), &events)
+	return events.Flash.Text
+}
+
+func readAnswer(t *testing.T, resp *http.Response) string {
+	t.Helper()
+	corner := cornerOf(resp.Header)
+	return corner + readBody(t, resp)
+}
+
+func getAnswer(t *testing.T, ts *httptest.Server, path string) string {
+	t.Helper()
+	resp, err := http.Get(ts.URL + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return readAnswer(t, resp)
+}
+
+func answerOf(w *httptest.ResponseRecorder) string {
+	return cornerOf(w.Header()) + w.Body.String()
+}
+
 func readBody(t *testing.T, resp *http.Response) string {
 	t.Helper()
 	defer resp.Body.Close()
@@ -73,7 +102,7 @@ func refusedSave(t *testing.T, resp *http.Response) string {
 func TestEnqueueEmptyURL(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	resp := postForm(t, ts, srv, "/", url.Values{"url": {""}})
-	if body := readBody(t, resp); !strings.Contains(body, "Enter a URL") {
+	if body := readAnswer(t, resp); !strings.Contains(body, "Enter a URL") {
 		t.Errorf("empty url should flash an error, got %q", body)
 	}
 }
@@ -81,7 +110,7 @@ func TestEnqueueEmptyURL(t *testing.T) {
 func TestEnqueueRejectsInvalidURL(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	for _, bad := range []string{"not a url", "gelbooru.com/post/1", "ftp://x/y", "https://"} {
-		body := readBody(t, postForm(t, ts, srv, "/", url.Values{"url": {bad}}))
+		body := readAnswer(t, postForm(t, ts, srv, "/", url.Values{"url": {bad}}))
 		if !strings.Contains(body, "http(s) URL or an MD5 hash") {
 			t.Errorf("%q should flash an invalid-url error, got %q", bad, body)
 		}
@@ -94,7 +123,7 @@ func TestEnqueueRejectsInvalidURL(t *testing.T) {
 func TestEnqueueBlockedWhenMonbooruUnconfigured(t *testing.T) {
 	srv := newWebServer(t, "", "")
 	ts := newTestServer(t, srv)
-	body := readBody(t, postForm(t, ts, srv, "/", url.Values{"url": {"https://example.com/posts/1"}}))
+	body := readAnswer(t, postForm(t, ts, srv, "/", url.Values{"url": {"https://example.com/posts/1"}}))
 	if !strings.Contains(body, "No monbooru address set") {
 		t.Errorf("submit with no monbooru should flash a not-configured error, got %q", body)
 	}
@@ -888,7 +917,7 @@ func TestSiteRemoveAsksFirstAndTakesThePastedCookies(t *testing.T) {
 	mustUpdate(t, srv, func(c *config.Config) {
 		c.Sites = append(c.Sites, config.Site{Name: "twitter", Cookies: pasted})
 	})
-	if _, page := get(t, ts, "/sites"); !strings.Contains(page, `action="/sites/twitter/reset" hx-confirm="Remove twitter from this list?"`) {
+	if _, page := get(t, ts, "/sites"); !strings.Contains(page, `action="/sites/twitter/reset" hx-post="/sites/twitter/reset" hx-target="#site-lines" hx-select="#site-lines" hx-swap="outerHTML" hx-disinherit="*" hx-confirm="Remove twitter from this list?"`) {
 		t.Error("Remove should ask first")
 	}
 	postForm(t, ts, srv, "/sites/twitter/reset", url.Values{}).Body.Close()
@@ -909,7 +938,7 @@ func TestASiteYouAddedIsRemovedWholeFromItsRow(t *testing.T) {
 		t.Error("a save with nothing set wrote a profile file")
 	}
 	_, page := get(t, ts, "/sites")
-	if !strings.Contains(page, `action="/sites/my.site/reset" hx-confirm="Remove my.site from this list?" data-confirm-ok="Remove" data-confirm-danger="Its login, settings and profile changes are deleted."`) ||
+	if !strings.Contains(page, `action="/sites/my.site/reset" hx-post="/sites/my.site/reset" hx-target="#site-lines" hx-select="#site-lines" hx-swap="outerHTML" hx-disinherit="*" hx-confirm="Remove my.site from this list?" data-confirm-ok="Remove" data-confirm-danger="Its login, settings and profile changes are deleted."`) ||
 		!strings.Contains(page, `title="Remove my.site from this list">[x]`) {
 		t.Fatal("a site added with nothing set offers no [x]")
 	}
@@ -1314,12 +1343,12 @@ func TestRowActionOnUnknownJobReportsGone(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	for _, path := range []string{"/queue/99999/retry", "/queue/99999/continue", "/queue/99999/continue-all", "/queue/99999/cancel"} {
 		resp := postForm(t, ts, srv, path, url.Values{})
-		body := readBody(t, resp)
+		body := readAnswer(t, resp)
 		if !strings.Contains(body, "no longer in the queue") {
 			t.Errorf("%s on an unknown id = %q, want the gone notice", path, truncate(body))
 		}
-		if resp.Header.Get("HX-Retarget") != "#add-flash" {
-			t.Errorf("%s should retarget the notice to the add bar, got %q", path, resp.Header.Get("HX-Retarget"))
+		if resp.Header.Get("HX-Reswap") != "none" {
+			t.Errorf("%s should swap nothing into the rows, got %q", path, resp.Header.Get("HX-Reswap"))
 		}
 	}
 }
@@ -1330,10 +1359,10 @@ func TestContinueOnUncappedJobReportsRefusal(t *testing.T) {
 	id := finishJob(t, srv, "http://x")
 
 	resp := postForm(t, ts, srv, "/queue/"+itoa(id)+"/continue", url.Values{})
-	if got := resp.Header.Get("HX-Retarget"); got != "#add-flash" {
-		t.Errorf("HX-Retarget = %q, want #add-flash", got)
+	if got := resp.Header.Get("HX-Reswap"); got != "none" {
+		t.Errorf("HX-Reswap = %q, want none", got)
 	}
-	body := readBody(t, resp)
+	body := readAnswer(t, resp)
 	if !strings.Contains(body, "no more posts to fetch") {
 		t.Errorf("body = %q, want the refusal", body)
 	}
@@ -1387,12 +1416,13 @@ func TestAuthSetInitialPassword(t *testing.T) {
 	if body := readBody(t, postForm(t, ts, srv, "/settings/auth/password", url.Values{"new_password": {""}})); !strings.Contains(body, "required") {
 		t.Errorf("empty new password should error, got %q", body)
 	}
-	body := readBody(t, postForm(t, ts, srv, "/settings/auth/password", url.Values{"new_password": {"hunter2"}}))
+	resp := postForm(t, ts, srv, "/settings/auth/password", url.Values{"new_password": {"hunter2"}})
+	body := readAnswer(t, resp)
 	if !srv.cfg.Current().Auth.EnablePassword || srv.cfg.Current().Auth.PasswordHash == "" {
 		t.Fatalf("setting a password should enable auth, got %+v", srv.cfg.Current().Auth)
 	}
-	if !strings.Contains(body, "Password updated") || !strings.Contains(body, "auth-password-section") {
-		t.Errorf("expected a flash and the OOB section, got %q", body)
+	if !strings.Contains(body, "Password updated") || resp.Header.Get("HX-Refresh") != "true" {
+		t.Errorf("expected a flash and the page with its logout, got %q", body)
 	}
 }
 
@@ -1534,6 +1564,11 @@ func TestAuthTokenCreate(t *testing.T) {
 	if apitoken.Hash(m[1]) != toks[0].TokenHash {
 		t.Error("revealed secret does not match the stored hash")
 	}
+	resp = postForm(t, ts, srv, "/settings/auth/tokens", url.Values{"name": {" "}})
+	resp.Body.Close()
+	if said := cornerOf(resp.Header); resp.Header.Get("HX-Reswap") != "none" || !strings.HasPrefix(said, `<div class="flash flash-err">`) {
+		t.Errorf("a refused name answers %q where the new token is", said)
+	}
 }
 
 func TestNotFound(t *testing.T) {
@@ -1560,9 +1595,9 @@ func TestNotFound(t *testing.T) {
 func TestAuthTokenPrivileges(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 
-	readBody(t, postForm(t, ts, srv, "/settings/auth/tokens", url.Values{"name": {"ci"}}))
+	readAnswer(t, postForm(t, ts, srv, "/settings/auth/tokens", url.Values{"name": {"ci"}}))
 	id := srv.cfg.Current().Auth.Tokens[0].ID
-	saved := readBody(t, postForm(t, ts, srv, "/settings/auth/tokens/"+id+"/privileges", url.Values{"scope": {"read"}}))
+	saved := readAnswer(t, postForm(t, ts, srv, "/settings/auth/tokens/"+id+"/privileges", url.Values{"scope": {"read"}}))
 	if want := `<span id="token-scopes-` + id + `" hx-swap-oob="true">read</span>`; !strings.Contains(saved, want) || !strings.Contains(saved, "Token privileges saved.") {
 		t.Errorf("save answered %q, want the row's scopes swapped and the notice", saved)
 	}
@@ -1683,7 +1718,7 @@ func TestEveryPairedTokenHasRevoke(t *testing.T) {
 		if !strings.Contains(page, `hx-delete="/settings/auth/tokens/`+tok.ID+`"`) {
 			t.Errorf("no Revoke for %s", tok.Name)
 		}
-		if tok.Paired != "" && !strings.Contains(page, "This also removes the pairing with "+tok.Paired+",") {
+		if tok.Paired != "" && !strings.Contains(page, "This also removes the pairing with "+tok.Paired+".") {
 			t.Errorf("the confirm for %s does not say the pairing goes", tok.Name)
 		}
 	}
@@ -1882,7 +1917,7 @@ func TestAddBarQueuesAPastedList(t *testing.T) {
 	paste := "https://a.example/1\nhttps://a.example/1  HTTPS://B.example/2\tMD5:" + strings.ToUpper(md5) +
 		"\r\nchrome://extensions/ about:blank\n" + strings.Repeat("a", 64) + "\n"
 	resp := postForm(t, ts, srv, "/", url.Values{"url": {paste}, "items": {"10"}})
-	body := readBody(t, resp)
+	body := readAnswer(t, resp)
 	if loc := resp.Header.Get("HX-Redirect"); loc != "" {
 		t.Errorf("a list with refusals should stay on the launcher, got HX-Redirect %q", loc)
 	}
@@ -1890,7 +1925,7 @@ func TestAddBarQueuesAPastedList(t *testing.T) {
 		t.Errorf("HX-Retarget = %q, want #add-flash so the field resets", tgt)
 	}
 	for _, want := range []string{
-		`<span class="flash-ok">Queued 3, repeats left out: 1.</span><br>`,
+		`<div class="flash flash-ok">Queued 3, repeats left out: 1.</div>`,
 		`<span class="flash-warn">Not queued, not an http(s) URL or an MD5 hash: chrome://extensions/, about:blank.</span>`,
 		`<span class="flash-warn">Not queued, a SHA-256 cannot be imported: ` + strings.Repeat("a", 60) + `...</span>`,
 	} {
@@ -1950,15 +1985,15 @@ func TestAddBarListOnTheQueueScreen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := readBody(t, resp)
+	body := readAnswer(t, resp)
 	if tgt := resp.Header.Get("HX-Retarget"); tgt != "#queue-rows" {
 		t.Errorf("HX-Retarget = %q, want #queue-rows", tgt)
 	}
 	if !strings.Contains(body, "a.example/1") {
 		t.Errorf("the rows should carry the new job, got %q", truncate(body))
 	}
-	want := `<div id="add-flash" class="field-hint" hx-swap-oob="true"><span class="flash-ok">Queued 1.</span><br><span class="flash-warn">Not queued, not an http(s) URL or an MD5 hash: about:blank.</span></div>`
-	if !strings.Contains(body, want) {
+	want := `<div id="add-flash" class="field-hint" hx-swap-oob="true"><span class="flash-warn">Not queued, not an http(s) URL or an MD5 hash: about:blank.</span></div>`
+	if !strings.Contains(body, want) || !strings.HasPrefix(body, `<div class="flash flash-ok">Queued 1.</div>`) {
 		t.Errorf("body = %q, want the note out of band", truncate(body))
 	}
 }
@@ -1966,7 +2001,7 @@ func TestAddBarListOnTheQueueScreen(t *testing.T) {
 func TestAddBarListWithNothingQueued(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	resp := postForm(t, ts, srv, "/", url.Values{"url": {"about:blank one two three four"}})
-	body := readBody(t, resp)
+	body := readAnswer(t, resp)
 	if resp.Header.Get("HX-Redirect") != "" || resp.Header.Get("HX-Retarget") != "" {
 		t.Error("a list with nothing queued should answer in the flash slot")
 	}
@@ -1979,7 +2014,7 @@ func TestAddBarListWithNothingQueued(t *testing.T) {
 	if _, total := srv.queue.List(queue.ListOptions{}); total != 0 {
 		t.Errorf("want no job, got %d", total)
 	}
-	body = readBody(t, postForm(t, ts, srv, "/", url.Values{"url": {"https://a.example/1 https://a.example/2"}, "items": {"-1"}}))
+	body = readAnswer(t, postForm(t, ts, srv, "/", url.Values{"url": {"https://a.example/1 https://a.example/2"}, "items": {"-1"}}))
 	if !strings.Contains(body, "Pick how many posts") {
 		t.Errorf("a bad item count = %q, want the refusal", body)
 	}
@@ -2006,11 +2041,11 @@ func TestAddBarSHA256Rejected(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 
 	sha := strings.Repeat("a", 64)
-	body := readBody(t, postForm(t, ts, srv, "/", url.Values{"url": {sha}}))
+	body := readAnswer(t, postForm(t, ts, srv, "/", url.Values{"url": {sha}}))
 	if !strings.Contains(body, "A SHA-256 cannot be imported. Paste an MD5 hash or a URL.") {
 		t.Errorf("a sha256 paste should say it cannot be imported, got %q", body)
 	}
-	upper := readBody(t, postForm(t, ts, srv, "/", url.Values{"url": {"SHA256:" + strings.ToUpper(sha)}}))
+	upper := readAnswer(t, postForm(t, ts, srv, "/", url.Values{"url": {"SHA256:" + strings.ToUpper(sha)}}))
 	if !strings.Contains(upper, "A SHA-256 cannot be imported.") {
 		t.Errorf("an upper-case sha256: paste should get the same hint, got %q", upper)
 	}
@@ -2028,7 +2063,7 @@ func TestAddBarSHA256HintFollowsSyncState(t *testing.T) {
 		{ptr.StateReady, "not for importing here"},
 	} {
 		srv, ts := serveEngine(t, &stubEngine{status: ptr.Status{Enabled: true, State: tc.state, Queryable: tc.state == ptr.StateReady}})
-		body := readBody(t, postForm(t, ts, srv, "/", url.Values{"url": {strings.Repeat("a", 64)}}))
+		body := readAnswer(t, postForm(t, ts, srv, "/", url.Values{"url": {strings.Repeat("a", 64)}}))
 		if !strings.Contains(body, tc.want) {
 			t.Errorf("%s hint = %q, want it to mention %q", tc.state, body, tc.want)
 		}
@@ -2042,7 +2077,7 @@ func TestAddBarMD5RejectedWhenNoLookupSite(t *testing.T) {
 		c.Sites = []config.Site{{Name: "danbooru", LookupOrder: 0}}
 	})
 
-	body := readBody(t, postForm(t, ts, srv, "/", url.Values{"url": {"0123456789abcdef0123456789abcdef"}}))
+	body := readAnswer(t, postForm(t, ts, srv, "/", url.Values{"url": {"0123456789abcdef0123456789abcdef"}}))
 	if !strings.Contains(body, "MD5 lookup is off") {
 		t.Errorf("md5 import with no lookup site should flash the off hint, got %q", body)
 	}

@@ -288,13 +288,13 @@ func (s *Server) jobAction(action func(id int64) error) http.HandlerFunc {
 		if id, err := strconv.ParseInt(r.PathValue("id"), 10, 64); err == nil {
 			switch err := action(id); {
 			case errors.Is(err, queue.ErrNotFound):
-				addBarFlash(w, "That job is no longer in the queue.")
+				cornerRefused(w, "That job is no longer in the queue.")
 				return
 			case errors.Is(err, queue.ErrNoneRetried):
-				addBarFlash(w, "This download is still running - wait for it to finish.")
+				cornerRefused(w, "This download is still running - wait for it to finish.")
 				return
 			case errors.Is(err, queue.ErrNotCapped):
-				addBarFlash(w, "This search has no more posts to fetch.")
+				cornerRefused(w, "This search has no more posts to fetch.")
 				return
 			}
 		}
@@ -302,17 +302,11 @@ func (s *Server) jobAction(action func(id int64) error) http.HandlerFunc {
 	}
 }
 
-// Retargeted so a refusal does not swap the unchanged rows back in as if
-// it worked.
-func addBarFlash(w http.ResponseWriter, msg string) {
-	retargetFlash(w, "#add-flash", msg)
-}
-
 // force re-runs the whole series: the row's archive skips are summed
 // across its windows.
 func (s *Server) retryJob(w http.ResponseWriter, r *http.Request) {
 	if msg := s.monbooruBlocked(); msg != "" {
-		addBarFlash(w, msg)
+		cornerRefused(w, msg)
 		return
 	}
 	s.jobAction(func(id int64) error {
@@ -330,7 +324,7 @@ func (s *Server) continueAction(run func(id int64) (int64, error)) http.HandlerF
 	})
 	return func(w http.ResponseWriter, r *http.Request) {
 		if msg := s.monbooruBlocked(); msg != "" {
-			addBarFlash(w, msg)
+			cornerRefused(w, msg)
 			return
 		}
 		action(w, r)

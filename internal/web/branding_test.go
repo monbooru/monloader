@@ -65,14 +65,14 @@ func TestThemePickerListsAndSwitches(t *testing.T) {
 		t.Errorf("settings should offer midnight beside the active dark theme")
 	}
 	resp := postClosed(t, ts, srv, "/settings/theme", url.Values{"theme": {"midnight"}})
-	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("HX-Refresh") != "true" || srv.cfg.Current().Server.Theme != "midnight" {
+	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("HX-Refresh") != "true" || !strings.Contains(cornerOf(resp.Header), "Theme set to midnight.") || srv.cfg.Current().Server.Theme != "midnight" {
 		t.Errorf("switch = %d, refresh %q, theme %q", resp.StatusCode, resp.Header.Get("HX-Refresh"), srv.cfg.Current().Server.Theme)
 	}
 	resp = postForm(t, ts, srv, "/settings/theme", url.Values{"theme": {"gone"}})
-	if body := readBody(t, resp); resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Retarget") != "#theme-flash" ||
-		!strings.Contains(body, `class="flash-err">No theme named gone.`) || srv.cfg.Current().Server.Theme != "midnight" {
-		t.Errorf("an unknown theme = %d, retarget %q, body %q, theme %q",
-			resp.StatusCode, resp.Header.Get("HX-Retarget"), body, srv.cfg.Current().Server.Theme)
+	if body := readAnswer(t, resp); resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Refresh") != "" ||
+		!strings.Contains(body, `<div class="flash flash-err">No theme named gone.</div>`) || srv.cfg.Current().Server.Theme != "midnight" {
+		t.Errorf("an unknown theme = %d, body %q, theme %q",
+			resp.StatusCode, body, srv.cfg.Current().Server.Theme)
 	}
 }
 
@@ -80,17 +80,14 @@ func TestThemeSaveFailureShowsItsFlash(t *testing.T) {
 	srv := serverWith(t, noopProc{})
 	installTheme(t, srv, map[string]string{"midnight.css": ":root{--bg:#000}"})
 	ts := newTestServer(t, srv)
-	if _, body := get(t, ts, "/settings"); !strings.Contains(body, `id="theme-flash"`) {
-		t.Fatal("the Themes section has no slot for a refusal")
-	}
 	if err := os.WriteFile(srv.configPath, []byte("not toml ["), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	resp := postForm(t, ts, srv, "/settings/theme", url.Values{"theme": {"midnight"}})
-	body := readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Retarget") != "#theme-flash" || !strings.Contains(body, `class="flash-err">Could not save:`) {
-		t.Errorf("a failed save = %d, retarget %q, body %q", resp.StatusCode, resp.Header.Get("HX-Retarget"), body)
+	body := readAnswer(t, resp)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Reswap") != "none" || !strings.Contains(body, `class="flash flash-err">Could not save:`) {
+		t.Errorf("a failed save = %d, reswap %q, body %q", resp.StatusCode, resp.Header.Get("HX-Reswap"), body)
 	}
 	if resp.Header.Get("HX-Refresh") != "" || srv.cfg.Current().Server.Theme != "" {
 		t.Errorf("a failed save refreshed (%q) or switched the theme to %q", resp.Header.Get("HX-Refresh"), srv.cfg.Current().Server.Theme)
@@ -285,20 +282,16 @@ func TestThePickerRemovesAnInstalledThemeButNotTheBundledOrTheOneInUse(t *testin
 		}
 	}
 	resp := postClosed(t, ts, srv, "/settings/theme/remove", url.Values{"theme": {"midnight"}})
-	loc := resp.Header.Get("HX-Redirect")
-	if resp.StatusCode != http.StatusNoContent || !strings.HasPrefix(loc, "/settings?") {
-		t.Fatalf("remove = %d, redirect %q", resp.StatusCode, loc)
-	}
-	if _, body := get(t, ts, loc); !strings.Contains(body, `<div class="flash flash-ok">Removed theme midnight.</div>`) {
-		t.Errorf("the Themes section says nothing after the remove: %s", truncate(body))
+	if said := cornerOf(resp.Header); resp.StatusCode != http.StatusNoContent || resp.Header.Get("HX-Refresh") != "true" || said != `<div class="flash flash-ok">Removed theme midnight.</div>` {
+		t.Fatalf("remove = %d, says %q", resp.StatusCode, said)
 	}
 	if _, err := os.Stat(filepath.Join(srv.themesDir(), "midnight.css")); !os.IsNotExist(err) {
 		t.Errorf("midnight.css is still there: %v", err)
 	}
 	for _, name := range []string{"dusk", "dark"} {
 		resp := postForm(t, ts, srv, "/settings/theme/remove", url.Values{"theme": {name}})
-		if body := readBody(t, resp); resp.Header.Get("HX-Retarget") != "#theme-flash" || !strings.Contains(body, "Could not remove "+name) {
-			t.Errorf("removing %s: retarget %q, body %q", name, resp.Header.Get("HX-Retarget"), body)
+		if body := readAnswer(t, resp); resp.Header.Get("HX-Reswap") != "none" || !strings.Contains(body, "Could not remove "+name) {
+			t.Errorf("removing %s: reswap %q, body %q", name, resp.Header.Get("HX-Reswap"), body)
 		}
 	}
 }

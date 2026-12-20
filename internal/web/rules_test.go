@@ -138,17 +138,17 @@ func TestRulesSaveRefusesARowAndKeepsWhatWasTyped(t *testing.T) {
 		row  [4]string
 		want string
 	}{
-		{[4]string{"rename", "a*b*c", "x", ""}, "row 2: tag rule &#34;a*b*c&#34; has more than one *"},
-		{[4]string{"rename", "blonde", "", ""}, "row 2: rename blonde to what?"},
-		{[4]string{"skip", "score:<0", "", ""}, "row 2: score:&lt;0 is not a tag"},
-		{[4]string{"category", "../x", "", ""}, "row 2: &#34;../x&#34; names no tag category"},
-		{[4]string{"skip", "x", "", "../etc"}, "row 2: &#34;../etc&#34; is not a site name"},
+		{[4]string{"rename", "a*b*c", "x", ""}, "Row 2: tag rule &#34;a*b*c&#34; has more than one *"},
+		{[4]string{"rename", "blonde", "", ""}, "Row 2: rename blonde to what?"},
+		{[4]string{"skip", "score:<0", "", ""}, "Row 2: score:&lt;0 is not a tag"},
+		{[4]string{"category", "../x", "", ""}, "Row 2: &#34;../x&#34; names no tag category"},
+		{[4]string{"skip", "x", "", "../etc"}, "Row 2: &#34;../etc&#34; is not a site name"},
 		{[4]string{"rename", "guro", "a", ""}, ""},
 	} {
 		form := rulesForm([4]string{"rename", "guro", "gore", ""}, tc.row)
 		if tc.want == "" {
 			form = rulesForm([4]string{"rename", "guro", "gore", ""}, [4]string{"drop", "guro", "", ""})
-			tc.want = "row 2: a rule for guro is already above it"
+			tc.want = "Row 2: a rule for guro is already above it"
 		}
 		body := refusedSave(t, postForm(t, ts, srv, "/rules", form))
 		if !strings.Contains(body, tc.want) || !strings.Contains(body, "nothing was saved") {
@@ -317,13 +317,13 @@ func TestRulesHelpIsByActionAndTheOrderIsSaidOnce(t *testing.T) {
 	}
 }
 
-func TestASavedRuleSaysARefreshAppliesIt(t *testing.T) {
+func TestASavedRuleSaysSoInTheCorner(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
 	resp := postForm(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
 	resp.Body.Close()
 	_, body := get(t, ts, resp.Header.Get("Location"))
-	if !strings.Contains(body, `id="rules-flash">Saved.</div>`) {
+	if !strings.Contains(body, `<div id="action-flash" data-action-flash role="status"><div class="flash flash-ok">Saved.</div></div>`) {
 		t.Errorf("the flash after a save: %q", truncate(body))
 	}
 	if strings.Contains(body, "rl-next") || strings.Contains(body, "implications") {
@@ -333,7 +333,7 @@ func TestASavedRuleSaysARefreshAppliesIt(t *testing.T) {
 
 func TestRulesHandedBackFromARefusedSaveCountAsUnsaved(t *testing.T) {
 	srv, ts := serveWeb(t, "")
-	if _, body := get(t, ts, "/rules"); !strings.Contains(body, `<form method="POST" action="/rules" id="rules">`) {
+	if _, body := get(t, ts, "/rules"); !strings.Contains(body, ` hx-swap="outerHTML" hx-disinherit="*" id="rules">`) {
 		t.Errorf("the saved rules read as unsaved: %q", truncate(body))
 	}
 	body := refusedSave(t, postForm(t, ts, srv, "/rules", rulesForm([4]string{"rename", "foo", "", ""})))
@@ -345,7 +345,7 @@ func TestRulesHandedBackFromARefusedSaveCountAsUnsaved(t *testing.T) {
 func TestASkipLineOfOnlyExclusionsIsRefusedUnlessStored(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	body := refusedSave(t, postForm(t, ts, srv, "/rules", rulesForm([4]string{"skip", "-solo", "", ""})))
-	if !strings.Contains(body, "row 1: a skip rule needs at least one tag the post must have - nothing was saved.") {
+	if !strings.Contains(body, "Row 1: a skip rule needs at least one tag the post must have - nothing was saved.") {
 		t.Errorf("a new -solo: %q", truncate(body))
 	}
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "-solo rating:e", "", ""}))
@@ -421,14 +421,14 @@ func TestARefusedSaveNumbersTheRowsShownAndKeepsTheView(t *testing.T) {
 	form := rulesForm([4]string{"drop", "a", "", ""}, [4]string{"skip", "x", "", "e621"}, [4]string{"rename", "b", "", "danbooru"})
 	form.Set("site", "danbooru")
 	body := refusedSave(t, postForm(t, ts, srv, "/rules", form))
-	for _, want := range []string{"row 2: rename b to what?", `id="rules-for" value="danbooru"`, `data-canonical-url="/rules?site=danbooru#rules"`} {
+	for _, want := range []string{"Row 2: rename b to what?", `id="rules-for" value="danbooru"`, `data-canonical-url="/rules?site=danbooru#rules"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("in the danbooru view, the page lacks %q: %s", want, truncate(body))
 		}
 	}
 	form.Set("site", "e621")
 	body = refusedSave(t, postForm(t, ts, srv, "/rules", form))
-	if !strings.Contains(body, "row 3: rename b to what?") || !strings.Contains(body, `id="rules-for" value=""`) {
+	if !strings.Contains(body, "Row 3: rename b to what?") || !strings.Contains(body, `id="rules-for" value=""`) {
 		t.Errorf("a refused row the view hides is shown under every site: %s", truncate(body))
 	}
 }

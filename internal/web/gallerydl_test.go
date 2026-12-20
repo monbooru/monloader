@@ -94,7 +94,7 @@ func postFollow(t *testing.T, ts *httptest.Server, srv *Server, path string, val
 func TestGDLInstallRejectsBadVersion(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	resp := postFollow(t, ts, srv, "/settings/gallerydl/install", url.Values{"version": {"1.2.3; rm -rf /"}})
-	panel := readBody(t, resp)
+	panel := readAnswer(t, resp)
 	if !strings.Contains(panel, "flash-err") || !strings.Contains(panel, "not a release number") {
 		t.Fatalf("expected the panel to refuse the version, got %s", panel)
 	}
@@ -114,7 +114,7 @@ func TestGDLInstallNightly(t *testing.T) {
 		{"the keyword takes the newest build", "nightly", nil, "2026.11.12", "nightly 2026.11.12"},
 		{"the keyword ignores case", "Nightly", nil, "2026.11.12", "nightly 2026.11.12"},
 		{"a date pins a build", "2026.11.10", nil, "2026.11.10", "nightly 2026.11.10"},
-		{"a failed lookup claims nothing", "nightly", errors.New("rate limited"), "", "could not ask GitHub for the latest nightly: rate limited"},
+		{"a failed lookup claims nothing", "nightly", errors.New("rate limited"), "", "Could not ask GitHub for the latest nightly: rate limited"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -129,7 +129,7 @@ func TestGDLInstallNightly(t *testing.T) {
 			t.Cleanup(func() { latestNightly, installManaged = oldLatest, oldInstall })
 
 			resp := postFollow(t, ts, srv, "/settings/gallerydl/install", url.Values{"version": {c.input}})
-			if panel := readBody(t, resp); !strings.Contains(panel, c.want) {
+			if panel := readAnswer(t, resp); !strings.Contains(panel, c.want) {
 				t.Errorf("panel missing %q: %s", c.want, panel)
 			}
 			if c.version == "" {
@@ -164,11 +164,11 @@ func TestGDLInstallProgressPanel(t *testing.T) {
 	}
 
 	srv.gdlDone("ok", "gallery-dl 1.32.9 installed and active")
-	_, body = get(t, ts, "/internal/gallerydl-status")
+	body = getAnswer(t, ts, "/internal/gallerydl-status")
 	if !strings.Contains(body, "installed and active") || strings.Contains(body, "hx-trigger") {
 		t.Errorf("expected a final panel carrying the outcome, got %s", body)
 	}
-	if _, body = get(t, ts, "/internal/gallerydl-status"); strings.Contains(body, "installed and active") {
+	if body = getAnswer(t, ts, "/internal/gallerydl-status"); strings.Contains(body, "installed and active") {
 		t.Error("the outcome message survived the panel that showed it")
 	}
 }
@@ -196,7 +196,7 @@ func TestGDLInstallRefusedDuringRevert(t *testing.T) {
 	defer done()
 
 	resp := postFollow(t, ts, srv, "/settings/gallerydl/install", url.Values{"version": {"1.30.0"}})
-	if panel := readBody(t, resp); !strings.Contains(panel, "flash-err") || !strings.Contains(panel, "install or revert is running") {
+	if panel := readAnswer(t, resp); !strings.Contains(panel, "flash-err") || !strings.Contains(panel, "install or revert is running") {
 		t.Errorf("expected the install refused during a revert, got %s", panel)
 	}
 	if srv.gdlRunning() {
@@ -332,7 +332,7 @@ func TestGDLInstallHoldsTheQueueAndSwapsTheCatalog(t *testing.T) {
 	t.Cleanup(func() { installManaged = old })
 
 	resp := postFollow(t, ts, srv, "/settings/gallerydl/install", url.Values{"version": {"1.30.0"}})
-	panel := readBody(t, resp)
+	panel := readAnswer(t, resp)
 	if !strings.Contains(panel, "Installing") || !strings.Contains(panel, "1.30.0") {
 		t.Errorf("the starting request should answer the progress panel, got %s", panel)
 	}
@@ -349,7 +349,7 @@ func TestGDLInstallHoldsTheQueueAndSwapsTheCatalog(t *testing.T) {
 	if srv.queue.Held() {
 		t.Error("the queue should be released once the switch is done")
 	}
-	_, body := get(t, ts, "/internal/gallerydl-status")
+	body := getAnswer(t, ts, "/internal/gallerydl-status")
 	if !strings.Contains(body, "installed and active") {
 		t.Errorf("panel should report the outcome once, got %s", body)
 	}
@@ -426,7 +426,7 @@ func TestGDLInstallFailureReprobes(t *testing.T) {
 	if srv.catalog.Managed() || srv.catalog.Version() != fakeGDLVersion {
 		t.Errorf("catalog = %q managed=%v, want a re-probe of the surviving binary", srv.catalog.Version(), srv.catalog.Managed())
 	}
-	_, body := get(t, ts, "/internal/gallerydl-status")
+	body := getAnswer(t, ts, "/internal/gallerydl-status")
 	if !strings.Contains(body, "Install failed") || !strings.Contains(body, "no matching distribution") {
 		t.Errorf("panel should carry the failure, got %s", body)
 	}

@@ -7,10 +7,10 @@
   <tr><td><b>{{.Field}}</b>{{if .Warn}} <span class="o-warn">new {{if eq .Field "hosts"}}host{{else}}gallery-dl option{{end}}</span>{{end}}</td>
     <td><code>{{if .Edited}}{{.Yours}}{{else}}{{.Shipped}}{{end}}</code>{{if .Edited}} <span class="status-dim">(yours)</span>{{end}}</td>
     <td><code{{if .Warn}} class="o-warn"{{end}}>{{.Theirs}}</code></td>
-    <td class="c-act">{{if .Edited}}<form method="POST" action="/sites/{{$.Name}}/use/{{.Field}}"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button type="submit" class="chip do">use the registry's</button></form>{{end}}</td></tr>
+    <td class="c-act">{{if .Edited}}<form method="POST" action="/sites/{{$.Name}}/use/{{.Field}}" hx-post="/sites/{{$.Name}}/use/{{.Field}}"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><button type="submit" class="chip do">use the registry's</button></form>{{end}}</td></tr>
   {{else}}<tr><td colspan="4" class="status-dim">Nothing differs.</td></tr>{{end}}
   </tbody></table></div>
-<form method="POST" action="/sites/{{.Name}}/update">
+<form method="POST" action="/sites/{{.Name}}/update" hx-post="/sites/{{.Name}}/update"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML">
   <input type="hidden" name="_csrf" value="{{.CSRF}}">
   {{template "webui/dialog_actions" dict "ID" "site-edit-dialog" "Submit" "Update"}}
 </form>

@@ -47,8 +47,9 @@ func (s *Server) pageScreen(page string) http.HandlerFunc {
 		data := s.pageData(page, r)
 		if msg := r.URL.Query().Get("msg"); msg != "" {
 			setFlash(data, page, cmp.Or(r.URL.Query().Get("kind"), "ok"), r.URL.Query().Get("section"), msg)
+			keepRulesFor(data)
 		}
-		s.render(w, page, data)
+		s.renderPage(w, r, page, data)
 	}
 }
 
@@ -65,13 +66,16 @@ func (s *Server) pageData(page string, r *http.Request) map[string]any {
 // The page's own address replaces the one it was rendered under: a
 // refusal's POST-only path, or a flash in the query that a reload replays.
 func setFlash(data map[string]any, page, kind, section, msg string) {
-	data["Flash"] = msg
-	data["FlashKind"] = kind
-	data["FlashSection"] = section
+	addFlash(data, flashLine{Kind: kind, Msg: msg})
 	data["CanonicalURL"] = "/" + page
 	if section != "" {
 		data["CanonicalURL"] = "/" + page + "#" + section
 	}
+}
+
+func addFlash(data map[string]any, lines ...flashLine) {
+	had, _ := data["Flash"].([]flashLine)
+	data["Flash"] = append(had, lines...)
 }
 
 func (s *Server) settingsData(r *http.Request) map[string]any {
@@ -92,7 +96,11 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 	if data["Galleries"] != nil {
 		data["DefaultFolderPicker"] = s.folderPicker(r, "default", gallery)
 	}
-	data["GDLPanel"] = s.gdlPanel(s.csrf(r))
+	panel := s.gdlPanel(s.csrf(r))
+	if panel.Msg != "" {
+		addFlash(data, flashLine{Kind: panel.MsgKind, Msg: panel.Msg})
+	}
+	data["GDLPanel"] = panel
 	data["Themes"] = s.themes.Cluster()
 	ptrStatus := s.ptr.Status()
 	data["PTRDiskBytes"] = ptrStatus.DiskBytes
@@ -141,6 +149,13 @@ func (s *Server) sitesData(r *http.Request) map[string]any {
 	data["SiteLines"] = s.siteLines()
 	data["LookupPanel"] = s.lookupPanel()
 	data["HostLabels"] = postedHostLabels(r, s.cfg.Current().HostLabels)
+	if name := r.URL.Query().Get("site"); inPlace(r) && mapping.ValidCategoryName(name) {
+		if update, ok := s.siteUpdateData(r, name); ok && r.URL.Query().Get("update") != "" {
+			data["SiteUpdate"] = update
+		} else {
+			data["SiteDialog"] = s.siteDialogData(r, name)
+		}
+	}
 	data["Draft"] = map[string]string{}
 	return data
 }
@@ -238,6 +253,9 @@ func flashForm(h http.HandlerFunc) http.HandlerFunc {
 func (s *Server) redirectFlash(w http.ResponseWriter, r *http.Request, kind, msg string) {
 	page, section := pageForPath(r.URL.Path)
 	loc := "/" + page + "?kind=" + kind + "&section=" + section + "&msg=" + url.QueryEscape(msg)
+	if site := r.FormValue("site"); page == pageRules && site != "" {
+		loc += "&site=" + url.QueryEscape(site)
+	}
 	if section != "" {
 		loc += "#" + section
 	}
@@ -249,11 +267,15 @@ func (s *Server) refuseSave(w http.ResponseWriter, r *http.Request, msg string) 
 	page, section := pageForPath(r.URL.Path)
 	data := s.pageData(page, r)
 	data["Draft"] = draftForm(r)
-	setFlash(data, page, "err", section, msg)
+	setFlash(data, page, "err", section, capital(msg))
+	keepRulesFor(data)
+	s.renderPage(w, r, page, data)
+}
+
+func keepRulesFor(data map[string]any) {
 	if site, _ := data["RulesFor"].(string); site != "" {
-		data["CanonicalURL"] = "/" + page + "?site=" + url.QueryEscape(site) + "#" + section
+		data["CanonicalURL"] = "/" + pageRules + "?site=" + url.QueryEscape(site) + "#rules"
 	}
-	s.render(w, page, data)
 }
 
 func (s *Server) finishSave(w http.ResponseWriter, r *http.Request, err error) {
@@ -312,7 +334,7 @@ func (s *Server) saveMonbooru(w http.ResponseWriter, r *http.Request) {
 	// Blank is allowed (an empty api url means no monbooru), but a
 	// non-URL would fail every push.
 	var bad []string
-	for _, f := range []struct{ label, value string }{{"api url", apiURL}, {"web url", webURL}} {
+	for _, f := range []struct{ label, value string }{{"API URL", apiURL}, {"web URL", webURL}} {
 		if f.value != "" && !config.IsHTTPURL(f.value) {
 			bad = append(bad, f.label+" must be an http(s) URL")
 		}
@@ -498,7 +520,7 @@ func (s *Server) saveRaw(w http.ResponseWriter, r *http.Request) {
 	raw := r.FormValue("raw_config")
 	// Withheld until revealed, so blank means untouched unless it was shown.
 	if raw == "" && r.FormValue("raw_config_edit") != "1" {
-		s.redirectFlash(w, r, "ok", "Saved.")
+		s.redirectFlash(w, r, "ok", "Nothing to save: Reveal shows the config to edit.")
 		return
 	}
 	if err := config.ValidateRawConfig(raw); err != nil {

@@ -375,7 +375,7 @@ const selfPairNote = "both sides are the same tag"
 
 func SendRefusal(ctx context.Context, svc Service) *Refusal {
 	if !svc.Enabled() {
-		return &Refusal{Code: outcome.ErrCodePTRUnavailable, Msg: "the ptr index is not available"}
+		return &Refusal{Code: outcome.ErrCodePTRUnavailable, Msg: "the PTR index is not available"}
 	}
 	if !svc.HasPersonalKey() {
 		return &Refusal{Code: outcome.ErrCodePTRAccountRequired, Msg: "no personal account key is set"}
@@ -394,7 +394,7 @@ func SendRefusal(ctx context.Context, svc Service) *Refusal {
 		return &Refusal{Code: outcome.ErrCodePTRBanned, Msg: "the account is banned"}
 	}
 	if !svc.CaughtUp() {
-		return &Refusal{Code: outcome.ErrCodePTRSyncing, Msg: "the ptr index is not fully synced yet"}
+		return &Refusal{Code: outcome.ErrCodePTRSyncing, Msg: "the PTR index is not fully synced yet"}
 	}
 	return nil
 }

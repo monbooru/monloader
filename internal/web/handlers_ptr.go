@@ -85,11 +85,10 @@ func (s *Server) ptrScreen(w http.ResponseWriter, r *http.Request) {
 	data := s.base(r, "ptr", "Public Tag Repository - "+s.titleName())
 	data["PTR"] = s.ptrData(r)
 	if msg := r.URL.Query().Get("msg"); msg != "" {
-		data["Flash"] = msg
-		data["FlashKind"] = cmp.Or(r.URL.Query().Get("kind"), "ok")
+		addFlash(data, flashLine{Kind: cmp.Or(r.URL.Query().Get("kind"), "ok"), Msg: msg})
 		data["CanonicalURL"] = "/ptr"
 	}
-	s.render(w, "ptr", data)
+	s.renderPage(w, r, "ptr", data)
 }
 
 func (s *Server) ptrStatusFragment(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +100,7 @@ func (s *Server) ptrEnable(w http.ResponseWriter, r *http.Request) {
 		s.ptrRedirect(w, r, "err", err.Error())
 		return
 	}
-	s.ptrRedirect(w, r, "ok", "ptr sync started")
+	s.ptrRedirect(w, r, "ok", "PTR sync started.")
 }
 
 // A persist failure is only logged: the engine did change.
@@ -153,7 +152,7 @@ func (s *Server) ptrRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.ptr.Retry()
-	s.ptrRedirect(w, r, "ok", "retrying ptr sync")
+	s.ptrRedirect(w, r, "ok", "Retrying the PTR sync.")
 }
 
 // While an index is open, the data path and the address wait for a restart.
@@ -240,7 +239,6 @@ type ptrAccountView struct {
 	Acc         *ptr.Account
 	Permissions string
 	FetchErr    string
-	CreateErr   string
 }
 
 func permissionWords(acc *ptr.Account) string {
@@ -257,10 +255,9 @@ func permissionWords(acc *ptr.Account) string {
 	return strings.Join(parts, "; ")
 }
 
-func (s *Server) ptrAccountData(r *http.Request, createErr string) ptrAccountView {
+func (s *Server) ptrAccountData(r *http.Request) ptrAccountView {
 	v := ptrAccountView{
-		HasKey:    s.ptr.HasPersonalKey(),
-		CreateErr: createErr,
+		HasKey: s.ptr.HasPersonalKey(),
 	}
 	if !v.HasKey {
 		return v
@@ -283,7 +280,7 @@ func (s *Server) ptrAccountFragment(w http.ResponseWriter, r *http.Request) {
 	if !s.ptr.Enabled() {
 		return
 	}
-	s.render(w, "ptr_account", s.ptrAccountData(r, ""))
+	s.render(w, "ptr_account", s.ptrAccountData(r))
 }
 
 func (s *Server) ptrAccountCreate(w http.ResponseWriter, r *http.Request) {
@@ -300,13 +297,14 @@ func (s *Server) ptrAccountCreate(w http.ResponseWriter, r *http.Request) {
 		})
 	})
 	if failure != nil {
-		s.render(w, "ptr_account", s.ptrAccountData(r, failure.Msg))
+		cornerSaid(w, "err", sentence(failure.Msg))
+		s.render(w, "ptr_account", s.ptrAccountData(r))
 		return
 	}
-	s.render(w, "ptr_account", s.ptrAccountData(r, ""))
+	s.render(w, "ptr_account", s.ptrAccountData(r))
 	// The contributions card gates on this account, so it is refreshed
 	// out of band now.
-	contrib := s.ptrContribData(r, "")
+	contrib := s.ptrContribData(r)
 	contrib.OOB = true
 	s.render(w, "ptr_contrib", contrib)
 }
@@ -346,7 +344,6 @@ type ptrContribView struct {
 	History     []ptrContribItemView
 	Page        int
 	TotalPages  int
-	RetryErr    string
 }
 
 type ptrActivityCell struct {
@@ -436,11 +433,10 @@ func contribItemView(mbBase string, id int64, kind, tag, tag2 string, hash []byt
 	}
 }
 
-func (s *Server) ptrContribData(r *http.Request, retryErr string) ptrContribView {
+func (s *Server) ptrContribData(r *http.Request) ptrContribView {
 	v := ptrContribView{
 		NoAccount: !s.ptr.HasPersonalKey(),
 		NotReady:  !s.ptr.CaughtUp(),
-		RetryErr:  retryErr,
 	}
 	if v.NoAccount {
 		return v
@@ -485,20 +481,20 @@ func (s *Server) ptrContribFragment(w http.ResponseWriter, r *http.Request) {
 	if !s.ptr.Enabled() {
 		return
 	}
-	s.render(w, "ptr_contrib", s.ptrContribData(r, ""))
+	s.render(w, "ptr_contrib", s.ptrContribData(r))
 }
 
 func (s *Server) ptrContribRetry(w http.ResponseWriter, r *http.Request) {
 	if refusal := contrib.SendRefusal(r.Context(), s.ptr); refusal != nil {
-		s.render(w, "ptr_contrib", s.ptrContribData(r, refusal.Msg))
+		cornerRefused(w, sentence(refusal.Msg))
 		return
 	}
 	if s.queue.ContribSendLive() {
-		s.render(w, "ptr_contrib", s.ptrContribData(r, "a send is already running"))
+		cornerRefused(w, "A send is already running.")
 		return
 	}
 	s.queue.EnqueueContrib(nil, true)
-	s.render(w, "ptr_contrib", s.ptrContribData(r, ""))
+	s.render(w, "ptr_contrib", s.ptrContribData(r))
 }
 
 func (s *Server) ptrContribRescindUnsent(w http.ResponseWriter, r *http.Request) {
@@ -517,7 +513,10 @@ func (s *Server) ptrContribRescindUnsent(w http.ResponseWriter, r *http.Request)
 			msg = "That contribution is already on its way out."
 		}
 	}
-	s.render(w, "ptr_contrib", s.ptrContribData(r, msg))
+	if msg != "" {
+		cornerSaid(w, "err", msg)
+	}
+	s.render(w, "ptr_contrib", s.ptrContribData(r))
 }
 
 func (s *Server) ptrContribLogRescind(w http.ResponseWriter, r *http.Request) {
@@ -526,12 +525,12 @@ func (s *Server) ptrContribLogRescind(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "PTR disabled.", http.StatusConflict)
 		return
 	}
-	retryErr := ""
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err == nil {
-		retryErr = s.rescindCommittedAdd(r.Context(), store, id)
+	if id, err := strconv.ParseInt(r.PathValue("id"), 10, 64); err == nil {
+		if msg := s.rescindCommittedAdd(r.Context(), store, id); msg != "" {
+			cornerSaid(w, "err", sentence(msg))
+		}
 	}
-	s.render(w, "ptr_contrib", s.ptrContribData(r, retryErr))
+	s.render(w, "ptr_contrib", s.ptrContribData(r))
 }
 
 func (s *Server) rescindCommittedAdd(ctx context.Context, store *ptr.ContribStore, logID int64) string {

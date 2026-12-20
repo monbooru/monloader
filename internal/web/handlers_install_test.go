@@ -534,12 +534,12 @@ func TestAnInstalledThemeCanBeRemovedFromEachApp(t *testing.T) {
 	}
 	_, body := get(t, ts, "/registry?view=themes")
 	row := cellOf(body, "mine")
-	if strings.Count(row, "/registry/remove?kind=themes") != 2 || !strings.Contains(row, `hx-confirm="Remove theme mine from monloader?"`) {
+	if strings.Count(row, `action="/registry/remove?kind=themes`) != 2 || !strings.Contains(row, `hx-confirm="Remove theme mine from monloader?"`) {
 		t.Fatalf("an installed theme offers no remove in each app: %s", row)
 	}
 	mustUpdate(t, srv, func(c *config.Config) { c.Server.Theme = "mine" })
 	_, body = get(t, ts, "/registry?view=themes")
-	if row := cellOf(body, "mine"); strings.Count(row, "/registry/remove?kind=themes") != 1 || !strings.Contains(row, "in use") {
+	if row := cellOf(body, "mine"); strings.Count(row, `action="/registry/remove?kind=themes`) != 1 || !strings.Contains(row, "in use") {
 		t.Errorf("the theme in use offers a remove: %s", row)
 	}
 	mustUpdate(t, srv, func(c *config.Config) { c.Server.Theme = "" })
@@ -1092,7 +1092,7 @@ func TestAWithdrawnEntryStaysWhereItIsInstalledWithItsRemove(t *testing.T) {
 		}
 	}
 	_, body := get(t, ts, "/registry?view=themes")
-	if row := cellOf(body, "mine"); strings.Count(row, "/registry/remove?") != 2 {
+	if row := cellOf(body, "mine"); strings.Count(row, `action="/registry/remove?`) != 2 {
 		t.Errorf("mine is installed in both apps: %s", row)
 	}
 	for _, path := range []string{"/registry/install?kind=themes&name=mine&target=monloader", "/registry/install?kind=plugins&name=simple-edit&target=monbooru"} {
@@ -1199,25 +1199,17 @@ func TestWithInstallsNotOfferedThemesInstallIntoMonloaderAlone(t *testing.T) {
 	}
 }
 
-func TestAnEndedInstallSaysHowItWentOnAnyViewAboveTheBanner(t *testing.T) {
+func TestAnEndedInstallSaysHowItWentOnAnyView(t *testing.T) {
 	srv, ts := installWeb(t, &installMonbooru{status: http.StatusNotFound})
 	postClosed(t, ts, srv, "/registry/install?kind=themes&name=mine&target=monloader", url.Values{})
 	waitJobs(t, srv)
 	_, body := get(t, ts, "/registry?view=rules")
-	if !strings.Contains(body, "Installed mine in monloader.") {
+	if !strings.Contains(body, `<div class="flash flash-ok">Installed mine in monloader.</div></div>`) {
 		t.Fatal("the rules view does not say how the install went")
 	}
 	_, body = get(t, ts, "/registry?view=themes&kind=ok&msg=Removed+mine+from+monloader.")
-	banner := strings.Index(body, "reg-banner")
-	if removed := strings.Index(body, "Removed mine"); banner < 0 || removed < 0 || removed > banner {
-		t.Errorf("removed at %d, banner at %d", removed, banner)
-	}
-	srv.transfers.Add(registry.KindThemes, "mine", targetMonloader, func(context.Context, registry.Report) error { return nil })
-	waitJobs(t, srv)
-	_, body = get(t, ts, "/registry?view=themes")
-	banner = strings.Index(body, "reg-banner")
-	if installed := strings.Index(body, "Installed mine"); banner < 0 || installed < 0 || installed > banner {
-		t.Errorf("installed at %d, banner at %d", installed, banner)
+	if !strings.Contains(body, "reg-banner") || !strings.Contains(body, `<div id="action-flash" data-action-flash role="status"><div class="flash flash-ok">Removed mine from monloader.</div></div>`) {
+		t.Errorf("after a remove: %s", truncate(body))
 	}
 }
 
@@ -1835,7 +1827,7 @@ func TestEveryStateOfAnInstallHasItsWayBackFromTheTab(t *testing.T) {
 	_, body := get(t, ts, "/registry?view=plugins")
 	for name, want := range map[string]string{
 		"idle":    `<a href="http://booru.lan/settings?enable=idle#plugins" target="_blank" rel="noopener" class="chip do">enable ↗</a>`,
-		"busy":    `<form method="POST" action="/registry/disable?name=busy">`,
+		"busy":    `<form method="POST" action="/registry/disable?name=busy" hx-post="/registry/disable?name=busy">`,
 		"pending": `<a href="http://booru.lan/settings?enable=pending#plugins" target="_blank" rel="noopener">waiting for approval ↗</a>`,
 	} {
 		if row := cellOf(body, name); !strings.Contains(row, want) {

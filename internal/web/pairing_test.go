@@ -122,7 +122,7 @@ func TestMonbooruRePairNeedsNoUnpair(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	srv.render(w, "monbooru_pair", srv.monbooruPairData(httptest.NewRequest("GET", "/settings", nil), ""))
+	srv.render(w, "monbooru_pair", srv.monbooruPairData())
 	if !strings.Contains(w.Body.String(), "pair/connect") {
 		t.Errorf("a paired card should offer reconnect, got %q", w.Body.String())
 	}
@@ -232,11 +232,11 @@ func TestMonbooruPairPollResetsWhenRequestGone(t *testing.T) {
 	if srv.getPairAttempt() != nil {
 		t.Error("attempt not dropped after monbooru forgot the request")
 	}
-	if !strings.Contains(w.Body.String(), "connect again") {
-		t.Errorf("operator not told to reconnect, got %q", w.Body.String())
+	if !strings.Contains(answerOf(w), "connect again") {
+		t.Errorf("operator not told to reconnect, got %q", answerOf(w))
 	}
-	if !strings.Contains(w.Body.String(), "Connect to monbooru") {
-		t.Errorf("fragment should offer the connect button, got %q", w.Body.String())
+	if !strings.Contains(answerOf(w), "Connect to monbooru") {
+		t.Errorf("fragment should offer the connect button, got %q", answerOf(w))
 	}
 }
 
@@ -263,8 +263,8 @@ func TestMonbooruPairRemoveWarnsWhenUnreachable(t *testing.T) {
 	if srv.hasPairedToken("monbooru") {
 		t.Error("local pairing not removed")
 	}
-	if !strings.Contains(w.Body.String(), "could not reach monbooru") {
-		t.Errorf("unreachable peer should warn the operator, got %q", w.Body.String())
+	if !strings.Contains(answerOf(w), "could not reach monbooru") {
+		t.Errorf("unreachable peer should warn the operator, got %q", answerOf(w))
 	}
 }
 
@@ -287,8 +287,8 @@ func TestMonbooruPairRemoveStopsAtAFailedSave(t *testing.T) {
 	if teardowns != 0 {
 		t.Errorf("the peer was torn down %d times over a save that failed", teardowns)
 	}
-	if !srv.hasPairedToken("monbooru") || !strings.Contains(w.Body.String(), "Could not save") {
-		t.Errorf("paired = %v, body %q", srv.hasPairedToken("monbooru"), w.Body.String())
+	if !srv.hasPairedToken("monbooru") || !strings.Contains(answerOf(w), "Could not save") {
+		t.Errorf("paired = %v, body %q", srv.hasPairedToken("monbooru"), answerOf(w))
 	}
 }
 
@@ -296,7 +296,7 @@ func TestPairingPollsHoldWhileAConfirmIsOpen(t *testing.T) {
 	srv := newWebServer(t, "http://mb", "")
 	srv.setPairAttempt(&outboundPair{requestID: "r"})
 	w := httptest.NewRecorder()
-	srv.render(w, "monbooru_pair", srv.monbooruPairData(httptest.NewRequest("GET", "/", nil), ""))
+	srv.render(w, "monbooru_pair", srv.monbooruPairData())
 	if !strings.Contains(w.Body.String(), `hx-trigger="every 2s [!confirmOpen()]"`) {
 		t.Errorf("the monbooru pairing poll does not hold: %q", w.Body.String())
 	}

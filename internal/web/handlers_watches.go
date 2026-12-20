@@ -121,10 +121,6 @@ func validWatchHours(v string) (int, bool) {
 	return h, err == nil && slices.Contains(queue.WatchIntervals, h)
 }
 
-func watchFlash(w http.ResponseWriter, msg string) {
-	retargetFlash(w, "#watch-flash", msg)
-}
-
 func watchErrMsg(err error) string {
 	switch {
 	case errors.Is(err, queue.ErrNotFound):
@@ -137,36 +133,36 @@ func watchErrMsg(err error) string {
 
 func (s *Server) addWatch(w http.ResponseWriter, r *http.Request) {
 	if msg := s.monbooruBlocked(); msg != "" {
-		flashFragment(w, "err", msg)
+		cornerRefused(w, msg)
 		return
 	}
 	target := config.NormalizeURL(strings.TrimSpace(r.FormValue("url")))
 	if !config.IsHTTPURL(target) {
-		flashFragment(w, "err", "Enter a valid http(s) URL.")
+		cornerRefused(w, "Enter a valid http(s) URL.")
 		return
 	}
 	hours, ok := validWatchHours(r.FormValue("interval_hours"))
 	if !ok {
-		flashFragment(w, "err", "Pick how often to check.")
+		cornerRefused(w, "Pick how often to check.")
 		return
 	}
 	items, ok := parseItems(r.FormValue("items"))
 	if !ok {
-		flashFragment(w, "err", "Pick how many posts to fetch.")
+		cornerRefused(w, "Pick how many posts to fetch.")
 		return
 	}
 	tags, msg := watchTags(strings.Fields(r.FormValue("tags")))
 	if msg != "" {
-		flashFragment(w, "err", msg)
+		cornerRefused(w, msg)
 		return
 	}
 	id, err := s.queue.AddWatch(target, hours, items, tags, nil)
 	if err != nil {
-		flashFragment(w, "err", watchErrMsg(err))
+		cornerRefused(w, watchErrMsg(err))
 		return
 	}
 	_, _ = s.queue.CheckWatch(id, false)
-	w.Header().Set("HX-Trigger", "watch-added")
+	cornerFlash(w, []flashLine{{Kind: "ok", Msg: "Watch added."}}, map[string]any{"watch-added": ""})
 	w.Header().Set("HX-Retarget", "#watch-rows")
 	w.Header().Set("HX-Reswap", "innerHTML")
 	s.watchRows(w, r)
@@ -176,18 +172,18 @@ func (s *Server) watchJob(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	job, err := s.queue.Get(id)
 	if err != nil {
-		addBarFlash(w, "That job is no longer in the queue.")
+		cornerRefused(w, "That job is no longer in the queue.")
 		return
 	}
 	if !s.watchableJob(job, job.Summary.Total) {
-		addBarFlash(w, "Only a finished search can be watched.")
+		cornerRefused(w, "Only a finished search can be watched.")
 		return
 	}
 	// The tags a client sent with the search belong to it, as its count does;
 	// the queue capped them already.
 	tags, _ := watchTags(job.Tags)
 	if _, err := s.queue.AddWatch(job.URL, defaultWatchHours, s.rowItems(job), tags, job); err != nil {
-		addBarFlash(w, watchErrMsg(err))
+		cornerRefused(w, watchErrMsg(err))
 		return
 	}
 	s.queueRows(w, r)
@@ -231,7 +227,7 @@ func (s *Server) watchTagsDialog(w http.ResponseWriter, r *http.Request) {
 	watches := s.queue.Watches()
 	i := slices.IndexFunc(watches, func(wt queue.Watch) bool { return wt.ID == id })
 	if i < 0 {
-		watchFlash(w, watchErrMsg(queue.ErrNotFound))
+		cornerRefused(w, watchErrMsg(queue.ErrNotFound))
 		return
 	}
 	wt := watches[i]
@@ -275,12 +271,12 @@ func (s *Server) setWatchTags(w http.ResponseWriter, r *http.Request) {
 		retargetFlash(w, "#watch-tags-flash", msg)
 		return
 	}
-	// The dialog sits over the page's flash, so a failed save says so in it.
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err := s.queue.SetWatchTags(id, tags); err != nil {
 		retargetFlash(w, "#watch-tags-flash", watchErrMsg(err))
 		return
 	}
+	cornerSaid(w, "ok", "Tags saved.")
 	s.watchRows(w, r)
 }
 
@@ -288,34 +284,35 @@ func (s *Server) setWatchNumber(field, msg string, parse func(string) (int, bool
 	return func(w http.ResponseWriter, r *http.Request) {
 		n, ok := parse(r.FormValue(field))
 		if !ok {
-			watchFlash(w, msg)
+			cornerRefused(w, msg)
 			return
 		}
-		s.watchAction(w, r, func(id int64) error { return set(id, n) })
+		s.watchAction(w, r, "Saved.", func(id int64) error { return set(id, n) })
 	}
 }
 
 func (s *Server) checkWatch(w http.ResponseWriter, r *http.Request) {
 	if msg := s.monbooruBlocked(); msg != "" {
-		watchFlash(w, msg)
+		cornerRefused(w, msg)
 		return
 	}
-	s.watchAction(w, r, func(id int64) error {
+	s.watchAction(w, r, "Check queued.", func(id int64) error {
 		_, err := s.queue.CheckWatch(id, false)
 		return err
 	})
 }
 
 func (s *Server) removeWatch(w http.ResponseWriter, r *http.Request) {
-	s.watchAction(w, r, s.queue.RemoveWatch)
+	s.watchAction(w, r, "Watch removed.", s.queue.RemoveWatch)
 }
 
-func (s *Server) watchAction(w http.ResponseWriter, r *http.Request, act func(id int64) error) {
+func (s *Server) watchAction(w http.ResponseWriter, r *http.Request, done string, act func(id int64) error) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err := act(id); err != nil {
-		watchFlash(w, watchErrMsg(err))
+		cornerRefused(w, watchErrMsg(err))
 		return
 	}
+	cornerSaid(w, "ok", done)
 	s.watchRows(w, r)
 }
 

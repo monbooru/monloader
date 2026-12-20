@@ -41,7 +41,7 @@ func TestTheRegistryOptionsTakeOnlyAnHTTPSAddress(t *testing.T) {
 	}
 }
 
-func TestARefreshEndsWithAReloadOfTheTab(t *testing.T) {
+func TestARefreshEndsWithTheTabDrawnAgain(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
 	if loc := location(t, postForm(t, ts, srv, "/registry/refresh", url.Values{"view": {"sites"}})); loc != "/registry?view=sites" {
 		t.Errorf("refresh goes back to %q", loc)
@@ -55,16 +55,16 @@ func TestARefreshEndsWithAReloadOfTheTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.Header.Get("HX-Refresh") != "true" {
-		t.Error("the poll does not reload the tab once the refresh ended")
+	if resp.Header.Get("HX-Trigger") != "registry-changed" {
+		t.Error("the poll does not have the tab drawn again once the refresh ended")
 	}
 	resp, err = http.Get(ts.URL + "/internal/registry-status")
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.Header.Get("HX-Refresh") != "true" {
-		t.Error("the job poll does not reload the tab with no job")
+	if resp.Header.Get("HX-Trigger") != "registry-changed" {
+		t.Error("the job poll does not have the tab drawn again with no job")
 	}
 	if resp := postForm(t, ts, srv, "/registry/jobs/41/cancel", url.Values{}); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("cancelling no job: %d", resp.StatusCode)
@@ -389,5 +389,93 @@ func TestASetsRenameIsNormalizedAsYourRulesAre(t *testing.T) {
 	resp.Body.Close()
 	if edits := srv.cfg.Current().RuleSets[0].Edits; len(edits) != 1 || edits[0].Rename != "yellow_hair" {
 		t.Errorf("an empty rename changed the edit: %+v", edits)
+	}
+}
+
+func TestAnActionInARowSaysWhatItDid(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	for _, name := range []string{"names", "old"} {
+		postClosed(t, ts, srv, "/rules/sets/"+name+"/add", url.Values{"from": {"registry"}})
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.GalleryDL.RawConfig = `{"extractor": {}}` })
+	for _, c := range []struct{ path, want string }{
+		{"/rules/sets/names/off", "Turned off set names."},
+		{"/rules/sets/names/on", "Turned on set names."},
+		{"/rules/sets/names/down", "Moved set names down."},
+		{"/rules/sets/names/up", "Moved set names up."},
+		{"/sites/iqdb/lookup/on", "Lookups ask iqdb."},
+		{"/sites/iqdb/lookup/up", "Moved iqdb up."},
+		{"/sites/iqdb/lookup/down", "Moved iqdb down."},
+		{"/sites/iqdb/lookup/off", "Lookups no longer ask iqdb."},
+		{"/settings/raw", "Nothing to save: Reveal shows the config to edit."},
+		{"/ptr/pause", "PTR sync paused."},
+	} {
+		loc := postClosed(t, ts, srv, c.path, url.Values{}).Header.Get("Location")
+		if _, body := get(t, ts, loc); !strings.Contains(body, `<div id="action-flash" data-action-flash role="status"><div class="flash flash-ok">`+c.want+`</div></div>`) {
+			t.Errorf("%s leads to %s, which does not say %q", c.path, loc, c.want)
+		}
+	}
+}
+
+func TestASetsEditSaysWhatItDid(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
+	for _, c := range [][3]string{
+		{"rename", "golden", "Set names now renames blonde to golden, by your edit."},
+		{"off", "", "Turned off blonde in set names."},
+		{"on", "", "Turned blonde on again in set names."},
+		{"drop", "", "Set names now drops blonde, by your edit."},
+		{"", "", "blonde in set names is the registry's rule again."},
+		{"rename", "blonde_hair", "blonde in set names is the registry's rule again."},
+		{"rename", " ", ""},
+	} {
+		resp := postForm(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"rename"}, "key": {"blonde"}, "do": {c[0]}, "rename": {c[1]}})
+		resp.Body.Close()
+		if got := html.UnescapeString(cornerOf(resp.Header)); got != "" && got != `<div class="flash flash-ok">`+c[2]+`</div>` || (got == "") != (c[2] == "") {
+			t.Errorf("%s %q says %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+}
+
+func TestASectionsSaveSpeaksInTheHeader(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	send := func(path string, vals url.Values) (string, string) {
+		vals.Set("_csrf", srv.sessions.CSRFToken("anon"))
+		req, _ := http.NewRequest("POST", ts.URL+path, strings.NewReader(vals.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cornerOf(resp.Header), readBody(t, resp)
+	}
+	for _, c := range []struct {
+		path       string
+		vals       url.Values
+		said, body string
+	}{
+		{"/settings/downloader", url.Values{"concurrency": {"2"}}, `flash-ok">Saved.`, `<section class="settings-section" id="downloads">`},
+		{"/settings/downloader", url.Values{"concurrency": {"-5"}}, `flash-err">Parallel downloads must be`, `name="concurrency" value="-5"`},
+		{"/sites/-/lookup", url.Values{"min_similarity": {"70"}}, `flash-ok">Saved.`, `name="min_similarity" min="1" max="100" step="1" value="70"`},
+		{"/sites/danbooru", url.Values{"label": {"Dan"}}, `flash-ok">Site danbooru saved.`, `<div id="site-dialog-body"></div>`},
+		{"/sites/onlyhere/update", url.Values{}, "", `action="/sites/onlyhere"`},
+		{"/rules", rulesForm([4]string{"drop", "tagme", "", "danbooru"}), `flash-ok">Saved.`, `id="rules-for" value="danbooru"`},
+		{"/rules/sets/names/add", url.Values{"from": {"registry"}}, `flash-ok">Added names.`, `<div id="reg-body"`},
+		{"/ptr/pause", url.Values{}, `flash-ok">PTR sync paused.`, `<main id="content"`},
+	} {
+		if c.path == "/rules" {
+			c.vals.Set("site", "danbooru")
+		}
+		said, body := send(c.path, c.vals)
+		if (c.said == "") != (said == "") || !strings.Contains(said, c.said) {
+			t.Errorf("%s says %q, want %q", c.path, said, c.said)
+		}
+		if !strings.Contains(body, c.body) {
+			t.Errorf("%s: the page lacks %q", c.path, c.body)
+		}
 	}
 }

@@ -9,7 +9,7 @@
     </div>
     <div id="site-search-results"></div>
   </div>
-  {{if eq .FlashSection "sites"}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}</div>{{end}}
+  <div id="site-lines">
   <p class="field-hint sites-lead">A lookup asks the numbered sites from top to bottom until one finds the image.</p>
   <div class="table-scroll">
   <table class="grid-table sites-table stack-table">
@@ -20,23 +20,23 @@
   </table>
   </div>
   <p class="field-hint">Every supported site works without being listed here. <a href="https://github.com/mikf/gallery-dl/blob/master/docs/supportedsites.md" target="_blank" rel="noopener">gallery-dl supported sites</a></p>
+  </div>
 
   <div class="sites-below">
   <section id="lookup">
     <h3 class="sites-group">Lookup</h3>
-    {{if eq .FlashSection "lookup"}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}</div>{{end}}
-    <form method="POST" action="/sites/-/lookup" class="lookup-numbers">
+    <form method="POST" action="/sites/-/lookup" hx-post="/sites/-/lookup"{{template "in_place" "#lookup"}} class="lookup-numbers">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
       <label for="lk-min-similarity">Min similarity</label>
       <span><input id="lk-min-similarity" type="number" name="min_similarity" min="1" max="100" step="1" value="{{draft .Draft "min_similarity" .LookupPanel.MinSimilarity}}"> <span class="field-hint">% for iqdb and saucenao</span></span>
       <label for="lk-scheduled-budget">Nightly lookups per day</label>
       <span><input id="lk-scheduled-budget" type="number" name="scheduled_daily_budget" min="0" step="1" value="{{draft .Draft "scheduled_daily_budget" .LookupPanel.ScheduledBudget}}"> <span class="field-hint lookup-budget-left{{if not .LookupPanel.ScheduledLeft}} spent{{end}}">{{.LookupPanel.ScheduledLeft}} left today, resets {{humanDue .LookupPanel.ScheduledResets}}</span></span>
-      <div class="settings-actions"><button type="submit">Save lookup</button></div>
+      <div class="settings-actions"><button type="submit">Save</button></div>
     </form>
   </section>
   <section id="host-labels-section">
     <h3 class="sites-group">Host labels <span class="field-hint">The source name monbooru shows for a direct file link from this host.</span></h3>
-    <form method="POST" action="/sites/-/host-labels">
+    <form method="POST" action="/sites/-/host-labels" hx-post="/sites/-/host-labels"{{template "in_place" "#host-labels-section"}}>
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
       <div class="maprows" id="host-labels">
         <template>
@@ -51,25 +51,25 @@
         {{end}}
       </div>
       <button type="button" class="btn-link-accent add-maprow" data-rows="host-labels">[+ add host]</button>
-      <div class="settings-actions"><button type="submit">Save host labels</button></div>
+      <div class="settings-actions"><button type="submit">Save</button></div>
     </form>
   </section>
   </div>
 
   <dialog id="site-edit-dialog">
-    <div id="site-dialog-body">{{with .SiteDialog}}{{template "site_dialog" .}}{{end}}</div>
+    <div id="site-dialog-body">{{with .SiteDialog}}{{template "site_dialog" .}}{{end}}{{with .SiteUpdate}}{{template "site_update" .}}{{end}}</div>
   </dialog>
   <dialog id="saucenao-dialog">
-    <form method="POST" action="/sites/-/lookup">
+    <form method="POST" action="/sites/-/lookup" hx-post="/sites/-/lookup"{{template "in_place" "#site-lines"}} hx-select-oob="#saucenao-dialog">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
       <p class="dlg-title">Edit the <strong>saucenao</strong> API key{{template "webui/dialog_x"}}</p>
       <div class="field"><label for="saucenao-key">API key</label>
         <input id="saucenao-key" type="password" name="api_key" autocomplete="off" placeholder="{{if .LookupPanel.SaucenaoKeySet}}(set - leave blank to keep){{else}}(unset){{end}}"></div>
       <p class="field-hint">From your saucenao.com account settings. Queries send the image's thumbnail to saucenao.com.</p>
       {{$side := ""}}{{if .LookupPanel.SaucenaoKeySet}}{{$side = dict "Form" "saucenao-clear-form" "Label" "Clear key"}}{{end}}
-      {{template "webui/dialog_actions" dict "ID" "saucenao-dialog" "Submit" "Save key" "Side" $side}}
+      {{template "webui/dialog_actions" dict "ID" "saucenao-dialog" "Submit" "Save" "Side" $side}}
     </form>
-    {{if .LookupPanel.SaucenaoKeySet}}<form method="POST" id="saucenao-clear-form" action="/sites/-/lookup/clear-key" hx-confirm="Clear the SauceNAO API key?" data-confirm-ok="Clear key" data-confirm-danger="SauceNAO is skipped until a new one is set.">
+    {{if .LookupPanel.SaucenaoKeySet}}<form method="POST" id="saucenao-clear-form" action="/sites/-/lookup/clear-key" hx-post="/sites/-/lookup/clear-key"{{template "in_place" "#site-lines"}} hx-select-oob="#saucenao-dialog" hx-confirm="Clear the SauceNAO API key?" data-confirm-ok="Clear key" data-confirm-danger="SauceNAO is skipped until a new one is set.">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     </form>{{end}}
   </dialog>

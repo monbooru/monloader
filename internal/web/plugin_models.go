@@ -43,8 +43,6 @@ type pluginModel struct {
 	free []monbooru.InstallWorker
 }
 
-// modelRow is a model on one of the workers: what it is there, and what can
-// be done about it or why nothing can.
 type modelRow struct {
 	Worker, State                 string
 	Warn, Options                 bool

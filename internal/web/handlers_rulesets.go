@@ -123,8 +123,10 @@ func (s *Server) setAction(w http.ResponseWriter, r *http.Request) {
 			}
 			return err
 		case "on", "off":
+			msg = "Turned " + op + " set " + name + "."
 			sets.Switch(c, name, op == "on", v.Copy.Index.IsWithdrawn(registry.KindRules, name) != "")
 		case "up", "down":
+			msg = "Moved set " + name + " " + op + "."
 			sets.Move(c, name, op == "up")
 		case "remove":
 			msg = "Removed " + name + "."
@@ -233,13 +235,10 @@ type setRuleRow struct {
 	Why, Link       string
 	Off, Changed    bool
 	CanEdit         bool
-	// Theirs is what the registry's rule does, beside an edit of yours.
-	Theirs string
-	// Refused is why the edit typed for the rule was not saved.
-	Refused, Draft string
+	Theirs          string
+	Refused, Draft  string
 }
 
-// setEditForm is an edit as it was posted, with why it was refused.
 type setEditForm struct {
 	kind, site, key, rename, refused string
 }
@@ -316,8 +315,8 @@ func (s *Server) setDialogData(r *http.Request, name string, posted setEditForm)
 	}, true
 }
 
-// setEdit writes one edit of a set's rule: off, on again, a rename, a drop,
-// or back to the registry's, and answers the dialog as it is then.
+// setEdit writes one edit of a set's rule: off, on again, a rename, a
+// drop, or back to the registry's.
 func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 	name, do := r.PathValue("name"), r.FormValue("do")
 	posted := setEditForm{kind: r.FormValue("kind"), site: r.FormValue("site"), key: r.FormValue("key"), rename: r.FormValue("rename")}
@@ -342,6 +341,8 @@ func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 	case mapping.CheckTagRules(map[string]string{posted.key: rename}) != nil:
 		posted.refused = fmt.Sprintf("%s to %s is not a rule a save would keep.", posted.key, rename)
 	}
+	what := editText(config.RuleEdit{Kind: posted.kind, Site: posted.site, Key: posted.key})
+	msg := what + " in set " + name + " is the registry's rule again."
 	if posted.refused == "" {
 		if err := s.cfg.Update(func(c *config.Config) error {
 			i := slices.IndexFunc(c.RuleSets, func(rs config.RuleSet) bool { return rs.Name == name })
@@ -368,6 +369,16 @@ func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 			default:
 				e.Drop, e.Rename = false, ""
 			}
+			switch {
+			case do == "off":
+				msg = "Turned off " + what + " in set " + name + "."
+			case do == "on":
+				msg = "Turned " + what + " on again in set " + name + "."
+			case e.Drop:
+				msg = "Set " + name + " now drops " + what + ", by your edit."
+			case e.Rename != "":
+				msg = "Set " + name + " now renames " + what + " to " + rename + ", by your edit."
+			}
 			edits := slices.DeleteFunc(c.RuleSets[i].Edits, same)
 			if e.Off || e.Drop || e.Rename != "" {
 				edits = append(edits, e)
@@ -384,6 +395,10 @@ func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if posted.refused == "" {
+		cornerSaid(w, "ok", msg)
+	}
 	s.render(w, "set_dialog", data)
 	s.render(w, "rule_sets", map[string]any{"SetBlocks": s.setBlocks(s.reg.View()), "SetOffers": s.setOffers(s.reg.View()), "CSRFToken": s.csrf(r), "OOB": true})
+	s.render(w, "rule_opts", map[string]any{"RuleChooser": s.ruleChooser(s.ruleRows()), "OOB": true})
 }
