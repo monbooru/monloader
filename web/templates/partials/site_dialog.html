@@ -103,6 +103,7 @@
       <span class="field-hint">Sent to monbooru as annotations. One extra request per post with notes.</span>
     </div>
     {{template "site_maps" .}}
+    {{if .Custom}}<div class="field"><button type="submit" form="sd-reset-form" class="btn-danger" title="Delete the user profile file; the shipped or generic mapping applies again">Reset profile</button></div>{{end}}
   </div>
 
   {{end}}
@@ -143,7 +144,7 @@
 
   {{end}}
 
-  {{$side := ""}}{{if and .Custom (not .PTR)}}{{$side = dict "Form" "sd-reset-form" "Label" "Reset profile" "Title" "Delete the user profile file; the shipped or generic mapping applies again"}}{{end}}
+  {{$side := ""}}{{if .Reset}}{{$side = dict "Form" "sd-site-reset-form" "Label" "Reset settings" "Title" "Clear what you set on this site; it stays in the list"}}{{end}}
   {{template "webui/dialog_actions" dict "ID" "site-edit-dialog" "Submit" "Save site" "Side" $side}}
 </form>
 {{if .HasPassword}}
@@ -155,6 +156,13 @@
 {{if .HasAPIKey}}
 <form method="POST" id="sd-clear-api-key" action="/sites/{{.Category}}/clear/api_key"
       hx-confirm="Clear {{.Category}}'s stored API key?" data-confirm-ok="Clear" data-confirm-danger>
+  <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+</form>
+{{end}}
+{{if .Reset}}
+<form method="POST" id="sd-site-reset-form" action="/sites/{{.Category}}/reset"
+      hx-confirm="Reset {{.Category}}'s settings?" data-confirm-ok="Reset"
+      data-confirm-danger="{{if .PTR}}Its skip rules stay on Rules. Tags already applied stay.{{else}}Its login, gallery, folder, label, cookies, user agent, options and profile changes go. Its place in the lookup order and its rules stay.{{end}}">
   <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
 </form>
 {{end}}

@@ -64,6 +64,21 @@ func TestRulesPageShowsEachRuleWhereItLives(t *testing.T) {
 	}
 }
 
+func TestRulesSaveSaysHowManyRowsWithoutATagItLeftOut(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	for rows, want := range map[int]string{0: rulesSaved, 2: rulesSaved + " 2 rows without a tag were left out."} {
+		form := [][4]string{{"skip", "gore", "", ""}}
+		for range rows {
+			form = append(form, [4]string{"drop", "", "", ""})
+		}
+		resp := postForm(t, ts, srv, "/rules", rulesForm(form...))
+		resp.Body.Close()
+		if got := resp.Header.Get("Location"); got != "/rules?kind=ok&section=rules&msg="+url.QueryEscape(want)+"#rules" {
+			t.Errorf("%d rows without a tag: save went to %q", rows, got)
+		}
+	}
+}
+
 func TestRulesSaveWritesEachRowWhereItLived(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
@@ -81,7 +96,7 @@ func TestRulesSaveWritesEachRowWhereItLived(t *testing.T) {
 		[4]string{"rename", "", "orphan", ""},
 	))
 	resp.Body.Close()
-	if got := resp.Header.Get("Location"); got != "/rules?kind=ok&section=rules&msg="+url.QueryEscape(rulesSaved)+"#rules" {
+	if got := resp.Header.Get("Location"); got != "/rules?kind=ok&section=rules&msg="+url.QueryEscape(rulesSaved+" 1 row without a tag was left out.")+"#rules" {
 		t.Fatalf("save went to %q", got)
 	}
 	cfg := srv.cfg.Current()
@@ -289,7 +304,7 @@ func TestRulesHelpIsByActionAndTheOrderIsSaidOnce(t *testing.T) {
 	for _, want := range []string{
 		`data-action="rename">Gives the tag a new name.`, `data-action="drop">Leaves the tag off the post.`,
 		`data-action="category">Leaves off every tag in this category.`, `data-action="skip">Does not download a post that has all these tags.`,
-		"an exact tag beats one with a *, and list 1 beats the sets.",
+		"an exact tag over one with a *, your rules over the sets.",
 	} {
 		if !strings.Contains(html.UnescapeString(body), want) {
 			t.Errorf("the page lacks %q", want)

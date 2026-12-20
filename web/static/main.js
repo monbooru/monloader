@@ -392,10 +392,13 @@ document.addEventListener("keydown", function (e) {
     var category = action.value === "category";
     if (category !== (match.tagName === "SELECT")) {
       var next = category ? document.getElementById("rules-cats").content.firstElementChild.cloneNode(true) : document.createElement("input");
-      if (!category) {
+      if (category) {
+        row.dataset.tag = match.value;
+      } else {
         next.type = "text";
         next.name = "r_match";
         next.setAttribute("aria-label", "Tag");
+        next.value = row.dataset.tag || "";
       }
       match.replaceWith(next);
     }

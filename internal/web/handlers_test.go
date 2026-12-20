@@ -300,6 +300,7 @@ func TestSaveDownloader(t *testing.T) {
 func TestASitesSkipRulesAreCountedOnItsRow(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
+	postForm(t, ts, srv, "/sites/newgrounds", url.Values{"gallery": {"art"}}).Body.Close()
 	postForm(t, ts, srv, "/rules", rulesForm(
 		[4]string{"skip", "global_rule", "", ""},
 		[4]string{"comment", "# site note", "", "newgrounds"}, [4]string{"skip", "one", "", "newgrounds"}, [4]string{"skip", "two", "", "newgrounds"},
@@ -876,7 +877,7 @@ func TestAStoredCredentialClearsOnItsOwn(t *testing.T) {
 
 func TestSiteRemoveAsksFirstAndTakesThePastedCookies(t *testing.T) {
 	srv, ts := serveWeb(t, "")
-	pasted := filepath.Join(srv.cfg.Current().GalleryDL.CookiesDir, "danbooru.txt")
+	pasted := filepath.Join(srv.cfg.Current().GalleryDL.CookiesDir, "twitter.txt")
 	if err := os.MkdirAll(filepath.Dir(pasted), 0o755); err != nil {
 		t.Skipf("no cookies dir here: %v", err)
 	}
@@ -885,14 +886,127 @@ func TestSiteRemoveAsksFirstAndTakesThePastedCookies(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Remove(pasted) })
 	mustUpdate(t, srv, func(c *config.Config) {
-		c.Sites = []config.Site{{Name: "danbooru", Cookies: pasted}}
+		c.Sites = append(c.Sites, config.Site{Name: "twitter", Cookies: pasted})
 	})
-	if _, page := get(t, ts, "/sites"); !strings.Contains(page, `action="/sites/danbooru/reset" hx-confirm=`) {
+	if _, page := get(t, ts, "/sites"); !strings.Contains(page, `action="/sites/twitter/reset" hx-confirm="Remove twitter from this list?"`) {
 		t.Error("Remove should ask first")
 	}
-	postForm(t, ts, srv, "/sites/danbooru/reset", url.Values{}).Body.Close()
+	postForm(t, ts, srv, "/sites/twitter/reset", url.Values{}).Body.Close()
 	if _, err := os.Stat(pasted); !os.IsNotExist(err) {
 		t.Errorf("the pasted cookies stayed: %v", err)
+	}
+}
+
+func TestASiteYouAddedIsRemovedWholeFromItsRow(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	resp := postForm(t, ts, srv, "/sites/my.site", url.Values{"family": {"generic"}, "kind": {"other"}, "auth": {"none"}})
+	loc, _ := url.QueryUnescape(resp.Header.Get("Location"))
+	resp.Body.Close()
+	if !strings.Contains(loc, "Added my.site. It works with the defaults.") {
+		t.Errorf("an empty save of a new site answered %q", loc)
+	}
+	if srv.mapper.CustomProfile("my.site") {
+		t.Error("a save with nothing set wrote a profile file")
+	}
+	_, page := get(t, ts, "/sites")
+	if !strings.Contains(page, `action="/sites/my.site/reset" hx-confirm="Remove my.site from this list?" data-confirm-ok="Remove" data-confirm-danger="Its rules stay on Rules."`) ||
+		!strings.Contains(page, `title="Remove my.site from this list">[x]`) {
+		t.Fatal("a site added with nothing set offers no [x]")
+	}
+	resp = postForm(t, ts, srv, "/sites/my.site/reset", url.Values{})
+	loc, _ = url.QueryUnescape(resp.Header.Get("Location"))
+	resp.Body.Close()
+	if !strings.Contains(loc, "Site my.site removed.") || srv.cfg.Current().FindSite("my.site") != nil {
+		t.Errorf("remove answered %q and left %+v", loc, srv.cfg.Current().FindSite("my.site"))
+	}
+	if _, page := get(t, ts, "/sites"); strings.Contains(page, `id="lookup-my.site"`) {
+		t.Error("the removed site keeps its row")
+	}
+}
+
+func TestRemovingASiteTakesItsLookupPlaceAndKeepsItsRules(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	postForm(t, ts, srv, "/sites/szurubooru", url.Values{
+		"family": {"generic"}, "kind": {"other"}, "auth": {"none"}, "gallery": {"art"},
+		"md5_search_template": {"https://booru.example/posts?tags=md5:{md5}"},
+	}).Body.Close()
+	postForm(t, ts, srv, "/sites/szurubooru/lookup/on", url.Values{}).Body.Close()
+	setSiteRules(t, srv, "szurubooru", map[string]string{"blue_sky": "azure_sky"})
+	mustUpdate(t, srv, func(c *config.Config) { c.FindSite("szurubooru").Blacklist = []string{"gore"} })
+	if site := srv.cfg.Current().FindSite("szurubooru"); site == nil || site.LookupOrder == 0 {
+		t.Fatalf("site = %+v, want it in the lookup order", site)
+	}
+	resp := postClosed(t, ts, srv, "/sites/szurubooru/reset", url.Values{})
+	if loc, _ := url.QueryUnescape(resp.Header.Get("Location")); !strings.Contains(loc, "Site szurubooru removed.") {
+		t.Fatalf("remove answered %q", loc)
+	}
+	site := srv.cfg.Current().FindSite("szurubooru")
+	if site == nil || site.LookupOrder != 0 || site.Gallery != "" || !slices.Equal(site.Blacklist, []string{"gore"}) {
+		t.Errorf("site = %+v, want only its skip rules left", site)
+	}
+	if slices.ContainsFunc(lookupOrder(srv.cfg.Current()), func(e lookupEntry) bool { return e.name == "szurubooru" }) {
+		t.Error("the removed site stays in the lookup order")
+	}
+	if srv.mapper.ProfileEdited("szurubooru") || !maps.Equal(srv.mapper.SiteTagRules("szurubooru"), map[string]string{"blue_sky": "azure_sky"}) {
+		t.Errorf("want the profile gone and the tag rules kept, got %v", srv.mapper.SiteTagRules("szurubooru"))
+	}
+	if _, page := get(t, ts, "/sites"); strings.Contains(page, `id="lookup-szurubooru"`) {
+		t.Error("the removed site keeps its row for its rules")
+	}
+}
+
+func TestASiteOnlyItsRulesNameHasNoRow(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	postForm(t, ts, srv, "/rules", rulesForm(
+		[4]string{"drop", "newgrounds_logo", "", "newgrounds"},
+		[4]string{"skip", "gore", "", "weasyl"},
+		[4]string{"drop", "fanbox_logo", "", "fanbox"},
+	)).Body.Close()
+	if !srv.mapper.CustomProfile("newgrounds") || srv.cfg.Current().FindSite("weasyl") == nil || !srv.mapper.CustomProfile("fanbox") {
+		t.Fatal("the rules were not saved where they live")
+	}
+	_, page := get(t, ts, "/sites")
+	for _, name := range []string{"newgrounds", "weasyl", "fanbox"} {
+		if strings.Contains(page, `id="lookup-`+name+`"`) {
+			t.Errorf("%s has a row for its rules alone", name)
+		}
+	}
+	if _, found := get(t, ts, "/sites/-/search?q=newgrounds"); !strings.Contains(found, `class="edit-site" data-site="newgrounds"`) {
+		t.Error("the search should offer to add a site only its rules name")
+	}
+}
+
+func TestABuiltInSiteResetsFromItsDialog(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	_, dialog := get(t, ts, "/sites/danbooru/dialog")
+	if strings.Contains(dialog, "Reset settings") {
+		t.Error("a built-in site with nothing set offers a reset")
+	}
+	postForm(t, ts, srv, "/sites/danbooru", url.Values{"gallery": {"art"}}).Body.Close()
+	setSiteRules(t, srv, "danbooru", map[string]string{"blue_sky": "azure_sky"})
+	_, page := get(t, ts, "/sites")
+	if strings.Contains(page, "/sites/danbooru/reset") {
+		t.Error("a built-in site's row offers [x]")
+	}
+	_, dialog = get(t, ts, "/sites/danbooru/dialog")
+	actions := dialog[strings.Index(dialog, `<div class="dialog-actions">`):]
+	actions = actions[:strings.Index(actions, "</div>")]
+	if !strings.Contains(actions, `<button type="submit" form="sd-site-reset-form" class="btn-danger btn-side"`) || strings.Count(actions, "btn-danger") != 1 {
+		t.Errorf("the foot should hold Reset settings as its one red button, got %q", actions)
+	}
+	if !strings.Contains(dialog, `hx-confirm="Reset danbooru's settings?" data-confirm-ok="Reset"`) {
+		t.Error("Reset settings should ask first")
+	}
+	profile := dialog[strings.Index(dialog, `id="sd-profile"`):strings.Index(dialog, `id="sd-advanced"`)]
+	if !strings.Contains(profile, `form="sd-reset-form" class="btn-danger"`) {
+		t.Error("Reset profile should sit in the profile tab")
+	}
+	resp := postClosed(t, ts, srv, "/sites/danbooru/reset", url.Values{})
+	if loc, _ := url.QueryUnescape(resp.Header.Get("Location")); !strings.Contains(loc, "Reset danbooru's settings.") {
+		t.Errorf("reset answered %q", loc)
+	}
+	if site := srv.cfg.Current().FindSite("danbooru"); site == nil || site.Gallery != "" || site.LookupOrder == 0 || len(srv.mapper.SiteTagRules("danbooru")) != 1 {
+		t.Errorf("site = %+v, want it reset in its place with its rules", site)
 	}
 }
 
@@ -2577,6 +2691,26 @@ func TestSitesTableRows(t *testing.T) {
 	}
 }
 
+func TestAProfileUpdateShowsBesideTheSiteName(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	mustUpdate(t, srv, func(c *config.Config) {
+		c.Sites = append(c.Sites, config.Site{Name: "safebooru", Gallery: "art"})
+	})
+	_, body := get(t, ts, "/sites")
+	row := body[strings.Index(body, `id="lookup-safebooru"`):]
+	row = row[:strings.Index(row, "</tr>")]
+	chip := strings.Index(row, `class="chip do warn update-site site-update" data-site="safebooru"`)
+	if chip < 0 || chip > strings.Index(row, `data-label="Lookup"`) {
+		t.Errorf("the update chip should sit in the Site cell, got %q", row)
+	}
+	for _, gone := range []string{`data-label="Profile"`, `data-label="Finds by"`, "up to date"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("the Sites table still carries %q", gone)
+		}
+	}
+}
+
 func ptrSiteForm() url.Values {
 	return url.Values{
 		"family": {"generic"}, "kind": {"other"}, "auth": {"none"},
@@ -2624,8 +2758,8 @@ func TestPTRRowSitsInSitesWithItsOwnDialog(t *testing.T) {
 	if n := strings.Count(page, `id="state-ptr"`); n != 1 {
 		t.Errorf("the PTR row shows %d times, want it out of the site groups", n)
 	}
-	if !strings.Contains(page, "/sites/ptr/reset") {
-		t.Error("a configured PTR row should offer Remove")
+	if _, dialog := get(t, ts, "/sites/ptr/dialog"); strings.Contains(page, "/sites/ptr/reset") || !strings.Contains(dialog, `action="/sites/ptr/reset"`) {
+		t.Error("a configured PTR should offer Reset settings in its dialog, not on its row")
 	}
 	_, page = get(t, ts, "/rules")
 	if !strings.Contains(page, `<div class="ur nt" data-site="ptr">`) || !strings.Contains(page, `value="bad" placeholder="tags"`) {

@@ -81,8 +81,8 @@ func lookupOrder(cfg *config.Config) []lookupEntry {
 	return out
 }
 
-// Every site with a block or a profile file of yours, the two services and
-// then the PTR: those in the lookup order first, by it.
+// Every site with something of yours set here, the two services and then
+// the PTR: those in the lookup order first, by it.
 func (s *Server) siteLines() []siteLine {
 	cfg := s.cfg.Current()
 	order := lookupOrder(cfg)
@@ -97,6 +97,7 @@ func (s *Server) siteLines() []siteLine {
 	for _, name := range s.mapper.CustomCategories() {
 		names[name] = true
 	}
+	maps.DeleteFunc(names, func(name string, _ bool) bool { return !s.onSites(name) })
 	delete(names, config.SitePTR)
 	for _, name := range config.LookupServices {
 		delete(names, name)
@@ -122,7 +123,6 @@ func (s *Server) siteLines() []siteLine {
 		}
 	}
 	ptr := siteLine{Name: config.SitePTR, PTR: true, FindsBy: "sha256", PTRState: string(s.ptr.Status().State), CanEdit: true}
-	ptr.Removable = s.mapper.CustomProfile(config.SitePTR) || cfg.FindSite(config.SitePTR) != nil
 	v := s.reg.View()
 	for i := range lines {
 		if !lines[i].Service {
@@ -190,7 +190,7 @@ func (s *Server) siteLine(name string, rank int) siteLine {
 		l.BlacklistRules += len(mapping.BlacklistRuleLines(site.Blacklist))
 	}
 	l.Edited = s.mapper.ProfileEdited(name)
-	l.Removable = l.Edited || (site != nil && site.HasUserData())
+	l.Removable = !builtinSite(name)
 	return l
 }
 

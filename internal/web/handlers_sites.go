@@ -84,12 +84,6 @@ func (s *Server) searchSites(w http.ResponseWriter, r *http.Request) {
 	}
 	cats := slices.Sorted(maps.Keys(matches))
 
-	configured := map[string]bool{}
-	boorus, manga, other := s.visibleSites()
-	for _, cat := range append(append(boorus, manga...), other...) {
-		configured[cat] = true
-	}
-
 	total := len(cats)
 	if len(cats) > searchLimit {
 		cats = cats[:searchLimit]
@@ -98,7 +92,7 @@ func (s *Server) searchSites(w http.ResponseWriter, r *http.Request) {
 	for _, cat := range cats {
 		rows = append(rows, siteSearchRow{
 			Category: cat, Name: supported[cat].Name, Login: authLabel(s.siteView(cat).Auth),
-			Configured: configured[cat], Registry: fromCopy[cat],
+			Configured: s.hasSettings(cat), Registry: fromCopy[cat],
 		})
 	}
 	s.render(w, "site_search", map[string]any{"Rows": rows, "More": total - len(cats), "CSRF": s.csrf(r)})
@@ -131,7 +125,7 @@ func (s *Server) siteOptions(w http.ResponseWriter, r *http.Request) {
 func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 	p, ok := s.mapper.Lookup(name)
 	if !ok {
-		p = mapping.Profile{Family: mapping.FamilyGeneric, Kind: mapping.KindOther, Auth: s.siteView(name).Auth}
+		p = s.unsetProfile(name)
 	}
 	// Before the display defaults below: the export shows the stored shape.
 	exportJSON, exportLines := exportProfileView(s.mapper, name, p)
@@ -152,6 +146,7 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 		"PTR":                name == config.SitePTR,
 		"Profile":            p,
 		"Custom":             s.mapper.CustomProfile(name),
+		"Reset":              builtinSite(name) && s.hasSettings(name),
 		"ExportJSON":         exportJSON,
 		"ExportLines":        exportLines,
 		"OptionsPublic":      optionsPublic,
@@ -457,7 +452,9 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.TagRules = s.mapper.SiteTagRules(name)
-		profile = &p
+		if _, ok := s.mapper.Lookup(name); ok || !reflect.DeepEqual(p, s.unsetProfile(name)) {
+			profile = &p
+		}
 	}
 	paste := r.FormValue("cookies_paste")
 	if strings.TrimSpace(paste) != "" && !looksLikeNetscapeCookies(paste) {
@@ -487,7 +484,7 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	listed := s.cfg.Current().FindSite(name) != nil || s.mapper.CustomProfile(name)
+	listed := s.onSites(name)
 	pastedCookies := ""
 	if strings.TrimSpace(paste) != "" {
 		pastedCookies = filepath.Join(s.cfg.Current().GalleryDL.CookiesDir, name+".txt")
@@ -557,8 +554,7 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 		s.refuseSiteSave(w, r, name, "", "Saved, but "+writeErr.Error())
 		return
 	}
-	boorus, manga, other := s.visibleSites()
-	if name != config.SitePTR && !slices.Contains(slices.Concat(boorus, manga, other), name) {
+	if name != config.SitePTR && !s.hasSettings(name) {
 		if !listed {
 			s.redirectFlash(w, r, "ok", "Added "+name+". It works with the defaults.")
 			return
@@ -671,58 +667,79 @@ func authSet(site *config.Site) string {
 	return strings.Join(parts, ", ") + " set"
 }
 
-func (s *Server) visibleSites() (boorus, manga, other []string) {
-	names := map[string]bool{}
-	for _, site := range s.cfg.Current().Sites {
-		if site.HasUserData() {
-			names[site.Name] = true
-		}
-	}
-	for _, cat := range s.mapper.CustomCategories() {
-		names[cat] = true
-	}
-	delete(names, config.SitePTR)
-	cats := slices.Sorted(maps.Keys(names))
-	for _, cat := range cats {
-		switch s.siteView(cat).Kind {
-		case mapping.KindManga:
-			manga = append(manga, cat)
-		case mapping.KindOther:
-			other = append(other, cat)
-		default:
-			boorus = append(boorus, cat)
-		}
-	}
-	return boorus, manga, other
+// A built-in site is one the release lists: the seeded lookup sites, the
+// two services and the PTR. Any other is one you added.
+func builtinSite(name string) bool {
+	return config.DefaultChainSite(name) || slices.Contains(config.LookupServices, name) || name == config.SitePTR
 }
 
+// What a reset keeps of a site's block: its place in the lookup order and its
+// rules, which are on Rules.
+func keptOnReset(site config.Site) config.Site {
+	return config.Site{Name: site.Name, LookupOrder: site.LookupOrder, Blacklist: site.Blacklist, DropCategories: site.DropCategories}
+}
+
+// Something of Sites is set on the site: more than its place in the lookup
+// order and its rules.
+func (s *Server) hasSettings(name string) bool {
+	site := s.cfg.Current().FindSite(name)
+	return s.mapper.ProfileEdited(name) || (site != nil && !reflect.DeepEqual(*site, keptOnReset(*site)))
+}
+
+// A site has a row on Sites when something of Sites is set on it, or when it
+// was added there with nothing set; one only its rules on Rules name has none.
+func (s *Server) onSites(name string) bool {
+	if site := s.cfg.Current().FindSite(name); site != nil {
+		rules := config.Site{Name: name, Blacklist: site.Blacklist, DropCategories: site.DropCategories}
+		if config.DefaultChainSite(name) || len(site.Blacklist)+len(site.DropCategories) == 0 || !reflect.DeepEqual(*site, rules) {
+			return true
+		}
+	}
+	return s.mapper.ProfileEdited(name)
+}
+
+// The profile the dialog shows a site with none: saved as it opened, it sets
+// nothing.
+func (s *Server) unsetProfile(name string) mapping.Profile {
+	return mapping.Profile{Family: mapping.FamilyGeneric, Kind: mapping.KindOther, Auth: s.siteView(name).Auth}
+}
+
+// A site you added is removed whole, its place in the lookup order and its
+// profile with it; a built-in one is reset and keeps its place. Its rules stay
+// either way: they are on Rules.
 func (s *Server) resetSite(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	// Profile first: it may refuse (the lookup order needs its search), and a
-	// refusal must leave the block alone. A site's tag rules stay: they are
-	// on Rules.
+	remove := !builtinSite(name)
 	rules := s.mapper.SiteTagRules(name)
-	var err error
-	if len(rules) > 0 && s.mapper.CustomProfile(name) {
-		p := s.shippedOrBlank(name)
-		p.TagRules = rules
-		err = s.mapper.SaveUserProfile(name, p)
-	} else {
-		err = s.mapper.DeleteUserProfile(name)
+	keepRules := func() error {
+		if len(rules) > 0 && s.mapper.CustomProfile(name) {
+			p := s.shippedOrBlank(name)
+			p.TagRules = rules
+			return s.mapper.SaveUserProfile(name, p)
+		}
+		return s.mapper.DeleteUserProfile(name)
 	}
-	if err != nil {
-		s.redirectFlash(w, r, "err", err.Error())
-		return
+	// A reset does the profile first: it may refuse (the lookup order needs
+	// its search), and a refusal must leave the block alone. A removal takes
+	// the site out of the order first, which the profile then no longer needs.
+	if !remove {
+		if err := keepRules(); err != nil {
+			s.redirectFlash(w, r, "err", err.Error())
+			return
+		}
 	}
 	pasted := filepath.Join(s.cfg.Current().GalleryDL.CookiesDir, name+".txt")
 	site := s.cfg.Current().FindSite(name)
 	hadPasted := site != nil && site.Cookies == pasted
-	err = s.cfg.Update(func(c *config.Config) error {
+	err := s.cfg.Update(func(c *config.Config) error {
 		site := c.FindSite(name)
 		if site == nil {
 			return nil
 		}
-		kept := config.Site{Name: name, LookupOrder: site.LookupOrder, Blacklist: site.Blacklist, DropCategories: site.DropCategories}
+		kept := keptOnReset(*site)
+		if remove {
+			kept.LookupOrder = 0
+		}
 		// A seeded lookup site keeps its block even at 0, or a load would
 		// re-seed its default position.
 		if reflect.DeepEqual(kept, config.Site{Name: name}) && !config.DefaultChainSite(name) {
@@ -736,13 +753,23 @@ func (s *Server) resetSite(w http.ResponseWriter, r *http.Request) {
 		s.redirectFlash(w, r, "err", "Could not save: "+err.Error())
 		return
 	}
+	if remove {
+		if err := keepRules(); err != nil {
+			s.redirectFlash(w, r, "err", err.Error())
+			return
+		}
+	}
 	if hadPasted {
 		if err := os.Remove(pasted); err != nil && !os.IsNotExist(err) {
 			logx.Warnf("removing %s's pasted cookies: %v", name, err)
 		}
 	}
 	s.refreshSiteLists()
-	s.redirectFlash(w, r, "ok", "Site "+name+" removed.")
+	if remove {
+		s.redirectFlash(w, r, "ok", "Site "+name+" removed.")
+		return
+	}
+	s.redirectFlash(w, r, "ok", "Reset "+name+"'s settings.")
 }
 
 func (s *Server) shippedOrBlank(name string) mapping.Profile {

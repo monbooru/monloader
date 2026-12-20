@@ -131,6 +131,7 @@ type ruleSave struct {
 	siteDrop    map[string][]string
 	globalSkip  []string
 	siteSkip    map[string][]string
+	untagged    int
 }
 
 const skipNeedsATag = "a skip rule needs at least one tag the post must have"
@@ -168,6 +169,7 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string) 
 			row.Action = mapping.RuleKindSkip
 		}
 		if row.Match == "" && !row.Comment {
+			out.untagged++
 			continue
 		}
 		if row.Site != "" && !mapping.ValidCategoryName(row.Site) {
@@ -310,7 +312,14 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.refreshSiteLists()
-	s.redirectFlash(w, r, "ok", rulesSaved)
+	switch save.untagged {
+	case 0:
+		s.redirectFlash(w, r, "ok", rulesSaved)
+	case 1:
+		s.redirectFlash(w, r, "ok", rulesSaved+" 1 row without a tag was left out.")
+	default:
+		s.redirectFlash(w, r, "ok", fmt.Sprintf("%s %d rows without a tag were left out.", rulesSaved, save.untagged))
+	}
 }
 
 const rulesSaved = "Saved. New downloads get these rules; a metadata refresh applies them to what is already in monbooru."

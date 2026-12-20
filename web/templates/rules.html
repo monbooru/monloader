@@ -74,7 +74,7 @@
       <form method="POST" action="/rules/sets/{{.Name}}/add"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">add</button></form>
       <form method="POST" action="/rules/defaults/{{.Name}}/dismiss"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="btn-link-accent">[not now]</button></form></div>{{end}}
   </div>{{end}}
-  <p class="field-hint rl-sets-hint">When two rules name the same tag, a site's rule beats one for all sites, an exact tag beats one with a *, and list 1 beats the sets.</p>
+  <p class="field-hint rl-sets-hint">For the same tag: a site's rule wins over one for all sites, an exact tag over one with a *, your rules over the sets.</p>
   <dialog id="set-dialog"{{with .OpenSet}} data-open="{{.}}"{{end}}><div id="set-dialog-body"></div></dialog>
 </main>
 </div>

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -167,7 +168,22 @@ func (m *Mapper) CustomProfile(category string) bool { return m.view().custom[ca
 
 // ProfileEdited is whether your file changes the site's profile beyond its tag rules.
 func (m *Mapper) ProfileEdited(category string) bool {
-	return m.CustomProfile(category) && len(m.EditedFields(category)) > 0
+	return m.CustomProfile(category) && !m.RulesOnly(category)
+}
+
+// RulesOnly is whether your file holds the site's tag rules and nothing else:
+// the shipped profile, or a blank one where none ships, with your rules.
+func (m *Mapper) RulesOnly(category string) bool {
+	f, ok := m.view().files[category]
+	if !ok {
+		return false
+	}
+	if _, shipped := m.shipped(category); shipped {
+		return len(m.EditedFields(category)) == 0
+	}
+	p := f.Profile
+	p.TagRules = nil
+	return reflect.DeepEqual(p, Profile{Family: FamilyGeneric, Kind: KindOther, Auth: AuthNone})
 }
 
 func (m *Mapper) CustomCategories() []string {
