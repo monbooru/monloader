@@ -83,12 +83,11 @@ func newWatchRow(wt queue.Watch, held bool) watchRow {
 	// other, or none recorded, could be a search that matched one.
 	case last.Subcategory == "post":
 		row.Result = "a single post - nothing to watch"
-		row.ResultTitle = "This URL resolves to one post, so a check never finds anything new."
 	case last.Created > 0:
 		row.Result, row.ResultClass = strconv.Itoa(last.Created)+" new", "o-created"
 	case last.Blacklisted == last.Total:
 		row.Result, row.ResultClass = "only blacklisted posts", "field-hint"
-		row.ResultTitle = "Every post checked matches a blacklist rule. Raise the limit to look further back."
+		row.ResultTitle = "Raise the limit to look further back."
 	default:
 		row.Result, row.ResultClass = "nothing new", "field-hint"
 		if last.Duplicate > 0 {
@@ -97,11 +96,11 @@ func newWatchRow(wt queue.Watch, held bool) watchRow {
 	}
 	if last.More && !wt.Live && last.Status == queue.JobSucceeded {
 		row.Result += " - more past the limit"
-		row.ResultTitle = cmp.Or(row.ResultTitle, "The site lists more posts than this watch fetches. Raise its limit to reach them.")
+		row.ResultTitle = cmp.Or(row.ResultTitle, "Raise the limit to reach them.")
 	}
 	if last.Owed && !wt.Live {
 		row.Result += " - fetched again next check"
-		row.ResultTitle = cmp.Or(row.ResultTitle, "Some posts did not reach monbooru. The next check fetches them again, past gallery-dl's archive.")
+		row.ResultTitle = cmp.Or(row.ResultTitle, "Some posts did not reach monbooru.")
 	}
 	switch {
 	case wt.Live || wt.IntervalHours == 0:

@@ -522,7 +522,7 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 		if !old {
 			c.Remove, c.RemoveConfirm = removeAction(registry.KindTaggers, name, w.Name), "Remove "+name+" from "+w.Name+"? Once no worker holds it, its thresholds and galleries go too."
 			if w.Models[i].Enabled {
-				c.RemoveConfirm = "Remove " + name + " from " + w.Name + "? When no other worker has a working copy, monbooru turns " + name + " off. Once no worker holds it, its thresholds and galleries go too."
+				c.RemoveConfirm = "Remove " + name + " from " + w.Name + "? If no other worker has it, monbooru turns it off and its thresholds and galleries go too."
 			}
 		}
 		return c
@@ -967,7 +967,7 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			c.Remove, c.RemoveConfirm = removeAction(registry.KindPlugins, name, targetMonbooru), "Remove plugin "+name+" from monbooru?"
 			c.RemoveNote = keptModels(row.Models)
 			if p.Format == registry.PluginFormat {
-				c.RemoveNote = strings.TrimSpace("If you enabled it, its tags, data and settings stay until you remove it on monbooru's Settings -> Plugins. " + c.RemoveNote)
+				c.RemoveNote = strings.TrimSpace("Its tags, data and settings stay until you remove it in monbooru too. " + c.RemoveNote)
 			}
 		}
 		build, held := registryBuild(v, st, name)
@@ -1067,8 +1067,6 @@ func pluginUp(state string) bool {
 	return state == contract.InstallRunning || state == contract.InstallStarting
 }
 
-const notStarted = "After the install, enable it in monbooru: Settings, Plugins."
-
 // needsNote is what a contract 2 plugin's Enable asks, a line each, runs
 // saying the models it runs.
 func needsNote(p registry.Plugin, runs string) string {
@@ -1089,12 +1087,12 @@ func needsNote(p registry.Plugin, runs string) string {
 	for _, l := range []struct {
 		word string
 		list []string
-	}{{"may", may}, {"runs", models}, {"hears", hears}, {"shows", p.Labels}} {
+	}{{"may", may}, {"runs", models}, {"reacts to", hears}, {"shows", p.Labels}} {
 		if len(l.list) > 0 {
 			b.WriteString(l.word + ": " + strings.Join(l.list, "; ") + "\n")
 		}
 	}
-	return b.String() + "\n" + notStarted
+	return b.String()
 }
 
 // confirmPlugin has the cell's dialog say what a plugin asks for and what it
@@ -1117,7 +1115,6 @@ func (c *appCell) confirmPlugin(verb, name string, p registry.Plugin, models []p
 	if adds := strings.TrimSuffix(strings.TrimSpace(p.Adds), "."); adds != "" {
 		c.Confirm += " It adds " + adds + "."
 	}
-	c.Confirm += " " + notStarted
 }
 
 // installPlugin fetches the registry's build of the plugin when monbooru takes

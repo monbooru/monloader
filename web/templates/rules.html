@@ -42,10 +42,10 @@
       <div class="rl-body" id="rules-rows">
         <template id="rules-new">{{template "rule_row" (dict "Row" newRuleRow "Sites" .RuleChooser "Cats" .RuleCategories)}}</template>
         <template id="rules-hints">
-          <span class="ur-hint" data-action="rename">Gives the tag a new name. A <code>*</code> in the tag matches any text, and a <code>*</code> in the new name puts that text back. Start the new name with a category and a colon to move it there: <code>meta:*</code>.</span>
-          <span class="ur-hint" data-action="drop">Leaves the tag off the post. The post still downloads. A <code>*</code> matches any text.</span>
-          <span class="ur-hint" data-action="category">Leaves off every tag in this category. With every category, only the rating is left. The post still downloads.</span>
-          <span class="ur-hint" data-action="skip">Does not download a post that has all these tags. Put a space between tags; <code>-tag</code> means the post does not have it.</span>
+          <span class="ur-hint" data-action="rename">A <code>*</code> matches any text, and puts it back in the new name. <code>meta:*</code> moves the tag to meta.</span>
+          <span class="ur-hint" data-action="drop">A <code>*</code> matches any text.</span>
+          <span class="ur-hint" data-action="category">With every category, only the rating is left.</span>
+          <span class="ur-hint" data-action="skip">Skips a post that has all these tags. <code>-tag</code> means it does not have it.</span>
         </template>
         <template id="rules-cats"><select name="r_match" aria-label="Category">{{range .RuleCategories}}<option{{if eq . "*"}} value="*"{{end}}>{{template "category_name" .}}</option>{{end}}</select></template>
         <div class="ur-cols" aria-hidden="true"><span>Tag</span><span>Action</span><span>Becomes</span><span>Site</span></div>
@@ -65,7 +65,7 @@
         {{if not .First}}<form method="POST" action="/rules/sets/{{.Name}}/up" class="lk-mv"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="rm" title="Read it earlier">[↑]</button></form>{{else}}<span class="lk-mv-pad"></span>{{end}}
         {{if not .Last}}<form method="POST" action="/rules/sets/{{.Name}}/down" class="lk-mv"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="rm" title="Read it later">[↓]</button></form>{{else}}<span class="lk-mv-pad"></span>{{end}}
         <form method="POST" action="/rules/sets/{{.Name}}/{{if .On}}off{{else}}on{{end}}"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do{{if .On}} ok{{end}}">{{if .On}}on{{else}}off{{end}}</button></form>
-        {{template "postbtn_x" dict "Action" (printf "/rules/sets/%s/remove" .Name) "CSRF" $.CSRFToken "Title" "Remove this set" "Confirm" (printf "Remove the set %s?" .Name) "ConfirmDanger" "Its copy and your edits on it go. Your own rules stay."}}
+        {{template "postbtn_x" dict "Action" (printf "/rules/sets/%s/remove" .Name) "CSRF" $.CSRFToken "Title" "Remove this set" "Confirm" (printf "Remove the set %s?" .Name) "ConfirmDanger" "Your edits on it go too."}}
       </span></div>
   </div>
   {{end}}

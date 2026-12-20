@@ -351,7 +351,7 @@ func TestTheVotesAreExplainedInTheirColumnsHeaders(t *testing.T) {
 	if !strings.Contains(body, `<th class="c-votes" title="Thumbs up and down on its discussion">Votes</th><th class="c-stars" title="Stars of its repository">Stars</th>`) {
 		t.Error("the headers do not say what they count")
 	}
-	if strings.Contains(body, "+N −N are") || !strings.Contains(body, "A community registry: what is here was shared by people who use monloader and monbooru.") {
+	if strings.Contains(body, "+N −N are") || !strings.Contains(body, "Shared by people who use monloader and monbooru.") {
 		t.Error("the footer is not the one line")
 	}
 }

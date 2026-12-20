@@ -253,13 +253,13 @@ func TestRestartWarnsLikeTheStopBesideIt(t *testing.T) {
 	srv.queue.Pause()
 	srv.queue.Enqueue("https://example.com/posts/1", queue.Options{})
 
-	got := srv.desktopStopWarning("restarting")
-	if !strings.Contains(got, "1 job is") || !strings.Contains(got, "cancels it") {
+	got := srv.desktopStopWarning()
+	if got != "This cancels 1 job. You can retry it from the queue." {
 		t.Errorf("warning = %q, want the waiting job counted and said to be cancelled", got)
 	}
 	w := record(srv.settingsScreen, localRequest("GET", "/settings", ""))
 	body := w.Body.String()
-	for _, want := range []string{`hx-confirm="Restart monloader?"`, `data-confirm-danger="1 job is running or waiting; restarting cancels it`} {
+	for _, want := range []string{`hx-confirm="Restart monloader?"`, `data-confirm-danger="This cancels 1 job.`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the restart form lacks %s:\n%s", want, truncate(body))
 		}
@@ -282,7 +282,7 @@ func TestDesktopPowerFragmentCountsTheQueueNow(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d", w.Code)
 	}
-	for _, want := range []string{"4 jobs are running or waiting; stopping cancels them", "4 jobs are running or waiting; restarting cancels them", `hx-get="/internal/desktop-power"`} {
+	for _, want := range []string{"This cancels 4 jobs. You can retry them from the queue.", `hx-get="/internal/desktop-power"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("fragment missing %q:\n%s", want, truncate(body))
 		}
@@ -291,7 +291,7 @@ func TestDesktopPowerFragmentCountsTheQueueNow(t *testing.T) {
 
 func TestQuitWarnsOfNothingWhenTheQueueIsEmpty(t *testing.T) {
 	srv := desktopServer(t)
-	if got := srv.desktopStopWarning("stopping"); got != "" {
+	if got := srv.desktopStopWarning(); got != "" {
 		t.Errorf("warning = %q, want none on an empty queue", got)
 	}
 }
@@ -300,11 +300,8 @@ func TestQuitWarningSaysAWaitingJobIsCancelled(t *testing.T) {
 	srv := desktopServer(t)
 	srv.queue.Pause()
 	srv.queue.Enqueue("https://example.com/posts/1", queue.Options{})
-	got := srv.desktopStopWarning("stopping")
-	if !strings.Contains(got, "1 job is") {
-		t.Errorf("warning = %q, want the waiting job counted", got)
-	}
-	if !strings.Contains(got, "cancels it") {
+	got := srv.desktopStopWarning()
+	if !strings.Contains(got, "cancels 1 job") {
 		t.Errorf("warning = %q, want the stop to say it cancels it", got)
 	}
 	if strings.Contains(got, "resume") {

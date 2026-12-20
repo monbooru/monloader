@@ -12,7 +12,7 @@
   </tbody></table></div>
 {{else}}<p class="field-hint">No rule names {{.Tag}}. <button type="button" class="btn-link-accent" data-rule-for="{{.Tag}}" data-rule-site="{{.Site}}">[+ add a rule for it]</button></p>{{end}}
 {{end}}
-{{with .Taggers}}<p class="field-hint">Tagger rules are sent to monbooru, which applies them when it tags unless a mapping of yours there names the label:</p>
+{{with .Taggers}}<p class="field-hint">monbooru applies tagger rules when it tags. Your own mappings there win:</p>
 <div class="table-scroll"><table class="grid-table rules-found">
   <thead><tr><th>Tagger rule</th><th>Where</th><th></th></tr></thead>
   <tbody>{{range .}}

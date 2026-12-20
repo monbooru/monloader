@@ -302,8 +302,8 @@ func TestRulesHelpIsByActionAndTheOrderIsSaidOnce(t *testing.T) {
 	_, ts := serveWeb(t, "")
 	_, body := get(t, ts, "/rules")
 	for _, want := range []string{
-		`data-action="rename">Gives the tag a new name.`, `data-action="drop">Leaves the tag off the post.`,
-		`data-action="category">Leaves off every tag in this category.`, `data-action="skip">Does not download a post that has all these tags.`,
+		`data-action="rename">A <code>*</code> matches any text, and puts it back in the new name.`, `data-action="drop">A <code>*</code> matches any text.`,
+		`data-action="category">With every category, only the rating is left.`, `data-action="skip">Skips a post that has all these tags.`,
 		"an exact tag over one with a *, your rules over the sets.",
 	} {
 		if !strings.Contains(html.UnescapeString(body), want) {
@@ -323,7 +323,7 @@ func TestASavedRuleSaysARefreshAppliesIt(t *testing.T) {
 	resp := postForm(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
 	resp.Body.Close()
 	_, body := get(t, ts, resp.Header.Get("Location"))
-	if !strings.Contains(body, `id="rules-flash">Saved. New downloads get these rules; a metadata refresh applies them to what is already in monbooru.</div>`) {
+	if !strings.Contains(body, `id="rules-flash">Saved.</div>`) {
 		t.Errorf("the flash after a save: %q", truncate(body))
 	}
 	if strings.Contains(body, "rl-next") || strings.Contains(body, "implications") {

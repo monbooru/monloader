@@ -559,7 +559,7 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 	}
 	if name != config.SitePTR && !s.hasSettings(name) {
 		if !listed {
-			s.redirectFlash(w, r, "ok", "Added "+name+". It works with the defaults.")
+			s.redirectFlash(w, r, "ok", "Added "+name+".")
 			return
 		}
 		s.redirectFlash(w, r, "ok", "Nothing to save for "+name+": it works with the defaults.")
@@ -786,6 +786,6 @@ func (s *Server) probeVerdict(name string, status gdl.ProbeStatus) (kind, msg st
 	return "err", "failed"
 }
 
-func siteState(w http.ResponseWriter, kind, msg, detail string, lastReached time.Time) {
-	writeTestResult(w, []stateLine{{kind, msg, detail}}, lastReached)
+func siteState(w http.ResponseWriter, kind, msg, detail string) {
+	writeTestResult(w, []stateLine{{kind, msg, detail}})
 }

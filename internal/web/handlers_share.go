@@ -251,9 +251,6 @@ func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 		data["ShareName"] = set
 	}
 	pick := newSharePick("Rules", "rule", rules)
-	if fromMonbooru {
-		pick.Note = "only your tagger mappings from monbooru start ticked"
-	}
 	data["ShareRules"] = pick
 	data["TaggerNote"] = note
 	data["Credit"] = credit

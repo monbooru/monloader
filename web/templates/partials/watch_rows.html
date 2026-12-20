@@ -15,7 +15,7 @@
       <button class="watch-tags-btn" hx-get="/internal/watch-tags?id={{.ID}}" hx-target="#watch-tags-body" hx-swap="innerHTML"
               title="{{template "watch_tags_title" .Tags}}">{{template "watch_tags_label" .Tags}}</button>
       <button hx-delete="/watches/{{.ID}}" hx-confirm="Stop watching this search?"
-              data-confirm-ok="Remove" data-confirm-danger="Its downloads stay.">Remove</button>
+              data-confirm-ok="Remove" data-confirm-danger>Remove</button>
     </span>
   </td>
 </tr>

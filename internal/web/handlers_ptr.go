@@ -208,7 +208,7 @@ func (s *Server) savePTR(w http.ResponseWriter, r *http.Request) {
 		if len(later) > 1 {
 			verb = "apply"
 		}
-		s.redirectFlash(w, r, "ok", "Saved. The new "+strings.Join(later, " and ")+" "+verb+" after a restart, since an index is open.")
+		s.redirectFlash(w, r, "ok", "Saved. The new "+strings.Join(later, " and ")+" "+verb+" after a restart.")
 		return
 	}
 	s.redirectFlash(w, r, "ok", "Saved.")

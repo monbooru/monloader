@@ -198,7 +198,7 @@ func TestAnInstallAsksWhichWorkerGetsTheModel(t *testing.T) {
 	} {
 		_, ts, _, _ := upscaleWeb(t, "go", nil, c.workers...)
 		row := upscaleRow(t, ts)
-		for _, want := range append(c.has, "After the install, enable it in monbooru: Settings, Plugins.") {
+		for _, want := range c.has {
 			if !strings.Contains(row, want) {
 				t.Errorf("%s: lacks %q: %s", name, want, row)
 			}
@@ -402,7 +402,7 @@ func TestAModelOnAnAwayWorkerOffersNoRemove(t *testing.T) {
 		if strings.Contains(row, "kind=model") || strings.Contains(row, "Remove realesrgan-x4 from box") {
 			t.Errorf("%s: the model's [x] is offered: %s", state, modelLine(row))
 		}
-		if want := `<span class="status-dim" title="box is ` + state + `: realesrgan-x4 can be removed from it once it is back">box (` + state + `)</span>`; !strings.Contains(row, want) {
+		if want := `<span class="status-dim" title="box is ` + state + `">box (` + state + `)</span>`; !strings.Contains(row, want) {
 			t.Errorf("%s: lacks %q: %s", state, want, row)
 		}
 	}
@@ -521,7 +521,7 @@ func TestRemovingAPluginSaysItsModelStays(t *testing.T) {
 	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
 	srv, ts, _, _ := upscaleWeb(t, "go", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, holding("box", contract.InstallInstalled, entry))
 	const stays = "realesrgan-x4 stays on box."
-	if row := html.UnescapeString(upscaleRow(t, ts)); !strings.Contains(row, `hx-confirm="Remove plugin upscale from monbooru?"`) || !strings.Contains(row, "Its files are deleted. If you enabled it, its tags, data and settings stay until you remove it on monbooru's Settings -> Plugins. "+stays) {
+	if row := html.UnescapeString(upscaleRow(t, ts)); !strings.Contains(row, `hx-confirm="Remove plugin upscale from monbooru?"`) || !strings.Contains(row, "Its files are deleted. Its tags, data and settings stay until you remove it in monbooru too. "+stays) {
 		t.Errorf("the confirm: %s", row)
 	}
 	if row := upscaleRow(t, ts); strings.Contains(row, "Auto-Tagger") {

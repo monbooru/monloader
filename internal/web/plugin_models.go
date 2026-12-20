@@ -189,7 +189,7 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st monbooru.Install
 			held := heldOn{Worker: w.Name}
 			if away {
 				on[len(on)-1] += " (" + w.State + ")"
-				held.Away, held.Why = w.State, w.Name+" is "+w.State+": "+m.Name+" can be removed from it once it is back"
+				held.Away, held.Why = w.State, w.Name+" is "+w.State
 			} else if !oldWorker(w) {
 				held.Remove, held.RemoveConfirm = removeAction(jobModel, m.Name, w.Name), "Remove "+m.Name+" from "+w.Name+"?"
 			}

@@ -77,7 +77,7 @@
   </div>
   {{end}}
   <p class="field-hint reg-none" hidden>Nothing matches.</p>
-  <p class="field-hint">A community registry: what is here was shared by people who use monloader and monbooru. <a href="{{.RegWeb}}" target="_blank" rel="noopener">Its source is on GitHub ↗</a></p>
+  <p class="field-hint">Shared by people who use monloader and monbooru. <a href="{{.RegWeb}}" target="_blank" rel="noopener">Source on GitHub ↗</a></p>
 
   <dialog id="registry-options">
     <form method="POST" action="/registry/options">
@@ -85,7 +85,7 @@
       <input type="hidden" name="view" value="{{.View}}">
       <p class="dlg-title">Registry options{{template "webui/dialog_x"}}</p>
       <div class="field"><label class="checkbox-inline"><input type="checkbox" name="check_on_open" value="1"{{if .RegCfg.CheckOnOpen}} checked{{end}}> Check for changes when this page opens</label></div>
-      <div class="field"><label class="checkbox-inline"><input type="checkbox" name="install" value="1"{{if .RegCfg.Install}} checked{{end}}> Offer installs into the paired monbooru (taggers, themes and plugins)</label></div>
+      <div class="field"><label class="checkbox-inline"><input type="checkbox" name="install" value="1"{{if .RegCfg.Install}} checked{{end}}> Offer installs into monbooru</label></div>
       <div class="field"><label for="reg-hf-token">Hugging Face token</label>
         <input id="reg-hf-token" type="password" name="hf_token" autocomplete="off" placeholder="{{if .RegCfg.HFToken}}(set - leave blank to keep){{else}}(unset){{end}}">
         <div class="field-hint">For gated models. Sent only to huggingface.co.{{if .RegCfg.HFToken}} <label class="checkbox-inline"><input type="checkbox" name="clear_hf_token" value="1"> clear it</label>{{end}}</div></div>

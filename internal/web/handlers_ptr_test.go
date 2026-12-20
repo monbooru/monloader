@@ -454,7 +454,7 @@ func TestSavePTRSaysAPathChangeUnderARunningSyncWaits(t *testing.T) {
 	if eng.DataPath() != "/old/ptr" {
 		t.Errorf("engine data path = %q, want the index it has open", eng.DataPath())
 	}
-	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "data+path+applies+after+a+restart") || !strings.Contains(loc, "index+is+open") {
+	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "data+path+applies+after+a+restart") {
 		t.Errorf("the flash should say the new path waits for a restart, got %s", loc)
 	}
 

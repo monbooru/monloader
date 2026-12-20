@@ -13,7 +13,7 @@
     {{if $l.CanTest}}<button type="button" class="chip do" hx-post="/sites/{{$l.Name}}/test" hx-target="previous .site-state" hx-swap="innerHTML"
             hx-on::before-request="this.closest('tr').querySelector('.site-state').innerHTML='<span class=&quot;field-hint&quot;>testing...</span>'">test</button>{{else}}<span class="chip-pad"></span>{{end}}
     {{if $l.CanEdit}}{{if eq $l.Name "saucenao"}}<button type="button" class="chip do" onclick="document.getElementById('saucenao-dialog').showModal()">edit</button>{{else}}<button type="button" class="chip do edit-site" data-site="{{$l.Name}}">edit</button>{{end}}{{else}}<span class="chip-pad"></span>{{end}}
-    {{if $l.Removable}}{{template "postbtn_x" dict "Action" (printf "/sites/%s/reset" $l.Name) "CSRF" $.CSRF "Title" (printf "Remove %s from this list" $l.Name) "Confirm" (printf "Remove %s from this list?" $l.Name) "ConfirmDanger" "Its rules stay on Rules."}}{{end}}
+    {{if $l.Removable}}{{template "postbtn_x" dict "Action" (printf "/sites/%s/reset" $l.Name) "CSRF" $.CSRF "Title" (printf "Remove %s from this list" $l.Name) "Confirm" (printf "Remove %s from this list?" $l.Name) "ConfirmDanger" "Its login, settings and profile changes are deleted."}}{{end}}
   </span></td>
 </tr>
 {{end}}

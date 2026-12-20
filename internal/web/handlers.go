@@ -52,7 +52,7 @@ func (s *Server) enqueueForm(w http.ResponseWriter, r *http.Request) {
 	}
 	if md5, ok := hashImportTarget(target); ok {
 		if len(s.mapper.LookupSites()) == 0 {
-			flashFragment(w, "err", "MD5 lookup is off: no site in the lookup chain. Add one in Settings.")
+			flashFragment(w, "err", "MD5 lookup is off: no site in the lookup chain. Add one on Sites.")
 			return
 		}
 		s.queue.EnqueueHashImport(md5, queue.Options{})
@@ -127,7 +127,7 @@ func (s *Server) enqueueList(w http.ResponseWriter, r *http.Request, fields []st
 		entries []string
 	}{
 		{"not an http(s) URL or an MD5 hash", notURL},
-		{"a SHA-256 looks tags up from the PTR and is not imported here", sha256s},
+		{"a SHA-256 cannot be imported", sha256s},
 		{"MD5 lookup is off, no site is in the lookup chain", md5Off},
 	} {
 		if len(refused.entries) > 0 {
@@ -209,18 +209,10 @@ func looksLikeSHA256(s string) bool {
 }
 
 func sha256AddHint(st ptr.Status) string {
-	switch {
-	case !st.Enabled:
-		return "A SHA-256 looks tags up from the PTR, which is off - enable it on the PTR page."
-	case st.Queryable:
+	if st.Enabled && st.Queryable {
 		return "A SHA-256 is for looking tags up from the PTR (via monbooru), not for importing here - paste an MD5 or a URL."
-	case st.State == ptr.StateError:
-		return "A SHA-256 looks tags up from the PTR, whose sync stopped on an error - see the PTR page."
-	case st.State == ptr.StatePaused:
-		return "A SHA-256 looks tags up from the PTR, whose sync is paused - resume it on the PTR page."
-	default:
-		return "A SHA-256 looks tags up from the PTR, which answers once it has finished syncing - follow it on the PTR page."
 	}
+	return "A SHA-256 cannot be imported. Paste an MD5 hash or a URL."
 }
 
 type itemsChoice struct {

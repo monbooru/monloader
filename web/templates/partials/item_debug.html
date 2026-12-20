@@ -7,7 +7,7 @@
   <span><button type="button" class="btn-link-accent" data-copy-from="#debug-log-text">[copy]</button>
     <span class="copy-flash" hidden>copied</span></span>
 </div>
-{{if .NoExtractor}}<p class="field-hint">gallery-dl matches no extractor for this URL. monloader fetched the file itself, which is why the item imported - what follows is that refusal, not what happened.</p>{{end}}
+{{if .NoExtractor}}<p class="field-hint">gallery-dl does not know this URL, so monloader fetched the file itself. The log is gallery-dl's refusal.</p>{{end}}
 <pre id="debug-log-text" class="debug-log">{{.Log}}</pre>
 <p class="field-hint">{{if .Redacted}}{{.Redacted}} secret{{if ne .Redacted 1}}s{{end}} removed. {{end}}Check URLs and headers before sharing.</p>
 {{else}}

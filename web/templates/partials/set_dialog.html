@@ -1,7 +1,7 @@
 {{define "tagger_now"}}{{if not .Paired}}<span class="status-dim">not sent: monbooru is not paired</span>{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener" class="tagger-now">sent to monbooru ↗</a>{{else}}<span class="o-created">sent to monbooru</span>{{end}}{{end}}
 {{define "set_dialog"}}
 <p class="dlg-title">Set <strong>{{.Name}}</strong>{{if not .On}} <span class="status-dim">off</span>{{end}}{{template "webui/dialog_x"}}</p>
-{{if .Taggers}}<p class="field-hint">Tagger rules are sent to monbooru, which applies them when it tags unless a mapping of yours there names the label.</p>{{end}}
+{{if .Taggers}}<p class="field-hint">monbooru applies tagger rules when it tags. Your own mappings there win.</p>{{end}}
 {{if .Description}}<p class="field-hint">{{.Description}}{{with .By}} · by {{.}}{{end}}</p>{{end}}
 {{with .Problem}}<div class="flash flash-warn">Not read: {{.}}. Jobs go on without it.</div>{{end}}
 <div class="table-scroll"><table class="grid-table set-rules stack-table">
@@ -21,6 +21,6 @@
   </tbody></table></div>
 <div class="set-dialog-actions">
   <form method="GET" action="/rules/share"><input type="hidden" name="set" value="{{.Name}}"><button type="submit" title="Share it, with your edits, as a new set">Share</button></form>
-  <form method="POST" action="/rules/sets/{{.Name}}/remove" hx-confirm="Remove the set {{.Name}}?" data-confirm-ok="Remove" data-confirm-danger="Its copy and your edits on it go. Your own rules stay."><input type="hidden" name="_csrf" value="{{.CSRF}}"><button type="submit">Remove set</button></form>
+  <form method="POST" action="/rules/sets/{{.Name}}/remove" hx-confirm="Remove the set {{.Name}}?" data-confirm-ok="Remove" data-confirm-danger="Your edits on it go too."><input type="hidden" name="_csrf" value="{{.CSRF}}"><button type="submit">Remove set</button></form>
 </div>
 {{end}}

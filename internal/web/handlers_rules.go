@@ -327,7 +327,7 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-const rulesSaved = "Saved. New downloads get these rules; a metadata refresh applies them to what is already in monbooru."
+const rulesSaved = "Saved."
 
 // A site's rules live in its profile file, so a rule for a site with none
 // starts one from the profile in use.

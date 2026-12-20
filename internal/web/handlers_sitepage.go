@@ -287,13 +287,13 @@ func (s *Server) testSource(w http.ResponseWriter, r *http.Request) {
 		l.msg = "lookup " + l.msg
 		lines = append(lines, l)
 	}
-	writeTestResult(w, lines, s.siteState.LastReached(name))
+	writeTestResult(w, lines)
 }
 
-func writeTestResult(w http.ResponseWriter, lines []stateLine, lastReached time.Time) {
+func writeTestResult(w http.ResponseWriter, lines []stateLine) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	worst := lines[0]
-	said := make([]string, 0, len(lines)+1)
+	said := make([]string, 0, len(lines))
 	for _, l := range lines {
 		if testRank(l.kind) > testRank(worst.kind) {
 			worst = l
@@ -303,11 +303,6 @@ func writeTestResult(w http.ResponseWriter, lines []stateLine, lastReached time.
 		} else {
 			said = append(said, l.msg)
 		}
-	}
-	if worst.kind == "ok" && !lastReached.IsZero() {
-		said = append(said, "last reached "+stampLocal(lastReached))
-		fmt.Fprintf(w, `<span class="site-last" title="%s">%s</span>`, html.EscapeString(strings.Join(said, " · ")), humanSince(lastReached))
-		return
 	}
 	fmt.Fprintf(w, `<span class="test-%s" title="%s">%s</span>`, worst.kind, html.EscapeString(strings.Join(said, " · ")), html.EscapeString(worst.msg))
 }

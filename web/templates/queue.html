@@ -11,7 +11,7 @@
       <div class="search-input-wrap">
         <input type="text" name="url" autocomplete="off" data-peer-title=""{{if not .MonbooruConfigured}} disabled{{end}} placeholder="Paste post, pool, search or artist URLs, or MD5 hashes" data-short-placeholder="Paste URLs or MD5 hashes">
       </div>
-      <select name="items" aria-label="Posts to fetch" title="How many posts to fetch from a search. A pool or a manga gallery always comes whole.">{{template "items_options" .ItemChoices}}</select>
+      <select name="items" aria-label="Posts to fetch" title="For a search. A pool or a manga gallery always comes whole.">{{template "items_options" .ItemChoices}}</select>
       <button type="submit" data-peer-title=""{{if not .MonbooruConfigured}} disabled{{end}}>Download</button>
       {{template "queue_actions" .Actions}}
     </div>

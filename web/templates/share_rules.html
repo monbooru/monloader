@@ -3,7 +3,7 @@
 <div class="content-scroll">
 <main id="content" class="content-wide share-page">
   <h2 class="share-title">{{if .Set}}Share set {{.Set}}{{else}}Share your rules{{end}}</h2>
-  <p class="share-lead">This builds a set file for the registry. You propose it on GitHub; once it is merged, anyone can add it from the Registry tab.</p>
+  <p class="share-lead">This builds a set file so you can propose it on the registry.</p>
   {{if .ShareRules.Rules}}<div class="share-grid">
     <form hx-post="/rules/share" hx-target="#share-result" hx-swap="innerHTML" class="share-form">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">

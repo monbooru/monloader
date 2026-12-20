@@ -384,7 +384,7 @@ func TestClearConfirmPopin(t *testing.T) {
 	for _, want := range []string{
 		`id="confirm-dialog"`, `id="confirm-dialog-ok"`, `id="confirm-dialog-cancel"`,
 		`hx-confirm="Clear all finished jobs?"`, `data-confirm-ok="Clear finished"`, "data-confirm-danger",
-		"it may read as already fetched",
+		"a failed post may need Force download",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("queue page missing %q", want)
@@ -596,13 +596,13 @@ func TestQueueRowActionGating(t *testing.T) {
 
 func TestARowSaysWhatItsArchiveSkipsAndRemovalMean(t *testing.T) {
 	srv := serverWith(t, noopProc{})
-	const fetched = "Already fetched by an earlier run"
-	const reAdd = "it may read as already fetched"
+	const fetched = "Fetched by an earlier run"
+	const reAdd = "it may need Force download"
 
 	skip := renderRows(srv, row(jobGroup{Root: 1, Lead: leadJob(1, queue.JobSucceeded, "u"), Summary: queue.Summary{Skipped: 2, Total: 2},
 		Items: []queue.Item{{Outcome: outcome.SkippedArchive}, {Outcome: outcome.SkippedArchive}}}))
 	if !strings.Contains(skip, fetched) {
-		t.Errorf("an archive skip should say the earlier run may not have reached monbooru, got %q", skip)
+		t.Errorf("an archive skip should say an earlier run fetched it, got %q", skip)
 	}
 	if strings.Contains(skip, reAdd) {
 		t.Errorf("removing a clean row loses nothing, got %q", skip)

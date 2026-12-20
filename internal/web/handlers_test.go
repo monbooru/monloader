@@ -902,14 +902,14 @@ func TestASiteYouAddedIsRemovedWholeFromItsRow(t *testing.T) {
 	resp := postForm(t, ts, srv, "/sites/my.site", url.Values{"family": {"generic"}, "kind": {"other"}, "auth": {"none"}})
 	loc, _ := url.QueryUnescape(resp.Header.Get("Location"))
 	resp.Body.Close()
-	if !strings.Contains(loc, "Added my.site. It works with the defaults.") {
+	if !strings.Contains(loc, "Added my.site.") {
 		t.Errorf("an empty save of a new site answered %q", loc)
 	}
 	if srv.mapper.CustomProfile("my.site") {
 		t.Error("a save with nothing set wrote a profile file")
 	}
 	_, page := get(t, ts, "/sites")
-	if !strings.Contains(page, `action="/sites/my.site/reset" hx-confirm="Remove my.site from this list?" data-confirm-ok="Remove" data-confirm-danger="Its rules stay on Rules."`) ||
+	if !strings.Contains(page, `action="/sites/my.site/reset" hx-confirm="Remove my.site from this list?" data-confirm-ok="Remove" data-confirm-danger="Its login, settings and profile changes are deleted."`) ||
 		!strings.Contains(page, `title="Remove my.site from this list">[x]`) {
 		t.Fatal("a site added with nothing set offers no [x]")
 	}
@@ -1206,8 +1206,8 @@ func TestTestSiteButton(t *testing.T) {
 
 	resp := postForm(t, ts, srv, "/sites/danbooru/test", url.Values{})
 	got := readBody(t, resp)
-	if !strings.HasPrefix(got, `<span class="site-last" title="ok · lookup ok · last reached `) || !strings.HasSuffix(got, `">just now</span>`) {
-		t.Errorf("a successful probe should show the last-reached time, with ok in its title, got %q", got)
+	if got != `<span class="test-ok" title="ok · lookup ok">ok</span>` {
+		t.Errorf("a successful probe should read ok, got %q", got)
 	}
 	if srv.siteState.LastReached("danbooru").IsZero() {
 		t.Error("a successful probe should record the danbooru reach")
@@ -1219,7 +1219,7 @@ func TestTestSiteButton(t *testing.T) {
 	}
 
 	resp2 := postForm(t, ts, srv, "/sites/nhentai/test", url.Values{})
-	if got := readBody(t, resp2); !strings.Contains(got, `title="ok · last reached `) {
+	if got := readBody(t, resp2); !strings.Contains(got, `title="ok">ok<`) {
 		t.Errorf("profile example should let the probe run, got %q", got)
 	}
 }
@@ -1892,7 +1892,7 @@ func TestAddBarQueuesAPastedList(t *testing.T) {
 	for _, want := range []string{
 		`<span class="flash-ok">Queued 3, repeats left out: 1.</span><br>`,
 		`<span class="flash-warn">Not queued, not an http(s) URL or an MD5 hash: chrome://extensions/, about:blank.</span>`,
-		`<span class="flash-warn">Not queued, a SHA-256 looks tags up from the PTR and is not imported here: ` + strings.Repeat("a", 60) + `...</span>`,
+		`<span class="flash-warn">Not queued, a SHA-256 cannot be imported: ` + strings.Repeat("a", 60) + `...</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("flash = %q, want %q", body, want)
@@ -2007,12 +2007,11 @@ func TestAddBarSHA256Rejected(t *testing.T) {
 
 	sha := strings.Repeat("a", 64)
 	body := readBody(t, postForm(t, ts, srv, "/", url.Values{"url": {sha}}))
-
-	if !strings.Contains(body, "which is off") || !strings.Contains(body, "PTR page") {
-		t.Errorf("a sha256 paste should point at the ptr page, got %q", body)
+	if !strings.Contains(body, "A SHA-256 cannot be imported. Paste an MD5 hash or a URL.") {
+		t.Errorf("a sha256 paste should say it cannot be imported, got %q", body)
 	}
 	upper := readBody(t, postForm(t, ts, srv, "/", url.Values{"url": {"SHA256:" + strings.ToUpper(sha)}}))
-	if !strings.Contains(upper, "PTR page") {
+	if !strings.Contains(upper, "A SHA-256 cannot be imported.") {
 		t.Errorf("an upper-case sha256: paste should get the same hint, got %q", upper)
 	}
 	if _, total := srv.queue.List(queue.ListOptions{}); total != 0 {
@@ -2025,7 +2024,7 @@ func TestAddBarSHA256HintFollowsSyncState(t *testing.T) {
 		state ptr.State
 		want  string
 	}{
-		{ptr.StateSyncing, "finished syncing"},
+		{ptr.StateSyncing, "cannot be imported"},
 		{ptr.StateReady, "not for importing here"},
 	} {
 		srv, ts := serveEngine(t, &stubEngine{status: ptr.Status{Enabled: true, State: tc.state, Queryable: tc.state == ptr.StateReady}})
@@ -2226,7 +2225,7 @@ func TestLookupTestButton(t *testing.T) {
 	}
 	mr := &stubMetaRunner{err: &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: "no post metadata"}}
 	srv.runner = mr
-	if body := post("danbooru"); !strings.Contains(body, "ok · lookup ok · last reached") {
+	if body := post("danbooru"); !strings.Contains(body, `title="ok · lookup ok">ok<`) {
 		t.Errorf("danbooru md5 test = %q, want ok on a clean miss", body)
 	}
 	sum := md5.Sum(similarity.ProbeImage())
@@ -2914,7 +2913,7 @@ func TestPausedBannerPointsAtAControlBothPagesReach(t *testing.T) {
 	srv.queue.Pause()
 	for _, path := range []string{"/", "/queue"} {
 		_, body := get(t, ts, path)
-		if !strings.Contains(body, `id="queue-paused-banner"`) || !strings.Contains(body, "[resume] on the") {
+		if !strings.Contains(body, `id="queue-paused-banner"`) || !strings.Contains(body, `Resume them on the <a href="/queue">`) {
 			t.Errorf("%s: the paused banner should point at the queue page's resume control", path)
 		}
 	}
@@ -3028,7 +3027,7 @@ func TestSavingASiteWithNothingSetSaysSo(t *testing.T) {
 func TestSavingANewSiteWithNothingSetSaysItIsAdded(t *testing.T) {
 	srv := newWebServer(t, "", "")
 	ts := newTestServer(t, srv)
-	for _, want := range []string{"Added pixiv. It works with the defaults.", "Nothing to save for pixiv: it works with the defaults."} {
+	for _, want := range []string{"Added pixiv.", "Nothing to save for pixiv: it works with the defaults."} {
 		resp := postClosed(t, ts, srv, "/sites/pixiv", url.Values{})
 		loc, err := url.Parse(resp.Header.Get("Location"))
 		if err != nil {
@@ -3043,15 +3042,15 @@ func TestSavingANewSiteWithNothingSetSaysItIsAdded(t *testing.T) {
 	}
 }
 
-func TestSHA256HintNamesThePTRState(t *testing.T) {
+func TestSHA256HintOffersThePTROnceItAnswers(t *testing.T) {
 	for _, tc := range []struct {
 		st   ptr.Status
 		want string
 	}{
-		{ptr.Status{}, "which is off"},
-		{ptr.Status{Enabled: true, State: ptr.StateSyncing}, "finished syncing"},
-		{ptr.Status{Enabled: true, State: ptr.StateError}, "stopped on an error"},
-		{ptr.Status{Enabled: true, State: ptr.StatePaused}, "is paused"},
+		{ptr.Status{}, "cannot be imported"},
+		{ptr.Status{Enabled: true, State: ptr.StateSyncing}, "cannot be imported"},
+		{ptr.Status{Enabled: true, State: ptr.StateError}, "cannot be imported"},
+		{ptr.Status{Enabled: true, State: ptr.StatePaused}, "cannot be imported"},
 		{ptr.Status{Enabled: true, State: ptr.StateError, Queryable: true}, "not for importing here"},
 	} {
 		if got := sha256AddHint(tc.st); !strings.Contains(got, tc.want) {

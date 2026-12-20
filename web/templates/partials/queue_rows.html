@@ -13,14 +13,14 @@
     {{else if and (eq .Summary.Total 0) (eq .Worst.Status "succeeded")}}
     <span class="field-hint" title="The site may also hide posts that need a login.">no posts matched</span>
     {{else if and (eq .Summary.Total 0) (eq .Worst.Status "interrupted")}}
-    <span class="field-hint" title="The process stopped before this job recorded what it had resolved">contents unknown</span>
+    <span class="field-hint" title="monloader stopped during this job">contents unknown</span>
     {{else}}
     {{if .Summary.Created}}<span class="o-created">{{.Summary.Created}} created</span>{{end}}
     {{if .Summary.Duplicate}}<span class="o-duplicate">{{.Summary.Duplicate}} duplicate</span>{{end}}
     {{if .Summary.Enriched}}<span class="o-enriched">{{.Summary.Enriched}} enriched</span>{{end}}
     {{if .Summary.Matched}}<span class="o-matched">{{.Summary.Matched}} matched</span>{{end}}
     {{if .Summary.Replaced}}<span class="o-replaced">{{.Summary.Replaced}} replaced</span>{{end}}
-    {{$archive := .Summary.Archived}}{{with sub .Summary.Skipped .Summary.Blacklisted}}<span class="o-skipped_archive"{{if gt $archive 0}} title="Already fetched by an earlier run, which may not have reached monbooru. Force download fetches them again."{{end}}>{{.}} skipped</span>{{end}}
+    {{$archive := .Summary.Archived}}{{with sub .Summary.Skipped .Summary.Blacklisted}}<span class="o-skipped_archive"{{if gt $archive 0}} title="Fetched by an earlier run. Force download fetches them again."{{end}}>{{.}} skipped</span>{{end}}
     {{if .Summary.Blacklisted}}<span class="o-skipped_blacklist">{{.Summary.Blacklisted}} blacklisted</span>{{end}}
     {{if .Summary.Failed}}<span class="o-failed">{{.Summary.Failed}} failed</span>{{end}}
     {{if .Summary.Canceled}}<span class="o-canceled">{{.Summary.Canceled}} canceled</span>{{end}}
@@ -49,13 +49,13 @@
         {{/* Only archive skips: re-downloading a type monbooru cannot ingest changes nothing. */}}
         {{if gt .Summary.Archived 0}}
         <button data-peer-title="" hx-post="/queue/{{.Lead.ID}}/retry?force=1"
-                title="Download again, even though an earlier run already fetched it">Force download</button>
+                title="Download again, even if already fetched">Force download</button>
         {{end}}
         {{if and .Watchable (not .Watched)}}<button hx-post="/queue/{{.Lead.ID}}/watch" title="Check this search again on a schedule">Watch</button>{{end}}
         <button hx-delete="/queue/{{.Lead.ID}}"
                 hx-confirm="{{if gt (len .IDs) 1}}Remove this search and all {{len .IDs}} of its windows?{{else}}Remove this job?{{end}}"
                 data-confirm-ok="Remove"
-                data-confirm-danger="Its images stay in monbooru.{{if ne .Worst.Status "succeeded"}} If you add it again it may read as already fetched: use Force download.{{end}}">Remove</button>
+                data-confirm-danger="{{if ne .Worst.Status "succeeded"}}Added again, it may need Force download.{{end}}">Remove</button>
       {{end}}
     </span>
   </td>

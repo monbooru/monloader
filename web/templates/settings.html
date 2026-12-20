@@ -31,7 +31,7 @@
         <div class="field">
           <label for="mb-api-url">API URL</label>
           <input id="mb-api-url" type="text" name="api_url" value="{{draft .Draft "api_url" .Cfg.Monbooru.APIURL}}" placeholder="{{.MonbooruAPIHint}}">
-          <p class="field-hint">The address monloader uses to reach monbooru (default {{.MonbooruAPIHint}}).</p>
+          <p class="field-hint">The address monloader uses to reach monbooru.</p>
         </div>
         <div class="field">
           <label for="mb-web-url">Web URL</label>
@@ -72,7 +72,7 @@
       {{template "webui/auth_password_section" (dict "AuthEnabled" .Cfg.Auth.EnablePassword "HasPassword" (ne .Cfg.Auth.PasswordHash ""))}}
       <div class="settings-sub">
         <h4>API Tokens</h4>
-        <p class="field-hint">For scripts and apps that talk to monloader. A token is shown once, when you create it.</p>
+        <p class="field-hint">For scripts and apps that talk to monloader.</p>
         {{template "webui/auth_tokens" (dict "Tokens" .Cfg.Auth.Tokens)}}
         <form hx-post="/settings/auth/tokens" hx-target="#flash-auth" hx-swap="innerHTML" style="margin-top:8px"
               hx-on:token-created="this.reset()">
@@ -152,7 +152,7 @@
             <button type="submit" class="btn-danger" form="ptr-delete-form">Delete PTR data</button>
             {{if .Cfg.PTR.AccessKey}}<button type="submit" class="btn-danger" form="ptr-clearkey-form">Clear key</button>{{end}}
           </div>
-          <span class="field-hint">Delete removes the {{if .PTRDiskBytes}}{{humanBytes .PTRDiskBytes}} {{end}}index and disables the lookup{{if .Cfg.PTR.AccessKey}}; clear key reverts to the public read-only key{{end}}</span>
+          {{if .PTRDiskBytes}}<span class="field-hint">The index takes {{humanBytes .PTRDiskBytes}}.</span>{{end}}
         </div>
       </div>
     </form>

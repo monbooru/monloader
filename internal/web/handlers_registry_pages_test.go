@@ -227,7 +227,7 @@ func TestASetsTaggerRuleSaysItAppliesInMonbooru(t *testing.T) {
 	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
 	_, body := get(t, ts, "/rules/sets/tg")
-	for _, want := range []string{"Tagger rules are sent to monbooru, which applies them when it tags unless a mapping of yours there names the label.", "not sent: monbooru is not paired", `<span class="o-created">used</span>`} {
+	for _, want := range []string{"monbooru applies tagger rules when it tags. Your own mappings there win.", "not sent: monbooru is not paired", `<span class="o-created">used</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("unpaired, the dialog lacks %q", want)
 		}

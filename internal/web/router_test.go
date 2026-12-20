@@ -463,7 +463,7 @@ func TestSiteDialogWithMonbooruDownKeepsACustomTarget(t *testing.T) {
 	srv := newWebServer(t, "http://127.0.0.1:1", "")
 	ts := newTestServer(t, srv)
 	_, body := get(t, ts, "/sites/newgrounds/dialog")
-	if !strings.Contains(body, "monbooru is unreachable, so only the built-in categories are listed") {
+	if !strings.Contains(body, "monbooru is unreachable: only the built-in categories are listed") {
 		t.Errorf("a dead monbooru should say why the list is short, got %q", truncate(body))
 	}
 	if strings.Contains(body, `<optgroup label="custom">`) {

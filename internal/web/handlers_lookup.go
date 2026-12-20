@@ -91,24 +91,24 @@ func (s *Server) clearSaucenaoKey(w http.ResponseWriter, r *http.Request) {
 func probeFailure(w http.ResponseWriter, err error) {
 	var ce *outcome.CodedError
 	if !errors.As(err, &ce) {
-		siteState(w, "err", "failed", err.Error(), time.Time{})
+		siteState(w, "err", "failed", err.Error())
 		return
 	}
 	switch ce.Code {
 	case outcome.ErrCodeRateLimited:
-		siteState(w, "warn", "rate limited", ce.Msg, time.Time{})
+		siteState(w, "warn", "rate limited", ce.Msg)
 	case outcome.ErrCodeAuthRequired:
-		siteState(w, "warn", "auth rejected", ce.Msg, time.Time{})
+		siteState(w, "warn", "auth rejected", ce.Msg)
 	case outcome.ErrCodeBlocked:
-		siteState(w, "err", "blocked", ce.Msg, time.Time{})
+		siteState(w, "err", "blocked", ce.Msg)
 	default:
-		siteState(w, "err", "failed", ce.Msg, time.Time{})
+		siteState(w, "err", "failed", ce.Msg)
 	}
 }
 
 func (s *Server) testSimilarityService(w http.ResponseWriter, r *http.Request, service string) {
 	if label, missing := s.sim.Missing(service); missing {
-		siteState(w, "warn", "needs "+label, "", time.Time{})
+		siteState(w, "warn", "needs "+label, "")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -122,5 +122,5 @@ func (s *Server) testSimilarityService(w http.ResponseWriter, r *http.Request, s
 	if res.DailyRemaining >= 0 {
 		msg = "ok, " + strconv.Itoa(res.DailyRemaining) + " queries left today"
 	}
-	siteState(w, "ok", msg, "", time.Time{})
+	siteState(w, "ok", msg, "")
 }

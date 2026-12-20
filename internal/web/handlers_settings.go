@@ -350,7 +350,7 @@ func (s *Server) testMonbooru(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A swap, not a redirect, so the form's unsaved values survive.
-	flashFragment(w, "ok", "monbooru reachable - save to keep these settings.")
+	flashFragment(w, "ok", "monbooru reachable.")
 }
 
 // An absent field keeps its stored value; a posted one that does not

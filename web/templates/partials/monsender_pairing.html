@@ -4,7 +4,7 @@
   {{range .Awaiting}}<p class="field-hint">Approved. Waiting for {{.App}} to finish.</p>{{end}}
   {{with .Paired}}<p class="field-hint">Paired with {{.}}. <a href="#auth">Revoke one under API Tokens</a>.</p>{{end}}
   {{if not (or .Requests.Rows .Awaiting)}}
-  <p class="field-hint">To set up the monsender extension: in the extension click "connect to monloader", then approve the request here.</p>
+  <p class="field-hint">In the monsender extension, click "connect to monloader", then approve the request here.</p>
   {{with .Sender}}{{if .Paired}}
   <p class="field-hint">monsender on another browser: <a href="https://addons.mozilla.org/en-US/firefox/addon/monsender/" target="_blank" rel="noopener">Firefox</a> · <a href="https://chromewebstore.google.com/detail/monsender/jhiaelblkhpfbmaijnlbmhpcjhghnack" target="_blank" rel="noopener">Chrome</a></p>
   {{else}}

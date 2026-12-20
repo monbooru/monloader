@@ -39,7 +39,7 @@
       <label><input type="radio" name="reach" value="local" {{if not .LAN}}checked{{end}}> Only this computer</label>
       <p class="field-hint">Open it at http://localhost:{{.Port}}.</p>
       <label><input type="radio" name="reach" value="lan" {{if .LAN}}checked{{end}}> Other devices on the LAN too</label>
-      <p class="field-hint">Another device on the same network opens it at this machine's address, port {{.Port}}. Takes effect when {{.BooruName}} restarts.</p>
+      <p class="field-hint">At this machine's address, port {{.Port}}. Takes effect after a restart.</p>
     </div>
 
     {{$dk := .Integration}}

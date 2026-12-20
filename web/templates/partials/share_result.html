@@ -4,6 +4,6 @@
 {{else}}<div class="flash flash-ok">Ready to share.</div>{{end}}
 <pre class="export-block share-file">{{.File}}</pre>
 <textarea class="share-json" hidden readonly>{{.File}}</textarea>
-{{if not .Problems}}<p class="field-hint">Needs a GitHub account. {{if .Clip}}The file is on your clipboard: paste it on GitHub, then{{else}}The file is filled in on GitHub: press{{end}} Propose changes, then Create pull request.</p>
+{{if not .Problems}}<p class="field-hint">Create a pull request on the registry.</p>
 <button type="button" class="share-propose" data-url="{{.URL}}"{{if .Clip}} data-clip="1"{{end}}>Propose on GitHub ↗</button> <span class="copy-flash" hidden>copied</span>{{end}}
 {{end}}{{end}}

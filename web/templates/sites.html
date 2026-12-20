@@ -65,7 +65,7 @@
       <p class="dlg-title">Edit the <strong>saucenao</strong> API key{{template "webui/dialog_x"}}</p>
       <div class="field"><label for="saucenao-key">API key</label>
         <input id="saucenao-key" type="password" name="api_key" autocomplete="off" placeholder="{{if .LookupPanel.SaucenaoKeySet}}(set - leave blank to keep){{else}}(unset){{end}}"></div>
-      <p class="field-hint">From saucenao.com account settings; the service is skipped until one is set. Queries upload the image's thumbnail to saucenao.com.</p>
+      <p class="field-hint">From your saucenao.com account settings. Queries send the image's thumbnail to saucenao.com.</p>
       {{$side := ""}}{{if .LookupPanel.SaucenaoKeySet}}{{$side = dict "Form" "saucenao-clear-form" "Label" "Clear key"}}{{end}}
       {{template "webui/dialog_actions" dict "ID" "saucenao-dialog" "Submit" "Save key" "Side" $side}}
     </form>

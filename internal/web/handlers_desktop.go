@@ -144,22 +144,22 @@ const quitDelay = 300 * time.Millisecond
 func (s *Server) stopWithPage(w http.ResponseWriter, r *http.Request, verb string, act func()) {
 	running, queued := s.queue.InFlight()
 	inFlight := running + queued
-	were, them := fmt.Sprintf("%d jobs were", inFlight), "them"
+	were := fmt.Sprintf("%d jobs were", inFlight)
 	if inFlight == 1 {
-		were, them = "1 job was", "it"
+		were = "1 job was"
 	}
 	page := map[string]any{"App": "monloader", "Poll": verb == "restart"}
 	if verb == "restart" {
 		page["Heading"] = s.titleName() + " is restarting"
 		page["Hint"] = "This page will reload automatically."
 		if inFlight > 0 {
-			page["Hint"] = fmt.Sprintf("This page will reload automatically. %s running or waiting. The restart canceled %s; retry from the queue once it is back.", were, them)
+			page["Hint"] = fmt.Sprintf("This page will reload automatically. %s canceled, retry from the queue.", were)
 		}
 	} else {
 		page["Heading"] = s.titleName() + " has stopped"
 		page["Hint"] = "You can close this tab. Start it again from the applications menu."
 		if inFlight > 0 {
-			page["Hint"] = fmt.Sprintf("%s running or waiting. Stopping canceled %s; retry from the queue next time you start it.", were, them)
+			page["Hint"] = fmt.Sprintf("%s canceled. You can retry from the queue next time.", were)
 		}
 	}
 	theme := s.themes.Active()
@@ -185,26 +185,27 @@ func (s *Server) settingsRestart(w http.ResponseWriter, r *http.Request) {
 }
 
 // Restart carries one too: it ends the queue exactly as a stop does.
-func (s *Server) desktopStopWarning(gerund string) string {
+func (s *Server) desktopStopWarning() string {
 	running, queued := s.queue.InFlight()
 	switch total := running + queued; total {
 	case 0:
 		return ""
 	case 1:
-		return fmt.Sprintf("1 job is running or waiting; %s cancels it, and the queue keeps it for a retry.", gerund)
+		return "This cancels 1 job. You can retry it from the queue."
 	default:
-		return fmt.Sprintf("%d jobs are running or waiting; %s cancels them, and the queue keeps them for a retry.", total, gerund)
+		return fmt.Sprintf("This cancels %d jobs. You can retry them from the queue.", total)
 	}
 }
 
 // Polled because both warnings count the queue, and a count rendered with
 // the page is wrong by the time the operator clicks.
 func (s *Server) desktopPower(r *http.Request) webui.DesktopPower {
+	warning := s.desktopStopWarning()
 	return webui.DesktopPower{
 		Name:           "monloader",
 		PollURL:        "/internal/desktop-power",
-		RestartWarning: s.desktopStopWarning("restarting"),
-		QuitWarning:    s.desktopStopWarning("stopping"),
+		RestartWarning: warning,
+		QuitWarning:    warning,
 		CSRFToken:      s.csrf(r),
 	}
 }

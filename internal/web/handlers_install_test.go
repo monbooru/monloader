@@ -319,7 +319,7 @@ func TestAPluginsCellReadsEveryState(t *testing.T) {
 	ts := newTestServer(t, srv)
 	_, body := get(t, ts, "/registry?view=plugins")
 	for name, want := range map[string]string{
-		"fresh": "fresh asks for read and write. It adds two buttons. After the install, enable it in monbooru: Settings, Plugins.", "idle": "installed", "busy": "running", "halted": "stopped",
+		"fresh": "fresh asks for read and write. It adds two buttons.", "idle": "installed", "busy": "running", "halted": "stopped",
 		"broken": "failing exits at once", "pending": "waiting for approval", "unlisted": "not in this monbooru&#39;s release", "scripted": "repository ↗",
 	} {
 		if row := cellOf(body, name); !strings.Contains(row, want) {
@@ -386,13 +386,13 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 	dialog := body[strings.Index(body, `<dialog id="reg-install-fresh" class="reg-ask">`):]
 	dialog = dialog[:strings.Index(dialog, "</dialog>")]
 	for _, want := range []string{"Install fresh?", "may: read the library; edit tags and fields, move and rename files; run models on your workers\n",
-		"runs: realesrgan-x4 (5 B)\n", "hears: images added; images deleted\n", "shows: 4x; upscale now\n", "After the install, enable it in monbooru: Settings, Plugins.",
+		"runs: realesrgan-x4 (5 B)\n", "reacts to: images added; images deleted\n", "shows: 4x; upscale now\n",
 		`<p class="o-warn confirm-dialog-warn">realesrgan-x4 cannot be installed now: monbooru has no worker. fresh will not run until a worker has it.</p>`} {
 		if !strings.Contains(dialog, want) {
 			t.Errorf("the dialog lacks %q: %s", want, dialog)
 		}
 	}
-	if row := cellOf(body, "idle"); !strings.Contains(row, "If you enabled it, its tags, data and settings stay until you remove it") {
+	if row := cellOf(body, "idle"); !strings.Contains(row, "Its tags, data and settings stay until you remove it in monbooru too.") {
 		t.Errorf("the remove does not say what stays: %s", row)
 	}
 	if row := cellOf(body, "old"); !strings.Contains(row, "old asks for read and write. It adds two buttons.") || strings.Contains(row, "data-confirm-note") {
@@ -471,7 +471,7 @@ func TestAnInstalledPluginIsUpdatedToTheRegistrysBuild(t *testing.T) {
 			}
 		}
 	}
-	if row := cellOf(body, "idle"); !strings.Contains(row, `data-confirm-ok="Update"`) || !strings.Contains(row, "After the install, enable it in monbooru: Settings, Plugins.") {
+	if row := cellOf(body, "idle"); !strings.Contains(row, `data-confirm-ok="Update"`) || !strings.Contains(row, "idle asks for read and write. It adds two buttons.") {
 		t.Errorf("the update's dialog: %s", row)
 	}
 	if row := cellOf(body, "busy"); !strings.Contains(row, ">disable<") {
@@ -592,7 +592,7 @@ func TestTheShareFromMonbooruTicksOnlyItsMappings(t *testing.T) {
 	if got := ticked(body); !slices.Equal(got, []string{"label monochrome to medium"}) {
 		t.Errorf("from monbooru ticks %v", got)
 	}
-	if !strings.Contains(body, `<span class="share-ticked">1</span> of 2 ticked · only your tagger mappings from monbooru start ticked`) {
+	if !strings.Contains(body, `<span class="share-ticked">1</span> of 2 ticked</span>`) {
 		t.Errorf("the count line: %q", truncate(body))
 	}
 }
