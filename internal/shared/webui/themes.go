@@ -75,7 +75,7 @@ func (ts *Themes) Cluster() ThemeCluster {
 	removable := map[string]bool{}
 	for _, t := range themes {
 		names = append(names, t.Name)
-		if !t.Builtin && t.Name != active && !slices.ContainsFunc(ts.Builtin, func(b Theme) bool { return b.Name == t.Name }) {
+		if t.Name != active && !slices.ContainsFunc(ts.Builtin, func(b Theme) bool { return b.Name == t.Name }) {
 			removable[t.Name] = true
 		}
 	}

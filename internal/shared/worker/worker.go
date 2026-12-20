@@ -116,9 +116,12 @@ type Info struct {
 	// Provider is the one in use; Providers the ones that load here.
 	Provider  string   `json:"provider"`
 	Providers []string `json:"providers"`
-	Threads   int      `json:"threads"`
-	Slots     int      `json:"slots"`
-	ModelsDir string   `json:"models_dir,omitempty"`
+	// ProvidersOff are the providers that cannot load here, with why; an
+	// older worker leaves it out.
+	ProvidersOff map[string]string `json:"providers_off,omitempty"`
+	Threads      int               `json:"threads"`
+	Slots        int               `json:"slots"`
+	ModelsDir    string            `json:"models_dir,omitempty"`
 	// FreeBytes is the free space of the models directory; nil when the
 	// worker does not say.
 	FreeBytes      *int64   `json:"free_bytes,omitempty"`

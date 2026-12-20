@@ -63,10 +63,7 @@ func (s Settings) MarshalJSON() ([]byte, error) {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		key, err := json.Marshal(v.Key)
-		if err != nil {
-			return nil, err
-		}
+		key, _ := json.Marshal(v.Key)
 		body, err := json.Marshal(v)
 		if err != nil {
 			return nil, err

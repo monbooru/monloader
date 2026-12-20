@@ -113,12 +113,34 @@ func TestClientReadsTheFake(t *testing.T) {
 	}
 }
 
+func TestTheFakeRefusesATagCallAsTheWorkerDoes(t *testing.T) {
+	f, c := fakeServer(t)
+	f.Models = append(f.Models, Model{Name: "up", Kind: KindUpscaler, Scale: 4, Input: Input{Size: 2}, Ready: true})
+	for _, tc := range []struct {
+		models []string
+		size   int
+		status int
+		code   string
+	}{
+		{[]string{"up"}, 2, http.StatusBadRequest, CodeBadRequest},
+		{[]string{"wd"}, 1, http.StatusBadRequest, CodeBadRequest},
+		{[]string{"wd", "nope"}, 2, http.StatusConflict, CodeNotReady},
+	} {
+		frames := [][]byte{make([]byte, tc.size*tc.size*3)}
+		_, err := c.Tag(context.Background(), TagRequest{Models: tc.models, Frames: FrameSpec{Size: tc.size}}, frames)
+		var se *StatusError
+		if !errors.As(err, &se) || se.Status != tc.status || se.Code != tc.code {
+			t.Errorf("tag %v at %d px: %v, want %d %s", tc.models, tc.size, err, tc.status, tc.code)
+		}
+	}
+}
+
 func TestClientTellsARefusalFromATransportFailure(t *testing.T) {
 	_, c := fakeServer(t)
 	ctx := context.Background()
 	_, err := c.Tag(ctx, TagRequest{Models: []string{"nope"}, Frames: FrameSpec{Size: 2}}, [][]byte{make([]byte, 12)})
 	var se *StatusError
-	if !errors.As(err, &se) || se.Status != http.StatusNotFound || se.Code != CodeUnknownModel || IsTransport(err) {
+	if !errors.As(err, &se) || se.Status != http.StatusConflict || se.Code != CodeNotReady || IsTransport(err) {
 		t.Errorf("unknown model: %v", err)
 	}
 	c.Token = "wrong"

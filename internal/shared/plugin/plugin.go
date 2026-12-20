@@ -1,6 +1,6 @@
 // Package plugin reads a plugin's manifest, plugin.toml in its folder or
 // the same keys as JSON in a pairing offer: what monbooru refuses, what it
-// leaves out with a warning, and what the operator approves.
+// leaves out with a warning, and what an approval grants.
 package plugin
 
 import (
@@ -187,7 +187,7 @@ func (s Slot) AppliesTo(kind string) bool {
 	return s.Media == "" || slices.ContainsFunc(strings.Split(s.Media, ","), func(v string) bool { return strings.TrimSpace(v) == kind })
 }
 
-// Asks is what an operator approves beyond the slots: what the token may
+// Asks is what an approval grants beyond the slots: what the token may
 // do, the models it may run, the events it hears.
 type Asks struct {
 	Grants []string `json:"grants"`
@@ -522,10 +522,9 @@ func CheckBlockPath(p string) error {
 	return nil
 }
 
-// Substitute fills a slot path's variables, each escaped for where it
-// stands: a path segment, or a query value after the "?". The rest of the
-// path is escaped where net/url would: it decodes every %2F of a path that
-// holds one character it does not take.
+// Substitute fills a slot path's variables, each escaped as a path segment or
+// as a query value after the "?". The rest is escaped where net/url would: it
+// decodes every %2F of a path holding one character it does not take.
 func Substitute(p string, values map[string]string) string {
 	head, query, hasQuery := strings.Cut(p, "?")
 	fill := func(s string, escape func(string) string) string {

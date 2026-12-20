@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const themeLikeDark = `/* starter.
@@ -75,6 +76,21 @@ func TestCheckThemeNamesTheLine(t *testing.T) {
 	err := CheckTheme(":root {\n  --a: red;\n  --b: url(x);\n}")
 	if err == nil || !strings.HasPrefix(err.Error(), "line 3:") {
 		t.Errorf("err = %v, want line 3", err)
+	}
+}
+
+func TestCheckThemeEndsOnABackslashBeforeANewline(t *testing.T) {
+	for _, css := range []string{":root{--a:\\\n}", ":root{--a:red\\\n}", "@\\\n:root{}", "\\\n:root{--a:red}"} {
+		done := make(chan struct{})
+		go func() {
+			_ = CheckTheme(css)
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatalf("CheckTheme(%q) does not return", css)
+		}
 	}
 }
 
