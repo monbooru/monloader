@@ -28,30 +28,31 @@ const jobModel = "model"
 
 // pluginModel is a model a plugin declares, as monbooru's workers hold it.
 type pluginModel struct {
-	Name     string
-	Size     int64
-	State    string
-	Warn     bool
-	JobID    int
-	On       []heldOn
-	Note     string
-	Failure  string
-	Act, Add *appCell
+	Name  string
+	Size  int64
+	State string
+	Warn  bool
+	Rows  []modelRow
 
 	entry  worker.CatalogEntry
 	cannot string
-	// token is a gated model that waits for a Hugging Face token.
-	token bool
-	// on are the workers that hold it, stale those of them it has to be sent
-	// to again, wakes those of stale that start for it, free the ones that
-	// could take it while none holds it, more those while one does.
-	on, stale, wakes []string
-	free, more       []monbooru.InstallWorker
+	busy   bool
+	// on are the workers that hold it, free the ones that could take it while
+	// none does.
+	on   []string
+	free []monbooru.InstallWorker
 }
 
-type heldOn struct {
-	Worker, Away, Why             string
+// modelRow is a model on one of the workers: what it is there, and what can
+// be done about it or why nothing can.
+type modelRow struct {
+	Worker, State                 string
+	Warn, Options                 bool
+	JobID                         int
+	Act                           *appCell
 	Remove, RemoveConfirm, Danger string
+
+	held bool
 }
 
 func (m pluginModel) missing() bool { return len(m.on) == 0 }
@@ -161,108 +162,120 @@ func taggerNamed(w monbooru.InstallWorker, models []pluginModel) string {
 	return ""
 }
 
-// placeModel reads where m is, taggers naming by worker the model whose name
-// a tagger has there.
+// placeModel reads what m is on each worker, taggers naming by worker the
+// model whose name a tagger has there.
 func (s *Server) placeModel(m *pluginModel, v registry.View, st monbooru.InstallState, plugin string, taggers map[string]string) {
-	why := ""
+	unsigned := ""
 	if _, held := v.Bundle(registry.KindPlugins, plugin); !held || !st.Signed {
-		why = unsignedState(v, registry.KindPlugins, plugin)
-	} else if m.entry.Gated && s.cfg.Current().Registry.HFToken == "" {
-		why, m.token = "it needs a Hugging Face token", true
+		unsigned = unsignedState(v, registry.KindPlugins, plugin)
 	}
-	var on, trouble, failed, refused, named []string
-	changed := "changed in the registry"
-	for _, w := range st.Workers {
-		j, _ := s.jobFor(jobModel, m.Name, w.Name)
-		if j.State == registry.JobQueued || j.State == registry.JobRunning {
-			m.State, m.JobID = jobState(j), j.ID
+	token := m.entry.Gated && s.cfg.Current().Registry.HFToken == ""
+	action := "/registry/models?" + url.Values{"plugin": {plugin}, "model": {m.Name}}.Encode()
+	act := func(w monbooru.InstallWorker, label, verb string) *appCell {
+		c := &appCell{Action: action, ActionLabel: label, Confirm: verb + " " + m.Name + " on " + w.Name + "?",
+			ConfirmNote: webui.HumanBytes(m.Size) + ", fetched from Hugging Face.", Workers: []monbooru.InstallWorker{w}}
+		if w.State == contract.WorkerAsleep {
+			c.noteBilled(w.Name)
 		}
-		no, away := refusesModel(w, m.Size), w.State == contract.WorkerOffline || w.State == contract.WorkerPaused
+		return c
+	}
+	var refused []string
+	for _, w := range st.Workers {
+		row := modelRow{Worker: w.Name}
+		no := refusesModel(w, m.Size)
+		away := w.State == contract.WorkerOffline || w.State == contract.WorkerPaused
+		fixed := away || oldWorker(w) || !w.Writable && w.State != contract.WorkerAsleep
 		if tagger := taggers[w.Name]; no == "" && tagger != "" {
 			no = "has a tagger named " + tagger
-			named = append(named, w.Name+" "+no)
 		}
+		why := strings.NewReplacer("is paused", "paused in monbooru", "has no space", "no space", "is ", "").Replace(no)
 		i := slices.IndexFunc(w.Models, func(x contract.InstallModel) bool { return x.Name == m.Name && x.Kind == m.entry.Kind })
-		if i >= 0 && w.Models[i].State == contract.InstallInstalled {
-			m.on = append(m.on, w.Name)
-			on = append(on, w.Name)
-			held := heldOn{Worker: w.Name}
-			if away {
-				on[len(on)-1] += " (" + w.State + ")"
-				held.Away, held.Why = w.State, w.Name+" is "+w.State
-			} else if !oldWorker(w) {
-				held.Remove, held.RemoveConfirm = removeAction(jobModel, m.Name, w.Name), "Remove "+m.Name+" from "+w.Name+"?"
-			}
-			m.On = append(m.On, held)
-			running, listed := catalogEntry(w, m.Name)
-			if !listed {
+		row.held = i >= 0 && w.Models[i].State == contract.InstallInstalled
+		j, _ := s.jobFor(jobModel, m.Name, w.Name)
+		failed := j.State == registry.JobFailed
+		switch {
+		case row.held:
+			changed := ""
+			switch running, listed := catalogEntry(w, m.Name); {
+			case unsigned != "":
+			case !listed:
 				changed = "the plugin it came with was withdrawn"
+			case len(running.Registry) > 0 && otherModel(running, m.entry):
+				changed = "changed in the registry"
 			}
-			if no == "" && why == "" && (!listed || len(running.Registry) > 0 && otherModel(running, m.entry)) {
-				m.stale = append(m.stale, w.Name)
-				if w.State == contract.WorkerAsleep {
-					m.wakes = append(m.wakes, w.Name)
-				}
+			row.State = "installed"
+			switch {
+			case fixed:
+				row.State, row.Warn = "installed, "+why, true
+			case changed == "":
+			case no != "":
+				row.State += "; " + changed + ", " + why
+			case token:
+				row.State, row.Options = row.State+"; its update needs a Hugging Face token", true
+			default:
+				row.State, row.Act = row.State+"; "+changed, act(w, "update", "Update")
 			}
-			if j.State == registry.JobFailed && !slices.Contains(m.stale, w.Name) {
+			if failed && changed == "" {
 				s.transfers.Forget(jobModel, m.Name, w.Name)
+			} else if failed && !away {
+				row.State, row.Warn = "failed: "+j.Reason, true
 			}
-		} else if no == "" {
-			m.more = append(m.more, w)
-		} else {
+			if !fixed {
+				row.Remove, row.RemoveConfirm = removeAction(jobModel, m.Name, w.Name), "Remove "+m.Name+" from "+w.Name+"?"
+			}
+			m.on = append(m.on, w.Name)
+		case away:
+			row.State, row.Warn = why, true
+		default:
+			row.State = "not installed"
+			label := "install"
+			if failed {
+				row.State, row.Warn, label = "failed: "+j.Reason, true, "retry"
+			} else if i >= 0 {
+				row.State, row.Warn, label = strings.TrimSuffix(w.Models[i].State+": "+w.Models[i].Reason, ": "), true, "retry"
+			}
+			switch {
+			case unsigned != "":
+				row.State = unsigned
+			case no != "" && row.Warn:
+				row.State += ", " + why
+			case no != "":
+				row.State, row.Warn = why, true
+			case token:
+				row.State, row.Options = "needs a Hugging Face token", true
+			default:
+				row.Act = act(w, label, "Install")
+				m.free = append(m.free, w)
+			}
+		}
+		if no != "" {
 			refused = append(refused, w.Name+" "+no)
 		}
-		switch {
-		case away:
-		case j.State == registry.JobFailed && !slices.Contains(m.on, w.Name):
-			failed = append(failed, "failed on "+w.Name+": "+j.Reason)
-		case j.State == registry.JobFailed && slices.Contains(m.stale, w.Name):
-			trouble = append(trouble, "failed on "+w.Name+": "+j.Reason)
-		case i >= 0 && w.Models[i].State != contract.InstallInstalled:
-			trouble = append(trouble, strings.TrimSuffix(w.Models[i].State+" on "+w.Name+": "+w.Models[i].Reason, ": "))
+		if j.State == registry.JobQueued || j.State == registry.JobRunning {
+			m.busy = true
+			row = modelRow{Worker: w.Name, State: jobState(j), JobID: j.ID, held: row.held}
 		}
+		m.Rows = append(m.Rows, row)
 	}
-	if why != "" || m.JobID != 0 {
-		m.more = nil
+	if m.busy || !m.missing() {
+		m.free = nil
 	}
-	if m.missing() {
-		m.free, m.more = m.more, nil
-	}
-	for j := range m.On {
-		m.On[j].Danger = "Its files are deleted."
-		if len(m.On) == 1 {
-			m.On[j].Danger += " " + plugin + " will not run until a worker has it."
+	for j := range m.Rows {
+		m.Rows[j].Danger = "Its files are deleted."
+		if len(m.on) == 1 {
+			m.Rows[j].Danger += " " + plugin + " will not run until a worker has it."
 		}
-	}
-	m.token = m.token && m.missing()
-	if m.missing() {
-		trouble = append(trouble, failed...)
 	}
 	switch {
-	case m.JobID != 0:
-		return
-	case len(m.on) > 0:
-		m.State = "on " + strings.Join(on, ", ")
-		if len(m.stale) > 0 && len(trouble) == 0 {
-			m.Note = changed
-			m.State += "; " + changed
-		}
-	case len(m.free) > 0:
-		m.State = strings.Join(append([]string{"on no worker"}, named...), "; ")
+	case m.busy || !m.missing() || len(m.free) > 0:
 	case len(st.Workers) == 0:
-		m.State, m.cannot = "on no worker: monbooru has none", "monbooru has no worker"
-	case why != "":
-		m.State, m.cannot = "on no worker: "+why, why
+		m.State, m.cannot = "monbooru has no worker", "monbooru has no worker"
+	case unsigned != "":
+		m.cannot = unsigned
+	case token:
+		m.cannot = "it needs a Hugging Face token"
 	default:
 		m.cannot = strings.Join(refused, ", ")
-		m.State = "on no worker: " + m.cannot
-	}
-	if len(trouble) > 0 {
-		m.Failure = strings.Join(trouble, "; ")
-		m.State, m.Warn = m.State+"; "+m.Failure, true
-		if len(m.on) == 0 {
-			m.State = m.Failure
-		}
 	}
 }
 
@@ -310,42 +323,6 @@ func (c *appCell) askWorkers(models []pluginModel) {
 	}
 }
 
-func (m *pluginModel) acts(plugin string, sends bool) {
-	if m.JobID != 0 {
-		return
-	}
-	action := "/registry/models?" + url.Values{"plugin": {plugin}, "model": {m.Name}}.Encode()
-	note := webui.HumanBytes(m.Size) + ", fetched from Hugging Face."
-	switch {
-	case len(m.free) > 0 && !sends:
-		m.Act = &appCell{Action: action, ActionLabel: "install", Confirm: "Install " + m.Name + "?", ConfirmNote: note, Workers: m.free, Sends: m.Name}
-		if m.Failure != "" {
-			m.Act.ActionLabel = "retry"
-		}
-		if len(m.free) == 1 {
-			m.Act.Confirm = "Install " + m.Name + " on " + m.free[0].Name + "?"
-			if m.free[0].State == contract.WorkerAsleep {
-				m.Act.noteBilled(m.free[0].Name)
-			}
-		}
-	case len(m.stale) > 0:
-		m.Act = &appCell{Action: action, ActionLabel: "update", Confirm: "Update " + m.Name + " on " + strings.Join(m.stale, ", ") + "?", ConfirmNote: note}
-		for _, w := range m.wakes {
-			m.Act.noteBilled(w)
-		}
-	}
-	if len(m.on) > 0 && len(m.more) > 0 {
-		m.Add = &appCell{Action: action, ActionLabel: "add to a worker", Confirm: "Install " + m.Name + " on a worker?",
-			ConfirmNote: note + " " + strings.Join(m.on, ", ") + " has it already.", Workers: m.more, Sends: m.Name}
-		if len(m.more) == 1 {
-			m.Add.Confirm = "Install " + m.Name + " on " + m.more[0].Name + "?"
-			if m.more[0].State == contract.WorkerAsleep {
-				m.Add.noteBilled(m.more[0].Name)
-			}
-		}
-	}
-}
-
 // runsText is the models of a plugin in its install dialog: how large each
 // is, and where it is or goes.
 func runsText(models []pluginModel, to []monbooru.InstallWorker) string {
@@ -353,9 +330,9 @@ func runsText(models []pluginModel, to []monbooru.InstallWorker) string {
 	for _, m := range models {
 		text := m.Name + " (" + webui.HumanBytes(m.Size) + ")"
 		switch {
-		case m.JobID != 0, m.cannot != "":
-		case len(m.free) == 0:
-			text += ", " + m.State
+		case m.busy, m.cannot != "":
+		case !m.missing():
+			text += ", on " + strings.Join(m.on, ", ")
 		case len(to) == 1:
 			text += ", sent to " + to[0].Name
 		}
@@ -376,45 +353,35 @@ func keptModels(models []pluginModel) string {
 	return strings.Join(out, " ")
 }
 
-func (s *Server) queueModels(plugin string, models []pluginModel, to string, stale bool) (queued bool) {
-	isTo := func(w monbooru.InstallWorker) bool { return w.Name == to }
-	for _, m := range models {
-		var targets []string
-		if slices.ContainsFunc(m.free, isTo) || stale && slices.ContainsFunc(m.more, isTo) {
-			targets = []string{to}
-		} else if stale {
-			targets = m.stale
-		}
-		for _, w := range targets {
-			s.transfers.Add(jobModel, m.Name, w, func(ctx context.Context, report registry.Report) error {
-				return s.sendPluginModel(ctx, plugin, m.Name, w, report)
-			})
-			queued = true
-		}
-	}
-	return queued
+func (s *Server) queueModel(plugin, model, to string) {
+	s.transfers.Add(jobModel, model, to, func(ctx context.Context, report registry.Report) error {
+		return s.sendPluginModel(ctx, plugin, model, to, report)
+	})
 }
 
 func (s *Server) modelsPost(w http.ResponseWriter, r *http.Request) {
-	name, model := r.FormValue("plugin"), r.FormValue("model")
+	name, model, to := r.FormValue("plugin"), r.FormValue("model"), r.FormValue("worker")
 	v := s.reg.View()
 	if _, ok := v.Copy.Plugins[name]; !ok || !slices.Contains(s.registryViews(), registry.KindPlugins) || withdrawnState(v, registry.KindPlugins, name) != "" {
 		http.NotFound(w, r)
 		return
 	}
 	st, banner := s.installState(r.Context(), registry.KindPlugins)
-	models := s.pluginModels(v, st, name)
-	if model != "" {
-		models = slices.DeleteFunc(models, func(m pluginModel) bool { return m.Name != model })
+	queued := false
+	for _, m := range s.pluginModels(v, st, name) {
+		if banner == "" && (model == "" || m.Name == model) && slices.ContainsFunc(m.Rows, func(row modelRow) bool { return row.Worker == to && row.Act != nil }) {
+			s.queueModel(name, m.Name, to)
+			queued = true
+		}
 	}
-	if banner == "" && !s.queueModels(name, models, r.FormValue("worker"), true) {
+	if banner == "" && !queued {
 		banner = "Nothing to send: the workers changed since this page was drawn."
 	}
 	if banner != "" {
 		s.registryFlash(w, r, "err", banner)
 		return
 	}
-	http.Redirect(w, r, "/registry?view="+registry.KindPlugins, http.StatusSeeOther)
+	http.Redirect(w, r, s.registryPlace(r, registry.KindPlugins).URL(), http.StatusSeeOther)
 }
 
 // sendPluginModel puts a model the plugin declares on the worker, or brings

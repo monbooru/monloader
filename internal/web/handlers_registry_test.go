@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -348,10 +350,93 @@ func TestTheVotesAreExplainedInTheirColumnsHeaders(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, "stats.json"), []byte(`{"format": 1, "at": "`+time.Now().UTC().Format(time.RFC3339)+`", "votes": {"rules/names": {"up": 2, "stars": 3}}}`), 0o644)
 	srv.openRegistry()
 	_, body := get(t, ts, "/registry?view=rules")
-	if !strings.Contains(body, `<th class="c-votes" title="Thumbs up and down on its discussion">Votes</th><th class="c-stars" title="Stars of its repository">Stars</th>`) {
+	if !strings.Contains(body, `<th class="c-votes" title="Thumbs up and down on its discussion"><a class="th-sort"`) || !strings.Contains(body, `<th class="c-stars" title="Stars of its repository"><a class="th-sort"`) {
 		t.Error("the headers do not say what they count")
 	}
 	if strings.Contains(body, "+N −N are") || !strings.Contains(body, "Shared by people who use monloader and monbooru.") {
 		t.Error("the footer is not the one line")
+	}
+}
+
+func TestTheRegistryIsSortedFromItsHeaders(t *testing.T) {
+	tree := fstest.MapFS{"registry.json": {Data: []byte(`{"format": 1, "kinds": {}, "picks": {"rules": ["plain-pick"]}, "withdrawn": []}`)}}
+	for _, name := range []string{"plain", "plain-pick", "starred", "voted", "voted-starred", "disliked"} {
+		tree["rules/"+name+".json"] = &fstest.MapFile{Data: regSet("medium:mono")}
+	}
+	srv, ts := registryServer(t, tree)
+	dir := filepath.Join(srv.stateDir, "registry")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "meta.json"), []byte(`{"version": "`+Version+`"}`), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "stats.json"), []byte(`{"format": 1, "at": "`+time.Now().UTC().Format(time.RFC3339)+`", "votes": {
+		"rules/starred": {"stars": 9}, "rules/voted": {"up": 5, "down": 1}, "rules/voted-starred": {"up": 4, "stars": 3}, "rules/disliked": {"up": 1, "down": 3}}}`), 0o644)
+	srv.openRegistry()
+	byVotes := []string{"voted-starred", "voted", "starred", "plain-pick", "plain", "disliked"}
+	for query, want := range map[string][]string{
+		"":                            byVotes,
+		"&sort=size&order=asc":        byVotes,
+		"&sort=votes&order=up":        byVotes,
+		"&sort=votes&order=asc":       {"disliked", "starred", "plain-pick", "plain", "voted-starred", "voted"},
+		"&sort=stars":                 {"starred", "voted-starred", "voted", "plain-pick", "plain", "disliked"},
+		"&sort=name":                  {"disliked", "plain", "plain-pick", "starred", "voted", "voted-starred"},
+		"&sort=name&order=desc&x=y":   {"voted-starred", "voted", "starred", "plain-pick", "plain", "disliked"},
+		"&sort=name&order=descending": {"disliked", "plain", "plain-pick", "starred", "voted", "voted-starred"},
+	} {
+		_, body := get(t, ts, "/registry?view=rules"+query)
+		var got []string
+		for _, m := range regexp.MustCompile(`<tr id="reg-([^"]+)"`).FindAllStringSubmatch(body, -1) {
+			got = append(got, m[1])
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q lists %v, want %v", query, got, want)
+		}
+	}
+	_, body := get(t, ts, "/registry?view=rules")
+	for _, want := range []string{
+		`<a class="th-sort" href="/registry?view=rules&amp;sort=name&amp;order=asc">Name</a>`,
+		`<a class="th-sort" href="/registry?view=rules&amp;sort=votes&amp;order=asc">Votes<span class="sort-arrow">▼</span></a>`,
+		`<a class="th-sort" href="/registry?view=rules&amp;sort=stars&amp;order=desc">Stars</a>`,
+		`<a href="/registry?view=sites" class="reg-view">`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+}
+
+func TestTheRegistrysSortOutlivesWhatItsFormsDo(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	const kept = "&sort=stars&order=asc"
+	_, body := get(t, ts, "/registry?view=rules"+kept+"&kind=ok&msg=Done.")
+	for _, want := range []string{
+		`data-canonical-url="/registry?view=rules&amp;sort=stars&amp;order=asc"`,
+		`<a href="/registry?view=themes&amp;sort=stars&amp;order=asc" class="reg-view">`,
+		`Stars<span class="sort-arrow">▲</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	forms := strings.Count(body[strings.Index(body, `<main`):], `<form method="POST"`)
+	if n := strings.Count(body, `name="sort" value="stars"><input type="hidden" name="order" value="asc">`); n != forms || n < 3 {
+		t.Errorf("%d of %d forms keep the sort", n, forms)
+	}
+	back := func(view string, vals url.Values) url.Values {
+		vals.Set("view", view)
+		vals.Set("sort", "stars")
+		vals.Set("order", "asc")
+		return vals
+	}
+	for path, c := range map[string]struct {
+		view string
+		vals url.Values
+	}{
+		"/registry/options":     {"apps", url.Values{}},
+		"/rules/sets/names/add": {"rules", url.Values{"from": {"registry"}}},
+		"/registry/remove":      {"themes", url.Values{"kind": {"themes"}, "name": {"none"}, "target": {targetMonloader}}},
+	} {
+		if loc := location(t, postForm(t, ts, srv, path, back(c.view, c.vals))); !strings.HasPrefix(loc, "/registry?view="+c.view+kept) {
+			t.Errorf("%s goes back to %q", path, loc)
+		}
 	}
 }

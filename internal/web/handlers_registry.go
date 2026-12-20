@@ -155,6 +155,80 @@ type registryRow struct {
 	Newer                        bool
 }
 
+type registryPlace struct {
+	CSRF, View, Sort, Order string
+}
+
+func (s *Server) registryPlace(r *http.Request, view string) registryPlace {
+	p := registryPlace{CSRF: s.csrf(r), View: view, Sort: r.FormValue("sort"), Order: r.FormValue("order")}
+	if !slices.Contains([]string{"name", "votes", "stars"}, p.Sort) {
+		p.Sort, p.Order = "votes", ""
+	}
+	if p.Order != "asc" && p.Order != "desc" {
+		p.Order = firstOrder(p.Sort)
+	}
+	return p
+}
+
+func firstOrder(sort string) string {
+	if sort == "name" {
+		return "asc"
+	}
+	return "desc"
+}
+
+func (p registryPlace) URL() string {
+	return "/registry?" + p.query()
+}
+
+func (p registryPlace) query() string {
+	q := "view=" + url.QueryEscape(p.View)
+	if p.Sort != "votes" || p.Order != "desc" {
+		q += "&sort=" + p.Sort + "&order=" + p.Order
+	}
+	return q
+}
+
+func (p registryPlace) In(view string) string {
+	p.View = view
+	return p.URL()
+}
+
+func (p registryPlace) Status() string {
+	return "/internal/registry-status?" + p.query()
+}
+
+func (p registryPlace) By(sort string) string {
+	order := firstOrder(sort)
+	if p.Sort == sort && p.Order == order {
+		order = map[string]string{"asc": "desc", "desc": "asc"}[order]
+	}
+	p.Sort, p.Order = sort, order
+	return p.URL()
+}
+
+func (p registryPlace) compare(a, b registryRow) int {
+	votes, stars := cmp.Compare(b.Up-b.Down, a.Up-a.Down), cmp.Compare(b.Stars, a.Stars)
+	first, second := votes, stars
+	switch p.Sort {
+	case "name":
+		first, second = strings.Compare(a.Name, b.Name), 0
+	case "stars":
+		first, second = stars, votes
+	}
+	if p.Order != firstOrder(p.Sort) {
+		first = -first
+	}
+	picks := 0
+	if a.Pick != b.Pick {
+		picks = 1
+		if a.Pick {
+			picks = -1
+		}
+	}
+	return cmp.Or(first, second, picks, strings.Compare(a.Name, b.Name))
+}
+
 func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
 	view := r.URL.Query().Get("view")
 	if !slices.Contains(s.registryViews(), view) {
@@ -167,22 +241,24 @@ func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
 	data["Ended"] = s.endedJobs(r.Context())
 	data["Jobs"] = s.transfers.Jobs()
 	data["Busy"] = s.transfers.Busy()
-	s.fillRegistry(data, view)
+	place := s.registryPlace(r, view)
+	data["Place"] = place
+	s.fillRegistry(data, place)
 	if view == registry.KindThemes || view == registry.KindTaggers || view == registry.KindPlugins {
-		s.fillInstall(r, data, view)
+		s.fillInstall(r, data, place)
 	}
 	if msg := r.URL.Query().Get("msg"); msg != "" {
 		setFlash(data, pageRegistry, cmp.Or(r.URL.Query().Get("kind"), "ok"), "registry", msg)
 		if r.URL.Query().Get("to") == registry.KindPlugins {
 			data["FlashLink"] = s.monbooruSettings(nil, registry.KindPlugins)
 		}
-		data["CanonicalURL"] = "/registry?view=" + view
+		data["CanonicalURL"] = place.URL()
 	}
 	s.render(w, pageRegistry, data)
 }
 
-func (s *Server) fillRegistry(data map[string]any, view string) {
-	v := s.reg.View()
+func (s *Server) fillRegistry(data map[string]any, place registryPlace) {
+	v, view := s.reg.View(), place.View
 	data["View"] = view
 	data["Views"] = s.registryViews()
 	data["Reg"] = v
@@ -203,15 +279,7 @@ func (s *Server) fillRegistry(data map[string]any, view string) {
 	for _, name := range v.Copy.Newer[view] {
 		rows = append(rows, registryRow{Name: name, State: "needs a newer monloader", Newer: true})
 	}
-	slices.SortStableFunc(rows, func(a, b registryRow) int {
-		if a.Pick != b.Pick {
-			if a.Pick {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a.Name, b.Name)
-	})
+	slices.SortFunc(rows, place.compare)
 	data["Rows"] = rows
 	cols := 6
 	switch view {
@@ -329,7 +397,7 @@ func appRows(v registry.View) []registryRow {
 
 func (s *Server) registryRefresh(w http.ResponseWriter, r *http.Request) {
 	s.reg.Refresh(s.registryArchive())
-	http.Redirect(w, r, "/registry?view="+url.QueryEscape(r.FormValue("view")), http.StatusSeeOther)
+	http.Redirect(w, r, s.registryPlace(r, r.FormValue("view")).URL(), http.StatusSeeOther)
 }
 
 // registryStateFragment answers the header's poll while a refresh runs;
@@ -384,7 +452,7 @@ func (s *Server) registryFlashTo(w http.ResponseWriter, r *http.Request, kind, m
 	if section != "" {
 		to = "&to=" + url.QueryEscape(section)
 	}
-	http.Redirect(w, r, "/registry?view="+url.QueryEscape(view)+"&kind="+kind+"&msg="+url.QueryEscape(msg)+to, http.StatusSeeOther)
+	http.Redirect(w, r, s.registryPlace(r, view).URL()+"&kind="+kind+"&msg="+url.QueryEscape(msg)+to, http.StatusSeeOther)
 }
 
 type fieldRow struct {
@@ -501,8 +569,8 @@ func fieldText(p mapping.Profile, field string) string {
 	}
 }
 
-func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) {
-	v := s.reg.View()
+func (s *Server) fillInstall(r *http.Request, data map[string]any, place registryPlace) {
+	v, view := s.reg.View(), place.View
 	var st monbooru.InstallState
 	banner := ""
 	if s.cfg.Current().Registry.Install {
@@ -539,7 +607,8 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, view string) 
 	for _, name := range v.Copy.Newer[view] {
 		rows = append(rows, installRow{registryRow: registryRow{Name: name, State: "needs a newer monloader", Newer: true}})
 	}
-	data["InstallRows"] = sortedInstall(rows)
+	slices.SortFunc(rows, func(a, b installRow) int { return place.compare(a.registryRow, b.registryRow) })
+	data["InstallRows"] = rows
 }
 
 func (s *Server) endedJobs(ctx context.Context) []endedLine {
@@ -568,16 +637,3 @@ func (s *Server) endedJobs(ctx context.Context) []endedLine {
 }
 
 type endedLine struct{ Kind, Msg, Link, LinkText string }
-
-func sortedInstall(rows []installRow) []installRow {
-	slices.SortStableFunc(rows, func(a, b installRow) int {
-		if a.Pick != b.Pick {
-			if a.Pick {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a.Name, b.Name)
-	})
-	return rows
-}

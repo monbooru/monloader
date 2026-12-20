@@ -601,7 +601,11 @@ func (s *Server) installPost(w http.ResponseWriter, r *http.Request) {
 		}
 		if to := r.FormValue("worker"); to != "" {
 			if st, banner := s.installState(r.Context(), kind); banner == "" {
-				s.queueModels(name, s.pluginModels(v, st, name), to, false)
+				for _, m := range s.pluginModels(v, st, name) {
+					if slices.ContainsFunc(m.free, func(w monbooru.InstallWorker) bool { return w.Name == to }) {
+						s.queueModel(name, m.Name, to)
+					}
+				}
 			}
 		}
 		run = func(ctx context.Context, report registry.Report) error { return s.installPlugin(ctx, name, report) }
@@ -618,7 +622,7 @@ func (s *Server) installPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.transfers.Add(kind, name, target, run)
-	http.Redirect(w, r, "/registry?view="+url.QueryEscape(kind), http.StatusSeeOther)
+	http.Redirect(w, r, s.registryPlace(r, kind).URL(), http.StatusSeeOther)
 }
 
 func themeFiles(t registry.Theme) map[string][]byte {
@@ -911,7 +915,7 @@ func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	http.Redirect(w, r, "/registry?view="+url.QueryEscape(r.FormValue("view")), http.StatusSeeOther)
+	http.Redirect(w, r, s.registryPlace(r, r.FormValue("view")).URL(), http.StatusSeeOther)
 }
 
 // registryStatus is the job list the tab polls while a job runs.
@@ -920,7 +924,7 @@ func (s *Server) registryStatus(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("HX-Refresh", "true")
 		return
 	}
-	s.render(w, "registry_jobs", map[string]any{"Jobs": s.transfers.Jobs(), "Busy": s.transfers.Busy(), "CSRF": s.csrf(r), "View": r.URL.Query().Get("view"), "Cells": true})
+	s.render(w, "registry_jobs", map[string]any{"Jobs": s.transfers.Jobs(), "Busy": s.transfers.Busy(), "Place": s.registryPlace(r, r.FormValue("view")), "Cells": true})
 }
 
 // writeFolder puts files in dir/name, a reader never seeing half of it.
@@ -1038,14 +1042,18 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "install")
 			c.confirmPlugin("Install", name, p, row.Models)
 		}
-		if gone == "" && !tooOld(p, st) {
-			for j := range row.Models {
-				row.Models[j].acts(name, i < 0 && c.Action != "")
+		for j := range row.Models {
+			m := &row.Models[j]
+			m.Warn = i >= 0 && m.missing()
+			if gone != "" {
+				m.Rows = slices.DeleteFunc(m.Rows, func(r modelRow) bool { return !r.held })
 			}
-			c.Options = slices.ContainsFunc(row.Models, func(m pluginModel) bool { return m.token })
-		}
-		for j, m := range row.Models {
-			row.Models[j].Warn = m.Warn || i >= 0 && m.missing() && m.JobID == 0
+			for k := range m.Rows {
+				m.Rows[k].Warn = m.Rows[k].Warn || m.Warn && !m.busy
+				if gone != "" || tooOld(p, st) || m.missing() && i < 0 && c.Action != "" {
+					m.Rows[k].Act = nil
+				}
+			}
 		}
 		row.Cells = []appCell{c}
 		rows = append(rows, row)

@@ -4,42 +4,41 @@
 <main id="content" class="content-wide registry-page">
   {{with .RegNotice}}<div class="flash flash-warn reg-notice">{{.}}</div>{{end}}
   <div class="reg-head">
-    <nav class="reg-views" aria-label="Kinds">{{range .Views}}<a href="/registry?view={{.}}" class="reg-view{{if eq . $.View}} active{{end}}">{{.}}</a>{{end}}</nav>
+    <nav class="reg-views" aria-label="Kinds">{{range .Views}}<a href="{{$.Place.In .}}" class="reg-view{{if eq . $.View}} active{{end}}">{{.}}</a>{{end}}</nav>
     <span class="reg-state{{if .RegWarn}} o-warn{{else}} field-hint{{end}}"{{if .Reg.Refreshing}} hx-get="/internal/registry-refresh" hx-trigger="every 1s" hx-swap="innerHTML"{{end}}>{{.RegState}}</span>
-    <form method="POST" action="/registry/refresh" class="reg-refresh"><input type="hidden" name="_csrf" value="{{.CSRFToken}}"><input type="hidden" name="view" value="{{.View}}"><button type="submit" class="chip do"{{if .Reg.Refreshing}} disabled{{end}}>refresh</button></form>
+    <form method="POST" action="/registry/refresh" class="reg-refresh">{{template "reg_back" .Place}}<button type="submit" class="chip do"{{if .Reg.Refreshing}} disabled{{end}}>refresh</button></form>
     <button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">options</button>
   </div>
   {{if eq .FlashSection "registry"}}<div class="flash flash-{{.FlashKind}}">{{.Flash}}{{with .FlashLink}} <a href="{{.}}" target="_blank" rel="noopener">Settings ↗</a>{{end}}</div>{{end}}
   {{range .Ended}}<div class="flash flash-{{.Kind}}">{{.Msg}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener">{{.LinkText}}</a>{{end}}</div>{{end}}
   {{with .InstallBanner}}<div class="flash flash-warn reg-banner">{{.}}{{if and $.MonbooruWeb (eq (slice . 0 7) "The ins")}} <a href="{{$.MonbooruWeb}}/settings#plugins" target="_blank" rel="noopener">Open monbooru's Settings ↗</a>{{end}}</div>{{end}}
-  <div id="registry-jobs"{{if .Busy}} hx-get="/internal/registry-status?view={{.View}}" hx-trigger="every 1s" hx-swap="innerHTML"{{end}}>{{template "registry_jobs" (dict "Jobs" .Jobs "Busy" .Busy "CSRF" .CSRFToken "View" .View)}}</div>
+  <div id="registry-jobs"{{if .Busy}} hx-get="{{.Place.Status}}" hx-trigger="every 1s" hx-swap="innerHTML"{{end}}>{{template "registry_jobs" (dict "Jobs" .Jobs "Busy" .Busy "Place" .Place)}}</div>
   <div class="search-input-wrap reg-search"><input type="search" id="reg-search" aria-label="Search the registry" placeholder="Search {{.View}} by name or description" autocomplete="off"></div>
   {{if .Install}}{{$heads := .AppHeads}}
   <div class="table-scroll">
   <table class="grid-table registry-table stack-table reg-install"{{with $heads}} style="--reg-targets: {{len .}}"{{end}}>
-    <thead><tr><th class="c-name">Name</th><th>Description</th><th class="c-by">By</th>{{template "reg_votes_heads"}}{{range $heads}}<th class="c-target">{{.}}</th>{{end}}</tr></thead>
+    <thead><tr><th class="c-name">{{template "reg_sort" dict "Place" .Place "By" "name" "Label" "Name"}}</th><th>Description</th><th class="c-by">By</th>{{template "reg_votes_heads" .Place}}{{range $heads}}<th class="c-target">{{.}}</th>{{end}}</tr></thead>
     <tbody>
     {{range .InstallRows}}{{$name := .Name}}
     <tr id="reg-{{.Name}}" class="reg-row{{if or .Newer .Off}} lk-off{{end}}" data-search="{{.Name}} {{.Description}}">
       <td class="stack-head"><b>{{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">{{.Name}}<span class="reg-ext">&nbsp;↗</span></a>{{else}}{{.Name}}{{end}}</b>{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes_inline" .}}</td>
       {{if .Newer}}<td data-label="Description" class="status-dim">{{.State}}</td><td></td><td></td><td></td>{{range $heads}}<td></td>{{end}}{{else}}
-      <td data-label="Description">{{.Description}}{{if .Size}} <span class="status-dim reg-size">· {{humanBytes .Size}}</span>{{end}}{{range .Models}}{{$m := .Name}}<div class="reg-model"><span class="status-dim">runs {{.Name}} <span class="reg-size">· {{humanBytes .Size}}</span></span>
-        {{- if .JobID}}<span class="status-dim"> · </span><span id="reg-job-{{.JobID}}" class="status-dim">{{.State}}</span>
-        {{- else if .On}}<span class="status-dim"> · on </span>{{range $i, $h := .On}}{{if $i}}<span class="status-dim">, </span>{{end}}<span class="status-dim"{{with .Why}} title="{{.}}"{{end}}>{{.Worker}}{{with .Away}} ({{.}}){{end}}</span>{{if .Remove}}<form method="POST" action="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="{{.Danger}}"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><input type="hidden" name="view" value="plugins"><button type="submit" class="rm" title="Remove {{$m}} from {{.Worker}}">[x]</button></form>{{end}}{{end}}{{with .Note}}<span class="status-dim">; {{.}}</span>{{end}}
-        {{- else if and .State (not .Failure)}}<span class="status-dim"> · </span><span class="{{if .Warn}}o-warn{{else}}status-dim{{end}}">{{.State}}</span>{{end}}
-        {{- with .Act}} {{template "reg_install" dict "Cell" . "ID" (printf "reg-model-%s-%s" $name $m) "CSRF" $.CSRFToken "Line" true}}{{end}}
-        {{- with .Add}} {{template "reg_install" dict "Cell" . "ID" (printf "reg-add-%s-%s" $name $m) "CSRF" $.CSRFToken "Line" true}}{{end}}
-        {{- with .Failure}}<div class="reg-why o-warn" title="{{.}}">{{.}}</div>{{end}}</div>{{end}}</td>
+      <td data-label="Description">{{.Description}}{{if .Size}} <span class="status-dim reg-size">· {{humanBytes .Size}}</span>{{end}}{{range .Models}}{{$m := .Name}}{{$warn := .Warn}}<div class="reg-model"><span class="status-dim">runs {{.Name}} <span class="reg-size">· {{humanBytes .Size}}</span>{{if .Rows}}, on{{if gt (len .Rows) 1}} one of{{end}}:{{end}}</span>
+        {{- with .State}}<span class="status-dim"> · </span><span class="{{if $warn}}o-warn{{else}}status-dim{{end}}">{{.}}</span>{{end}}
+        {{- if .Rows}}<div class="reg-workers">{{range .Rows}}<span>{{.Worker}}</span><span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{.State}}">{{.State}}</span><span class="reg-acts">
+          {{- if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">set token</button>{{end}}
+          {{- with .Act}}{{template "reg_install" dict "Cell" . "ID" "" "Place" $.Place}}{{end}}
+          {{- if .Remove}}<form method="POST" action="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="{{.Danger}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do" title="Remove {{$m}} from {{.Worker}}">remove</button></form>{{end}}</span>{{end}}</div>{{end}}</div>{{end}}</td>
       <td data-label="By" class="status-dim c-by" title="{{.By}}">{{.By}}</td>{{template "reg_votes_cells" .}}{{end}}
       {{range .Cells}}<td data-label="{{.Target}}" class="reg-cell"><span class="actions">
         {{if .State}}<span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{.State}}">{{if .StateLink}}<a href="{{.StateLink}}"{{if .StateOut}} target="_blank" rel="noopener"{{end}}>{{.State}}{{if .StateOut}} ↗{{end}}</a>{{else}}{{.State}}{{end}}</span>{{end}}
         {{if .Acts}}<span class="reg-acts">
         {{with .Link}}<a href="{{.}}" target="_blank" rel="noopener" class="reg-get">install from its repository ↗</a>{{end}}
         {{if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">set token</button>{{end}}
-        {{template "reg_install" dict "Cell" . "ID" (printf "reg-install-%s" $name) "CSRF" $.CSRFToken}}
+        {{template "reg_install" dict "Cell" . "ID" (printf "reg-install-%s" $name) "Place" $.Place}}
         {{if .Open}}<a href="{{.Open}}" target="_blank" rel="noopener" class="chip do">{{.OpenLabel}}</a>{{end}}
-        {{if .Disable}}<form method="POST" action="{{.Disable}}"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><input type="hidden" name="view" value="plugins"><button type="submit" class="chip do">disable</button></form>{{end}}
-        {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted.{{with .RemoveNote}} {{.}}{{end}}"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">remove</button></form>{{end}}
+        {{if .Disable}}<form method="POST" action="{{.Disable}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">disable</button></form>{{end}}
+        {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted.{{with .RemoveNote}} {{.}}{{end}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">remove</button></form>{{end}}
         </span>{{end}}
       </span></td>{{end}}
     </tr>
@@ -49,11 +48,11 @@
     </tbody>
   </table>
   </div>
-  {{range .InstallRows}}{{$name := .Name}}{{range .Cells}}{{template "reg_ask" dict "Cell" . "ID" (printf "reg-install-%s" $name) "CSRF" $.CSRFToken}}{{end}}{{range .Models}}{{$m := .Name}}{{with .Act}}{{template "reg_ask" dict "Cell" . "ID" (printf "reg-model-%s-%s" $name $m) "CSRF" $.CSRFToken}}{{end}}{{with .Add}}{{template "reg_ask" dict "Cell" . "ID" (printf "reg-add-%s-%s" $name $m) "CSRF" $.CSRFToken}}{{end}}{{end}}{{end}}
+  {{range .InstallRows}}{{$name := .Name}}{{range .Cells}}{{template "reg_ask" dict "Cell" . "ID" (printf "reg-install-%s" $name) "Place" $.Place}}{{end}}{{end}}
   {{else}}
   <div class="table-scroll">
   <table class="grid-table registry-table stack-table">
-    <thead><tr><th class="c-name">Name</th><th>Description</th>{{if ne .View "sites"}}<th class="c-by">By</th>{{end}}{{template "reg_votes_heads"}}{{if eq .View "apps"}}<th class="c-plat">Platform</th><th class="c-for">For</th>{{end}}<th class="c-act"></th></tr></thead>
+    <thead><tr><th class="c-name">{{template "reg_sort" dict "Place" .Place "By" "name" "Label" "Name"}}</th><th>Description</th>{{if ne .View "sites"}}<th class="c-by">By</th>{{end}}{{template "reg_votes_heads" .Place}}{{if eq .View "apps"}}<th class="c-plat">Platform</th><th class="c-for">For</th>{{end}}<th class="c-act"></th></tr></thead>
     <tbody>
     {{range .Rows}}
     <tr id="reg-{{.Name}}" class="reg-row{{if .Newer}} lk-off{{end}}" data-search="{{.Name}} {{.Title}} {{.Description}}">
@@ -64,7 +63,7 @@
       <td class="c-act"><span class="actions">
         {{if .State}}<span class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{.State}}">{{.State}}</span>{{end}}
         {{if or .Action (and .Href .ActionLabel) .Link}}<span class="reg-acts">
-        {{if .Action}}<form method="POST" action="{{.Action}}"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><input type="hidden" name="from" value="registry"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{else if and .Href .ActionLabel}}<a class="chip do" href="{{.Href}}">{{.ActionLabel}}</a>{{end}}
+        {{if .Action}}<form method="POST" action="{{.Action}}">{{template "reg_back" $.Place}}<input type="hidden" name="from" value="registry"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{else if and .Href .ActionLabel}}<a class="chip do" href="{{.Href}}">{{.ActionLabel}}</a>{{end}}
         {{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener" class="chip do">source ↗</a>{{end}}
         </span>{{end}}
       </span></td>
@@ -81,8 +80,7 @@
 
   <dialog id="registry-options">
     <form method="POST" action="/registry/options">
-      <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-      <input type="hidden" name="view" value="{{.View}}">
+      {{template "reg_back" .Place}}
       <p class="dlg-title">Registry options{{template "webui/dialog_x"}}</p>
       <div class="field"><label class="checkbox-inline"><input type="checkbox" name="check_on_open" value="1"{{if .RegCfg.CheckOnOpen}} checked{{end}}> Check for changes when this page opens</label></div>
       <div class="field"><label class="checkbox-inline"><input type="checkbox" name="install" value="1"{{if .RegCfg.Install}} checked{{end}}> Offer installs into monbooru</label></div>

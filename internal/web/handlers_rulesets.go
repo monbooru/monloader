@@ -82,7 +82,7 @@ func (s *Server) fillSets(data map[string]any) {
 // Rules.
 func (s *Server) setBack(w http.ResponseWriter, r *http.Request, kind, msg string) {
 	if r.FormValue("from") == "registry" {
-		http.Redirect(w, r, "/registry?view=rules&kind="+kind+"&msg="+url.QueryEscape(msg), http.StatusSeeOther)
+		http.Redirect(w, r, s.registryPlace(r, registry.KindRules).URL()+"&kind="+kind+"&msg="+url.QueryEscape(msg), http.StatusSeeOther)
 		return
 	}
 	loc := "/rules?kind=" + kind + "&section=rules&msg=" + url.QueryEscape(msg)
