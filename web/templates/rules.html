@@ -44,10 +44,10 @@
         <template id="rules-hints">
           <span class="ur-hint" data-action="rename">Gives the tag a new name. A <code>*</code> in the tag matches any text, and a <code>*</code> in the new name puts that text back. Start the new name with a category and a colon to move it there: <code>meta:*</code>.</span>
           <span class="ur-hint" data-action="drop">Leaves the tag off the post. The post still downloads. A <code>*</code> matches any text.</span>
-          <span class="ur-hint" data-action="category">Leaves off every tag in this category. The post still downloads.</span>
+          <span class="ur-hint" data-action="category">Leaves off every tag in this category. With every category, only the rating is left. The post still downloads.</span>
           <span class="ur-hint" data-action="skip">Does not download a post that has all these tags. Put a space between tags; <code>-tag</code> means the post does not have it.</span>
         </template>
-        <template id="rules-cats"><select name="r_match" aria-label="Category">{{range .RuleCategories}}<option>{{.}}</option>{{end}}</select></template>
+        <template id="rules-cats"><select name="r_match" aria-label="Category">{{range .RuleCategories}}<option{{if eq . "*"}} value="*"{{end}}>{{template "category_name" .}}</option>{{end}}</select></template>
         <div class="ur-cols" aria-hidden="true"><span>Tag</span><span>Action</span><span>Becomes</span><span>Site</span></div>
         {{range .Rules}}{{template "rule_row" (dict "Row" . "Sites" $.RuleChooser "Cats" $.RuleCategories)}}{{end}}
         <div class="ur-foot">

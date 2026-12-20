@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/shared/pairing"
@@ -189,7 +190,7 @@ func (c *Client) ReplaceImageFile(ctx context.Context, imageID int64, path strin
 func (c *Client) streamUpload(ctx context.Context, path, endpoint string, meta PushMeta,
 	send func(ctx context.Context, endpoint, contentType string, body io.Reader) (*Result, error)) (*Result, error) {
 	if meta.WithheldCategories == nil {
-		meta.WithheldCategories = c.cfg.Current().Tags.DropCategories
+		meta.WithheldCategories = mapping.ExpandDrops(c.cfg.Current().Tags.DropCategories)
 	}
 	// Opened here, not in the goroutine: a failure there would reach the
 	// transport and be coded as a monbooru outage.
@@ -284,7 +285,7 @@ type EnrichPayload = contract.EnrichRequest
 // unless it is a desktop monbooru's setup_required.
 func (c *Client) EnrichImage(ctx context.Context, imageID int64, gallery string, payload EnrichPayload) (*Result, error) {
 	if payload.WithheldCategories == nil {
-		payload.WithheldCategories = c.cfg.Current().Tags.DropCategories
+		payload.WithheldCategories = mapping.ExpandDrops(c.cfg.Current().Tags.DropCategories)
 	}
 	payload.Source = trimToLen(payload.Source, contract.MaxSourceLabel)
 	payload.PostID = trimToLen(payload.PostID, contract.MaxPostID)

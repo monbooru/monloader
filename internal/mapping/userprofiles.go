@@ -76,6 +76,8 @@ func validCategoryTarget(to string) bool {
 
 func ValidTagCategoryName(name string) bool { return name != "" && validCategoryTarget(name) }
 
+func ValidDropCategory(name string) bool { return name == EveryCategory || ValidTagCategoryName(name) }
+
 func ValidateProfile(p Profile) error {
 	if !validFamilies[p.Family] {
 		return fmt.Errorf("unknown family %q", p.Family)

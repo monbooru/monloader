@@ -1716,6 +1716,34 @@ func TestMapDropRunsAfterTagRules(t *testing.T) {
 	assertNoTags(t, pf.Tags, "other", "keep_me")
 }
 
+func TestDropEveryCategoryNamesTheCustomOnes(t *testing.T) {
+	cfg := config.Default()
+	cfg.Tags.DropCategories = []string{"meta"}
+	cfg.Sites = []config.Site{{Name: "e621", DropCategories: []string{"*"}}, {Name: config.SitePTR, DropCategories: []string{"*"}}}
+	m := newMapper(t, cfg)
+	m.LearnCustomCategories([]string{"lore"}, false)
+	pf := m.Map(map[string]any{"category": "e621", "id": float64(1), "rating": "s",
+		"tags_general": []any{"solo"}, "tags_meta": []any{"hi_res"}, "tags_lore": []any{"brother"}})
+	if !slices.Equal(pf.Tags, []string{"rating:general"}) {
+		t.Errorf("tags = %v, want the rating alone", pf.Tags)
+	}
+	want := slices.Sorted(slices.Values(append([]string{"lore"}, TagCategories...)))
+	for site, got := range map[string][]string{"e621": pf.WithheldCategories, config.SitePTR: m.WithheldCategoriesFor(config.SitePTR)} {
+		if !slices.Equal(got, want) {
+			t.Errorf("%s withholds %v, want %v", site, got, want)
+		}
+	}
+	if tags, _ := m.MapPTRWithheld([]string{"creator:someone", "solo"}); len(tags) > 0 {
+		t.Errorf("PTR tags = %v, want none", tags)
+	}
+	if got := m.TagRules("general", "solo", []string{"e621", "danbooru"}); got.Sites[0].Kept || !got.Sites[1].Kept {
+		t.Errorf("rules = %+v, want the tag dropped on e621 only", got)
+	}
+	if found := m.FindRules("meta:hi_res", "e621"); len(found.Rules) != 1 || found.Rules[0].Key != "meta" || found.Rules[0].Site != "" {
+		t.Errorf("rules = %+v, want the rule for all sites named first", found.Rules)
+	}
+}
+
 func TestASitesDropCategoriesWithholdOnItsSiteOnly(t *testing.T) {
 	cfg := config.Default()
 	cfg.Tags.DropCategories = []string{"meta"}

@@ -166,7 +166,7 @@ const ptrNoUsableTags = "no usable tags"
 
 func (p *Processor) ptrFields(rawTags []string) monbooru.PostFields {
 	tags, withheld := p.mapper.MapPTRWithheld(rawTags)
-	return monbooru.PostFields{Tags: tags, WithheldTags: withheld, WithheldCategories: p.mapper.DropCategoriesFor(config.SitePTR), Source: contract.SourcePTR}
+	return monbooru.PostFields{Tags: tags, WithheldTags: withheld, WithheldCategories: p.mapper.WithheldCategoriesFor(config.SitePTR), Source: contract.SourcePTR}
 }
 
 func ptrBlacklistedReason(note string) string {

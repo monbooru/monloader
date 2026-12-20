@@ -467,3 +467,40 @@ func TestASetEditSaysWhatItDidAndTheBoxCallsItYours(t *testing.T) {
 		}
 	}
 }
+
+func TestDropEveryCategoryOfASite(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	row := [4]string{"category", "*", "", "pixiv"}
+	postClosed(t, ts, srv, "/rules", rulesForm(row))
+	if got := srv.cfg.Current().FindSite("pixiv"); got == nil || !slices.Equal(got.DropCategories, []string{"*"}) {
+		t.Fatalf("site = %+v, want every category dropped", got)
+	}
+	if _, body := get(t, ts, "/rules"); !strings.Contains(body, `<option value="*" selected>every category</option>`) {
+		t.Error("the saved row does not show every category")
+	}
+	meta := map[string]any{"category": "pixiv", "tags": []any{"original", "series:touhou"}, "rating": "s"}
+	got := srv.mapper.Map(meta)
+	if !slices.Equal(got.Tags, []string{"rating:general"}) {
+		t.Errorf("tags = %v, want only the mapped rating", got.Tags)
+	}
+	if !slices.Contains(got.WithheldCategories, "general") || !slices.Contains(got.WithheldCategories, "copyright") || slices.Contains(got.WithheldCategories, "*") {
+		t.Errorf("withheld categories = %v, want each one named: monbooru reads a missing tag as gone from the post", got.WithheldCategories)
+	}
+	trace := srv.mapper.Trace(meta)
+	if r := trace.Rows[0]; r.Sent != "" || r.Unchecked != "*" || r.UncheckedSite != "pixiv" || len(trace.Warnings) > 0 {
+		t.Errorf("trace row = %+v, warnings %v, want the tag held back by the pixiv rule", r, trace.Warnings)
+	}
+	if body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"original"}, "site": {"pixiv"}})); !strings.Contains(body, `<span class="act-drop">drop</span> every category`) {
+		t.Errorf("the box does not name the rule: %s", body)
+	}
+	if found := srv.mapper.FindRules("original", "danbooru"); found.Sent != "original" {
+		t.Errorf("danbooru sends %q, want the rule kept to pixiv", found.Sent)
+	}
+	if _, body := get(t, ts, "/rules/share?from=yours"); strings.Contains(body, "drop category *") {
+		t.Error("the share offers a rule the registry refuses")
+	}
+	postClosed(t, ts, srv, "/rules", rulesForm())
+	if got := srv.mapper.Map(meta).Tags; !slices.Contains(got, "original") {
+		t.Errorf("tags = %v once the rule is gone", got)
+	}
+}

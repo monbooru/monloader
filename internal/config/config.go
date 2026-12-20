@@ -296,7 +296,6 @@ type Site struct {
 	// a preference, where a profile is a shareable fact about the site.
 	Blacklist      []string `toml:"blacklist,omitempty"`
 	DropCategories []string `toml:"drop_categories,omitempty"`
-	DropAllTags    bool     `toml:"drop_all_tags,omitempty"`
 }
 
 // UserAgent is the operator's agent, else the account named as Danbooru asks
@@ -324,7 +323,7 @@ func (s *Site) accountAgent() string {
 // HasUserData ignores LookupOrder: the seeded chain gives untouched blocks one.
 func (s *Site) HasUserData() bool {
 	return s.Username != "" || s.Password != "" || s.APIKey != "" || s.UserID != "" ||
-		s.Gallery != "" || s.Folder != "" || s.Label != "" || s.Cookies != "" || s.Agent != "" || s.Options != "" || len(s.Blacklist) > 0 || len(s.DropCategories) > 0 || s.DropAllTags
+		s.Gallery != "" || s.Folder != "" || s.Label != "" || s.Cookies != "" || s.Agent != "" || s.Options != "" || len(s.Blacklist) > 0 || len(s.DropCategories) > 0
 }
 
 // SitePTR is the reserved [[sites]] and profile name holding the PTR's mappings

@@ -276,7 +276,7 @@ func (m *Mapper) SetRuleUse(set string, rule SetRule) string {
 	case rule.Tag != "":
 		return m.setRuleShadow(set, rule, rule.Tag, rule.Site)
 	case rule.Category != "":
-		if slices.Contains(m.cfg.Current().DropCategoriesFor(rule.Site), rule.Category) {
+		if dropEntry(m.cfg.Current().DropCategoriesFor(rule.Site), rule.Category) != "" {
 			return "your rules drop it already"
 		}
 		if _, from := m.setDrops(rule.Site); from[rule.Category].set != set {

@@ -6,7 +6,7 @@
   <thead><tr><th>List</th><th>Rule for {{.Tag}}</th><th>Sites</th><th></th></tr></thead>
   <tbody>{{range .Rules}}
   <tr{{if .Used}} class="on"{{end}}><td>{{if .Set}}<a href="/rules?set={{.Set}}#set-{{.Set}}">set {{.Set}}</a>{{else}}<b>Your rules</b>{{end}}</td>
-    <td>{{if eq .Kind "rename"}}{{.Key}} rename to {{.Target}}{{else if eq .Kind "drop"}}{{.Key}} <span class="act-drop">drop tag</span>{{else if eq .Kind "category"}}<span class="act-drop">drop category</span> {{.Key}}{{else}}<span class="act-skip">skip post</span> {{.Key}}{{end}}{{if .Edited}} <span class="status-dim">(yours)</span>{{end}}</td>
+    <td>{{if eq .Kind "rename"}}{{.Key}} rename to {{.Target}}{{else if eq .Kind "drop"}}{{.Key}} <span class="act-drop">drop tag</span>{{else if eq .Kind "category"}}<span class="act-drop">drop{{if ne .Key "*"}} category{{end}}</span> {{template "category_name" .Key}}{{else}}<span class="act-skip">skip post</span> {{.Key}}{{end}}{{if .Edited}} <span class="status-dim">(yours)</span>{{end}}</td>
     <td>{{with .Site}}{{.}}{{else}}all{{end}}</td>
     <td>{{if .Used}}<span class="o-created">used</span>{{else}}<span class="status-dim">not used: {{.NotUsed}}</span>{{end}}</td></tr>{{end}}
   </tbody></table></div>

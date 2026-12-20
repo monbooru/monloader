@@ -53,7 +53,7 @@ func (s *Server) ruleRows() []ruleRow {
 	drops := func(site string, names []string) {
 		for _, name := range names {
 			r := ruleRow{Match: name, Action: mapping.RuleKindCategory}
-			if !mapping.ValidTagCategoryName(name) {
+			if !mapping.ValidDropCategory(name) {
 				r.NotUsed = fmt.Sprintf("%q names no tag category", name)
 			}
 			add(site, r)
@@ -205,7 +205,7 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string) 
 				out.siteRules[row.Site] = rules
 			}
 		case mapping.RuleKindCategory:
-			if !kept && !mapping.ValidTagCategoryName(row.Match) {
+			if !kept && !mapping.ValidDropCategory(row.Match) {
 				return out, refuse("%q names no tag category", row.Match)
 			}
 			if row.Site == "" {
@@ -392,11 +392,11 @@ func (s *Server) ruleCategoryOptions(r *http.Request, rows []ruleRow) []string {
 		names = appendNew(names, name)
 	}
 	for _, row := range rows {
-		if row.Action == mapping.RuleKindCategory && row.Match != "" {
+		if row.Action == mapping.RuleKindCategory && row.Match != "" && row.Match != mapping.EveryCategory {
 			names = appendNew(names, row.Match)
 		}
 	}
-	return names
+	return append(names, mapping.EveryCategory)
 }
 
 func (s *Server) testRules(w http.ResponseWriter, r *http.Request) {

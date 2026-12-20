@@ -81,13 +81,13 @@ func New(cfg *config.Provider, profilesDir string) (*Mapper, error) {
 		}
 	}
 	for _, name := range cfg.Current().Tags.DropCategories {
-		if name == "" || !validCategoryTarget(name) {
+		if !ValidDropCategory(name) {
 			logx.Warnf("tags.drop_categories names %q, no tag category (%s); it is skipped", name, strings.Join(TagCategories, ", "))
 		}
 	}
 	for _, site := range cfg.Current().Sites {
 		for _, name := range site.DropCategories {
-			if name == "" || !validCategoryTarget(name) {
+			if !ValidDropCategory(name) {
 				logx.Warnf("site %q drop_categories names %q, no tag category (%s); it is skipped", site.Name, name, strings.Join(TagCategories, ", "))
 			}
 		}
@@ -121,6 +121,10 @@ func (m *Mapper) DropCategoriesFor(site string) []string {
 		}
 	}
 	return drop
+}
+
+func (m *Mapper) WithheldCategoriesFor(site string) []string {
+	return ExpandDrops(m.DropCategoriesFor(site))
 }
 
 // Only once a list has been read: before that nothing is known about a name.
@@ -448,14 +452,6 @@ func parentDomain(host string) string {
 	return host[i+1:]
 }
 
-func (m *Mapper) dropAllTags(category string, meta map[string]any) bool {
-	if category == CategoryDirectlink {
-		category = m.HostSite(kwdict.String(meta, "domain"))
-	}
-	site := m.cfg.Current().FindSite(category)
-	return site != nil && site.DropAllTags
-}
-
 func (m *Mapper) Map(meta map[string]any) PushFields {
 	category := kwdict.String(meta, "category")
 	profile := m.profileFor(category)
@@ -467,7 +463,7 @@ func (m *Mapper) Map(meta map[string]any) PushFields {
 
 	var tags []string
 	drop := m.DropCategoriesFor(category)
-	pf.WithheldCategories = drop
+	pf.WithheldCategories = ExpandDrops(drop)
 	var withheld []string
 	rules := m.rulesFor(category, profile)
 	add := func(_, s string) {
@@ -482,9 +478,7 @@ func (m *Mapper) Map(meta map[string]any) PushFields {
 	}
 	dropped := func(_, s string) { withheld = append(withheld, normalizeTag(s)) }
 
-	if !m.dropAllTags(category, meta) {
-		m.eachTag(category, profile, meta, add, dropped)
-	}
+	m.eachTag(category, profile, meta, add, dropped)
 
 	pf.Rating = m.postRating(category, profile, meta)
 	if pf.Rating != "" {
@@ -619,10 +613,17 @@ func droppedCategory(drop []string, tag string) string {
 	if prefix, _, found := strings.Cut(tag, ":"); found && (isTagCategory(prefix) || slices.Contains(drop, prefix)) {
 		category = prefix
 	}
-	if !slices.Contains(drop, category) {
-		return ""
+	return dropEntry(drop, category)
+}
+
+func dropEntry(drop []string, category string) string {
+	switch {
+	case slices.Contains(drop, category):
+		return category
+	case slices.Contains(drop, EveryCategory):
+		return EveryCategory
 	}
-	return category
+	return ""
 }
 
 // monbooru lets a later rating tag of a push replace an earlier one, so only the

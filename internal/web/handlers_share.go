@@ -183,6 +183,9 @@ func (s *Server) yourSetRules() []shareRule {
 		case mapping.RuleKindDrop:
 			rule = registry.Rule{Tag: row.Match, Drop: true}
 		case mapping.RuleKindCategory:
+			if row.Match == mapping.EveryCategory {
+				continue
+			}
 			rule = registry.Rule{Category: row.Match, Drop: true}
 		case mapping.RuleKindSkip:
 			rule = registry.Rule{Skip: row.Match}

@@ -87,6 +87,25 @@ func TestWithheldTravelOnEveryWrite(t *testing.T) {
 	}
 }
 
+func TestDroppingEveryCategoryIsSentByName(t *testing.T) {
+	var got []string
+	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body EnrichPayload
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		got = body.WithheldCategories
+		_, _ = w.Write([]byte(`{"id":1,"sha256":"x"}`))
+	}))
+	cfg := config.Default()
+	cfg.Monbooru.APIURL = srv.URL
+	cfg.Tags.DropCategories = []string{"*"}
+	if _, err := New(config.NewProvider(cfg)).EnrichImage(context.Background(), 1, "", EnrichPayload{}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(got, "general") || slices.Contains(got, "*") {
+		t.Errorf("sent %v, want the categories by name", got)
+	}
+}
+
 func TestWithheldCategoriesSetByTheCallerAreSentAsSet(t *testing.T) {
 	var gotCats []string
 	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -2,6 +2,7 @@ package mapping
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -164,6 +165,20 @@ func customCategory(name string) bool {
 	customCategoriesMu.RLock()
 	defer customCategoriesMu.RUnlock()
 	return customCategories[name]
+}
+
+const EveryCategory = "*"
+
+func ExpandDrops(drop []string) []string {
+	if !slices.Contains(drop, EveryCategory) {
+		return drop
+	}
+	customCategoriesMu.RLock()
+	defer customCategoriesMu.RUnlock()
+	out := slices.Concat(drop, TagCategories, slices.Collect(maps.Keys(customCategories)))
+	out = slices.DeleteFunc(out, func(name string) bool { return name == EveryCategory })
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func isTagCategory(name string) bool {

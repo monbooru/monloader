@@ -174,7 +174,6 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 		data["Label"] = site.Label
 		data["Cookies"] = site.Cookies
 		data["UserAgent"] = site.Agent
-		data["DropAllTags"] = site.DropAllTags
 		// Withheld like the credentials: this field holds gallery-dl
 		// oauth tokens.
 		data["HasOptions"] = site.Options != ""
@@ -190,9 +189,6 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 	}
 	data["TagOverrides"], data["RatingTomlOverrides"] = s.mapper.ActiveOverrides(name)
 	if r.Method == http.MethodPost {
-		if r.Form.Has("drop_all_tags_present") {
-			data["DropAllTags"] = r.Form.Has("drop_all_tags")
-		}
 		// profileFromForm's fields stand even when it refuses the JSON.
 		if r.Form.Has("family") {
 			data["Profile"], _ = profileFromForm(r)
@@ -214,7 +210,7 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 	markMissingGallery(data)
 	s.markFolderPicker(r, data)
 	markCategoryOptions(data)
-	markDroppedTargets(data, s.cfg.Current().DropCategoriesFor(name))
+	markDroppedTargets(data, mapping.ExpandDrops(s.cfg.Current().DropCategoriesFor(name)))
 	s.markDefaultAgent(data)
 	return data
 }
@@ -531,9 +527,6 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 		}
 		if pastedCookies != "" {
 			site.Cookies = pastedCookies
-		}
-		if name != config.SitePTR && r.Form.Has("drop_all_tags_present") {
-			site.DropAllTags = r.Form.Has("drop_all_tags")
 		}
 		if r.Form.Has("user_agent") {
 			site.Agent = agent
