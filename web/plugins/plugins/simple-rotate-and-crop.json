@@ -20,27 +20,27 @@
   ],
   "repo": "https://github.com/monbooru/registry",
   "path": "examples/plugins/simple-rotate-and-crop",
-  "commit": "247bf304f15c2aff964a5214b1a5b690dea017d7",
+  "commit": "2bee1b91d87ae1b1d01933bc9c0ed3a37e2da0f2",
   "assets": {
     "linux_amd64": {
-      "url": "https://github.com/monbooru/registry/releases/download/plugin-simple-rotate-and-crop-247bf304f15c/simple-rotate-and-crop_linux_amd64.tar.gz",
-      "size": 4212895,
-      "sha256": "5e1f7c38396a591ffb840185e0b52adbdde45667894d480d5e9b55236fdf0614"
+      "url": "https://github.com/monbooru/registry/releases/download/plugin-simple-rotate-and-crop-2bee1b91d87a/simple-rotate-and-crop_linux_amd64.tar.gz",
+      "size": 4212496,
+      "sha256": "248c33e6efa8f2544ad9c28252fa51f12e1808f5c742e56039731558a9c80438"
     },
     "linux_arm64": {
-      "url": "https://github.com/monbooru/registry/releases/download/plugin-simple-rotate-and-crop-247bf304f15c/simple-rotate-and-crop_linux_arm64.tar.gz",
-      "size": 3782309,
-      "sha256": "b7a64d2810175d722adcfc49d7f4a85e4625150861bc58168990a82a54595fea"
+      "url": "https://github.com/monbooru/registry/releases/download/plugin-simple-rotate-and-crop-2bee1b91d87a/simple-rotate-and-crop_linux_arm64.tar.gz",
+      "size": 3782974,
+      "sha256": "144abb93d08abbc23a28586c3d98b9ad3a5916bfa9125aedd06645ada9c31569"
     },
     "windows_amd64": {
-      "url": "https://github.com/monbooru/registry/releases/download/plugin-simple-rotate-and-crop-247bf304f15c/simple-rotate-and-crop_windows_amd64.zip",
-      "size": 4309337,
-      "sha256": "3ae123cc5ef741daa7cfce70c6697acbf5f713c3866caae881251c2ab192edef"
+      "url": "https://github.com/monbooru/registry/releases/download/plugin-simple-rotate-and-crop-2bee1b91d87a/simple-rotate-and-crop_windows_amd64.zip",
+      "size": 4309499,
+      "sha256": "fee6ddce42d0f5d256fc3be92d19aefe74398377d3aada7badba4522390646a9"
     },
     "windows_arm64": {
-      "url": "https://github.com/monbooru/registry/releases/download/plugin-simple-rotate-and-crop-247bf304f15c/simple-rotate-and-crop_windows_arm64.zip",
-      "size": 3832007,
-      "sha256": "d40e8d41c2cc5955850c52f790525fa94e54af29375d8301a6e2d00dc25c86bf"
+      "url": "https://github.com/monbooru/registry/releases/download/plugin-simple-rotate-and-crop-2bee1b91d87a/simple-rotate-and-crop_windows_arm64.zip",
+      "size": 3832130,
+      "sha256": "c8987ab536010ef4da3e13f455a453856be306f570167280c8470d8ec2118072"
     }
   }
 }

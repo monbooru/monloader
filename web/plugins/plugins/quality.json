@@ -19,35 +19,34 @@
   },
   "adds": [
     "Quality",
-    "Rescore",
-    "Quality across this tag",
     "score",
-    "Keep the sharper",
+    "Quality across this tag",
+    "keep the sharper",
     "Score new images"
   ],
   "repo": "https://github.com/monbooru/registry",
   "path": "examples/plugins/quality",
-  "commit": "247bf304f15c2aff964a5214b1a5b690dea017d7",
+  "commit": "2bee1b91d87ae1b1d01933bc9c0ed3a37e2da0f2",
   "assets": {
     "linux_amd64": {
-      "url": "https://github.com/monbooru/registry/releases/download/plugin-quality-247bf304f15c/quality_linux_amd64.tar.gz",
-      "size": 4228370,
-      "sha256": "8c813a617426c83010335e53800a237a753de6b1dce6fe7526dbce189e1e3c0a"
+      "url": "https://github.com/monbooru/registry/releases/download/plugin-quality-2bee1b91d87a/quality_linux_amd64.tar.gz",
+      "size": 4230622,
+      "sha256": "ecc2f42ce9173beb0fc9e93572f83f1fa528b1c87c26a151802e81c56a01417d"
     },
     "linux_arm64": {
-      "url": "https://github.com/monbooru/registry/releases/download/plugin-quality-247bf304f15c/quality_linux_arm64.tar.gz",
-      "size": 3787572,
-      "sha256": "521741d18ae42bc5d370a432a4f2624cac2636113d5031ac43a6a61ea3c34402"
+      "url": "https://github.com/monbooru/registry/releases/download/plugin-quality-2bee1b91d87a/quality_linux_arm64.tar.gz",
+      "size": 3789358,
+      "sha256": "b5dad19ead6279c0492ef752b7d8b5a80316473beb244a18dd5b64f7085c3f4c"
     },
     "windows_amd64": {
-      "url": "https://github.com/monbooru/registry/releases/download/plugin-quality-247bf304f15c/quality_windows_amd64.zip",
-      "size": 4326498,
-      "sha256": "47e13e86d94895798567f3deb2493bd2386997f5d9fb5f7b8e22f7ebfc95d3e8"
+      "url": "https://github.com/monbooru/registry/releases/download/plugin-quality-2bee1b91d87a/quality_windows_amd64.zip",
+      "size": 4328596,
+      "sha256": "092ceb654eab230b8eecbe14d4e839486eb6e260b63cf49e2676a3d03cf8e3f5"
     },
     "windows_arm64": {
-      "url": "https://github.com/monbooru/registry/releases/download/plugin-quality-247bf304f15c/quality_windows_arm64.zip",
-      "size": 3837043,
-      "sha256": "a17e1a125d6b65074a83f6793fca5d9d09c312524a5f373d80b367fba7d4bd1c"
+      "url": "https://github.com/monbooru/registry/releases/download/plugin-quality-2bee1b91d87a/quality_windows_arm64.zip",
+      "size": 3837518,
+      "sha256": "ed7446676a796b94d90ddeef9887fdde5e44d25c39eb45713c341e2607ec3a3e"
     }
   }
 }
