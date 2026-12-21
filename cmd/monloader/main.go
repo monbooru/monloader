@@ -243,6 +243,7 @@ func main() {
 	defer stopOffer()
 	go srv.OfferAtStart(offerCtx)
 	go srv.PassManifestAtStart(offerCtx)
+	go srv.CheckManifestDaily(offerCtx)
 
 	if *desktopMode {
 		if !*noBrowser {

@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -102,13 +104,8 @@ func Online(ctx context.Context, cp Copy, client *http.Client) []Problem {
 		if p.Language != "go" {
 			continue
 		}
-		resp, err = head(strings.TrimSuffix(p.Repo, "/")+"/commit/"+p.Commit, true)
-		if err != nil || resp.StatusCode != http.StatusOK {
-			msg := fmt.Sprint(err)
-			if err == nil {
-				msg = resp.Status
-			}
-			problems = append(problems, Problem{Path: KindPlugins + "/" + name + ".json", Line: 1, Code: CodePluginCommit, Msg: "commit " + p.Commit + " of " + p.Repo + ": " + msg})
+		if err := onDefaultBranch(ctx, client, p); err != nil {
+			problems = append(problems, Problem{Path: KindPlugins + "/" + name + ".json", Line: 1, Code: CodePluginCommit, Msg: "commit " + p.Commit + " of " + p.Repo + ": " + err.Error()})
 			continue
 		}
 		if p.Format == PluginFormat {
@@ -118,6 +115,32 @@ func Online(ctx context.Context, cp Copy, client *http.Client) []Problem {
 		}
 	}
 	return problems
+}
+
+const apiHost = "https://api.github.com"
+
+// onDefaultBranch refuses a commit the repository's default branch does not
+// hold: GitHub serves a fork's commits under the address of the original.
+func onDefaultBranch(ctx context.Context, client *http.Client, p Plugin) error {
+	repo, err := url.Parse(p.Repo)
+	if err != nil {
+		return err
+	}
+	var body bytes.Buffer
+	// The second page leaves out the files, which the first one lists.
+	if _, err := get(ctx, client, apiHost+"/repos"+strings.TrimSuffix(repo.Path, "/")+"/compare/HEAD..."+p.Commit+"?per_page=1&page=2", maxJSON, &body); err != nil {
+		return err
+	}
+	var got struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(body.Bytes(), &got); err != nil {
+		return err
+	}
+	if got.Status != "behind" && got.Status != "identical" {
+		return errors.New("not on its default branch")
+	}
+	return nil
 }
 
 const rawHost = "https://raw.githubusercontent.com"

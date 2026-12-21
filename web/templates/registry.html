@@ -20,7 +20,7 @@
     <tbody>
     {{range .InstallRows}}{{$name := .Name}}
     <tr id="reg-{{.Name}}" class="reg-row{{if or .Newer .Off}} lk-off{{end}}" data-search="{{.Name}} {{.Description}}">
-      <td class="stack-head"><b>{{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">{{.Name}}<span class="reg-ext">&nbsp;↗</span></a>{{else}}{{.Name}}{{end}}</b>{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes_inline" .}}</td>
+      <td class="stack-head"><b>{{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">{{.Name}}<span class="reg-ext">&nbsp;↗</span></a>{{else}}{{.Name}}{{end}}</b>{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes_inline" .}}{{if .Preview}}<div class="reg-peek"><iframe src="/internal/theme-preview/{{.Name}}/monbooru" sandbox="allow-same-origin" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><button type="button" title="Preview {{.Name}}" aria-label="Preview {{.Name}}" onclick="document.getElementById('reg-preview-{{.Name}}').showModal()"></button></div>{{end}}</td>
       {{if .Newer}}<td data-label="Description" class="status-dim">{{.State}}</td><td></td><td></td><td></td>{{range $heads}}<td></td>{{end}}{{else}}
       <td data-label="Description">{{.Description}}{{if .Size}} <span class="status-dim reg-size">· {{humanBytes .Size}}</span>{{end}}{{range .Models}}{{$m := .Name}}{{$warn := .Warn}}<div class="reg-model"><span class="status-dim">runs {{.Name}} <span class="reg-size">· {{humanBytes .Size}}</span>{{if .Rows}}, on{{if gt (len .Rows) 1}} one of{{end}}:{{end}}</span>
         {{- with .State}}<span class="status-dim"> · </span><span class="{{if $warn}}o-warn{{else}}status-dim{{end}}">{{.}}</span>{{end}}
@@ -47,7 +47,13 @@
     </tbody>
   </table>
   </div>
-  {{range .InstallRows}}{{$name := .Name}}{{range .Cells}}{{template "reg_ask" dict "Cell" . "ID" (printf "reg-install-%s" $name) "Place" $.Place}}{{end}}{{end}}
+  {{range .InstallRows}}{{$name := .Name}}{{range .Cells}}{{template "reg_ask" dict "Cell" . "ID" (printf "reg-install-%s" $name) "Place" $.Place}}{{end}}{{if .Preview}}
+  <dialog id="reg-preview-{{.Name}}" class="reg-preview">
+    <p class="dlg-title">{{.Name}}{{template "webui/dialog_x"}}</p>
+    <iframe src="/internal/theme-preview/{{.Name}}/monbooru" title="monbooru in {{.Name}}" sandbox="allow-same-origin" loading="lazy" tabindex="-1"></iframe>
+    <iframe src="/internal/theme-preview/{{.Name}}/monloader" title="monloader in {{.Name}}" sandbox="allow-same-origin" loading="lazy" tabindex="-1"></iframe>
+    <div class="dialog-actions">{{range .Cells}}<span class="reg-preview-app">{{.Target}}{{if .State}} <span class="{{if .Warn}}o-warn{{else}}status-dim{{end}}">{{.State}}</span>{{end}}{{template "reg_install" dict "Cell" . "ID" "" "Place" $.Place}}</span>{{end}}<button type="button" autofocus onclick="this.closest('dialog').close()">Close</button></div>
+  </dialog>{{end}}{{end}}
   {{else}}
   <div class="table-scroll">
   <table class="grid-table registry-table stack-table">
@@ -82,6 +88,8 @@
       {{template "reg_back" .Place}}
       <p class="dlg-title">Registry options{{template "webui/dialog_x"}}</p>
       <div class="field"><label class="checkbox-inline"><input type="checkbox" name="check_on_open" value="1"{{if .RegCfg.CheckOnOpen}} checked{{end}}> Check for changes when this page opens</label></div>
+      <div class="field"><label class="checkbox-inline"><input type="checkbox" name="check_daily" value="1"{{if .RegCfg.CheckDaily}} checked{{end}}> Check for withdrawn plugins once a day</label>
+        <div class="field-hint">Only while monbooru has a registry plugin.</div></div>
       <div class="field"><label class="checkbox-inline"><input type="checkbox" name="install" value="1"{{if .RegCfg.Install}} checked{{end}}> Offer installs into monbooru</label></div>
       <div class="field"><label for="reg-hf-token">Hugging Face token</label>
         <input id="reg-hf-token" type="password" name="hf_token" autocomplete="off" placeholder="{{if .RegCfg.HFToken}}(set - leave blank to keep){{else}}(unset){{end}}">

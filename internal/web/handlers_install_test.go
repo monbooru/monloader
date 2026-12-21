@@ -385,7 +385,7 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 	}
 	dialog := body[strings.Index(body, `<dialog id="reg-install-fresh" class="reg-ask">`):]
 	dialog = dialog[:strings.Index(dialog, "</dialog>")]
-	for _, want := range []string{"Install fresh?", "may: read the library; edit tags and fields, move and rename files; run models on your workers\n",
+	for _, want := range []string{"Install fresh?", "A plugin is a program: it can read and change any file monbooru can.\nmay: read the library; edit tags and fields, move and rename files; run models on your workers\n",
 		"runs: realesrgan-x4 (5 B)\n", "reacts to: images added; images deleted\n", "shows: 4x; upscale now\n",
 		`<p class="o-warn confirm-dialog-warn">realesrgan-x4 cannot be installed now: monbooru has no worker. fresh will not run until a worker has it.</p>`} {
 		if !strings.Contains(dialog, want) {
@@ -395,7 +395,7 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 	if row := cellOf(body, "idle"); !strings.Contains(row, "Its tags, data and settings stay until you remove it in monbooru too.") {
 		t.Errorf("the remove does not say what stays: %s", row)
 	}
-	if row := cellOf(body, "old"); !strings.Contains(row, "old asks for read and write. It adds two buttons.") || strings.Contains(row, "data-confirm-note") {
+	if row := cellOf(body, "old"); !strings.Contains(row, "old asks for read and write. It adds two buttons.") || !strings.Contains(row, `data-confirm-note="A plugin is a program: it can read and change any file monbooru can."`) {
 		t.Errorf("a contract 1 plugin's dialog: %s", row)
 	}
 
@@ -1886,4 +1886,92 @@ func TestAThemeInUseInMonloaderLinksToItsSettings(t *testing.T) {
 	if cell := cellFor(cellOf(body, "mine"), targetMonloader); !strings.Contains(cell, `<a href="/settings#themes">in use: pick another in Settings to remove it</a>`) {
 		t.Errorf("monloader's theme in use: %s", cell)
 	}
+}
+
+func TestAThemeIsPreviewedFromItsOwnFiles(t *testing.T) {
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true}}
+	srv, ts := installWeb(t, fake)
+	logo := []byte("\x89PNG\r\n\x1a\nlogo")
+	releaseRegistry.(fstest.MapFS)["themes/mine/logo.png"] = &fstest.MapFile{Data: logo}
+	releaseRegistry.(fstest.MapFS)["themes/plain/theme.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Plain", "by": "someone"}`)}
+	releaseRegistry.(fstest.MapFS)["themes/plain/theme.css"] = &fstest.MapFile{Data: []byte(okCSS)}
+	releaseRegistry.(fstest.MapFS)["themes/plain/LICENSE"] = &fstest.MapFile{Data: []byte("x")}
+	srv.reg.Reread()
+
+	_, body := get(t, ts, "/registry?view=themes")
+	if row := cellOf(body, "mine"); !strings.Contains(row, `src="/internal/theme-preview/mine/monbooru"`) || !strings.Contains(body, `id="reg-preview-mine"`) {
+		t.Errorf("mine has no preview: %s", row)
+	}
+	if strings.Contains(body, "theme-preview/elsewhere") || strings.Contains(body, "reg-preview-elsewhere") {
+		t.Error("a link theme, which has no sheet, is previewed")
+	}
+	if _, body := get(t, ts, "/registry?view=taggers"); strings.Contains(body, "theme-preview") {
+		t.Error("a tagger is previewed")
+	}
+
+	for path, want := range map[string]string{
+		"mine/monbooru":   `data-app="monbooru"`,
+		"mine/monloader":  `data-app="monloader"`,
+		"mine/theme.css":  okCSS,
+		"mine/logo.png":   string(logo),
+		"plain/monbooru":  `src="/static/logo.png?v=`,
+		"plain/monloader": `href="theme.css"`,
+	} {
+		if code, body := get(t, ts, "/internal/theme-preview/"+path); code != http.StatusOK || !strings.Contains(body, want) {
+			t.Errorf("%s: %d, without %q", path, code, want)
+		}
+	}
+	for _, path := range []string{"plain/logo.png", "mine/LICENSE", "mine/other", "elsewhere/monbooru", "gone/theme.css"} {
+		if code, _ := get(t, ts, "/internal/theme-preview/"+path); code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", path, code)
+		}
+	}
+}
+
+func TestTheDailyCheckPassesOnAWithdrawalWhileAPluginIsInstalled(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	body, _ := json.Marshal(manifest.Manifest{Format: 1, At: time.Now().UTC(), Files: map[string]string{},
+		Withdrawn: []manifest.Withdrawn{{Kind: registry.KindPlugins, Name: "quality"}}})
+	var asked atomic.Int32
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		if strings.HasSuffix(r.URL.Path, ".sig") {
+			_, _ = w.Write([]byte(base64.StdEncoding.EncodeToString(ed25519.Sign(priv, body))))
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(gh.Close)
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Plugins: []contract.InstallPlugin{{Name: "byhand", State: "running"}}}}
+	mb := httptest.NewServer(fake)
+	t.Cleanup(mb.Close)
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	srv.reg.Sign(func() registry.Signing { return registry.Signing{Base: gh.URL + "/", Key: pub} })
+	check := func(what string, files int32, passed bool) {
+		t.Helper()
+		asked.Store(0)
+		srv.checkManifest(t.Context())
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		if asked.Load() != files || slices.Contains(fake.got, "PUT /api/v1/install/manifest") != passed {
+			t.Errorf("%s: %d files asked for, monbooru got %v", what, asked.Load(), fake.got)
+		}
+		fake.got = nil
+	}
+
+	check("only a plugin put there by hand", 0, false)
+	fake.mu.Lock()
+	fake.st.Plugins = append(fake.st.Plugins, contract.InstallPlugin{Name: "quality", State: "running", SHA256: strings.Repeat("a", 64)})
+	fake.mu.Unlock()
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckDaily = false })
+	check("turned off", 0, false)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckDaily = true })
+	check("a plugin of the registry", 2, true)
+	check("again the same day", 0, false)
+	old := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(filepath.Join(srv.stateDir, "registry", "manifest.json"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	check("the next day, nothing new", 2, false)
 }

@@ -263,6 +263,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /registry/disable", s.settingsForm(s.disablePost))
 	mux.HandleFunc("POST /registry/jobs/{id}/cancel", s.settingsForm(s.cancelJob))
 	mux.HandleFunc("GET /internal/registry-status", s.registryStatus)
+	mux.HandleFunc("GET /internal/theme-preview/{name}/{file}", s.themePreview)
 	mux.HandleFunc("POST /sites/-/lookup", s.settingsForm(s.saveLookup))
 	mux.HandleFunc("POST /sites/-/lookup/clear-key", s.clearSaucenaoKey)
 	mux.HandleFunc("GET "+folderPickerRoute, s.folderPickerFragment)

@@ -71,6 +71,7 @@ type RegistryConfig struct {
 	ArchiveURL        string   `toml:"archive_url,omitempty"`
 	WebURL            string   `toml:"web_url,omitempty"`
 	CheckOnOpen       bool     `toml:"check_on_open"`
+	CheckDaily        bool     `toml:"check_daily"`
 	Install           bool     `toml:"install"`
 	Credit            string   `toml:"credit,omitempty"`
 	HFToken           string   `toml:"hf_token,omitempty"`
@@ -389,7 +390,7 @@ func Default() *Config {
 			Tray: true,
 		},
 		Sites:    append([]Site(nil), defaultLookupSites...),
-		Registry: RegistryConfig{CheckOnOpen: true, Install: true},
+		Registry: RegistryConfig{CheckOnOpen: true, CheckDaily: true, Install: true},
 	}
 }
 

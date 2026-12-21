@@ -353,6 +353,7 @@ func TestAnAnnotationEscapesWhatAContributorWrote(t *testing.T) {
 
 func TestOnlineChecksSizesCommitsAndLinks(t *testing.T) {
 	var asked []string
+	held := "behind"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked = append(asked, r.Host+r.URL.Path)
 		switch {
@@ -366,7 +367,9 @@ func TestOnlineChecksSizesCommitsAndLinks(t *testing.T) {
 			w.Header().Set("X-Linked-Etag", `"`+sha+`"`)
 			w.Header().Set("Location", "https://cdn.example/blob")
 			w.WriteHeader(http.StatusFound)
-		case strings.HasSuffix(r.URL.Path, "/commit/"+pcom), strings.HasSuffix(r.URL.Path, "/examples/simple-edit"), r.URL.Path == "/someone/py-plugin":
+		case strings.HasSuffix(r.URL.Path, "/compare/HEAD..."+pcom):
+			_, _ = w.Write([]byte(`{"status": "` + held + `"}`))
+		case strings.HasSuffix(r.URL.Path, "/examples/simple-edit"), r.URL.Path == "/someone/py-plugin":
 			w.WriteHeader(http.StatusOK)
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -387,6 +390,15 @@ func TestOnlineChecksSizesCommitsAndLinks(t *testing.T) {
 	if got := codes(ps); !slices.Equal(got, []string{CodeAppField}) {
 		t.Errorf("codes = %v, want only the app whose link answers 404: %v", got, ps)
 	}
+	for _, held = range []string{"diverged", "ahead"} {
+		ps := Online(context.Background(), cp, client)
+		if !slices.ContainsFunc(ps, func(p Problem) bool {
+			return p.Code == CodePluginCommit && strings.HasSuffix(p.Msg, ": not on its default branch")
+		}) {
+			t.Errorf("a commit %s of the default branch passes: %v", held, ps)
+		}
+	}
+	held = "identical"
 	f := cp.Taggers["wd"].Files[0]
 	f.Size++
 	cp.Taggers["wd"] = Tagger{ModelFile: worker.ModelFile{Version: 1, Files: []worker.CatalogFile{f}}}

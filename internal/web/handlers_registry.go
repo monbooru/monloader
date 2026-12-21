@@ -424,6 +424,7 @@ func (s *Server) registryOptionsPost(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimSpace(r.FormValue("hf_token"))
 	err := s.cfg.Update(func(c *config.Config) error {
 		c.Registry.CheckOnOpen = r.FormValue("check_on_open") == "1"
+		c.Registry.CheckDaily = r.FormValue("check_daily") == "1"
 		c.Registry.Install = r.FormValue("install") == "1"
 		c.Registry.WebURL = web
 		switch {

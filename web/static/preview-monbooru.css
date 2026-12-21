@@ -1,0 +1,34 @@
+/* monbooru's own values, for what a previewed theme leaves out. */
+:root {
+  color-scheme: dark;
+  --bg:         #0e0e0e;
+  --bg-surface: #1a1818;
+  --bg-input:   #080808;
+  --border:     #2a2828;
+  --fg:         #e8e4e2;
+  --fg-dim:     #a09898;
+  --accent:     #9d2235;
+  --link:       #ef8f99;
+  --success:    #7fc99a;
+  --warning:    #e8c06a;
+  --error:      #ef8f99;
+  --monloader:  #9fa8da;
+  --tagger:     #7cc4b8;
+  --plugin:     #aa66cc;
+  --fav:        #e0524d;
+  --remove:     #b5666f;
+  --alternate:  #9b93e0;
+  --peer:       var(--monloader);
+  --danger:     var(--accent);
+  --on-danger:  var(--fg);
+  --on-accent:  var(--fg);
+  --scrim:      #000;
+  --backdrop:   color-mix(in srgb, var(--scrim) 70%, transparent);
+  --shadow-block: color-mix(in srgb, var(--accent) 55%, #000);
+  --media-bg:   #000;
+  --font-mono:  "JetBrains Mono", "Fira Mono", "Courier New", monospace;
+  --wordmark-font:     18px "Dela Gothic One", var(--font-mono);
+  --wordmark-case:     lowercase;
+  --wordmark-tracking: 0;
+  --wordmark-accent:   var(--link);
+}

@@ -26,13 +26,13 @@ func TestTheRegistryOptionsTakeOnlyAnHTTPSAddress(t *testing.T) {
 	if loc := location(t, postForm(t, ts, srv, "/registry/options", url.Values{"web_url": {"http://example.org/reg"}, "view": {"rules"}})); !strings.Contains(loc, "an https address") || !strings.HasPrefix(loc, "/registry?view=rules") {
 		t.Errorf("a plain address: %s", loc)
 	}
-	loc := location(t, postForm(t, ts, srv, "/registry/options", url.Values{"web_url": {"https://example.org/reg"}, "install": {"1"}, "check_on_open": {"1"}, "hf_token": {" hf_x "}}))
+	loc := location(t, postForm(t, ts, srv, "/registry/options", url.Values{"web_url": {"https://example.org/reg"}, "install": {"1"}, "check_on_open": {"1"}, "check_daily": {"1"}, "hf_token": {" hf_x "}}))
 	c := srv.cfg.Current().Registry
-	if !strings.Contains(loc, "Options saved") || c.WebURL != "https://example.org/reg" || !c.Install || !c.CheckOnOpen || c.HFToken != "hf_x" {
+	if !strings.Contains(loc, "Options saved") || c.WebURL != "https://example.org/reg" || !c.Install || !c.CheckOnOpen || !c.CheckDaily || c.HFToken != "hf_x" {
 		t.Errorf("saved: %s, %+v", loc, c)
 	}
 	postClosed(t, ts, srv, "/registry/options", url.Values{"web_url": {""}})
-	if c := srv.cfg.Current().Registry; c.HFToken != "hf_x" || c.Install || c.WebURL != "" {
+	if c := srv.cfg.Current().Registry; c.HFToken != "hf_x" || c.Install || c.CheckDaily || c.WebURL != "" {
 		t.Errorf("a blank token field keeps the token, the switches follow the form: %+v", c)
 	}
 	postClosed(t, ts, srv, "/registry/options", url.Values{"clear_hf_token": {"1"}})

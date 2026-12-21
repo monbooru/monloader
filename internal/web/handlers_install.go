@@ -143,6 +143,8 @@ type installRow struct {
 	Models []pluginModel
 	// Off greys an entry this monbooru is too old for.
 	Off bool
+	// Preview says a theme holds the sheet its preview is drawn from.
+	Preview bool
 }
 
 func cssSum(css []byte) string {
@@ -278,6 +280,7 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 		kept := false
 		row := installRow{registryRow: registryRow{Name: name, Description: t.Description, By: t.By, Pick: slices.Contains(v.Copy.Index.Picks.Themes, name), Link: registry.HTTPSLink(t.Source)}}
 		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindThemes, name)
+		row.Preview = t.CSS != ""
 		want := cssSum([]byte(t.CSS))
 		for _, target := range s.themeTargets(banner) {
 			c := appCell{Target: target}
@@ -397,6 +400,32 @@ func (s *Server) PassManifestAtStart(ctx context.Context) {
 		}
 		wait = min(wait*2, offerRetryMax)
 	}
+}
+
+const manifestEvery, manifestTick = 24 * time.Hour, time.Hour
+
+// CheckManifestDaily asks for the signed manifest once a day while monbooru
+// holds a plugin installed from the registry, so a withdrawal reaches it.
+func (s *Server) CheckManifestDaily(ctx context.Context) {
+	for {
+		s.checkManifest(ctx)
+		if !sleepCtx(ctx, manifestTick) {
+			return
+		}
+	}
+}
+
+func (s *Server) checkManifest(ctx context.Context) {
+	if !s.cfg.Current().Registry.CheckDaily || !s.hasPairedToken(contract.AppMonbooru) || !s.reg.ManifestDue(manifestEvery) {
+		return
+	}
+	askCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	st, err := s.client.Install(askCtx)
+	if err != nil || !st.Signed || !slices.ContainsFunc(st.Plugins, func(p contract.InstallPlugin) bool { return p.SHA256 != "" }) {
+		return
+	}
+	s.reg.RefreshManifest(askCtx)
 }
 
 func catalogEntry(w monbooru.InstallWorker, name string) (worker.CatalogEntry, bool) {
@@ -1104,11 +1133,13 @@ func needsNote(p registry.Plugin, runs string) string {
 	return b.String()
 }
 
+const pluginReach = "A plugin is a program: it can read and change any file monbooru can."
+
 // confirmPlugin has the cell's dialog say what a plugin asks for and what it
 // adds before it is installed, and which worker gets the models it lacks.
 func (c *appCell) confirmPlugin(verb, name string, p registry.Plugin, models []pluginModel) {
 	if p.Format == registry.PluginFormat {
-		c.Confirm, c.ConfirmNote = verb+" "+name+"?", needsNote(p, runsText(models, takers(models)))
+		c.Confirm, c.ConfirmNote = verb+" "+name+"?", pluginReach+"\n"+needsNote(p, runsText(models, takers(models)))
 		c.askWorkers(models)
 		c.Warning = cannotRun(name, models)
 		return
@@ -1120,7 +1151,7 @@ func (c *appCell) confirmPlugin(verb, name string, p registry.Plugin, models []p
 			asks = strings.Join(p.Asks[:n-1], ", ") + " and " + asks
 		}
 	}
-	c.Confirm = name + " asks for " + asks + "."
+	c.Confirm, c.ConfirmNote = name+" asks for "+asks+".", pluginReach
 	if adds := strings.TrimSuffix(strings.TrimSpace(p.Adds), "."); adds != "" {
 		c.Confirm += " It adds " + adds + "."
 	}

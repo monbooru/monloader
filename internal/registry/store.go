@@ -163,6 +163,8 @@ type Store struct {
 	client  *http.Client
 	now     func() time.Time
 
+	// manifestMu is held while the manifest is asked for and written.
+	manifestMu sync.Mutex
 	mu         sync.Mutex
 	copy       Copy
 	fromDisk   bool
@@ -360,6 +362,30 @@ func (s *Store) refresh(archiveURL, etag string) {
 			s.mu.Unlock()
 		}
 	}
+	s.refreshManifest(ctx, signing)
+}
+
+// RefreshManifest asks for the signed manifest alone.
+func (s *Store) RefreshManifest(ctx context.Context) {
+	s.mu.Lock()
+	var signing Signing
+	if s.signing != nil {
+		signing = s.signing()
+	}
+	s.mu.Unlock()
+	s.refreshManifest(ctx, signing)
+}
+
+// ManifestDue says whether the last manifest a refresh kept is older than
+// every, or none is held.
+func (s *Store) ManifestDue(every time.Duration) bool {
+	fi, err := os.Stat(filepath.Join(s.dir, "manifest.json"))
+	return err != nil || s.now().Sub(fi.ModTime()) >= every
+}
+
+func (s *Store) refreshManifest(ctx context.Context, signing Signing) {
+	s.manifestMu.Lock()
+	defer s.manifestMu.Unlock()
 	var dropped error
 	newer := false
 	if signing.Base != "" {

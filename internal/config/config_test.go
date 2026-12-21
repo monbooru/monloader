@@ -1056,10 +1056,10 @@ func TestASitesDropCategoriesAreLeftOutWhenEmpty(t *testing.T) {
 	}
 }
 
-func TestAnOlderConfigSavedAgainGainsOnlyTheRegistrysTwoSwitches(t *testing.T) {
+func TestAnOlderConfigSavedAgainGainsOnlyTheRegistrysSwitches(t *testing.T) {
 	cfg := loadLegacy(t, "[server]\nbind_address = \"0.0.0.0:9000\"\n")
-	if !cfg.Registry.CheckOnOpen || !cfg.Registry.Install {
-		t.Errorf("registry = %+v, want both switches on for a file that has none", cfg.Registry)
+	if !cfg.Registry.CheckOnOpen || !cfg.Registry.CheckDaily || !cfg.Registry.Install {
+		t.Errorf("registry = %+v, want the switches on for a file that has none", cfg.Registry)
 	}
 	path := filepath.Join(t.TempDir(), "monloader.toml")
 	mustSave(t, cfg, path)
@@ -1072,8 +1072,8 @@ func TestAnOlderConfigSavedAgainGainsOnlyTheRegistrysTwoSwitches(t *testing.T) {
 	if next := strings.Index(block[1:], "\n["); next >= 0 {
 		block = block[:next+1]
 	}
-	if got := strings.Fields(block); !slices.Equal(got, []string{"[registry]", "check_on_open", "=", "true", "install", "=", "true"}) {
-		t.Errorf("[registry] = %q, want the two switches alone", block)
+	if got := strings.Fields(block); !slices.Equal(got, []string{"[registry]", "check_on_open", "=", "true", "check_daily", "=", "true", "install", "=", "true"}) {
+		t.Errorf("[registry] = %q, want the switches alone", block)
 	}
 	if strings.Contains(text, "rule_sets") {
 		t.Error("an empty list of sets is left out of the file")

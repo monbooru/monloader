@@ -413,6 +413,9 @@ func TestOnlineComparesAFormat2FileWithItsManifestAtTheCommit(t *testing.T) {
 			return
 		case "github.com":
 			return
+		case "api.github.com":
+			_, _ = w.Write([]byte(`{"status": "behind"}`))
+			return
 		}
 		asked = append(asked, r.URL.Path)
 		if manifest == "" {

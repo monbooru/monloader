@@ -1,0 +1,40 @@
+{{define "theme_preview"}}<!DOCTYPE html>
+<html lang="en" data-app="{{.App}}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Name}} in {{.App}}</title>
+  <link rel="stylesheet" href="{{static "/static/shared/base.css"}}">
+  <link rel="stylesheet" href="{{if eq .App "monbooru"}}{{static "/static/preview-monbooru.css"}}{{else}}{{static "/static/main.css"}}{{end}}">
+  <link rel="stylesheet" href="{{static "/static/preview.css"}}">
+  <link rel="stylesheet" href="theme.css">
+</head>
+<body inert>
+<div id="topbar">
+  <a id="logo"><img src="{{.Logo}}" alt="" class="topbar-logo"><span>{{wordmark .App}}</span></a>
+  <nav id="nav">{{if eq .App "monbooru"}}<a class="active" style="--nav-hue: var(--nav-images)">Images</a><a style="--nav-hue: var(--nav-tags)">Tags</a><a style="--nav-hue: var(--nav-settings)">Settings</a>{{else}}<a class="active">Queue</a><a>Sites</a><a>Settings</a>{{end}}</nav>
+</div>
+<div class="pv">
+{{if eq .App "monbooru"}}
+  <div class="pv-side">
+    <div><b style="color: var(--cat-3d90e3, #3d90e3)">general</b><span>24</span></div>
+    <div><b style="color: var(--cat-00aa00, #00aa00)">character</b><span>6</span></div>
+    <div><b style="color: var(--cat-cc0000, #cc0000)">artist</b><span>2</span></div>
+    <div><b style="color: var(--cat-aa00aa, #aa00aa)">copyright</b><span>3</span></div>
+    <div><b style="color: var(--cat-ffaa00, #ffaa00)">meta</b><span>9</span></div>
+  </div>
+  <div class="pv-main">
+    <div class="search-input-wrap"><input type="text" placeholder="Search tags"></div>
+    <div class="pv-grid"><i></i><i class="pv-pick"></i><i></i><i></i></div>
+    <div class="pv-line"><button class="btn-sm pv-on">40</button><button class="btn-sm">60</button><button class="btn-sm peer-accent">Find</button><a>more</a><button class="btn-sm btn-danger">Delete</button></div>
+  </div>
+{{else}}
+  <div class="pv-main">
+    <div class="search-input-wrap"><input type="text" placeholder="Paste URLs"></div>
+    <div class="pv-rows"><span class="o-created">succeeded</span><span>danbooru</span><a>source</a><span class="o-warn">paused</span><span>gelbooru</span><a>source</a><span class="o-failed">failed</span><span>pixiv</span><a>source</a></div>
+    <div class="pv-line"><button class="btn-sm pv-on">on</button><button class="btn-sm">Download</button><button class="btn-sm peer-accent">monbooru</button><button class="btn-sm btn-danger">Remove</button></div>
+  </div>
+{{end}}
+</div>
+</body>
+</html>{{end}}

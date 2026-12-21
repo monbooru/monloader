@@ -618,6 +618,15 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .reg-workers .chip { min-width: 66px; }
 @media (min-width: 601px) { .registry-table.reg-install { min-width: calc(748px + var(--reg-targets) * 228px); } }
 .reg-ext { font-weight: normal; opacity: 0.6; }
+.reg-peek { position: relative; width: 162px; height: 66px; margin-top: 6px; border: 1px solid var(--border); overflow: hidden; }
+.reg-peek iframe { width: 640px; height: 256px; border: 0; transform: scale(0.25); transform-origin: 0 0; }
+.reg-peek button { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.reg-peek:hover { border-color: var(--accent); }
+.reg-peek button:focus-visible { outline-offset: -2px; }
+dialog.reg-preview { width: 720px; max-width: 94vw; }
+.reg-preview iframe { display: block; width: 100%; height: 236px; margin-bottom: 12px; border: 1px solid var(--border); pointer-events: none; }
+.reg-preview-app { display: inline-flex; align-items: center; gap: 8px; }
+.reg-preview-app form { display: flex; margin: 0; }
 .reg-inline-votes { display: none; }
 @media (max-width: 600px) {
   .stack-table.registry-table tr > td:is(.c-votes, .c-stars):not(:empty):nth-child(n) { display: none; }
