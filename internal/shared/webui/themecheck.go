@@ -119,10 +119,14 @@ func checkDeclaration(toks []cssToken, i int) (int, error) {
 	return 0, fmt.Errorf("line %d: %s does not end", name.line, name.text)
 }
 
+// A browser ends a line at these before it reads a token.
+// https://www.w3.org/TR/css-syntax-3/#input-preprocessing
+var cssNewlines = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\f", "\n", "\x00", "\uFFFD")
+
 func cssTokens(css string) ([]cssToken, error) {
 	var out []cssToken
 	line := 1
-	r := []rune(css)
+	r := []rune(cssNewlines.Replace(css))
 	n := len(r)
 	at := func(i int) rune {
 		if i < n {

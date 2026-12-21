@@ -82,6 +82,33 @@ func (ts *Themes) Cluster() ThemeCluster {
 	return ThemeCluster{Names: names, Active: active, Removable: removable}
 }
 
+// ServeNamed serves the theme name's sheet or logo for its preview; a theme
+// with no sheet, the first built-in, answers an empty one.
+func (ts *Themes) ServeNamed(w http.ResponseWriter, r *http.Request, name, file string) {
+	t, found := FindTheme(ts.List(), name)
+	switch {
+	case !found:
+		http.NotFound(w, r)
+	case file == "theme.css" && t.Path == "":
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	case file == "theme.css":
+		ts.serve(w, r, t, t.Path, "theme")
+	case file == "logo.png":
+		ts.serve(w, r, t, t.Logo, "themelogo")
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// PreviewLogo is the logo a preview of t shows, base serving an installed
+// theme's own as base+name+"/logo.png".
+func (ts *Themes) PreviewLogo(t Theme, base string) string {
+	if t.Logo != "" && !t.Builtin {
+		return base + url.PathEscape(t.Name) + "/logo.png"
+	}
+	return cmp.Or(ts.Art[t.Name], "/static/") + "logo.png?v=" + ts.Version
+}
+
 // Remove deletes an installed theme, never a bundled one or the one in use.
 func (ts *Themes) Remove(name string) error {
 	return RemoveTheme(ts.Builtin, ts.Dir(), name, cmp.Or(ts.ActiveIn(ts.List()).Name, ts.Builtin[0].Name))

@@ -24,7 +24,8 @@ var probeTransport = &http.Transport{DisableKeepAlives: true}
 // Probe reports found false only when nothing answered, the one case where
 // binding is safe.
 func Probe(addr string, timeout time.Duration) (inst Instance, found bool) {
-	client := &http.Client{Timeout: timeout, Transport: probeTransport}
+	client := &http.Client{Timeout: timeout, Transport: probeTransport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Get("http://" + addr + "/health")
 	if err != nil {
 		return Instance{}, false

@@ -203,6 +203,9 @@ type CatalogEntry struct {
 	// Differs names the files of Files that a received model's folder holds
 	// with another sha256, or lacks beside the ones it holds.
 	Differs []string `json:"differs,omitempty"`
+	// Legacy marks a tagger that runs with the worker's own copy of its
+	// registry files, kept for the ones installed before the registry sent them.
+	Legacy bool `json:"legacy,omitempty"`
 }
 
 // A file without Size and SHA256 cannot be sent to the worker.

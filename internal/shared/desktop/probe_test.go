@@ -151,3 +151,17 @@ func TestForeignHost(t *testing.T) {
 		}
 	}
 }
+
+func TestProbeFollowsNoRedirect(t *testing.T) {
+	asked := false
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = true }))
+	defer other.Close()
+	srv := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusFound))
+	defer srv.Close()
+	if inst, found := Probe(srv.Listener.Addr().String(), time.Second); !found || inst.App != "" {
+		t.Errorf("a stranger that redirects reads as %+v, %v", inst, found)
+	}
+	if asked {
+		t.Error("the redirect was followed")
+	}
+}

@@ -58,6 +58,8 @@ func TestCheckThemeRefusesWhatCouldFetchOrRestyle(t *testing.T) {
 		{`:root { --x: red;`, "does not close"},
 		{`:root { --x: red; } /* open`, "comment"},
 		{`:root { --x: "open; }`, "string"},
+		{":root { --x: \"\r} body { color: red } /*\"; }", "string"},
+		{":root { --x: \"\f} body { color: red } /*\"; }", "string"},
 	} {
 		err := CheckTheme(tc.css)
 		if err == nil {

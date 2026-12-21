@@ -151,3 +151,41 @@ func TestRemoveThemeDeletesAFolderOrACSSFileButNotABundledOrActiveOne(t *testing
 		t.Error("the installed copy named light is gone")
 	}
 }
+
+func TestAThemesPreviewFilesAreServedByName(t *testing.T) {
+	ts, _ := testThemes(t, "")
+	mine := filepath.Join(ts.Dir(), "mine")
+	if err := os.MkdirAll(mine, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for file, body := range map[string]string{"theme.css": ":root { --accent: #123; }", "logo.png": "png"} {
+		if err := os.WriteFile(filepath.Join(mine, file), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(name, file string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		ts.ServeNamed(w, httptest.NewRequest(http.MethodGet, "/", nil), name, file)
+		return w
+	}
+	for _, c := range []struct{ name, file, want string }{
+		{"mine", "theme.css", "--accent: #123"}, {"mine", "logo.png", "png"}, {"light", "theme.css", "color-scheme: light"}, {"dark", "theme.css", ""},
+	} {
+		if w := get(c.name, c.file); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), c.want) {
+			t.Errorf("%s %s = %d %q", c.name, c.file, w.Code, w.Body.String())
+		}
+	}
+	for _, c := range [][2]string{{"gone", "theme.css"}, {"dark", "logo.png"}, {"mine", "theme.json"}} {
+		if w := get(c[0], c[1]); w.Code != http.StatusNotFound {
+			t.Errorf("%s %s = %d, want 404", c[0], c[1], w.Code)
+		}
+	}
+	m, _ := FindTheme(ts.List(), "mine")
+	if got := ts.PreviewLogo(m, "/themes/"); got != "/themes/mine/logo.png" {
+		t.Errorf("an installed theme's logo = %q", got)
+	}
+	d, _ := FindTheme(ts.List(), "dark")
+	if got := ts.PreviewLogo(d, "/themes/"); got != "/static/logo.png?v=v1" {
+		t.Errorf("a built-in's logo = %q", got)
+	}
+}
