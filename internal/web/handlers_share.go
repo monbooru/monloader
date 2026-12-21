@@ -25,6 +25,8 @@ import (
 // what browsers and GitHub take.
 const maxPrefill = 6000
 
+const notFetched = "the registry's list is not fetched yet: open Registry first"
+
 type shareResult struct {
 	File     string
 	Same     bool
@@ -122,6 +124,9 @@ func (s *Server) shareSite(w http.ResponseWriter, r *http.Request) {
 	file := registry.WrittenSite(registry.SiteFromProfile(p, desc))
 	_, ps := registry.ParseSite(name, file, s.checkOptions())
 	res := shareResult{File: string(file), Problems: problemTexts(ps), Kind: registry.KindSites, Name: name}
+	if !s.reg.View().Fetched {
+		res.Problems = append(res.Problems, notFetched)
+	}
 	res.URL, res.Clip = s.shareURL(registry.KindSites, name, file, exists)
 	s.render(w, "share_result", res)
 }
@@ -383,7 +388,11 @@ func (s *Server) shareRulesBuild(w http.ResponseWriter, r *http.Request) {
 	} else if len(set.Rules) == 0 {
 		res.Problems = append(res.Problems, "tick at least one rule")
 	}
-	listed, exists := s.reg.View().Copy.Rules[name]
+	v := s.reg.View()
+	if !v.Fetched {
+		res.Problems = append(res.Problems, notFetched)
+	}
+	listed, exists := v.Copy.Rules[name]
 	res.URL, res.Clip = s.shareURL(registry.KindRules, name, file, exists && listed.By == by)
 	if exists && listed.By != by {
 		res.Problems = append(res.Problems, "the registry has a set named "+name+": pick another name")

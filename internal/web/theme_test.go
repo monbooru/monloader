@@ -62,7 +62,7 @@ func TestQueueColoursEveryLandedOutcomeAsSuccess(t *testing.T) {
 }
 
 func TestTheShippedThemeAndStylesheetPassTheThemeCheck(t *testing.T) {
-	css, err := fs.ReadFile(webFS.FS, "plugins/themes/light/theme.css")
+	css, err := fs.ReadFile(webFS.FS, builtinLightDir+"/theme.css")
 	if err != nil {
 		t.Fatal(err)
 	}

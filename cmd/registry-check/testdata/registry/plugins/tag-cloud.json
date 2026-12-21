@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "description": "Tag cloud page with category mix, top N and palette (Python 3.9+, stdlib only)",
+  "by": "GideonLovecraft",
+  "source": "https://github.com/GideonLovecraft/monbooru-tag-cloud",
+  "language": "python",
+  "contract": 1,
+  "monbooru": "v1.24.1",
+  "asks": [
+    "read"
+  ],
+  "adds": "a tag cloud page"
+}

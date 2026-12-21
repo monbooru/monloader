@@ -56,14 +56,13 @@ type InstallWorker struct {
 type InstallState struct {
 	Allowed bool `json:"allowed"`
 	// Signed is a monbooru that installs what the registry's signed
-	// manifest lists, beyond its release's own lists.
-	Signed        bool                            `json:"signed"`
-	Version       string                          `json:"version"`
-	Platform      string                          `json:"platform"`
-	Themes        []contract.InstallTheme         `json:"themes"`
-	Plugins       []contract.InstallPlugin        `json:"plugins"`
-	ListedPlugins map[string]contract.PluginAsset `json:"listed_plugins"`
-	Workers       []InstallWorker                 `json:"workers"`
+	// manifest lists.
+	Signed   bool                     `json:"signed"`
+	Version  string                   `json:"version"`
+	Platform string                   `json:"platform"`
+	Themes   []contract.InstallTheme  `json:"themes"`
+	Plugins  []contract.InstallPlugin `json:"plugins"`
+	Workers  []InstallWorker          `json:"workers"`
 }
 
 func installError(resp *http.Response, body []byte) error {

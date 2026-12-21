@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -20,7 +19,6 @@ import (
 	"github.com/monbooru/monloader/internal/sets"
 	"github.com/monbooru/monloader/internal/shared/logx"
 	"github.com/monbooru/monloader/internal/shared/manifest"
-	webFS "github.com/monbooru/monloader/web"
 )
 
 const pageRegistry = "registry"
@@ -33,41 +31,12 @@ func (s *Server) registryViews() []string {
 	return []string{registry.KindRules, registry.KindSites, registry.KindThemes, registry.KindApps}
 }
 
-// releaseRegistry is the copy the release carries, read when none was
-// fetched.
-var releaseRegistry, _ = fs.Sub(webFS.FS, "plugins")
-
 // signedHost serves the registry's signed branch, registryKey checks what
 // it signs; both are strings so a build can name others.
 var (
 	signedHost  = "https://raw.githubusercontent.com"
 	registryKey = manifest.RegistryKey
 )
-
-// WithDefaultSets seeds a new config with seed, then adds the release's
-// default sets, on, their copies written to setsDir.
-func WithDefaultSets(seed func(*config.Config), setsDir string) func(*config.Config) {
-	return func(c *config.Config) {
-		if seed != nil {
-			seed(c)
-		}
-		own, _ := mapping.ShippedProfiles()
-		known := map[string]bool{}
-		for name := range own {
-			known[name] = true
-		}
-		cp, _ := registry.Read(releaseRegistry, registry.Options{Reader: true, Own: own, Sites: known, Home: registry.DefaultHome})
-		for _, name := range cp.Index.Defaults.Rules {
-			raw, ok := cp.Raw[registry.KindRules+"/"+name]
-			if !ok || cp.Index.IsWithdrawn(registry.KindRules, name) != "" {
-				continue
-			}
-			if err := sets.Add(c, setsDir, name, raw); err != nil {
-				logx.Warnf("registry: adding the default set %s: %v", name, err)
-			}
-		}
-	}
-}
 
 func (s *Server) registryArchive() string {
 	return cmp.Or(s.cfg.Current().Registry.ArchiveURL, registry.DefaultArchive)
@@ -90,7 +59,7 @@ func (s *Server) registryOptions() registry.Options {
 }
 
 func (s *Server) openRegistry() {
-	s.reg = registry.OpenStore(filepath.Join(s.stateDir, "registry"), Version, releaseRegistry, s.registryOptions)
+	s.reg = registry.OpenStore(filepath.Join(s.stateDir, "registry"), Version, s.registryOptions)
 	s.reg.OnNew(s.registryArrived)
 	s.reg.OnSigned(s.passManifest)
 	key, err := manifest.ParseKey(registryKey)
@@ -296,12 +265,12 @@ func registryState(v registry.View) string {
 	switch {
 	case v.Refreshing:
 		return "checking for changes..."
-	case v.Err != "" && v.FromRelease:
-		return v.Err + " · list from this release"
+	case v.Err != "" && !v.Fetched:
+		return v.Err + " · not fetched yet"
 	case v.Err != "":
 		return v.Err + " · list from " + humanSince(v.FetchedAt)
-	case v.FromRelease:
-		return "list from this release"
+	case !v.Fetched:
+		return "not fetched yet"
 	}
 	return "checked " + humanSince(v.FetchedAt)
 }

@@ -113,13 +113,13 @@ func TestARefreshReadsANewArchiveAndAnUnchangedOneIsA304(t *testing.T) {
 	rs := serveRegistry(t)
 	rs.archive.Store(tarball(t, treeEntries(validTree(t))...))
 	dir := t.TempDir()
-	s := OpenStore(dir, "v1.16.0", nil, storeOpts(t))
-	if v := s.View(); !v.FromRelease || len(v.Copy.Sites) != 0 {
+	s := OpenStore(dir, "v1.16.0", storeOpts(t))
+	if v := s.View(); v.Fetched || len(v.Copy.Sites) != 0 {
 		t.Fatalf("before any refresh: %+v", v)
 	}
 	s.RefreshNow(rs.URL)
 	v := s.View()
-	if v.Err != "" || v.FromRelease || len(v.Copy.Sites) == 0 || len(v.Copy.Rules) == 0 || v.Copy.NotRead != 0 {
+	if v.Err != "" || !v.Fetched || len(v.Copy.Sites) == 0 || len(v.Copy.Rules) == 0 || v.Copy.NotRead != 0 {
 		t.Fatalf("after a refresh: err %q, sites %d, rules %d, not read %d", v.Err, len(v.Copy.Sites), len(v.Copy.Rules), v.Copy.NotRead)
 	}
 	first := v.FetchedAt
@@ -131,8 +131,8 @@ func TestARefreshReadsANewArchiveAndAnUnchangedOneIsA304(t *testing.T) {
 	if rs.hits.Load() != 2 {
 		t.Errorf("hits = %d", rs.hits.Load())
 	}
-	again := OpenStore(dir, "v1.16.0", nil, storeOpts(t))
-	if v := again.View(); v.FromRelease || len(v.Copy.Sites) == 0 {
+	again := OpenStore(dir, "v1.16.0", storeOpts(t))
+	if v := again.View(); !v.Fetched || len(v.Copy.Sites) == 0 {
 		t.Error("a start reads the copy on disk")
 	}
 }
@@ -148,7 +148,7 @@ func TestAnArchiveWithALinkAnEscapeOrABigFileIsKeptOutWhole(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rs := serveRegistry(t)
 			rs.archive.Store(tarball(t, good...))
-			s := OpenStore(t.TempDir(), "v1.16.0", nil, storeOpts(t))
+			s := OpenStore(t.TempDir(), "v1.16.0", storeOpts(t))
 			s.RefreshNow(rs.URL)
 			before := len(s.View().Copy.Sites)
 			rs.etag.Store(`"two"`)
@@ -167,7 +167,7 @@ func TestOneBadFileAmongGoodOnesIsLeftOutAlone(t *testing.T) {
 	tree := validTree(t)
 	tree["apps/broken.json"] = &fstest.MapFile{Data: []byte("{\n")}
 	rs.archive.Store(tarball(t, treeEntries(tree)...))
-	s := OpenStore(t.TempDir(), "v1.16.0", nil, storeOpts(t))
+	s := OpenStore(t.TempDir(), "v1.16.0", storeOpts(t))
 	s.RefreshNow(rs.URL)
 	v := s.View()
 	if v.Err != "" || v.Copy.NotRead != 1 || len(v.Copy.Apps) == 0 {
@@ -179,7 +179,7 @@ func TestACutFetchKeepsTheOldCopy(t *testing.T) {
 	rs := serveRegistry(t)
 	rs.archive.Store(tarball(t, treeEntries(validTree(t))...))
 	dir := t.TempDir()
-	s := OpenStore(dir, "v1.16.0", nil, storeOpts(t))
+	s := OpenStore(dir, "v1.16.0", storeOpts(t))
 	s.RefreshNow(rs.URL)
 	disk, _ := os.ReadFile(filepath.Join(dir, "registry.tar.gz"))
 	rs.etag.Store(`"two"`)
@@ -192,32 +192,27 @@ func TestACutFetchKeepsTheOldCopy(t *testing.T) {
 	}
 }
 
-func TestWithTheNetworkOffTheReleaseCopyIsRead(t *testing.T) {
-	s := OpenStore(t.TempDir(), "v1.16.0", validTree(t), storeOpts(t))
+func TestWithTheNetworkOffNothingIsListed(t *testing.T) {
+	s := OpenStore(t.TempDir(), "v1.16.0", storeOpts(t))
 	s.RefreshNow("http://127.0.0.1:1/")
 	v := s.View()
-	if !v.FromRelease || len(v.Copy.Sites) == 0 || v.Err != "127.0.0.1 unreachable" {
-		t.Errorf("from release %v, sites %d, err %q", v.FromRelease, len(v.Copy.Sites), v.Err)
+	if v.Fetched || len(v.Copy.Sites) != 0 || v.Err != "127.0.0.1 unreachable" {
+		t.Errorf("fetched %v, sites %d, err %q", v.Fetched, len(v.Copy.Sites), v.Err)
 	}
 }
 
-func TestACopyAnotherVersionFetchedIsDropped(t *testing.T) {
+func TestACopyAnotherVersionFetchedIsKept(t *testing.T) {
 	rs := serveRegistry(t)
 	rs.archive.Store(tarball(t, treeEntries(validTree(t))...))
 	dir := t.TempDir()
-	OpenStore(dir, "v1.16.0", nil, storeOpts(t)).RefreshNow(rs.URL)
-	s := OpenStore(dir, "v1.17.0", validTree(t), storeOpts(t))
-	if !s.View().FromRelease {
-		t.Error("a newer version read the older one's copy")
-	}
-	for _, f := range []string{"registry.tar.gz", "meta.json"} {
-		if _, err := os.Stat(filepath.Join(dir, f)); !os.IsNotExist(err) {
-			t.Errorf("%s kept", f)
-		}
+	OpenStore(dir, "v1.16.0", storeOpts(t)).RefreshNow(rs.URL)
+	s := OpenStore(dir, "v1.17.0", storeOpts(t))
+	if v := s.View(); !v.Fetched || len(v.Copy.Sites) == 0 {
+		t.Error("a newer version dropped the older one's copy")
 	}
 	s.RefreshNow(rs.URL)
-	if rs.hits.Load() != 2 {
-		t.Error("the etag went with the copy: the next refresh asks for the whole archive")
+	if v := s.View(); rs.hits.Load() != 2 || len(v.Copy.Sites) == 0 || v.Err != "" {
+		t.Errorf("the etag stays with the copy: hits %d, err %q", rs.hits.Load(), v.Err)
 	}
 }
 
@@ -225,7 +220,7 @@ func TestNothingIsAskedUnlessARefreshIs(t *testing.T) {
 	rs := serveRegistry(t)
 	rs.archive.Store(tarball(t, treeEntries(validTree(t))...))
 	dir := t.TempDir()
-	s := OpenStore(dir, "v1.16.0", nil, storeOpts(t))
+	s := OpenStore(dir, "v1.16.0", storeOpts(t))
 	_ = s.View()
 	_ = s.Due()
 	s.Reread()
@@ -244,7 +239,7 @@ func TestNothingIsAskedUnlessARefreshIs(t *testing.T) {
 }
 
 func TestVotesOlderThanSevenDaysAreNotShown(t *testing.T) {
-	s := OpenStore(t.TempDir(), "v1.16.0", nil, storeOpts(t))
+	s := OpenStore(t.TempDir(), "v1.16.0", storeOpts(t))
 	s.stats = Stats{Format: 1, At: time.Now().Add(-8 * 24 * time.Hour), Votes: map[string]Vote{"rules/names": {Up: 3}}}
 	if s.View().Votes != nil {
 		t.Error("old votes shown")
@@ -275,14 +270,14 @@ func TestANewCopyIsInUseBeforeItsStatsAnswer(t *testing.T) {
 	}
 	rs.archive.Store(tarball(t, packed...))
 	o := Options{Reader: true, Own: shipped(t), Home: stats.URL}
-	s := OpenStore(t.TempDir(), "v1.16.0", nil, func() Options { return o })
+	s := OpenStore(t.TempDir(), "v1.16.0", func() Options { return o })
 	s.client = stats.Client()
 	s.Refresh(rs.URL)
-	for i := 0; i < 100 && (s.View().FromRelease || s.View().Refreshing); i++ {
+	for i := 0; i < 100 && (!s.View().Fetched || s.View().Refreshing); i++ {
 		time.Sleep(20 * time.Millisecond)
 	}
-	if v := s.View(); v.FromRelease || v.Refreshing || len(v.Copy.Sites) == 0 {
-		t.Errorf("the copy waits on its stats: from release %v, refreshing %v", v.FromRelease, v.Refreshing)
+	if v := s.View(); !v.Fetched || v.Refreshing || len(v.Copy.Sites) == 0 {
+		t.Errorf("the copy waits on its stats: fetched %v, refreshing %v", v.Fetched, v.Refreshing)
 	}
 	for i := 0; i < 100 && !asked.Load(); i++ {
 		time.Sleep(20 * time.Millisecond)
@@ -311,7 +306,7 @@ func TestTheStatsAreAskedAgainWhenTheArchiveIsUnchanged(t *testing.T) {
 	}
 	rs.archive.Store(tarball(t, packed...))
 	o := Options{Reader: true, Own: shipped(t), Home: stats.URL}
-	s := OpenStore(t.TempDir(), "v1.16.0", nil, func() Options { return o })
+	s := OpenStore(t.TempDir(), "v1.16.0", func() Options { return o })
 	s.client = stats.Client()
 	s.RefreshNow(rs.URL)
 	s.RefreshNow(rs.URL)
@@ -388,7 +383,7 @@ func TestASignedManifestIsKeptOnlyWhenItChecks(t *testing.T) {
 	ss.sig.Store(goodSig)
 	dir := t.TempDir()
 	signing := func() Signing { return Signing{Base: SignedBase(ss.URL, DefaultHome), Key: pub} }
-	s := OpenStore(dir, "v1.16.0", nil, storeOpts(t))
+	s := OpenStore(dir, "v1.16.0", storeOpts(t))
 	s.Sign(signing)
 	if v := s.View(); v.Signed.Manifest != nil {
 		t.Fatal("a manifest is held before any refresh")
@@ -432,12 +427,12 @@ func TestASignedManifestIsKeptOnlyWhenItChecks(t *testing.T) {
 		}
 	}
 
-	again := OpenStore(dir, "v1.16.0", nil, storeOpts(t))
+	again := OpenStore(dir, "v1.16.0", storeOpts(t))
 	again.Sign(signing)
 	if !bytes.Equal(again.View().Signed.Manifest, good) {
 		t.Error("a start does not read the manifest on disk")
 	}
-	otherKey := OpenStore(dir, "v1.16.0", nil, storeOpts(t))
+	otherKey := OpenStore(dir, "v1.16.0", storeOpts(t))
 	otherKey.Sign(func() Signing { return Signing{Key: other.Public().(ed25519.PublicKey)} })
 	if otherKey.View().Signed.Manifest != nil {
 		t.Error("a manifest on disk is held without checking")
@@ -505,7 +500,7 @@ func TestAManifestMoreThanAWeekOldIsNotKeptAndAStaleOneHeldVouchesForNothing(t *
 	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	clock := base
 	dir := t.TempDir()
-	s := OpenStore(dir, "v1.16.0", nil, storeOpts(t))
+	s := OpenStore(dir, "v1.16.0", storeOpts(t))
 	s.now = func() time.Time { return clock }
 	s.Sign(func() Signing { return Signing{Base: SignedBase(ss.URL, DefaultHome), Key: pub} })
 	logs := captureLog(t)
@@ -564,7 +559,7 @@ func TestOnlyANewerManifestKeptIsPassedOn(t *testing.T) {
 		ss.sig.Store(sig)
 		return body
 	}
-	s := OpenStore(t.TempDir(), "v1.16.0", nil, storeOpts(t))
+	s := OpenStore(t.TempDir(), "v1.16.0", storeOpts(t))
 	s.Sign(func() Signing { return Signing{Base: SignedBase(ss.URL, DefaultHome), Key: pub} })
 	var passed [][]byte
 	s.OnSigned(func(sg manifest.Signed) { passed = append(passed, sg.Manifest) })
@@ -593,7 +588,7 @@ func TestStatsReadBackAtStartKeepOnlyHTTPSLinks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "stats.json"), []byte(stats), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	v := OpenStore(dir, "v1.16.0", nil, storeOpts(t)).View()
+	v := OpenStore(dir, "v1.16.0", storeOpts(t)).View()
 	if v.Votes["rules/a"].URL != "" || v.Votes["rules/a"].Up != 2 || v.Votes["rules/b"].URL != "https://github.com/monbooru/registry/pull/3" {
 		t.Errorf("votes = %+v", v.Votes)
 	}
@@ -614,7 +609,7 @@ func TestAFailedRefreshNamesTheHostItAsked(t *testing.T) {
 		{"https://git.example.org/registry/archive/main.tar.gz", down, "git.example.org unreachable"},
 		{"https://git.example.org/registry/archive/main.tar.gz", notFound, "git.example.org answered 404 Not Found"},
 	} {
-		s := OpenStore(t.TempDir(), "v1.16.0", nil, storeOpts(t))
+		s := OpenStore(t.TempDir(), "v1.16.0", storeOpts(t))
 		s.client = &http.Client{Transport: roundTripFunc(c.rt)}
 		s.RefreshNow(c.url)
 		if got := s.View().Err; got != c.want {

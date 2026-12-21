@@ -472,7 +472,7 @@ func TestOnlineComparesAFormat2FileWithItsManifestAtTheCommit(t *testing.T) {
 }
 
 func TestAFormat1FileIsAContract1PluginsAlone(t *testing.T) {
-	data, err := os.ReadFile("../../web/plugins/plugins/tag-cloud.json")
+	data, err := os.ReadFile("testdata/tag-cloud.json")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -549,8 +549,11 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 			}
 		}
 		e, ok := catalogEntry(w, name)
+		if e.Legacy {
+			c.State += " · legacy"
+		}
 		switch {
-		case !ok || vouched == nil || !registryChanged(e, name, vouched) && len(e.Differs) == 0:
+		case !ok || vouched == nil || !registryChanged(e, name, vouched) && len(e.Differs) == 0 && !e.Legacy:
 		case w.State == contract.WorkerOffline || w.State == contract.WorkerPaused || !w.Writable && w.State != contract.WorkerAsleep:
 		case signed.Gated && len(missingFiles(e, *signed)) > 0 && s.cfg.Current().Registry.HFToken == "":
 			c.State, c.Options = c.State+"; its update needs a Hugging Face token", true
@@ -762,7 +765,7 @@ func (s *Server) updateTagger(ctx context.Context, v registry.View, st monbooru.
 		return fmt.Errorf("%s on %s has no update the registry signed", name, w.Name)
 	}
 	running, _ := catalogEntry(w, name)
-	if !registryChanged(running, name, bundle.Files) && len(running.Differs) == 0 {
+	if !registryChanged(running, name, bundle.Files) && len(running.Differs) == 0 && !running.Legacy {
 		return fmt.Errorf("%s on %s is up to date", name, w.Name)
 	}
 	entry := t.Entry(name)
@@ -1017,7 +1020,6 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			}
 		}
 		build, held := registryBuild(v, st, name)
-		_, listed := st.ListedPlugins[name]
 		_, signed := v.Bundle(registry.KindPlugins, name)
 		switch {
 		case gone != "":
@@ -1077,11 +1079,11 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			}
 		case tooOld(p, st):
 			c.State, row.Off = "needs monbooru "+p.Monbooru, true
-		case !listed && !st.Signed:
-			c.State = "not in this monbooru's release"
-		case !listed && !signed:
+		case !st.Signed:
+			c.State = "needs a newer monbooru"
+		case !signed:
 			c.State = unsignedState(v, registry.KindPlugins, name)
-		case !listed && !held:
+		case !held:
 			c.State = "no build for " + st.Platform
 		default:
 			c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "install")
@@ -1175,9 +1177,8 @@ func (c *appCell) confirmPlugin(verb, name string, p registry.Plugin, models []p
 	}
 }
 
-// installPlugin fetches the registry's build of the plugin when monbooru takes
-// what the signed manifest lists, else the one monbooru's release lists, and
-// sends it; monbooru checks it against the same lists. One installed from an
+// installPlugin fetches the registry's build of the plugin the signed
+// manifest lists, and sends it; monbooru checks it against the same list. One installed from an
 // archive is only updated to another build the registry signed.
 func (s *Server) installPlugin(ctx context.Context, name string, report registry.Report) error {
 	st, banner := s.installState(ctx, registry.KindPlugins)
@@ -1206,14 +1207,11 @@ func (s *Server) installPlugin(ctx context.Context, name string, report registry
 			return fmt.Errorf("%s has no update the registry signed", name)
 		}
 	}
-	if !ok {
-		a, ok = st.ListedPlugins[name]
-	}
 	if !ok && st.Signed && v.OutOfDate(registry.KindPlugins, name) {
 		return errOutOfDate
 	}
 	if !ok {
-		return fmt.Errorf("%s is not in this monbooru's release", name)
+		return fmt.Errorf("%s has no build the registry signed", name)
 	}
 	if !registry.PluginAssetURL(a.URL, s.registryWeb(), registry.DefaultHome) {
 		return fmt.Errorf("%s is not a release download of the registry", a.URL)

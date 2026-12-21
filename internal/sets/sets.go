@@ -237,8 +237,8 @@ func Dismiss(c *config.Config, name string) {
 	}
 }
 
-// Offered are the release's defaults a config that existed before them
-// has neither added nor dismissed.
+// Offered are the registry's defaults a config has neither added nor
+// dismissed.
 func Offered(c *config.Config, defaults []string) []string {
 	var out []string
 	for _, d := range defaults {

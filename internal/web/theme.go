@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	builtinLightDir = "plugins/themes/light"
+	builtinLightDir = "static/light"
 )
 
 var builtinThemes = []webui.Theme{

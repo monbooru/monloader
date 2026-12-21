@@ -190,3 +190,23 @@ func TestAGroupSaysWhetherTheRegistryHasItAsYourSet(t *testing.T) {
 		t.Errorf("a rule added since, and a set of the name added: %q", got)
 	}
 }
+
+func TestNothingIsSharedBeforeTheRegistryIsFetched(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
+	_, page := get(t, ts, "/rules/share")
+	tagme := shareBoxes(t, page)["drop tagme"]
+	rules := html.UnescapeString(readBody(t, postForm(t, ts, srv, "/rules/share", url.Values{"name": {"mine"}, "description": {"Mine"}, "by": {"me"}, "rule": {tagme}})))
+	site := html.UnescapeString(readBody(t, postForm(t, ts, srv, "/sites/danbooru/share", url.Values{"share_description": {"Danbooru"}})))
+	for what, body := range map[string]string{"a rule set": rules, "a site": site} {
+		if !strings.Contains(body, notFetched) || strings.Contains(body, "Ready to share.") {
+			t.Errorf("%s is shared before a fetch: %s", what, truncate(body))
+		}
+	}
+	seedRegistry(t, srv, registryTree(t, "", ""))
+	rules = html.UnescapeString(readBody(t, postForm(t, ts, srv, "/rules/share", url.Values{"name": {"mine"}, "description": {"Mine"}, "by": {"me"}, "rule": {tagme}})))
+	if !strings.Contains(rules, "Ready to share.") {
+		t.Errorf("a rule set is not shared once fetched: %s", truncate(rules))
+	}
+}

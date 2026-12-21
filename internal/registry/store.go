@@ -69,12 +69,12 @@ type meta struct {
 
 // View is what the tab draws from, taken at once.
 type View struct {
-	Copy        Copy
-	FromRelease bool
-	FetchedAt   time.Time
-	Err         string
-	Refreshing  bool
-	Votes       map[string]Vote
+	Copy       Copy
+	Fetched    bool
+	FetchedAt  time.Time
+	Err        string
+	Refreshing bool
+	Votes      map[string]Vote
 	// Signed is the registry's signed manifest held, Manifest its reading;
 	// both are zero when none is held.
 	Signed   manifest.Signed
@@ -153,12 +153,11 @@ func SignedBase(raw, home string) string {
 	return strings.TrimRight(raw, "/") + "/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1]) + "/signed/"
 }
 
-// Store keeps the registry's copy: the archive last fetched by this
-// version, read into memory, else the release's own.
+// Store keeps the registry's copy: the archive last fetched, read into
+// memory; empty until one is.
 type Store struct {
 	dir     string
 	version string
-	release fs.FS
 	opts    func() Options
 	client  *http.Client
 	now     func() time.Time
@@ -180,15 +179,14 @@ type Store struct {
 	listed     manifest.Manifest
 }
 
-// OpenStore reads what is on disk in dir. A copy another version fetched
-// is dropped, with its etag.
-func OpenStore(dir, version string, release fs.FS, opts func() Options) *Store {
-	s := &Store{dir: dir, version: version, release: release, opts: opts, now: time.Now}
+// OpenStore reads what is on disk in dir, whichever version fetched it.
+func OpenStore(dir, version string, opts func() Options) *Store {
+	s := &Store{dir: dir, version: version, opts: opts, now: time.Now}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.ResponseHeaderTimeout = headerWait
 	s.client = &http.Client{Transport: tr}
 	var m meta
-	if data, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil && json.Unmarshal(data, &m) == nil && m.Version == version {
+	if data, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil && json.Unmarshal(data, &m) == nil {
 		if data, err := os.ReadFile(filepath.Join(dir, "registry.tar.gz")); err == nil {
 			if fsys, err := unpack(data); err == nil {
 				s.copy, _ = Read(fsys, opts())
@@ -198,22 +196,8 @@ func OpenStore(dir, version string, release fs.FS, opts func() Options) *Store {
 		if data, err := os.ReadFile(filepath.Join(dir, "stats.json")); err == nil && json.Unmarshal(data, &s.stats) == nil {
 			s.stats.clean()
 		}
-	} else {
-		for _, f := range []string{"registry.tar.gz", "stats.json", "meta.json", "manifest.json", "manifest.sig"} {
-			_ = os.Remove(filepath.Join(dir, f))
-		}
-	}
-	if !s.fromDisk {
-		s.readRelease()
 	}
 	return s
-}
-
-func (s *Store) readRelease() {
-	s.copy = Copy{}
-	if s.release != nil {
-		s.copy, _ = Read(s.release, s.opts())
-	}
 }
 
 // OnNew is called with each copy a refresh brings, outside the lock.
@@ -255,13 +239,10 @@ func (s *Store) Sign(f func() Signing) {
 func (s *Store) Reread() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.fromDisk {
-		s.readRelease()
-		return
-	}
 	if data, err := os.ReadFile(filepath.Join(s.dir, "registry.tar.gz")); err == nil {
 		if fsys, err := unpack(data); err == nil {
 			s.copy, _ = Read(fsys, s.opts())
+			s.fromDisk = true
 		}
 	}
 }
@@ -269,7 +250,7 @@ func (s *Store) Reread() {
 func (s *Store) View() View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v := View{Copy: s.copy, FromRelease: !s.fromDisk, FetchedAt: s.meta.FetchedAt, Err: s.err, Refreshing: s.refreshing, Signed: s.signed, Manifest: s.listed}
+	v := View{Copy: s.copy, Fetched: s.fromDisk, FetchedAt: s.meta.FetchedAt, Err: s.err, Refreshing: s.refreshing, Signed: s.signed, Manifest: s.listed}
 	v.Stale = s.signed.Manifest != nil && s.listed.Fresh(s.now()) != nil
 	if s.stats.Format == 1 && s.now().Sub(s.stats.At) <= votesTimeout {
 		v.Votes = s.stats.Votes

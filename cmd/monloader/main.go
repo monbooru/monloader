@@ -117,7 +117,6 @@ func main() {
 	_, statErr := os.Stat(*configPath)
 	freshConfig := os.IsNotExist(statErr)
 
-	seed = internalweb.WithDefaultSets(seed, mapping.SetsDir(filepath.Join(filepath.Dir(*configPath), "profiles")))
 	cfg, err := config.Load(*configPath, portableBase, seed)
 	if err != nil {
 		fatalf("loading config: %v", err)

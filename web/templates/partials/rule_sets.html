@@ -11,7 +11,7 @@
       </span></div>
   </div>
   {{end}}
-  {{if .SetOffers}}<div class="set-offers"><span class="field-hint">This release suggests:</span>
+  {{if .SetOffers}}<div class="set-offers"><span class="field-hint">The registry suggests:</span>
     {{range .SetOffers}}<div class="set-offer"><b>{{.Name}}</b> <span class="field-hint">{{.Description}}</span>
       <form method="POST" action="/rules/sets/{{.Name}}/add" hx-post="/rules/sets/{{.Name}}/add"{{template "in_place" "#rule-sets"}} hx-select-oob="#rules-for-opts:innerHTML"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="chip do">add</button></form>
       <form method="POST" action="/rules/defaults/{{.Name}}/dismiss" hx-post="/rules/defaults/{{.Name}}/dismiss"{{template "in_place" "#rule-sets"}} hx-select-oob="#rules-for-opts:innerHTML"><input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="btn-link-accent">[not now]</button></form></div>{{end}}

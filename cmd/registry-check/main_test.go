@@ -10,17 +10,12 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/registry"
-	webFS "github.com/monbooru/monloader/web"
 )
 
-func releaseTree(t *testing.T) string {
+func sampleTree(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	sub, err := fs.Sub(webFS.FS, "plugins")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.CopyFS(dir, sub); err != nil {
+	if err := os.CopyFS(dir, os.DirFS("testdata/registry")); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -34,13 +29,13 @@ func check(t *testing.T, args ...string) (int, string) {
 }
 
 func TestTheRegistrysOwnTreePasses(t *testing.T) {
-	if code, out := check(t, releaseTree(t)); code != 0 {
+	if code, out := check(t, sampleTree(t)); code != 0 {
 		t.Fatalf("exit %d: %s", code, out)
 	}
 }
 
 func TestFixWritesEveryKindAndTheIndexInTheirWrittenForm(t *testing.T) {
-	dir := releaseTree(t)
+	dir := sampleTree(t)
 	var mangled []string
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".json") {
@@ -79,7 +74,7 @@ func TestFixWritesEveryKindAndTheIndexInTheirWrittenForm(t *testing.T) {
 }
 
 func TestFixWritesAFormat2PluginWithItsAsksInOrder(t *testing.T) {
-	dir := releaseTree(t)
+	dir := sampleTree(t)
 	file := filepath.Join(dir, "plugins", "upscale.json")
 	if err := os.WriteFile(file, []byte(`{"format": 2, "description": "x & y", "by": "x", "source": "https://github.com/x/y", "language": "python", "contract": 2, "monbooru": "v1.26.0", "asks": {"grants": ["read", "infer", "read"]}}`), 0o644); err != nil {
 		t.Fatal(err)

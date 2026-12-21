@@ -38,14 +38,6 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: The registry copy is the pinned registry's
-        env:
-          PLUGINS_COMMIT: 5cedb8cd8b822a232095c34657cc8ed2909bd4f6
-        run: |
-          git init --quiet /tmp/registry
-          git -C /tmp/registry fetch --quiet --depth 1 https://github.com/monbooru/registry.git "$PLUGINS_COMMIT"
-          make plugins-check REGISTRY_REPO=/tmp/registry REGISTRY_REF=FETCH_HEAD
-
       - name: The site table is the pin's
         run: |
           . packaging/pins.env

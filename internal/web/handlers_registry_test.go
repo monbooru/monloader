@@ -1,8 +1,12 @@
 package web
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"fmt"
 	"html"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -51,9 +55,6 @@ func registryTree(t *testing.T, withdrawn, notice string) fstest.MapFS {
 
 func registryServer(t *testing.T, tree fstest.MapFS) (*Server, *httptest.Server) {
 	t.Helper()
-	old := releaseRegistry
-	releaseRegistry = tree
-	t.Cleanup(func() { releaseRegistry = old })
 	srv, ts := serveWeb(t, "")
 	if err := srv.cfg.Update(func(c *config.Config) error {
 		c.Registry.CheckOnOpen = false
@@ -61,7 +62,46 @@ func registryServer(t *testing.T, tree fstest.MapFS) (*Server, *httptest.Server)
 	}); err != nil {
 		t.Fatal(err)
 	}
+	seedRegistry(t, srv, tree)
 	return srv, ts
+}
+
+func seedRegistry(t *testing.T, srv *Server, tree fs.FS) {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	err := fs.WalkDir(tree, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(tree, p)
+		if err != nil {
+			return err
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: "registry-main/" + p, Mode: 0o644, Size: int64(len(data)), Typeflag: tar.TypeReg}); err != nil {
+			return err
+		}
+		_, err = tw.Write(data)
+		return err
+	})
+	if err == nil {
+		err = tw.Close()
+	}
+	if err == nil {
+		err = zw.Close()
+	}
+	dir := filepath.Join(srv.stateDir, "registry")
+	if err == nil {
+		err = os.MkdirAll(dir, 0o755)
+	}
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "registry.tar.gz"), buf.Bytes(), 0o644)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.reg.Reread()
 }
 
 func TestTheRegistryTabListsRowsWithTheirState(t *testing.T) {
@@ -70,7 +110,7 @@ func TestTheRegistryTabListsRowsWithTheirState(t *testing.T) {
 	srv, ts := registryServer(t, tree)
 	srv.reg.Reread()
 	_, body := get(t, ts, "/registry?view=rules")
-	for _, want := range []string{"Moving soon", `id="reg-names"`, `class="reg-pick"`, "/rules/sets/names/add", "list from this release", "1 entry skipped"} {
+	for _, want := range []string{"Moving soon", `id="reg-names"`, `class="reg-pick"`, "/rules/sets/names/add", "checked ", "1 entry skipped"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("rules view lacks %q", want)
 		}
@@ -105,7 +145,7 @@ func TestASetIsAddedEditedUpdatedWithdrawnAndOutlivesTheCopy(t *testing.T) {
 		t.Fatalf("after the edit, blonde is sent as %q", got)
 	}
 	tree["rules/names.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "d", "by": "someone", "base": "", "rules": [{"tag": "blonde", "rename": "golden_hair"}, {"skip": "gore"}]}`)}
-	srv.reg.Reread()
+	seedRegistry(t, srv, tree)
 	_, body := get(t, ts, "/rules")
 	if !strings.Contains(body, "/rules/sets/names/update") {
 		t.Fatal("Rules offers no update once the copy changed")
@@ -117,7 +157,7 @@ func TestASetIsAddedEditedUpdatedWithdrawnAndOutlivesTheCopy(t *testing.T) {
 		t.Errorf("update: %s, blonde sent as %q", loc, srv.mapper.FindRules("blonde", "danbooru").Sent)
 	}
 	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", `{"kind": "rules", "name": "names", "reason": "replaced", "since": "2026-12-01"}`, "NOTICE", "").Replace(regIndex))}
-	srv.reg.Reread()
+	seedRegistry(t, srv, tree)
 	srv.registryArrived(srv.reg.View().Copy)
 	if srv.cfg.Current().RuleSets[0].On {
 		t.Error("a withdrawn set stays on")
@@ -133,7 +173,7 @@ func TestASetIsAddedEditedUpdatedWithdrawnAndOutlivesTheCopy(t *testing.T) {
 	}
 	delete(tree, "rules/names.json")
 	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", "", "NOTICE", "").Replace(regIndex))}
-	srv.reg.Reread()
+	seedRegistry(t, srv, tree)
 	_, body = get(t, ts, "/rules")
 	if !strings.Contains(body, "not in the registry") || srv.mapper.FindRules("blonde", "danbooru").Sent != "yellow_hair" {
 		t.Error("a set the copy no longer lists reads not in the registry and keeps working")
@@ -263,37 +303,29 @@ func TestSharingASiteTheRegistryHasAsItIsOffersNothing(t *testing.T) {
 	}
 }
 
-func TestTheReleasesCopyIsListedWhenNoneWasFetched(t *testing.T) {
+func TestTheTabSaysNotFetchedYetBeforeAFetch(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
-	for _, view := range []string{"sites", "themes", "apps"} {
+	for _, view := range []string{"rules", "sites", "themes", "apps"} {
 		_, body := get(t, ts, "/registry?view="+view)
-		if !strings.Contains(body, "list from this release") || strings.Contains(body, "Nothing here yet.") || !strings.Contains(body, `class="reg-row`) {
-			t.Errorf("%s view lists nothing from the release's copy", view)
+		if !strings.Contains(body, "not fetched yet") || !strings.Contains(body, "Nothing here yet.") || strings.Contains(body, `class="reg-row`) {
+			t.Errorf("%s view does not say it was not fetched yet", view)
 		}
 	}
 }
 
-func TestANewConfigGetsTheReleasesDefaultSetsOn(t *testing.T) {
-	old := releaseRegistry
-	releaseRegistry = registryTree(t, "", "")
-	t.Cleanup(func() { releaseRegistry = old })
-	dir := t.TempDir()
-	path := filepath.Join(dir, "monloader.toml")
-	seeded := false
-	cfg, err := config.Load(path, "", WithDefaultSets(func(*config.Config) { seeded = true }, filepath.Join(dir, "rules")))
-	if err != nil {
-		t.Fatal(err)
+func TestANewConfigIsOfferedTheDefaultSetsOnceFetched(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
+	if len(srv.cfg.Current().RuleSets) != 0 {
+		t.Fatalf("a new config has sets: %+v", srv.cfg.Current().RuleSets)
 	}
-	if !seeded || len(cfg.RuleSets) != 1 || cfg.RuleSets[0].Name != "names" || !cfg.RuleSets[0].On {
-		t.Fatalf("seeded %v, sets %+v", seeded, cfg.RuleSets)
+	if _, body := get(t, ts, "/rules"); strings.Contains(body, "set-offer") {
+		t.Error("a default set is offered before the registry was fetched")
 	}
-	if _, err := os.Stat(filepath.Join(dir, "rules", "names.json")); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err = config.Load(path, "", WithDefaultSets(nil, filepath.Join(dir, "rules")))
-	if err != nil || len(cfg.RuleSets) != 1 {
-		t.Fatalf("an existing config is seeded again: %+v, %v", cfg.RuleSets, err)
+	seedRegistry(t, srv, registryTree(t, "", ""))
+	if _, body := get(t, ts, "/rules"); !strings.Contains(body, "The registry suggests:") || !strings.Contains(body, "/rules/sets/names/add") {
+		t.Error("the registry's default set is not offered once fetched")
 	}
 }
 
@@ -306,7 +338,7 @@ func TestTheOptionsCountOneFileNotReadInTheSingular(t *testing.T) {
 		t.Error("one file not read is not said in the singular")
 	}
 	tree["apps/broken2.json"] = &fstest.MapFile{Data: []byte("{")}
-	srv.reg.Reread()
+	seedRegistry(t, srv, tree)
 	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "2 entries skipped: this monloader is too old to read them.") {
 		t.Error("two files not read")
 	}
