@@ -124,12 +124,24 @@ func (s *Server) rulesData(r *http.Request) map[string]any {
 	data := s.base(r, pageRules, "Rules - "+s.titleName())
 	data["Cfg"] = s.cfg.Current()
 	rows := s.ruleRows()
+	file, _, err := s.readGroups()
+	if err != nil {
+		data["GroupsProblem"] = "The groups could not be read: " + err.Error()
+	}
+	gs := savedGroups(file)
 	if r.Method == http.MethodPost && r.Form.Has("r_action") {
-		data["RulesSaved"] = savedRowsState(rows)
+		data["RulesSaved"] = savedRowsState(placeRows(rows, savedGroups(file)))
 		rows = postedRuleRows(r)
+		gs = postedGroups(r)
+		for i := range rows {
+			rows[i].Off = slices.ContainsFunc(gs, func(g ruleGroup) bool { return g.Key == rows[i].Group && !g.On })
+		}
 	}
 	chooser := s.ruleChooser(rows)
-	data["Rules"] = rows
+	gs, rest := placeRows(rows, gs)
+	s.groupStates(gs)
+	data["RuleGroups"] = gs
+	data["Rules"] = rest
 	data["RuleChooser"] = chooser
 	data["RuleCategories"] = s.ruleCategoryOptions(r, rows)
 	if site := r.FormValue("site"); chooser.has(site) {

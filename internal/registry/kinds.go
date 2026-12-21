@@ -355,6 +355,15 @@ func ruleText(r Rule) string {
 	return string(b)
 }
 
+func RuleProblem(r Rule, o Options) string {
+	c := &checker{}
+	c.rule(r, o)
+	if len(c.problems) == 0 {
+		return ""
+	}
+	return c.problems[0].Msg
+}
+
 func (c *checker) rule(r Rule, o Options) {
 	at := ruleText(r)
 	if r.Tagger != "" || r.Label != "" {

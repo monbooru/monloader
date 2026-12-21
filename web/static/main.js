@@ -385,15 +385,28 @@ document.addEventListener("keydown", function (e) {
     var site = holder.value;
     var own = 0;
     var global = 0;
+    var off = 0;
     rows.querySelectorAll(".ur").forEach(function (row) {
       var keep = !site || !row.dataset.site || row.dataset.site === site;
       row.hidden = !keep;
       if (keep && !row.classList.contains("ur-comment")) {
-        if (row.dataset.site) {
+        if (row.closest(".ug-off")) {
+          off++;
+        } else if (row.dataset.site) {
           own++;
         } else {
           global++;
         }
+      }
+    });
+    var named = rows.querySelectorAll(".ug:not(.ug-none)");
+    rows.querySelectorAll(".ug").forEach(function (block) {
+      var n = block.querySelectorAll(".ur:not([hidden]):not(.ur-comment)").length;
+      block.querySelector(".ug-count").textContent = rulesText(n);
+      if (block.classList.contains("ug-none")) {
+        block.querySelector(".ug-h").hidden = named.length === 0;
+      } else {
+        block.hidden = site !== "" && !block.querySelector(".ur:not([hidden])");
       }
     });
     var text = rulesText(own + global);
@@ -401,6 +414,9 @@ document.addEventListener("keydown", function (e) {
       var opt = document.querySelector('#rules-for-pop .rl-opt[data-site="' + CSS.escape(site) + '"]');
       var sets = opt && opt.dataset.sets ? Number(opt.dataset.sets) : 0;
       text = rulesText(own) + " for " + site + ", " + global + " for all sites" + (sets ? " · " + sets + " in sets" : "");
+    }
+    if (off) {
+      text += " · " + off + " off";
     }
     document.getElementById("rules-count").textContent = text;
     document.querySelector('#rules-box input[name="site"]').value = site;
@@ -426,9 +442,9 @@ document.addEventListener("keydown", function (e) {
     row.classList.toggle("nt", action.value !== "rename");
     action.className = action.value === "skip" ? "a-skip" : action.value === "rename" ? "" : "a-drop";
   }
-  function addRow(tag, site) {
+  function addRow(tag, site, block) {
     var row = document.getElementById("rules-new").content.firstElementChild.cloneNode(true);
-    rows.insertBefore(row, rows.querySelector(".ur-foot"));
+    place(row, block || rows.querySelector(".ug-none"));
     var s = site || holder.value;
     row.querySelector('select[name="r_site"]').value = s;
     row.dataset.site = s;
@@ -436,6 +452,40 @@ document.addEventListener("keydown", function (e) {
     match.value = tag || "";
     (tag ? row.querySelector('select[name="r_action"]') : match).focus();
     filter();
+  }
+  function place(row, block) {
+    block.insertBefore(row, block.querySelector(":scope > .ug-add"));
+    row.querySelector('[name="r_group"]').value = block.dataset.group;
+  }
+  var groupSeq = 0;
+  function newGroup() {
+    var block = document.createElement("div");
+    block.className = "ug";
+    block.dataset.group = "+" + (++groupSeq);
+    block.appendChild(document.getElementById("rules-group-new").content.cloneNode(true));
+    block.querySelector('[name="g_key"]').value = block.dataset.group;
+    var add = document.createElement("button");
+    add.type = "button";
+    add.className = "btn-link-accent ug-add";
+    add.append("[+ add rule to ", Object.assign(document.createElement("span"), { className: "ug-to" }), "]");
+    block.appendChild(add);
+    rows.insertBefore(block, rows.querySelector(".ug-none"));
+    block.querySelector('[name="g_name"]').focus();
+    filter();
+    return block;
+  }
+  function groupPick(row) {
+    var label = document.createElement("label");
+    label.className = "ur-grp";
+    var choice = document.createElement("select");
+    rows.querySelectorAll(".ug:not(.ug-none)").forEach(function (block) {
+      choice.add(new Option(block.querySelector('[name="g_name"]').value || "new group", block.dataset.group));
+    });
+    choice.add(new Option("no group", ""));
+    choice.add(new Option("a new group", "+new"));
+    choice.value = row.querySelector('[name="r_group"]').value;
+    label.append("Group ", choice);
+    return label;
   }
   // The help follows the row last focused, not the [x] or the focus leaving,
   // so the rows below never move under a click.
@@ -447,7 +497,9 @@ document.addEventListener("keydown", function (e) {
     var action = row.querySelector('select[name="r_action"]').value;
     var hint = document.getElementById("rules-hints").content.querySelector('[data-action="' + action + '"]');
     if (hint) {
-      row.appendChild(hint.cloneNode(true));
+      hint = hint.cloneNode(true);
+      hint.append(groupPick(row));
+      row.appendChild(hint);
     }
   }
   function bindRows() {
@@ -465,17 +517,63 @@ document.addEventListener("keydown", function (e) {
       } else if (e.target.name === "r_site") {
         row.dataset.site = e.target.value;
         filter();
+      } else if (e.target.closest(".ur-grp")) {
+        var to = e.target.value;
+        place(row, to === "+new" ? newGroup() : rows.querySelector('.ug[data-group="' + CSS.escape(to) + '"]'));
+        filter();
+        if (to !== "+new") {
+          showHint(row);
+          row.querySelector(".ur-grp select").focus();
+        }
+      }
+    });
+    rows.addEventListener("input", function (e) {
+      if (e.target.name === "g_name") {
+        var block = e.target.closest(".ug");
+        block.querySelector(".ug-name").textContent = e.target.value;
+        block.querySelector(".ug-to").textContent = e.target.value;
+      } else if (e.target.name === "g_desc") {
+        e.target.closest(".ug").querySelector(".ug-desc").textContent = e.target.value;
       }
     });
     rows.addEventListener("click", function (e) {
+      var block = e.target.closest(".ug");
       if (e.target.closest(".ur-del")) {
         e.target.closest(".ur").remove();
         filter();
+      } else if (e.target.closest(".ug-add")) {
+        addRow("", "", block);
+      } else if (e.target.closest(".ug-on")) {
+        var on = block.classList.toggle("ug-off");
+        on = !on;
+        block.querySelector('[name="g_off"]').value = on ? "" : "1";
+        e.target.textContent = on ? "on" : "off";
+        e.target.classList.toggle("ok", on);
+        e.target.setAttribute("aria-pressed", String(on));
+        filter();
+      } else if (e.target.closest(".ug-edit")) {
+        var fields = block.querySelector(".ug-fields");
+        fields.hidden = !fields.hidden;
+        e.target.setAttribute("aria-expanded", String(!fields.hidden));
+        if (!fields.hidden) {
+          fields.querySelector("input").focus();
+        }
+      } else if (e.target.closest(".ug-del")) {
+        var name = block.querySelector('[name="g_name"]').value;
+        var note = block.classList.contains("ug-off") ? "Its rules stay, out of any group, and apply once saved." : "Its rules stay, out of any group.";
+        showConfirm("Remove the group " + (name || "with no name") + "?", function () {
+          block.querySelectorAll(".ur").forEach(function (row) {
+            place(row, rows.querySelector(".ug-none"));
+          });
+          block.remove();
+          filter();
+        }, undefined, "Remove", null, false, note);
       }
     });
     document.getElementById("rules-add").addEventListener("click", function () {
       addRow("", "");
     });
+    document.getElementById("rules-group-add").addEventListener("click", newGroup);
   }
   document.body.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-rule-for]");
@@ -582,13 +680,21 @@ document.addEventListener("keydown", function (e) {
     }
   });
 
+  function fields(el, names) {
+    return names.map(function (name) {
+      var field = el.querySelector('[name="' + name + '"]');
+      return field ? field.value : "";
+    });
+  }
   function state() {
-    return JSON.stringify(Array.prototype.map.call(form.querySelectorAll(".ur"), function (row) {
-      return ["r_action", "r_match", "r_target", "r_site", "r_orig"].map(function (name) {
-        var field = row.querySelector('[name="' + name + '"]');
-        return field ? field.value : "";
-      });
-    }));
+    return JSON.stringify({
+      r: Array.prototype.map.call(form.querySelectorAll(".ur"), function (row) {
+        return fields(row, ["r_action", "r_match", "r_target", "r_site", "r_orig", "r_group"]);
+      }),
+      g: Array.prototype.map.call(form.querySelectorAll(".ug:not(.ug-none)"), function (block) {
+        return fields(block, ["g_key", "g_name", "g_desc", "g_off"]);
+      }),
+    });
   }
   function setUp() {
     rows = document.getElementById("rules-rows");
@@ -664,6 +770,12 @@ document.addEventListener("change", function (e) {
   e.target.closest("dialog").querySelectorAll("[data-worker-note]").forEach(function (note) {
     note.hidden = note.dataset.workerNote !== e.target.value;
   });
+});
+
+document.addEventListener("change", function (e) {
+  if (e.target.id === "share-from") {
+    location.assign("/rules/share" + (e.target.value ? "?group=" + encodeURIComponent(e.target.value) : ""));
+  }
 });
 
 onClick(".set-open", function (link, e) {

@@ -14,9 +14,11 @@ import (
 	"time"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/groups"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monloader/internal/shared/logx"
 )
 
 // maxPrefill keeps a new-file address GitHub opens with its content under
@@ -129,6 +131,7 @@ type shareRule struct {
 	Text    string
 	Where   string
 	Checked bool
+	Why     string
 }
 
 // Key names the rule by what it says, so a tick still means the same rule
@@ -173,49 +176,100 @@ func ruleWhere(r mapping.SetRule) string {
 func (s *Server) yourSetRules() []shareRule {
 	var out []shareRule
 	for _, row := range s.ruleRows() {
-		if row.Comment || row.NotUsed != "" {
+		rule, why := setRuleOf(row)
+		if row.Comment || row.Off || why != "" {
 			continue
 		}
-		var rule registry.Rule
-		switch row.Action {
-		case mapping.RuleKindRename:
-			rule = registry.Rule{Tag: row.Match, Rename: row.Target}
-		case mapping.RuleKindDrop:
-			rule = registry.Rule{Tag: row.Match, Drop: true}
-		case mapping.RuleKindCategory:
-			if row.Match == mapping.EveryCategory {
-				continue
-			}
-			rule = registry.Rule{Category: row.Match, Drop: true}
-		case mapping.RuleKindSkip:
-			rule = registry.Rule{Skip: row.Match}
-		default:
-			continue
-		}
-		if row.Site == config.SitePTR && rule.Skip != "" {
-			continue
-		}
-		rule.Site = row.Site
 		out = append(out, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)), Checked: rule.Skip == ""})
 	}
 	return out
 }
 
+func setRuleOf(row ruleRow) (registry.Rule, string) {
+	var rule registry.Rule
+	switch row.Action {
+	case mapping.RuleKindRename:
+		rule = registry.Rule{Tag: row.Match, Rename: row.Target}
+	case mapping.RuleKindDrop:
+		rule = registry.Rule{Tag: row.Match, Drop: true}
+	case mapping.RuleKindCategory:
+		rule = registry.Rule{Category: row.Match, Drop: true}
+	case mapping.RuleKindSkip:
+		rule = registry.Rule{Skip: row.Match}
+	}
+	rule.Site = row.Site
+	switch {
+	case row.NotUsed != "":
+		return rule, "not used: " + row.NotUsed
+	case rule.Category == mapping.EveryCategory:
+		return rule, "every category: a set names only the nine built-in categories"
+	case row.Site == config.SitePTR && rule.Skip != "":
+		return rule, "a set holds no skip for the PTR"
+	}
+	return rule, ""
+}
+
+func (s *Server) groupSetRules(group string) []shareRule {
+	var out []shareRule
+	o := s.checkOptions()
+	for _, row := range s.ruleRows() {
+		if row.Comment || (group == noGroup && row.Group != "") || (group != noGroup && row.Group != group) {
+			continue
+		}
+		rule, why := setRuleOf(row)
+		if why == "" {
+			why = registry.RuleProblem(rule, o)
+		}
+		out = append(out, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)), Checked: why == "", Why: why})
+	}
+	return out
+}
+
+const noGroup = "-"
+
 // yourShareRules are your rules, then your tagger mappings in monbooru;
 // note says why the mappings are missing, when they are.
 func (s *Server) yourShareRules(ctx context.Context) (rules []shareRule, note string) {
 	rules = s.yourSetRules()
+	mappings, note := s.taggerShareRules(ctx, true)
+	return append(rules, mappings...), note
+}
+
+func (s *Server) taggerShareRules(ctx context.Context, ticked bool) ([]shareRule, string) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	mappings, err := s.client.TaggerRules(ctx)
 	if err != nil {
-		return rules, "Your tagger mappings in monbooru are not listed: " + err.Error()
+		return nil, "Your tagger mappings in monbooru are not listed: " + err.Error()
 	}
+	var rules []shareRule
 	for _, m := range mappings {
 		rule := registry.Rule{Tagger: m.Tagger, Label: m.Label, Category: m.Category, Rename: m.Name, Drop: m.Category == ""}
-		rules = append(rules, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)) + ", from monbooru", Checked: true})
+		rules = append(rules, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)) + ", from monbooru", Checked: ticked})
 	}
 	return rules, ""
+}
+
+func (s *Server) shareGroup(r *http.Request) (groups.Group, string, bool) {
+	name := r.FormValue("group")
+	if name == "" || name == noGroup {
+		return groups.Group{}, name, true
+	}
+	f, _, err := s.readGroups()
+	if err != nil {
+		return groups.Group{}, name, false
+	}
+	i := slices.IndexFunc(f.Groups, func(g groups.Group) bool { return g.Name == name })
+	if i < 0 {
+		return groups.Group{}, name, false
+	}
+	return f.Groups[i], name, true
+}
+
+func (s *Server) groupShareRules(ctx context.Context, group string) ([]shareRule, string) {
+	rules := s.groupSetRules(group)
+	mappings, note := s.taggerShareRules(ctx, false)
+	return append(rules, mappings...), note
 }
 
 func (s *Server) editedSetRules(name string) []shareRule {
@@ -229,8 +283,16 @@ func (s *Server) editedSetRules(name string) []shareRule {
 func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 	set := r.URL.Query().Get("set")
 	data := s.base(r, pageRules, "Share rules - "+s.titleName())
+	group, groupName, ok := s.shareGroup(r)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
 	rules, note := s.yourShareRules(r.Context())
-	fromMonbooru := set == "" && r.URL.Query().Get("from") == contract.AppMonbooru
+	if groupName != "" {
+		rules, note = s.groupShareRules(r.Context(), groupName)
+	}
+	fromMonbooru := set == "" && groupName == "" && r.URL.Query().Get("from") == contract.AppMonbooru
 	if fromMonbooru {
 		for i := range rules {
 			rules[i].Checked = rules[i].Tagger != ""
@@ -255,6 +317,14 @@ func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 	data["TaggerNote"] = note
 	data["Credit"] = credit
 	data["Description"] = v.Copy.Rules[set].Description
+	data["Group"] = groupName
+	if group.Name != "" {
+		data["ShareName"], data["Description"] = group.Name, group.Description
+	}
+	if set == "" {
+		f, _, _ := s.readGroups()
+		data["ShareGroups"] = f.Groups
+	}
 	data["RegWeb"] = s.registryWeb()
 	s.render(w, "share_rules", data)
 }
@@ -263,16 +333,27 @@ func (s *Server) shareRulesBuild(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.FormValue("name"))
 	desc, by, base := strings.TrimSpace(r.FormValue("description")), strings.TrimSpace(r.FormValue("by")), r.FormValue("set")
 	s.saveCredit(by)
+	group, groupName, ok := s.shareGroup(r)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
 	var all []shareRule
 	note := ""
-	if base != "" {
+	switch {
+	case base != "":
 		all = s.editedSetRules(base)
-	} else {
+	case groupName != "":
+		all, note = s.groupShareRules(r.Context(), groupName)
+		s.saveGroupDescription(group, desc)
+	default:
 		all, note = s.yourShareRules(r.Context())
 	}
 	byKey := map[string]registry.Rule{}
 	for _, rule := range all {
-		byKey[rule.Key()] = rule.Rule
+		if rule.Why == "" {
+			byKey[rule.Key()] = rule.Rule
+		}
 	}
 	set := registry.RuleSet{Format: registry.Format, Description: desc, By: by, Base: base}
 	gone := 0
@@ -308,4 +389,22 @@ func (s *Server) shareRulesBuild(w http.ResponseWriter, r *http.Request) {
 		res.Problems = append(res.Problems, "the registry has a set named "+name+": pick another name")
 	}
 	s.render(w, "share_result", res)
+}
+
+func (s *Server) saveGroupDescription(group groups.Group, desc string) {
+	if group.Name == "" || group.Description == desc || len(desc) > 120 {
+		return
+	}
+	f, _, err := s.readGroups()
+	if err != nil {
+		return
+	}
+	for i := range f.Groups {
+		if f.Groups[i].Name == group.Name {
+			f.Groups[i].Description = desc
+		}
+	}
+	if err := groups.Write(s.groupsPath(), f); err != nil {
+		logx.Warnf("rules: the description of group %s was not saved: %v", group.Name, err)
+	}
 }

@@ -1,7 +1,7 @@
 {{define "category_name"}}{{if eq . "*"}}every category{{else}}{{.}}{{end}}{{end}}
 {{define "rule_row"}}{{$r := .Row}}
 {{if $r.Comment}}<div class="ur ur-comment" data-site="{{$r.Site}}">
-  <input type="hidden" name="r_action" value="comment"><input type="hidden" name="r_match" value="{{$r.Match}}"><input type="hidden" name="r_target" value=""><input type="hidden" name="r_site" value="{{$r.Site}}"><input type="hidden" name="r_orig" value="">
+  <input type="hidden" name="r_action" value="comment"><input type="hidden" name="r_match" value="{{$r.Match}}"><input type="hidden" name="r_target" value=""><input type="hidden" name="r_site" value="{{$r.Site}}"><input type="hidden" name="r_orig" value=""><input type="hidden" name="r_group" value="{{$r.Group}}">
   <span class="ur-note">{{$r.Match}}</span><span class="ur-note-site">{{with $r.Site}}{{.}}{{else}}all sites{{end}}</span>
   <button type="button" class="rm ur-del" title="Remove this line">[x]</button>
 </div>{{else}}<div class="ur{{if ne $r.Action "rename"}} nt{{end}}" data-site="{{$r.Site}}">
@@ -18,7 +18,7 @@
     {{with $.Sites.Own}}<optgroup label="With rules">{{range .}}<option{{if eq .Name $r.Site}} selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{end}}
     <optgroup label="Other sites">{{range $.Sites.Other}}<option{{if eq . $r.Site}} selected{{end}}>{{.}}</option>{{end}}</optgroup>
   </select>
-  <input type="hidden" name="r_orig" value="{{$r.Orig}}">
+  <input type="hidden" name="r_orig" value="{{$r.Orig}}"><input type="hidden" name="r_group" value="{{$r.Group}}">
   <button type="button" class="rm ur-del" title="Remove this rule">[x]</button>
   {{with $r.NotUsed}}<span class="ur-why">not used: {{.}}</span>{{end}}{{with $r.Warn}}<span class="ur-why ur-warn">{{.}}</span>{{end}}
 </div>{{end}}

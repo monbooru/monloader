@@ -166,6 +166,11 @@ func ValidName(kind, name string) bool {
 	return nameLong.MatchString(name)
 }
 
+func NameProblem(kind, name string) string {
+	_, msg := checkName(kind, name)
+	return msg
+}
+
 func checkName(kind, name string) (code, msg string) {
 	switch {
 	case !ValidName(kind, name):

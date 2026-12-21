@@ -1,0 +1,9 @@
+{{define "rule_group_head"}}<div class="ug-h">
+  <input type="hidden" name="g_key" value="{{.Key}}"><input type="hidden" name="g_off" value="{{if not .On}}1{{end}}">
+  <b class="ug-name">{{.Name}}</b><span class="sub ug-count"></span><span class="sub ug-desc">{{.Description}}</span>{{with .State}}<span class="sub ug-state">{{.}}</span>{{end}}{{with .SetAdded}}<span class="sub ug-state">set {{.}} is added too</span>{{end}}<span class="sub ug-offnote">off: kept here, not applied</span>
+  <span class="ug-act"><button type="button" class="chip do ug-on{{if .On}} ok{{end}}" aria-pressed="{{if .On}}true{{else}}false{{end}}" title="Apply this group's rules, once saved">{{if .On}}on{{else}}off{{end}}</button>{{if and .Name (eq .Key .Name)}}<a class="btn-link-accent ug-share" href="/rules/share?group={{.Name}}">Share</a>{{end}}<button type="button" class="btn-link-accent ug-edit" aria-expanded="{{if .Name}}false{{else}}true{{end}}">edit</button><button type="button" class="rm ug-del" title="Remove this group">[x]</button></span>
+</div>
+<div class="ug-fields"{{if .Name}} hidden{{end}}>
+  <label>Name <input type="text" name="g_name" value="{{.Name}}" aria-label="Group name" placeholder="lowercase, digits, . _ -" maxlength="40"></label>
+  <label>Description <input type="text" name="g_desc" value="{{.Description}}" aria-label="Group description" maxlength="120"></label>
+</div>{{end}}

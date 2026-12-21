@@ -2,6 +2,6 @@
   <div class="share-pick-h"><span><b>{{.Title}}</b> <span class="share-ticked">{{.Ticked}}</span> of {{len .Rules}} ticked{{with .Note}} · {{.}}{{end}}</span>
     <span><button type="button" class="btn-link-accent" data-tick="all">all</button> · <button type="button" class="btn-link-accent" data-tick="none">none</button></span></div>
   <div class="share-rules">{{range .Rules}}
-    <label class="share-rule"><input type="checkbox" name="{{$.Field}}" value="{{.Key}}"{{if .Checked}} checked{{end}}><span class="what">{{.Text}}</span><span class="where">{{.Where}}</span></label>{{end}}
+    <label class="share-rule{{if .Why}} share-no{{end}}"><input type="checkbox" name="{{$.Field}}" value="{{.Key}}"{{if .Checked}} checked{{end}}{{if .Why}} disabled{{end}}><span class="what">{{.Text}}{{with .Why}}<span class="share-why">not shareable: {{.}}</span>{{end}}</span><span class="where">{{.Where}}</span></label>{{end}}
   </div>
 </div>{{end}}

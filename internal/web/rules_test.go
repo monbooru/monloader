@@ -1,10 +1,13 @@
 package web
 
 import (
+	"github.com/monbooru/monloader/internal/groups"
 	"html"
 	"maps"
 	"net/http"
 	"net/url"
+	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -337,7 +340,7 @@ func TestRulesHandedBackFromARefusedSaveCountAsUnsaved(t *testing.T) {
 		t.Errorf("the saved rules read as unsaved: %q", truncate(body))
 	}
 	body := refusedSave(t, postForm(t, ts, srv, "/rules", rulesForm([4]string{"rename", "foo", "", ""})))
-	if !strings.Contains(body, `id="rules" data-saved="[]"`) {
+	if !strings.Contains(body, `id="rules" data-saved="{&#34;r&#34;:[],&#34;g&#34;:[]}"`) {
 		t.Errorf("the rows handed back do not carry the saved rows to compare with: %q", truncate(body))
 	}
 }
@@ -496,5 +499,250 @@ func TestDropEveryCategoryOfASite(t *testing.T) {
 	postClosed(t, ts, srv, "/rules", rulesForm())
 	if got := srv.mapper.Map(meta).Tags; !slices.Contains(got, "original") {
 		t.Errorf("tags = %v once the rule is gone", got)
+	}
+}
+
+func groupForm(rows [][5]string, gs ...[3]string) url.Values {
+	v := url.Values{}
+	for _, r := range rows {
+		v.Add("r_action", r[0])
+		v.Add("r_match", r[1])
+		v.Add("r_target", r[2])
+		v.Add("r_site", r[3])
+		v.Add("r_orig", "")
+		v.Add("r_group", r[4])
+	}
+	for _, g := range gs {
+		v.Add("g_key", g[0])
+		v.Add("g_name", g[1])
+		v.Add("g_desc", g[2])
+	}
+	return v
+}
+
+func readGroupsFile(t *testing.T, srv *Server) groups.File {
+	t.Helper()
+	f, _, err := srv.readGroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestAGroupNamesItsRulesAndFollowsThemWhenEdited(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	pairMB(t, srv)
+	resp := postForm(t, ts, srv, "/rules", groupForm([][5]string{
+		{"rename", "Reimu", "hakurei_reimu", "", "+1"},
+		{"drop", "tagme", "", "gelbooru", "+1"},
+		{"skip", "# not mine", "", "", "+1"},
+		{"skip", "guro", "", "", ""},
+	}, [3]string{"+1", "touhou-names", "Touhou characters"}))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("save answered %d", resp.StatusCode)
+	}
+	want := groups.File{Groups: []groups.Group{{Name: "touhou-names", Description: "Touhou characters", Rules: []groups.Rule{
+		{Kind: "rename", Key: "reimu"}, {Kind: "drop", Site: "gelbooru", Key: "tagme"}, {Kind: "skip", Key: "# not mine"},
+	}}}}
+	if got := readGroupsFile(t, srv); !reflect.DeepEqual(got, want) {
+		t.Fatalf("groups %+v", got)
+	}
+	in := map[string]string{}
+	for _, row := range srv.ruleRows() {
+		in[row.Site+"/"+row.Match] = row.Group
+	}
+	if in["/reimu"] != "touhou-names" || in["gelbooru/tagme"] != "touhou-names" || in["/# not mine"] != "touhou-names" || in["/guro"] != "" {
+		t.Fatalf("rows in groups %v", in)
+	}
+
+	mustUpdate(t, srv, func(c *config.Config) { c.Tags.Rules = map[string]string{"reimu": ""} })
+	if rows := srv.ruleRows(); rows[len(rows)-3].Match != "reimu" || rows[len(rows)-3].Group != "touhou-names" {
+		t.Fatalf("a rename turned into a drop by hand leaves its group: %+v", rows)
+	}
+
+	_, body := get(t, ts, "/rules")
+	for _, want := range []string{
+		`<div class="ug" data-group="touhou-names">`,
+		`<span class="sub ug-desc">Touhou characters</span>`,
+		`[+ add rule to <span class="ug-to">touhou-names</span>]`,
+		`<b>Not in a group</b>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+}
+
+func TestGroupsAreCheckedAndAnUnreadableFileStopsTheSave(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	for _, c := range []struct {
+		gs   [][3]string
+		want string
+	}{
+		{[][3]string{{"+1", "Bad Name", ""}}, `Group "Bad Name" is not a name`},
+		{[][3]string{{"+1", "con", ""}}, `Group "con" is a Windows device name`},
+		{[][3]string{{"+1", "touhou-names", ""}, {"+2", "touhou_names", ""}}, `The groups "touhou-names" and "touhou_names" read as one name`},
+	} {
+		body := refusedSave(t, postForm(t, ts, srv, "/rules", groupForm([][5]string{{"drop", "tagme", "", "", "+1"}}, c.gs...)))
+		if !strings.Contains(body, html.EscapeString(c.want)) {
+			t.Errorf("%v: %q", c.gs, truncate(body))
+		}
+	}
+	body := refusedSave(t, postForm(t, ts, srv, "/rules", groupForm([][5]string{
+		{"skip", "guro", "", "", "+1"}, {"skip", "guro", "", "", "+1"},
+	}, [3]string{"+1", "mine", ""})))
+	if !strings.Contains(body, "Row 2: guro is in its group twice") {
+		t.Errorf("a line twice in one group: %q", truncate(body))
+	}
+
+	if err := os.WriteFile(srv.groupsPath(), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	body = refusedSave(t, postForm(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""})))
+	if !strings.Contains(body, "Could not read the groups: groups.json") {
+		t.Errorf("a broken groups file: %q", truncate(body))
+	}
+	if _, body := get(t, ts, "/rules"); !strings.Contains(body, "The groups could not be read: groups.json") {
+		t.Errorf("the page does not say the groups were not read")
+	}
+}
+
+func TestTheSameRuleTwiceIsSavedOnce(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	resp := postForm(t, ts, srv, "/rules", groupForm([][5]string{
+		{"rename", "reimu", "hakurei_reimu", "", "+1"},
+		{"rename", "reimu", "hakurei_reimu", "", ""},
+		{"category", "meta", "", "gelbooru", ""},
+		{"category", "meta", "", "gelbooru", "+1"},
+	}, [3]string{"+1", "touhou-names", ""}))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("save answered %d", resp.StatusCode)
+	}
+	if got := srv.cfg.Current().Tags.Rules; !reflect.DeepEqual(got, map[string]string{"reimu": "hakurei_reimu"}) {
+		t.Errorf("rules %v", got)
+	}
+	want := []groups.Rule{{Kind: "rename", Key: "reimu"}}
+	if got := readGroupsFile(t, srv).Groups[0].Rules; !reflect.DeepEqual(got, want) {
+		t.Errorf("the group holds %+v", got)
+	}
+	body := refusedSave(t, postForm(t, ts, srv, "/rules", rulesForm([4]string{"rename", "reimu", "a", ""}, [4]string{"rename", "reimu", "b", ""})))
+	if !strings.Contains(body, "Row 2: a rule for reimu is already above it") {
+		t.Errorf("two renames of one tag: %q", truncate(body))
+	}
+}
+
+func offForm(off bool, rows [][6]string, gs ...[3]string) url.Values {
+	v := url.Values{}
+	for _, r := range rows {
+		v.Add("r_action", r[0])
+		v.Add("r_match", r[1])
+		v.Add("r_target", r[2])
+		v.Add("r_site", r[3])
+		v.Add("r_orig", r[5])
+		v.Add("r_group", r[4])
+	}
+	for _, g := range gs {
+		v.Add("g_key", g[0])
+		v.Add("g_name", g[1])
+		v.Add("g_desc", g[2])
+		if off {
+			v.Add("g_off", "1")
+		} else {
+			v.Add("g_off", "")
+		}
+	}
+	return v
+}
+
+func TestAGroupTurnedOffKeepsItsRulesOutOfWhatJobsRead(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) {
+		c.Tags.Rules = map[string]string{"a*b*c": "x"}
+		c.Tags.Blacklist = []string{"-solo", "guro"}
+	})
+	bad := strings.Join([]string{"rename", "", "a*b*c", "x"}, "\x1f")
+	rows := [][6]string{
+		{"rename", "reimu", "hakurei_reimu", "", "g", ""},
+		{"drop", "tagme", "", "gelbooru", "g", ""},
+		{"rename", "a*b*c", "x", "", "g", bad},
+		{"skip", "-solo", "", "", "g", ""},
+		{"skip", "guro", "", "", "", ""},
+	}
+	key := "g"
+	save := func(off bool, rows [][6]string) *http.Response {
+		return postForm(t, ts, srv, "/rules", offForm(off, rows, [3]string{key, "gelbooru-cleanup", ""}))
+	}
+	if resp := save(false, rows); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("on: %d %q", resp.StatusCode, truncate(readBody(t, resp)))
+	}
+	key = "gelbooru-cleanup"
+	rows[0][4], rows[1][4], rows[2][4], rows[3][4] = key, key, key, key
+	for i := 0; i < 2; i++ {
+		if resp := save(true, rows); resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("off, save %d: %d %q", i+1, resp.StatusCode, truncate(readBody(t, resp)))
+		}
+		cfg := srv.cfg.Current()
+		if len(cfg.Tags.Rules) != 0 || !reflect.DeepEqual(cfg.Tags.Blacklist, []string{"guro"}) || len(srv.mapper.SiteTagRules("gelbooru")) != 0 {
+			t.Fatalf("an off group's rules are still read: %v %v %v", cfg.Tags.Rules, cfg.Tags.Blacklist, srv.mapper.SiteTagRules("gelbooru"))
+		}
+		want := []groups.Rule{
+			{Kind: "rename", Key: "reimu", Target: "hakurei_reimu"}, {Kind: "drop", Site: "gelbooru", Key: "tagme"},
+			{Kind: "rename", Key: "a*b*c", Target: "x"}, {Kind: "skip", Key: "-solo"},
+		}
+		if g := readGroupsFile(t, srv).Groups[0]; !g.Off || !reflect.DeepEqual(g.Rules, want) {
+			t.Fatalf("the group keeps %+v", g)
+		}
+	}
+	off := map[string]ruleRow{}
+	for _, row := range srv.ruleRows() {
+		if row.Off {
+			off[row.Match] = row
+		}
+	}
+	if len(off) != 4 || off["a*b*c"].NotUsed == "" || off["-solo"].Warn == "" || off["tagme"].Site != "gelbooru" {
+		t.Errorf("the off rows read back as %+v", off)
+	}
+	_, body := get(t, ts, "/rules")
+	for _, want := range []string{`<div class="ug ug-off" data-group="gelbooru-cleanup">`, `aria-pressed="false" title="Apply this group's rules, once saved">off</button>`, `<input type="hidden" name="g_off" value="1">`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+
+	if resp := save(false, rows); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("back on: %d %q", resp.StatusCode, truncate(readBody(t, resp)))
+	}
+	cfg := srv.cfg.Current()
+	if !reflect.DeepEqual(cfg.Tags.Rules, map[string]string{"reimu": "hakurei_reimu", "a*b*c": "x"}) || !reflect.DeepEqual(cfg.Tags.Blacklist, []string{"-solo", "guro"}) || srv.mapper.SiteTagRules("gelbooru")["tagme"] != "" || len(srv.mapper.SiteTagRules("gelbooru")) != 1 {
+		t.Errorf("back on: %v %v %v", cfg.Tags.Rules, cfg.Tags.Blacklist, srv.mapper.SiteTagRules("gelbooru"))
+	}
+	if g := readGroupsFile(t, srv).Groups[0]; g.Off || g.Rules[0].Target != "" {
+		t.Errorf("an on group names its rules only: %+v", g)
+	}
+}
+
+func TestTurningAGroupOnStopsOnARuleOfYoursForTheSameTag(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	postClosed(t, ts, srv, "/rules", offForm(true, [][6]string{{"rename", "reimu", "hakurei_reimu", "", "g", ""}}, [3]string{"g", "touhou-names", ""}))
+	live := [6]string{"drop", "reimu", "", "", "", ""}
+	grouped := [6]string{"rename", "reimu", "hakurei_reimu", "", "touhou-names", ""}
+	postClosed(t, ts, srv, "/rules", offForm(true, [][6]string{live, grouped}, [3]string{"touhou-names", "touhou-names", ""}))
+	if got := srv.cfg.Current().Tags.Rules; !reflect.DeepEqual(got, map[string]string{"reimu": ""}) {
+		t.Fatalf("a live rule beside the off group: %v", got)
+	}
+	body := refusedSave(t, postForm(t, ts, srv, "/rules", offForm(false, [][6]string{live, grouped}, [3]string{"touhou-names", "touhou-names", ""})))
+	if !strings.Contains(body, "Row 2: a rule for reimu is already above it - nothing was saved.") {
+		t.Errorf("turning on over a drop of the same tag: %q", truncate(body))
+	}
+	if !readGroupsFile(t, srv).Groups[0].Off {
+		t.Error("a refused turn-on turned the group on")
+	}
+	live = [6]string{"rename", "reimu", "hakurei_reimu", "", "", ""}
+	postClosed(t, ts, srv, "/rules", offForm(false, [][6]string{live, grouped}, [3]string{"touhou-names", "touhou-names", ""}))
+	if got := srv.cfg.Current().Tags.Rules; !reflect.DeepEqual(got, map[string]string{"reimu": "hakurei_reimu"}) {
+		t.Errorf("the same rule live and in the group: %v", got)
 	}
 }

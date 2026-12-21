@@ -421,6 +421,23 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 [data-action-flash] .flash + .flash { margin-top: 8px; }
 @media (max-width: 600px) { #action-flash[popover] { left: 12px; width: auto; } }
 .ur-foot button[type="submit"] { margin-left: auto; }
+.ug-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 10px 0 6px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 12px; line-height: 18px; }
+.ug-h b { font-weight: bold; color: var(--fg); overflow-wrap: anywhere; }
+.ug-h .sub { font-size: 11px; color: var(--fg-dim); }
+.ug-h .ug-act { margin-left: auto; display: flex; align-items: baseline; gap: 12px; }
+.ug-none > .ug-h b { font-weight: normal; color: var(--fg-dim); }
+.ug-fields { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 8px; font-size: 12px; color: var(--fg-dim); }
+.ug-fields label { display: inline-flex; align-items: center; gap: 6px; }
+.ug-fields input { height: 24px; box-sizing: border-box; }
+.ug-fields input[name="g_desc"] { width: 360px; max-width: 100%; }
+.ug-add { margin: 0 0 4px; font-size: 12px; }
+.ug[hidden], .ug-h[hidden], .ug-fields[hidden] { display: none; }
+.ug:not(.ug-off) .ug-offnote { display: none; }
+.ug-off > .ur { opacity: .55; }
+.ug-off > .ur:focus-within { opacity: 1; }
+.ug-h .ug-on { min-width: 0; height: 20px; padding: 0 10px; }
+.ur .ur-hint .ur-grp { display: inline-flex; align-items: center; gap: 6px; margin-left: 14px; }
+.ur .ur-hint .ur-grp select { height: 22px; font-size: 11px; }
 .ur-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 4px; }
 .rm { width: 22px; height: 22px; padding: 0; margin: 0; border: 0; background: none; color: var(--fg-dim); font: inherit; font-size: 12px; cursor: pointer; }
 .rm:hover { color: var(--error); }
@@ -435,6 +452,9 @@ dialog textarea { resize: vertical; max-height: 60vh; }
   .rl-h { grid-template-columns: 16px minmax(0, 1fr) auto; gap: 0 8px; }
   .rl-body { margin: 8px 0 0 24px; }
   .ur-cols { display: none; }
+  .ug-h .ug-act { margin-left: 0; width: 100%; }
+  .ur .ur-hint .ur-grp { display: flex; margin: 6px 0 0; }
+  .ur .ur-hint .ur-grp select { flex: 1; min-width: 0; }
   .ur { grid-template-columns: 136px minmax(0, 1fr) 112px 22px; grid-template-areas: "m m s x" "a t t t" "w w w w"; gap: 4px 6px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px dashed var(--border); }
   .ur.nt { grid-template-areas: "m m s x" "a . . ." "w w w w"; }
   .ur.nt > .ur-target { display: none; }
@@ -539,6 +559,9 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .share-rule input { margin: 0; }
 .share-rule .what { overflow-wrap: anywhere; }
 .share-rule .where { font-size: 12px; color: var(--fg-dim); }
+.share-rule.share-no { color: var(--fg-dim); }
+.share-rule .share-why { display: block; font-size: 11px; line-height: 16px; }
+#share-from { width: 100%; height: 28px; box-sizing: border-box; }
 .share-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .share-actions button, .share-back, .share-propose { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 28px; min-width: 142px; padding: 0 14px; margin: 0; }
 .share-back { border: 1px solid var(--border); color: var(--fg); }

@@ -2,14 +2,20 @@
 {{template "topbar" .}}
 <div class="content-scroll">
 <main id="content" class="content-wide share-page">
-  <h2 class="share-title">{{if .Set}}Share set {{.Set}}{{else}}Share your rules{{end}}</h2>
+  <h2 class="share-title">{{if .Set}}Share set {{.Set}}{{else if and .Group (ne .Group "-")}}Share group {{.Group}}{{else}}Share your rules{{end}}</h2>
   <p class="share-lead">This builds a set file so you can propose it on the registry.</p>
   {{if .ShareRules.Rules}}<div class="share-grid">
     <form hx-post="/rules/share" hx-target="#share-result" hx-swap="innerHTML" class="share-form">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
       <input type="hidden" name="set" value="{{.Set}}">
+      <input type="hidden" name="group" value="{{.Group}}">
+      {{if .ShareGroups}}<div class="field"><label for="share-from">Rules from</label><select id="share-from">
+        <option value=""{{if not .Group}} selected{{end}}>all your rules</option>
+        {{range .ShareGroups}}<option value="{{.Name}}"{{if eq .Name $.Group}} selected{{end}}>group {{.Name}}</option>{{end}}
+        <option value="-"{{if eq .Group "-"}} selected{{end}}>your rules in no group</option>
+      </select></div>{{end}}
       <div class="field"><label for="share-name">Name</label><input id="share-name" type="text" name="name" pattern="[a-z0-9]([a-z0-9._\-]{0,38}[a-z0-9_\-])?" value="{{.ShareName}}" placeholder="lowercase, digits, . _ -" required></div>
-      <div class="field"><label for="share-desc">Description</label><input id="share-desc" type="text" name="description" maxlength="120" value="{{.Description}}" required></div>
+      <div class="field"><label for="share-desc">Description</label><input id="share-desc" type="text" name="description" maxlength="120" value="{{.Description}}" required>{{if and .Group (ne .Group "-")}}<p class="field-hint">Saved with the group.</p>{{end}}</div>
       <div class="field"><label for="share-by">By</label><input id="share-by" type="text" name="by" maxlength="60" value="{{.Credit}}" placeholder="your GitHub login" required></div>
       {{template "share_pick" .ShareRules}}
       {{with .TaggerNote}}<p class="field-hint">{{.}}</p>{{end}}
