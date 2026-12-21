@@ -1,0 +1,56 @@
+:root {
+  color-scheme: light;
+
+  --bg:         #dff2f0;
+  --bg-surface: #c8e6e5;
+  --bg-input:   #f5fdfc;
+  --border:     #86b6ba;
+
+  --fg:     #0b2230;
+  --fg-dim: #33555f;
+
+  --accent:    #2490c8;
+  --link:      #03598f;
+  --danger:    #b3264e;
+  --on-danger: #f5fdfc;
+  --on-accent: var(--fg);
+
+  --success: #06683a;
+  --warning: #7f5007;
+  --error:   #af1b3e;
+
+  --monloader: #6145b6;
+  --tagger:    #026460;
+  --plugin:    #8833a1;
+
+  --fav:       #ab0159;
+  --remove:    #8b4356;
+  --alternate: #4f4ab9;
+
+  --scrim:        #f5fdfc;
+  --backdrop:     color-mix(in srgb, var(--fg) 45%, transparent);
+  --shadow-block: #2c6f80;
+  --media-bg:     #b9dcdc;
+
+  --cat-3d90e3: #4a5560;
+  --cat-00aa00: #0c6830;
+  --cat-cc0000: #aa2334;
+  --cat-aa00aa: #8833a1;
+  --cat-ffaa00: #795300;
+  --cat-996666: #744f52;
+  --cat-7d4fbf: #6243bb;
+  --cat-b85c9e: #a2276a;
+  --cat-4a8fa8: #056374;
+  --cat-ed5d1f: #964101;
+}
+
+:root[data-app="monloader"] {
+  --accent:   #9a75dc;
+  --link:     #6737b7;
+  --monbooru: #03598f;
+  --heat-0:   #bddfde;
+  --heat-1:   #b9c0e6;
+  --heat-2:   #a99be3;
+  --heat-3:   #9a75dc;
+  --heat-4:   #5c35a8;
+}

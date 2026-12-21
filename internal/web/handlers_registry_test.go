@@ -353,7 +353,7 @@ func TestTheVotesAreExplainedInTheirColumnsHeaders(t *testing.T) {
 	if !strings.Contains(body, `<th class="c-votes" title="Thumbs up and down on its discussion"><a class="th-sort"`) || !strings.Contains(body, `<th class="c-stars" title="Stars of its repository"><a class="th-sort"`) {
 		t.Error("the headers do not say what they count")
 	}
-	if strings.Contains(body, "+N −N are") || !strings.Contains(body, "Shared by people who use monloader and monbooru.") {
+	if strings.Contains(body, "+N −N are") || !strings.Contains(body, "See the registry repository ↗") {
 		t.Error("the footer is not the one line")
 	}
 }
@@ -437,6 +437,23 @@ func TestTheRegistrysSortOutlivesWhatItsFormsDo(t *testing.T) {
 	} {
 		if loc := location(t, postForm(t, ts, srv, path, back(c.view, c.vals))); !strings.HasPrefix(loc, "/registry?view="+c.view+kept) {
 			t.Errorf("%s goes back to %q", path, loc)
+		}
+	}
+}
+
+func TestTheRegistryTabSaysWhatWasReviewedOnPluginsAndApps(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	notes := map[string]string{
+		"plugins": "These are plugins made by the community. The ones monloader installs get a review first, but read their source before you install one. The others are links to a repository, which its author can change at any time.",
+		"apps":    "These are unofficial third-party apps made by the community. Give each one its own token, so you can revoke it.",
+	}
+	for _, view := range []string{"rules", "sites", "themes", "taggers", "plugins", "apps"} {
+		_, body := get(t, ts, "/registry?view="+view)
+		if want := notes[view]; want != "" && !strings.Contains(body, `reg-note">`+want+"</p>") {
+			t.Errorf("%s view lacks its note", view)
+		} else if want == "" && strings.Contains(body, "reg-note") {
+			t.Errorf("%s view has a note", view)
 		}
 	}
 }

@@ -397,6 +397,7 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .rl-h .nm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; }
 .rl-h .nm b { font-weight: bold; color: var(--fg); }
 .rl-h .sub { font-size: 11px; line-height: 16px; color: var(--fg-dim); }
+.rl-h .rl-share { font-size: 12px; line-height: 16px; }
 .rl-h .actions { display: flex; align-items: center; gap: 6px; }
 .rl-h .actions form { display: flex; margin: 0; }
 .rl-h .lk-mv-pad { display: inline-block; width: 22px; }
@@ -504,6 +505,12 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .lookup-numbers input[type=number] { width: 8ch; height: 28px; box-sizing: border-box; }
 .lookup-numbers .settings-actions { grid-column: 1 / -1; font-size: 14px; }
 .sites-below .settings-actions button { height: 28px; box-sizing: border-box; }
+.sites-below > section { display: flex; flex-direction: column; }
+.sites-below > section > form { display: flex; flex-direction: column; flex: 1; }
+.sites-below > section > form.lookup-numbers { display: grid; align-content: start; grid-template-rows: auto auto 1fr; }
+.sites-below .settings-actions { margin-top: auto; padding-top: 12px; }
+.sites-below .add-maprow { align-self: flex-start; }
+.lookup-numbers .settings-actions { align-self: end; }
 .lookup-numbers label { white-space: nowrap; }
 .lookup-numbers .field-hint { white-space: nowrap; }
 @media (max-width: 900px) { .sites-below { grid-template-columns: minmax(0, 1fr); gap: 18px 0; } }
@@ -591,6 +598,7 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
   .reg-view { padding: 4px 5px; }
   .reg-state { flex: 1 1 0; min-width: 0; text-align: right; }
 }
+.reg-note { margin: 0 0 12px; border-color: var(--border); }
 .reg-search { margin-bottom: 8px; }
 .reg-size { white-space: nowrap; }
 .registry-table tr.lk-off > td:nth-child(n) { color: var(--fg-dim); }
@@ -613,6 +621,10 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .reg-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 6px; margin-left: auto; }
 .reg-acts form { display: flex; margin: 0; }
 .reg-get { font-size: 12px; white-space: nowrap; }
+.reg-cell .actions, .registry-table td.c-act .actions { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 6px; }
+.reg-cell .reg-acts, .registry-table td.c-act .reg-acts { justify-content: flex-start; margin-left: 0; }
+.reg-cell .reg-st, .registry-table td.c-act .reg-st { -webkit-line-clamp: 3; }
+.reg-acts .chip { min-width: 66px; }
 .reg-workers { display: grid; grid-template-columns: max-content minmax(0, auto) max-content; justify-content: start; align-items: center; gap: 2px 14px; margin-top: 4px; font-size: 12px; }
 .reg-workers .reg-acts { margin-left: 0; justify-content: flex-start; }
 .reg-workers .chip { min-width: 66px; }

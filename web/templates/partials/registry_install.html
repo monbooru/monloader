@@ -6,6 +6,7 @@
       {{template "reg_back" $.Place}}
       <p class="dlg-title">{{.Confirm}}{{template "webui/dialog_x"}}</p>
       <p class="confirm-dialog-danger confirm-dialog-note">{{.ConfirmNote}}</p>
+      {{with .Source}}<p class="field-hint"><a href="{{.}}" target="_blank" rel="noopener">Read its source ↗</a></p>{{end}}
       {{if gt (len .Workers) 1}}<div class="field"><label for="{{$.ID}}-worker">Worker</label>
         <select id="{{$.ID}}-worker" name="worker" autocomplete="off">{{range .Workers}}<option value="{{.Name}}">{{.Name}}</option>{{end}}</select>
         {{range $i, $w := .Workers}}{{if eq .State "asleep"}}<div class="field-hint" data-worker-note="{{.Name}}"{{if $i}} hidden{{end}}>{{.Name}} is started for it and billed while it runs.</div>{{end}}{{end}}</div>

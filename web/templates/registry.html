@@ -12,7 +12,9 @@
   </div>
   {{with .InstallBanner}}<div class="flash flash-warn reg-banner">{{.}}{{if and $.MonbooruWeb (eq (slice . 0 7) "The ins")}} <a href="{{$.MonbooruWeb}}/settings#plugins" target="_blank" rel="noopener">Open monbooru's Settings ↗</a>{{end}}</div>{{end}}
   <div id="registry-jobs"{{if .Busy}} hx-get="{{.Place.Status}}" hx-trigger="every 1s" hx-target="this" hx-select="unset" hx-swap="innerHTML"{{end}}>{{template "registry_jobs" (dict "Jobs" .Jobs "Busy" .Busy "Place" .Place)}}</div>
-  <div class="search-input-wrap reg-search" id="reg-search-box" hx-preserve><input type="search" id="reg-search" aria-label="Search the registry" placeholder="Search {{.View}} by name or description" autocomplete="off"></div>
+  {{if eq .View "plugins"}}<p class="flash reg-note">These are plugins made by the community. The ones monloader installs get a review first, but read their source before you install one. The others are links to a repository, which its author can change at any time.</p>
+  {{else if eq .View "apps"}}<p class="flash reg-note">These are unofficial third-party apps made by the community. Give each one its own token, so you can revoke it.</p>
+  {{end}}<div class="search-input-wrap reg-search" id="reg-search-box" hx-preserve><input type="search" id="reg-search" aria-label="Search the registry" placeholder="Search {{.View}} by name or description" autocomplete="off"></div>
   {{if .Install}}{{$heads := .AppHeads}}
   <div class="table-scroll">
   <table class="grid-table registry-table stack-table reg-install"{{with $heads}} style="--reg-targets: {{len .}}"{{end}}>
@@ -35,9 +37,11 @@
         {{with .Link}}<a href="{{.}}" target="_blank" rel="noopener" class="reg-get">install from its repository ↗</a>{{end}}
         {{if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">set token</button>{{end}}
         {{template "reg_install" dict "Cell" . "ID" (printf "reg-install-%s" $name) "Place" $.Place}}
+        {{if .Use}}<form method="POST" action="{{.Use}}" hx-post="{{.Use}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">use</button></form>{{end}}
         {{if .Open}}<a href="{{.Open}}" target="_blank" rel="noopener" class="chip do">{{.OpenLabel}}</a>{{end}}
         {{if .Disable}}<form method="POST" action="{{.Disable}}" hx-post="{{.Disable}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">disable</button></form>{{end}}
         {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-post="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted.{{with .RemoveNote}} {{.}}{{end}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">remove</button></form>{{end}}
+        {{with .Source}}<a href="{{.}}" target="_blank" rel="noopener" class="chip do">source ↗</a>{{end}}
         </span>{{end}}
       </span></td>{{end}}
     </tr>
@@ -81,15 +85,14 @@
   </div>
   {{end}}
   <p class="field-hint reg-none" hidden>Nothing matches.</p>
-  <p class="field-hint">Shared by people who use monloader and monbooru. <a href="{{.RegWeb}}" target="_blank" rel="noopener">Source on GitHub ↗</a></p>
+  <p class="field-hint"><a href="{{.RegWeb}}" target="_blank" rel="noopener">See the registry repository ↗</a></p>
 
   <dialog id="registry-options">
     <form method="POST" action="/registry/options" hx-post="/registry/options">
       {{template "reg_back" .Place}}
       <p class="dlg-title">Registry options{{template "webui/dialog_x"}}</p>
       <div class="field"><label class="checkbox-inline"><input type="checkbox" name="check_on_open" value="1"{{if .RegCfg.CheckOnOpen}} checked{{end}}> Check for changes when this page opens</label></div>
-      <div class="field"><label class="checkbox-inline"><input type="checkbox" name="check_daily" value="1"{{if .RegCfg.CheckDaily}} checked{{end}}> Check for withdrawn plugins once a day</label>
-        <div class="field-hint">Only while monbooru has a registry plugin.</div></div>
+      <div class="field"><label class="checkbox-inline"><input type="checkbox" name="check_daily" value="1"{{if .RegCfg.CheckDaily}} checked{{end}}> Check for withdrawn plugins once a day</label></div>
       <div class="field"><label class="checkbox-inline"><input type="checkbox" name="install" value="1"{{if .RegCfg.Install}} checked{{end}}> Offer installs into monbooru</label></div>
       <div class="field"><label for="reg-hf-token">Hugging Face token</label>
         <input id="reg-hf-token" type="password" name="hf_token" autocomplete="off" placeholder="{{if .RegCfg.HFToken}}(set - leave blank to keep){{else}}(unset){{end}}">

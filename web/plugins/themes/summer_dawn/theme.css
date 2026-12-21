@@ -1,0 +1,62 @@
+:root {
+  color-scheme: light;
+
+  --bg:         #ffffff;
+  --bg-surface: #ffffff;
+  --bg-input:   #f4f5f6;
+  --border:     #d9dce1;
+
+  --fg:     #16181d;
+  --fg-dim: #525762;
+
+  --accent:    #fb5f26;
+  --link:      #b93a07;
+  --danger:    #c01c43;
+  --on-danger: #ffffff;
+  --on-accent: var(--fg);
+
+  --success: #017541;
+  --warning: #7b6301;
+  --error:   #c50654;
+
+  --monloader: #015fce;
+  --tagger:    #02736e;
+  --plugin:    #9b39b6;
+
+  --fav:       #c2188f;
+  --remove:    #9b505d;
+  --alternate: #6c4dd6;
+
+  --scrim:        #ffffff;
+  --backdrop:     color-mix(in srgb, var(--fg) 45%, transparent);
+  --shadow-block: transparent;
+  --media-bg:     #f4f5f6;
+
+  --font-mono:         "Inter", "Segoe UI Variable", "SF Pro Text", system-ui, sans-serif;
+  --wordmark-font:     650 18px var(--font-mono);
+  --wordmark-case:     lowercase;
+  --wordmark-tracking: -0.03em;
+  --wordmark-accent:   var(--link);
+
+  --cat-3d90e3: #505d73;
+  --cat-00aa00: #017634;
+  --cat-cc0000: #c71e33;
+  --cat-aa00aa: #a030bf;
+  --cat-ffaa00: #816002;
+  --cat-996666: #825c5c;
+  --cat-7d4fbf: #6f4bd4;
+  --cat-b85c9e: #bb2279;
+  --cat-4a8fa8: #076f8d;
+  --cat-ed5d1f: #a44c03;
+}
+
+:root[data-app="monloader"] {
+  --accent:   #4790f5;
+  --link:     #015fce;
+  --monbooru: #b93a07;
+  --heat-0:   #eceef1;
+  --heat-1:   #c5dbfb;
+  --heat-2:   #8fbcf8;
+  --heat-3:   #4790f5;
+  --heat-4:   #1b54b8;
+}

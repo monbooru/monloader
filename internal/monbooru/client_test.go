@@ -1410,3 +1410,12 @@ func TestParseImageResultReadsTheRejectedNames(t *testing.T) {
 		t.Errorf("enrich rejected = %v, want [lowres]", rejected)
 	}
 }
+
+func TestCallsToMonbooruTakeNoProxyFromTheEnvironment(t *testing.T) {
+	c := New(nil)
+	for name, hc := range map[string]*http.Client{"http": c.http, "upload": c.upload} {
+		if tr, ok := hc.Transport.(*http.Transport); !ok || tr.Proxy != nil {
+			t.Errorf("%s takes a proxy", name)
+		}
+	}
+}

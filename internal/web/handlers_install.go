@@ -97,6 +97,8 @@ type appCell struct {
 	RemoveNote string
 	// Link is where the entry is got by hand, when it does not install.
 	Link string
+	// Source is where the code of one that installs can be read.
+	Source string
 	// JobID names the cell's queued or running job, whose poll moves it.
 	JobID int
 	// Options points to the options dialog, where what the cell lacks is set.
@@ -105,6 +107,8 @@ type appCell struct {
 	StateLink       string
 	Open, OpenLabel string
 	Disable         string
+	// Use makes an installed theme the one monloader shows.
+	Use string
 	// Workers are those that can take Sends, the models an install brings:
 	// its dialog names the one there is, or asks which.
 	Workers []monbooru.InstallWorker
@@ -112,7 +116,7 @@ type appCell struct {
 }
 
 func (c appCell) Acts() bool {
-	return c.Link != "" || c.Options || c.Action != "" || c.Remove != "" || c.Open != "" || c.Disable != ""
+	return c.Link != "" || c.Source != "" || c.Options || c.Action != "" || c.Remove != "" || c.Open != "" || c.Disable != "" || c.Use != ""
 }
 
 func (c appCell) StateOut() bool { return !strings.HasPrefix(c.StateLink, "/") }
@@ -317,19 +321,25 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 			case have == "":
 				c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "install")
 			case inUse:
-				c.State, c.StateLink = "in use: pick another in Settings to remove it", "/settings#themes"
+				c.State = "in use"
 				if target == targetMonbooru {
-					c.StateLink = s.monbooruSettings(nil, "themes")
+					c.Open, c.OpenLabel = s.monbooruSettings(nil, "themes"), "disable ↗"
+				} else {
+					c.Disable = "/settings/theme"
 				}
 				if have != want {
 					c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
 				}
-			case have != want:
-				c.State = "installed"
-				c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
-				c.Remove, c.RemoveConfirm = removeAction(registry.KindThemes, name, target), "Remove theme "+name+" from "+target+"?"
 			default:
 				c.State = "installed"
+				if target == targetMonbooru {
+					c.Open, c.OpenLabel = s.monbooruSettings(nil, "themes"), "use ↗"
+				} else {
+					c.Use = "/settings/theme?" + url.Values{"theme": {name}}.Encode()
+				}
+				if have != want {
+					c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
+				}
 				c.Remove, c.RemoveConfirm = removeAction(registry.KindThemes, name, target), "Remove theme "+name+" from "+target+"?"
 			}
 			row.Cells = append(row.Cells, c)
@@ -1085,6 +1095,9 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 				}
 			}
 		}
+		if p.Installable() && gone == "" {
+			c.Source = row.Link
+		}
 		row.Cells = []appCell{c}
 		rows = append(rows, row)
 	}
@@ -1133,7 +1146,7 @@ func needsNote(p registry.Plugin, runs string) string {
 	return b.String()
 }
 
-const pluginReach = "A plugin is a program: it can read and change any file monbooru can."
+const pluginReach = "A plugin is a program: read its source and make sure you trust it before you run it."
 
 // confirmPlugin has the cell's dialog say what a plugin asks for and what it
 // adds before it is installed, and which worker gets the models it lacks.

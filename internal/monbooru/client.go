@@ -76,11 +76,15 @@ func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLa
 // since it would run through the body and fail a large file on a slow link on
 // every retry; its transport bounds the dial and monbooru's answer instead.
 func New(cfg *config.Provider) *Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// A proxy the environment names is for the internet: it would be handed
+	// monbooru's token and the files.
+	direct := http.DefaultTransport.(*http.Transport).Clone()
+	direct.Proxy = nil
+	transport := direct.Clone()
 	transport.ResponseHeaderTimeout = pushAnswerTimeout
 	return &Client{
 		cfg:    cfg,
-		http:   &http.Client{Timeout: 10 * time.Minute, CheckRedirect: refuseRedirect},
+		http:   &http.Client{Transport: direct, Timeout: 10 * time.Minute, CheckRedirect: refuseRedirect},
 		upload: &http.Client{Transport: transport, CheckRedirect: refuseRedirect},
 	}
 }

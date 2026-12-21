@@ -385,7 +385,7 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 	}
 	dialog := body[strings.Index(body, `<dialog id="reg-install-fresh" class="reg-ask">`):]
 	dialog = dialog[:strings.Index(dialog, "</dialog>")]
-	for _, want := range []string{"Install fresh?", "A plugin is a program: it can read and change any file monbooru can.\nmay: read the library; edit tags and fields, move and rename files; run models on your workers\n",
+	for _, want := range []string{"Install fresh?", "A plugin is a program: read its source and make sure you trust it before you run it.\nmay: read the library; edit tags and fields, move and rename files; run models on your workers\n",
 		"runs: realesrgan-x4 (5 B)\n", "reacts to: images added; images deleted\n", "shows: 4x; upscale now\n",
 		`<p class="o-warn confirm-dialog-warn">realesrgan-x4 cannot be installed now: monbooru has no worker. fresh will not run until a worker has it.</p>`} {
 		if !strings.Contains(dialog, want) {
@@ -395,7 +395,7 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 	if row := cellOf(body, "idle"); !strings.Contains(row, "Its tags, data and settings stay until you remove it in monbooru too.") {
 		t.Errorf("the remove does not say what stays: %s", row)
 	}
-	if row := cellOf(body, "old"); !strings.Contains(row, "old asks for read and write. It adds two buttons.") || !strings.Contains(row, `data-confirm-note="A plugin is a program: it can read and change any file monbooru can."`) {
+	if row := cellOf(body, "old"); !strings.Contains(row, "old asks for read and write. It adds two buttons.") || !strings.Contains(row, `data-confirm-note="A plugin is a program: read its source and make sure you trust it before you run it."`) {
 		t.Errorf("a contract 1 plugin's dialog: %s", row)
 	}
 
@@ -763,7 +763,7 @@ func TestAThemeInUseIsOfferedItsUpdateAndNoRemove(t *testing.T) {
 	mustUpdate(t, srv, func(c *config.Config) { c.Server.Theme = "mine" })
 	_, body := get(t, ts, "/registry?view=themes")
 	row := cellOf(body, "mine")
-	if strings.Count(row, ">update<") != 2 || strings.Count(row, "in use: pick another in Settings to remove it</") != 2 || strings.Contains(row, "/registry/remove?") {
+	if strings.Count(row, ">update<") != 2 || strings.Count(row, ">in use</span>") != 2 || strings.Contains(row, "/registry/remove?") {
 		t.Errorf("an outdated theme in use: %s", row)
 	}
 }
@@ -1231,6 +1231,30 @@ func TestAPluginNotInGoIsItsRepositoryLink(t *testing.T) {
 	cell := row[strings.Index(row, `class="reg-cell"`):]
 	if !strings.Contains(cell, `<a href="https://github.com/x/scripted" target="_blank" rel="noopener" class="reg-get">install from its repository ↗</a>`) || strings.Count(row, "https://github.com/x/scripted") != 2 {
 		t.Errorf("the cell is not the repository's link: %s", cell)
+	}
+	if strings.Contains(cell, "source ↗") {
+		t.Errorf("a plugin not in Go has a source button: %s", cell)
+	}
+}
+
+func TestAPluginMonloaderInstallsLinksItsSource(t *testing.T) {
+	tree := installTree(t)
+	tree["plugins/simple-edit.json"] = &fstest.MapFile{Data: pluginFile("simple-edit", "go")}
+	mb := httptest.NewServer(&installMonbooru{st: monbooru.InstallState{Allowed: true}})
+	t.Cleanup(mb.Close)
+	old := releaseRegistry
+	releaseRegistry = tree
+	t.Cleanup(func() { releaseRegistry = old })
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
+	srv.reg.Reread()
+	ts := newTestServer(t, srv)
+	_, body := get(t, ts, "/registry?view=plugins")
+	row := cellOf(body, "simple-edit")
+	cell := row[strings.Index(row, `class="reg-cell"`):]
+	if !strings.Contains(cell, `class="chip do">source ↗</a>`) {
+		t.Errorf("the cell has no source button: %s", cell)
 	}
 }
 
@@ -1848,7 +1872,7 @@ func TestEveryStateOfAnInstallHasItsWayBackFromTheTab(t *testing.T) {
 		t.Error("a tagger turned on offers to turn it on")
 	}
 	_, body = get(t, ts, "/registry?view=themes")
-	if row := cellFor(cellOf(body, "mine"), targetMonbooru); !strings.Contains(row, `<a href="http://booru.lan/settings#themes" target="_blank" rel="noopener">in use: pick another in Settings to remove it ↗</a>`) {
+	if row := cellFor(cellOf(body, "mine"), targetMonbooru); !strings.Contains(row, `>in use</span>`) || !strings.Contains(row, `<a href="http://booru.lan/settings#themes" target="_blank" rel="noopener" class="chip do">disable ↗</a>`) {
 		t.Errorf("monbooru's theme in use: %s", row)
 	}
 
@@ -1876,15 +1900,28 @@ func TestEveryStateOfAnInstallHasItsWayBackFromTheTab(t *testing.T) {
 	}
 }
 
-func TestAThemeInUseInMonloaderLinksToItsSettings(t *testing.T) {
+func TestAThemeInMonloaderIsUsedAndDisabledFromItsRow(t *testing.T) {
 	srv, ts := installWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true}})
 	if err := writeFolder(srv.themesDir(), "mine", map[string][]byte{"theme.css": []byte(okCSS)}); err != nil {
 		t.Fatal(err)
 	}
-	mustUpdate(t, srv, func(c *config.Config) { c.Server.Theme = "mine" })
 	_, body := get(t, ts, "/registry?view=themes")
-	if cell := cellFor(cellOf(body, "mine"), targetMonloader); !strings.Contains(cell, `<a href="/settings#themes">in use: pick another in Settings to remove it</a>`) {
+	use := `<form method="POST" action="/settings/theme?theme=mine" hx-post="/settings/theme?theme=mine">`
+	if cell := cellFor(cellOf(body, "mine"), targetMonloader); !strings.Contains(cell, use) || !strings.Contains(cell, ">use</button>") {
+		t.Errorf("monloader's installed theme: %s", cell)
+	}
+	postForm(t, ts, srv, "/settings/theme?theme=mine", url.Values{}).Body.Close()
+	if got := srv.cfg.Current().Server.Theme; got != "mine" {
+		t.Fatalf("theme after use = %q", got)
+	}
+	_, body = get(t, ts, "/registry?view=themes")
+	cell := cellFor(cellOf(body, "mine"), targetMonloader)
+	if !strings.Contains(cell, ">in use</span>") || !strings.Contains(cell, `<form method="POST" action="/settings/theme" hx-post="/settings/theme">`) || !strings.Contains(cell, ">disable</button>") || strings.Contains(cell, "remove") {
 		t.Errorf("monloader's theme in use: %s", cell)
+	}
+	postForm(t, ts, srv, "/settings/theme", url.Values{}).Body.Close()
+	if got := srv.cfg.Current().Server.Theme; got != "" {
+		t.Errorf("theme after disable = %q", got)
 	}
 }
 
@@ -1974,4 +2011,12 @@ func TestTheDailyCheckPassesOnAWithdrawalWhileAPluginIsInstalled(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("the next day, nothing new", 2, false)
+
+	srv.reg = registry.OpenStore(filepath.Join(t.TempDir(), "registry"), Version, nil, srv.registryOptions)
+	srv.reg.OnSigned(srv.passManifest)
+	srv.reg.Sign(func() registry.Signing { return registry.Signing{Base: gh.URL + "/", Key: pub} })
+	fake.mu.Lock()
+	fake.st.Allowed = false
+	fake.mu.Unlock()
+	check("installs off in monbooru", 2, true)
 }

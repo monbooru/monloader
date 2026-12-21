@@ -17,9 +17,9 @@
     <nav id="nav">
       <a data-chord="g q" href="/queue" class="nav-queue{{if eq .ActiveNav "queue"}} active{{end}}">Queue</a>
       <a data-chord="g w" href="/watches" class="nav-watches{{if eq .ActiveNav "watches"}} active{{end}}">Watched</a>
-      <a data-chord="g p" href="/ptr" title="Public Tag Repository: an offline copy of Hydrus's shared tags" class="nav-ptr{{if eq .ActiveNav "ptr"}} active{{end}}">PTR</a>
       <a data-chord="g i" href="/sites" class="nav-sites{{if eq .ActiveNav "sites"}} active{{end}}">Sites</a>
       <a data-chord="g r" href="/rules" class="nav-rules{{if eq .ActiveNav "rules"}} active{{end}}">Rules</a>
+      <a data-chord="g p" href="/ptr" title="Public Tag Repository: an offline copy of Hydrus's shared tags" class="nav-ptr{{if eq .ActiveNav "ptr"}} active{{end}}">PTR</a>
       <a data-chord="g y" href="/registry" class="nav-registry{{if eq .ActiveNav "registry"}} active{{end}}">Registry</a>
       <a data-chord="g s" href="/settings" class="nav-settings{{if eq .ActiveNav "settings"}} active{{end}}">Settings</a>
       {{template "webui/pair_notice" .PairNotice}}
@@ -56,9 +56,9 @@
         <li data-when="#logo"><kbd>g</kbd><kbd>g</kbd><span>Home</span></li>
         <li><kbd>g</kbd><kbd>q</kbd><span>Queue</span></li>
         <li><kbd>g</kbd><kbd>w</kbd><span>Watched</span></li>
-        <li><kbd>g</kbd><kbd>p</kbd><span>PTR</span></li>
         <li><kbd>g</kbd><kbd>i</kbd><span>Sites</span></li>
         <li><kbd>g</kbd><kbd>r</kbd><span>Rules</span></li>
+        <li><kbd>g</kbd><kbd>p</kbd><span>PTR</span></li>
         <li><kbd>g</kbd><kbd>y</kbd><span>Registry</span></li>
         <li><kbd>g</kbd><kbd>s</kbd><span>Settings</span></li>
       </ul>

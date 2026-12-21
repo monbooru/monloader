@@ -13,13 +13,13 @@
         {{template "rule_opts" .}}
       </div>
     </div>
-    <span class="rl-links"><a href="/registry?view=rules">Rule sets in the registry</a> · <a href="/rules/share">Share your rules</a></span>
+    <span class="rl-links"><a href="/registry?view=rules">Get rules in monloader's Registry ↗</a></span>
   </div>
   <form method="POST" action="/rules" hx-post="/rules"{{template "in_place" "#your-rules"}} id="rules"{{with .RulesSaved}} data-saved="{{.}}"{{end}}>
     <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     <input type="hidden" name="site" value="{{.RulesFor}}">
     <div class="rlist">
-      <div class="rl-h"><span class="ord">1</span><span class="nm"><b>Your rules</b><span class="sub" id="rules-count"></span></span></div>
+      <div class="rl-h"><span class="ord">1</span><span class="nm"><b>Your rules</b><span class="sub" id="rules-count"></span><a class="rl-share" href="/rules/share">Share your rules</a></span></div>
       <div class="rl-body" id="rules-rows">
         <template id="rules-new">{{template "rule_row" (dict "Row" newRuleRow "Sites" .RuleChooser "Cats" .RuleCategories)}}</template>
         <template id="rules-hints">
