@@ -168,7 +168,7 @@
   <section class="settings-section" id="themes">
     {{template "webui/settings_section_header" dict "Title" "Themes"}}
     <div class="settings-sub">
-      {{template "webui/theme_cluster" (dict "Names" .Themes.Names "Active" .Themes.Active "PostURL" "/settings/theme" "Removable" .Themes.Removable "RemoveURL" "/settings/theme/remove")}}
+      {{template "webui/theme_cluster" (dict "Names" .Themes.Names "Active" .Themes.Active "PostURL" "/settings/theme" "Removable" .Themes.Removable "RemoveURL" "/settings/theme/remove" "Preview" "/settings/themes/")}}
       <p class="field-hint"><a href="/registry?view=themes" id="registry-themes">Get themes in monloader's Registry ↗</a></p>
     </div>
   </section>

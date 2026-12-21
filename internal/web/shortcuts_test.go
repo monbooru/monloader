@@ -54,14 +54,22 @@ func TestShortcutSheetMatchesTheBoundKeys(t *testing.T) {
 	}
 }
 
-func TestLandingCarriesTheSheetsChords(t *testing.T) {
-	b, err := fs.ReadFile(webFS.FS, "templates/add.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, chord := range []string{"g q", "g w", "g p", "g i", "g r", "g y", "g s"} {
-		if !strings.Contains(string(b), `data-chord="`+chord+`"`) {
-			t.Errorf("the landing has no %q link, though its sheet lists the chord", chord)
+func TestLandingListsThePagesInTheMenusOrder(t *testing.T) {
+	chords := func(file, from, to string) []string {
+		b, err := fs.ReadFile(webFS.FS, "templates/"+file)
+		if err != nil {
+			t.Fatal(err)
 		}
+		_, part, _ := strings.Cut(string(b), from)
+		part, _, _ = strings.Cut(part, to)
+		var out []string
+		for _, m := range regexp.MustCompile(`data-chord="([^"]+)"`).FindAllStringSubmatch(part, -1) {
+			out = append(out, m[1])
+		}
+		return out
+	}
+	nav, landing := chords("layout.html", `<nav id="nav">`, `</nav>`), chords("add.html", `<div class="links">`, `</div>`)
+	if want := []string{"g q", "g w", "g i", "g r", "g p", "g y", "g s"}; !slices.Equal(nav, want) || !slices.Equal(landing, nav) {
+		t.Errorf("the menu reads %q, the landing %q, want both %q", nav, landing, want)
 	}
 }

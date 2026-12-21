@@ -61,7 +61,7 @@ func TestThemePickerListsAndSwitches(t *testing.T) {
 	srv := serverWith(t, noopProc{})
 	installTheme(t, srv, map[string]string{"midnight.css": ":root{--bg:#000}"})
 	ts := newTestServer(t, srv)
-	if _, body := get(t, ts, "/settings"); !strings.Contains(body, `<span class="theme-cluster-active">[dark]</span>`) || !strings.Contains(body, `value="midnight"`) {
+	if _, body := get(t, ts, "/settings"); !strings.Contains(body, `<span class="theme-card-name"><span>dark</span><small>in use</small></span>`) || !strings.Contains(body, `value="midnight"`) {
 		t.Errorf("settings should offer midnight beside the active dark theme")
 	}
 	resp := postClosed(t, ts, srv, "/settings/theme", url.Values{"theme": {"midnight"}})
@@ -120,7 +120,7 @@ func TestBuiltinLightThemeIsSeededAndServed(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(seeded, "logo.png")); err == nil {
 		t.Error("the seeded copy carries a logo, which the app brings itself")
 	}
-	if _, body := get(t, ts, "/settings"); !strings.Contains(body, `<span class="theme-cluster-active">[dark]</span>`) || !strings.Contains(body, `value="light"`) {
+	if _, body := get(t, ts, "/settings"); !strings.Contains(body, `<span class="theme-card-name"><span>dark</span><small>in use</small></span>`) || !strings.Contains(body, `value="light"`) {
 		t.Errorf("settings should offer light beside the active dark theme")
 	}
 
@@ -301,5 +301,26 @@ func TestTheThemesSectionLinksTheRegistry(t *testing.T) {
 	_, body := get(t, ts, "/settings")
 	if !strings.Contains(body, `href="/registry?view=themes"`) || strings.Contains(body, "put its folder in") {
 		t.Error("the Themes section still names the folder, or links no Registry")
+	}
+}
+
+func TestSettingsShowsEachInstalledThemeInItsPreview(t *testing.T) {
+	srv := serverWith(t, noopProc{})
+	installTheme(t, srv, map[string]string{"midnight.css": ":root{--bg:#000}"})
+	ts := newTestServer(t, srv)
+	_, page := get(t, ts, "/settings")
+	for _, name := range []string{"dark", "light", "midnight"} {
+		if !strings.Contains(page, `<iframe src="/settings/themes/`+name+`/preview"`) {
+			t.Errorf("no preview of %s", name)
+		}
+	}
+	if code, body := get(t, ts, "/settings/themes/midnight/preview"); code != http.StatusOK || !strings.Contains(body, `<html lang="en" data-app="monloader">`) || !strings.Contains(body, `href="theme.css"`) || !strings.Contains(body, "/static/shared/preview.css") {
+		t.Errorf("preview = %d %s", code, body)
+	}
+	if code, body := get(t, ts, "/settings/themes/midnight/theme.css"); code != http.StatusOK || !strings.Contains(body, "--bg:#000") {
+		t.Errorf("sheet = %d %q", code, body)
+	}
+	if code, _ := get(t, ts, "/settings/themes/gone/preview"); code != http.StatusNotFound {
+		t.Errorf("an unknown theme's preview = %d", code)
 	}
 }

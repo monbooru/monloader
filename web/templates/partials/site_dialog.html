@@ -67,6 +67,7 @@
   </div>
 
   <div class="dialog-panel" id="sd-profile" hidden>
+    <p class="field-hint">How monloader reads this site: its ratings, its categories and its links.</p>
     <div class="settings-cols">
       <div class="field"><label>Family</label>
         <select name="family" id="sd-family">{{range .Families}}<option value="{{.}}"{{if eq . $.Profile.Family}} selected{{end}}>{{.}}</option>{{end}}</select>
@@ -109,6 +110,7 @@
   {{end}}
 
   {{if .PTR}}<div class="dialog-panel" id="sd-maps">
+    <p class="field-hint">How monloader reads the PTR's ratings and namespaces.</p>
     {{template "site_maps" .}}
   </div>
   {{end}}
@@ -177,7 +179,7 @@
 
 {{define "site_options"}}{{.}}{{end}}
 
-{{define "category_options"}}{{$selected := .Selected}}<optgroup label="built-in">{{range .Categories}}<option value="{{.}}"{{if eq . $selected}} selected{{end}}>{{.}}</option>{{end}}</optgroup>{{with .Custom}}<optgroup label="custom">{{range .}}<option value="{{.Name}}"{{if eq .Name $selected}} selected{{end}}>{{.Name}}{{if .Missing}} (not in monbooru){{end}}</option>{{end}}</optgroup>{{end}}<option value=""{{if eq $selected ""}} selected{{end}}>(drop these tags)</option>{{end}}
+{{define "category_options"}}{{$selected := .Selected}}<optgroup label="built-in">{{range .Categories}}<option value="{{.}}"{{if eq . $selected}} selected{{end}}>{{.}}</option>{{end}}</optgroup>{{with .Custom}}<optgroup label="custom">{{range .}}<option value="{{.Name}}"{{if eq .Name $selected}} selected{{end}}>{{.Name}}{{if .Missing}} (not in monbooru){{end}}</option>{{end}}</optgroup>{{end}}{{if eq $selected ""}}<option value="" selected>(drop these tags)</option>{{end}}{{end}}
 {{define "site_maps"}}
       <div class="field"><label>Rating map <span class="field-hint">({{if .PTR}}rating: value{{else}}site value{{end}} -&gt; monbooru level)</span></label>
         <div class="maprows" id="sd-ratings">

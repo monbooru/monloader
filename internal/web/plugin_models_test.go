@@ -664,6 +664,18 @@ func TestAnUpdateSaysWhichWorkerItStarts(t *testing.T) {
 	}
 }
 
+func TestAnAsleepWorkerLastSeenOldIsOfferedTheModel(t *testing.T) {
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	attic := taking("attic")
+	attic.State = contract.WorkerAsleep
+	attic.Catalog = []worker.CatalogEntry{{Name: "joytag", Files: []worker.CatalogFile{{Filename: "m"}}}}
+	_, ts, _, _ := upscaleWeb(t, "go", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, holding("box", contract.InstallInstalled, entry), attic)
+	line := modelLine(upscaleRow(t, ts))
+	if strings.Contains(line, "needs monworker") || !strings.Contains(line, "attic not installed install") {
+		t.Errorf("the line does not offer the model to attic: %s", line)
+	}
+}
+
 func TestAWorkerThatCannotTakeAModelAnotherHoldsSaysWhy(t *testing.T) {
 	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
 	for why, f := range map[string]func(*monbooru.InstallWorker){

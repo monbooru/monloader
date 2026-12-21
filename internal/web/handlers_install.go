@@ -504,9 +504,11 @@ func registryChanged(e worker.CatalogEntry, name string, files map[string][]byte
 }
 
 // oldWorker says whether the worker takes no model file: its list gives none
-// a sha256.
+// a sha256. An asleep worker's list is the one it gave when last up, and it
+// may have been updated since: the install wakes it, and monbooru then refuses
+// one that is still old.
 func oldWorker(w monbooru.InstallWorker) bool {
-	return len(w.Catalog) > 0 && !slices.ContainsFunc(w.Catalog, func(e worker.CatalogEntry) bool {
+	return w.State != contract.WorkerAsleep && len(w.Catalog) > 0 && !slices.ContainsFunc(w.Catalog, func(e worker.CatalogEntry) bool {
 		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
 	})
 }
@@ -533,7 +535,7 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 		return c
 	}
 	entry, listed := catalogEntry(w, name)
-	if !listed && signed != nil {
+	if signed != nil && (!listed || w.State == contract.WorkerAsleep) {
 		entry, listed = *signed, true
 	}
 	switch {
@@ -726,7 +728,7 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 		return s.updateTagger(ctx, v, st, st.Workers[i], name, bundle, held, report)
 	}
 	entry, ok := catalogEntry(st.Workers[i], name)
-	if t, inCopy := v.Copy.Taggers[name]; !ok && held && st.Signed && inCopy {
+	if t, inCopy := v.Copy.Taggers[name]; (!ok || st.Workers[i].State == contract.WorkerAsleep) && held && st.Signed && inCopy {
 		entry, ok = t.Entry(name), true
 	}
 	if !ok && st.Signed && v.OutOfDate(registry.KindTaggers, name) {
@@ -1054,13 +1056,16 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			}
 			switch have := st.Plugins[i]; {
 			case !held || have.SHA256 == "" || have.SHA256 == build.SHA256:
-			case pluginUp(have.State):
+			case pluginUp(have.State) && p.Format != registry.PluginFormat:
 				c.State += " · update waits"
 			case tooOld(p, st):
 				c.State += "; its update needs monbooru " + p.Monbooru
 			default:
 				c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "update")
 				c.confirmPlugin("Update", name, p, row.Models)
+				if pluginUp(have.State) {
+					c.ConfirmNote = "monbooru stops it for the update and starts it again.\n" + c.ConfirmNote
+				}
 				if failed != "" {
 					c.State, c.Warn = failed, true
 				}
@@ -1190,7 +1195,7 @@ func (s *Server) installPlugin(ctx context.Context, name string, report registry
 	a, ok := registryBuild(v, st, name)
 	if i := slices.IndexFunc(st.Plugins, func(x contract.InstallPlugin) bool { return x.Name == name }); i >= 0 {
 		switch have := st.Plugins[i]; {
-		case pluginUp(have.State):
+		case pluginUp(have.State) && v.Copy.Plugins[name].Format != registry.PluginFormat:
 			return fmt.Errorf("%s is %s: stop it first", name, have.State)
 		case have.SHA256 == "":
 		case ok && a.SHA256 == have.SHA256:

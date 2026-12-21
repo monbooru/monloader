@@ -457,6 +457,9 @@ func TestCategoryNamedDropIsNotTheDropOption(t *testing.T) {
 	if !strings.Contains(body, `<option value="" selected>(drop these tags)</option>`) {
 		t.Errorf("the drop option should show selected on its own row, got %q", truncate(body))
 	}
+	if n := strings.Count(body, ">(drop these tags)</option>"); n != 1 {
+		t.Errorf("the drop option shows on %d rows, want the row that drops alone", n)
+	}
 }
 
 func TestSiteDialogWithMonbooruDownKeepsACustomTarget(t *testing.T) {

@@ -429,6 +429,7 @@ func TestAnInstalledPluginIsUpdatedToTheRegistrysBuild(t *testing.T) {
 		{Name: "idle", State: contract.InstallInstalled}, {Name: "halted", State: contract.InstallStopped}, {Name: "broken", State: contract.InstallFailing, Reason: "exits at once"},
 		{Name: "more", State: contract.InstallAsksMore, Reason: "infer"}, {Name: "pending", State: contract.InstallWaiting},
 		{Name: "busy", State: contract.InstallRunning}, {Name: "hello", State: contract.InstallStarting}, {Name: "later", State: contract.InstallInstalled},
+		{Name: "busy2", State: contract.InstallRunning},
 		{Name: "same", State: contract.InstallInstalled, SHA256: sumOf(asset)}, {Name: "by-hand", State: contract.InstallInstalled}, {Name: "unheld", State: contract.InstallInstalled},
 	} {
 		if p.SHA256 == "" && p.Name != "by-hand" {
@@ -438,6 +439,9 @@ func TestAnInstalledPluginIsUpdatedToTheRegistrysBuild(t *testing.T) {
 		data := pluginBuilt(p.Name, asset)
 		if p.Name == "later" {
 			data = []byte(strings.Replace(string(data), "v1.22.1", "v1.27.0", 1))
+		}
+		if p.Name == "busy2" {
+			data = []byte(strings.NewReplacer(`"format": 1`, `"format": 2`, `"contract": 1`, `"contract": 2`, `"asks": ["read", "write"]`, `"asks": {"grants": ["read", "write"]}`, `"adds": "two buttons"`, `"adds": ["two buttons"]`, `"v1.22.1"`, `"v1.26.0"`).Replace(string(data)))
 		}
 		path := "plugins/" + p.Name + ".json"
 		tree[path] = &fstest.MapFile{Data: data}
@@ -458,7 +462,7 @@ func TestAnInstalledPluginIsUpdatedToTheRegistrysBuild(t *testing.T) {
 	}{
 		"idle": {">installed · stopped<", []string{update, remove}}, "halted": {">installed · stopped<", []string{update, remove}}, "broken": {">failing exits at once<", []string{update, remove}},
 		"more": {">asks for more: infer<", []string{update, remove}}, "pending": {">waiting for approval<", []string{update, remove}},
-		"busy": {">running · update waits<", nil}, "hello": {">running · update waits<", nil}, "later": {">installed · stopped; its update needs monbooru v1.27.0<", []string{remove}},
+		"busy": {">running · update waits<", nil}, "hello": {">running · update waits<", nil}, "busy2": {">running<", []string{update}}, "later": {">installed · stopped; its update needs monbooru v1.27.0<", []string{remove}},
 		"same": {">installed · stopped<", []string{remove}}, "by-hand": {">installed · stopped<", []string{remove}}, "unheld": {">installed · stopped<", []string{remove}},
 	} {
 		row := cellOf(body, name)
@@ -473,6 +477,9 @@ func TestAnInstalledPluginIsUpdatedToTheRegistrysBuild(t *testing.T) {
 	}
 	if row := cellOf(body, "idle"); !strings.Contains(row, `data-confirm-ok="Update"`) || !strings.Contains(row, "idle asks for read and write. It adds two buttons.") {
 		t.Errorf("the update's dialog: %s", row)
+	}
+	if row := cellOf(body, "busy2"); !strings.Contains(row, "monbooru stops it for the update and starts it again.") || !strings.Contains(row, ">disable<") {
+		t.Errorf("a running contract 2 plugin's update: %s", row)
 	}
 	if row := cellOf(body, "busy"); !strings.Contains(row, ">disable<") {
 		t.Errorf("a running plugin with an update waiting offers no disable: %s", row)
