@@ -1,6 +1,5 @@
 // Package manifest reads the registry's signed manifest: the sha256 of every
-// file under plugins/ and taggers/, and what the registry withdraws. An app
-// installs what it lists even when no release of the app lists it.
+// file under plugins/ and taggers/, and what the registry withdraws.
 package manifest
 
 import (
@@ -89,7 +88,6 @@ func (m Manifest) IsWithdrawn(kind, name string) bool {
 	return false
 }
 
-// Fresh is nil unless the manifest is more than MaxAge old at now.
 func (m Manifest) Fresh(now time.Time) error {
 	if now.Sub(m.At) > MaxAge {
 		return ErrStale

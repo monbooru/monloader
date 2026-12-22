@@ -182,7 +182,7 @@ func cssTokens(css string) ([]cssToken, error) {
 		case c == '\n':
 			line++
 			i++
-		case c == ' ' || c == '\t' || c == '\r' || c == '\f':
+		case c == ' ' || c == '\t':
 			i++
 		case c == '/' && at(i+1) == '*':
 			j := i + 2

@@ -119,7 +119,6 @@ var slotRules = map[string]slotRule{
 	SlotStatus:            {path: true},
 }
 
-// Slots are the slot names of this contract, in order.
 func Slots() []string {
 	out := make([]string, 0, len(slotRules))
 	for name := range slotRules {
@@ -173,7 +172,6 @@ type Slot struct {
 	Max   string `toml:"max" json:"max,omitempty"`
 }
 
-// Button reports whether the slot draws a button of the plugin's.
 func (s Slot) Button() bool { return len(slotRules[s.Slot].modes) > 0 }
 
 // Phase is how long a schedule slot may hold the run.
@@ -184,7 +182,6 @@ func (s Slot) Phase() time.Duration {
 	return DefaultPhase
 }
 
-// AppliesTo reports whether the slot shows on a file of the media kind.
 func (s Slot) AppliesTo(kind string) bool {
 	return s.Media == "" || slices.ContainsFunc(strings.Split(s.Media, ","), func(v string) bool { return strings.TrimSpace(v) == kind })
 }

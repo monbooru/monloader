@@ -2,13 +2,13 @@
 <div id="theme-cluster" class="theme-cluster">
   {{$active := .Active}}{{$post := .PostURL}}{{$remove := .RemoveURL}}{{$removable := .Removable}}{{$preview := .Preview}}
   {{range .Names}}<div class="theme-card{{if eq . $active}} theme-card-on{{end}}">
-    {{if $preview}}<span class="theme-peek"><iframe src="{{$preview}}{{.}}/preview" sandbox="allow-same-origin" loading="lazy" tabindex="-1" aria-hidden="true"></iframe></span>{{end}}
+    <span class="theme-peek"><iframe src="{{$preview}}{{.}}/preview" sandbox="allow-same-origin" loading="lazy" tabindex="-1" aria-hidden="true"></iframe></span>
     {{if eq . $active}}<span class="theme-card-name"><span>{{.}}</span><small>in use</small></span>
     {{else}}<form hx-post="{{$post}}" hx-swap="none" data-reloads>
       <input type="hidden" name="theme" value="{{.}}">
       <button type="submit" class="theme-card-name" aria-label="Use theme {{.}}"><span>{{.}}</span><small>use</small></button>
     </form>{{end}}
-    {{if and $remove (index $removable .)}}<form hx-post="{{$remove}}" hx-swap="none" data-reloads hx-confirm="Remove theme {{.}}?" data-confirm-ok="Remove" data-confirm-danger="Its files in the themes folder are deleted." class="theme-card-x">
+    {{if index $removable .}}<form hx-post="{{$remove}}" hx-swap="none" data-reloads hx-confirm="Remove theme {{.}}?" data-confirm-ok="Remove" data-confirm-danger="Its files in the themes folder are deleted." class="theme-card-x">
       <input type="hidden" name="theme" value="{{.}}">
       <button type="submit" class="theme-remove" title="Remove theme {{.}}" aria-label="Remove theme {{.}}">×</button>
     </form>{{end}}

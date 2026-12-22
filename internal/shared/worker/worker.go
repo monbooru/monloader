@@ -88,7 +88,6 @@ const MaxUpscaleSide = 8192
 // UpscaleKept is how long a result can be read once it is made.
 const UpscaleKept = 10 * time.Minute
 
-// UpscaleFits reports whether a frame's upscaled copy is within the limit.
 func UpscaleFits(width, height, scale int) bool {
 	return width > 0 && height > 0 && scale > 0 && width <= MaxUpscaleSide/scale && height <= MaxUpscaleSide/scale
 }
@@ -522,10 +521,9 @@ func ReadTag(r *http.Request) (TagRequest, [][]byte, error) {
 	return req, frames, nil
 }
 
-// ErrTooLarge is a frame whose upscaled copy would pass the limit.
 var ErrTooLarge = fmt.Errorf("the upscaled frame would pass %d px a side", MaxUpscaleSide)
 
-// The largest frame a call may carry is one to double.
+// The smallest scale is 2, so no larger frame can fit MaxUpscaleSide.
 const maxUpscaleFrame = MaxUpscaleSide / 2 * MaxUpscaleSide / 2
 
 // WriteUpscale writes an upscale call's body, frame being an 8-bit RGB PNG;

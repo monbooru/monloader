@@ -109,7 +109,6 @@ func (ts *Themes) PreviewLogo(t Theme, base string) string {
 	return cmp.Or(ts.Art[t.Name], "/static/") + "logo.png?v=" + ts.Version
 }
 
-// Remove deletes an installed theme, never a bundled one or the one in use.
 func (ts *Themes) Remove(name string) error {
 	return RemoveTheme(ts.Builtin, ts.Dir(), name, cmp.Or(ts.ActiveIn(ts.List()).Name, ts.Builtin[0].Name))
 }

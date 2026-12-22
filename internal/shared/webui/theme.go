@@ -33,7 +33,6 @@ var themeName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,39}$`)
 // ValidThemeName is the registry's rule for a theme folder's name.
 func ValidThemeName(name string) bool { return themeName.MatchString(name) }
 
-// ThemeFiles are the files a theme folder may hold.
 func ThemeFiles() []string {
 	out := []string{"theme.css", "theme.json", "LICENSE", "logo.png", "favicon.png"}
 	for _, face := range Faces {
@@ -244,11 +243,10 @@ func SeedTheme(src fs.FS, srcDir string, files []string, dir, name string) []Not
 	return notes
 }
 
-// InstalledFile records, in a theme folder an install wrote, the bytes of each
-// file it wrote, as SeedFile does.
+// InstalledFile records, in a theme folder an install wrote, the sha256 of each
+// file as it was written.
 const InstalledFile = ".installed"
 
-// InstalledRecord is the InstalledFile of an install of files.
 func InstalledRecord(files map[string][]byte) []byte {
 	var b strings.Builder
 	for _, file := range slices.Sorted(maps.Keys(files)) {

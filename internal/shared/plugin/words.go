@@ -1,6 +1,5 @@
 package plugin
 
-// GrantWords say what each grant lets a plugin do, for the dialog that asks.
 var GrantWords = map[string]string{
 	GrantRead:   "read the library",
 	GrantWrite:  "edit tags and fields, move and rename files",
@@ -8,7 +7,6 @@ var GrantWords = map[string]string{
 	GrantInfer:  "run models on your workers",
 }
 
-// EventWords say what each event tells a plugin.
 var EventWords = map[string]string{
 	EventImageAdded:          "images added",
 	EventImageTags:           "tags changed on an image",
