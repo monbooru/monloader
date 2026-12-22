@@ -310,16 +310,18 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 				}
 			}
 			have, inUse, builtin := "", false, false
+			var edited []string
 			switch target {
 			case targetMonloader:
 				builtin = slices.ContainsFunc(builtinThemes, func(b webui.Theme) bool { return b.Name == name })
 				if data, err := os.ReadFile(filepath.Join(s.themesDir(), name, "theme.css")); err == nil {
 					have = cssSum(data)
+					edited = webui.ThemeEdited(filepath.Join(s.themesDir(), name))
 				}
 				inUse = active == name
 			case targetMonbooru:
 				if i := slices.IndexFunc(st.Themes, func(x contract.InstallTheme) bool { return x.Name == name }); i >= 0 {
-					have, inUse, builtin = st.Themes[i].SHA256, st.Themes[i].Active, st.Themes[i].Builtin
+					have, inUse, builtin, edited = st.Themes[i].SHA256, st.Themes[i].Active, st.Themes[i].Builtin, st.Themes[i].Edited
 				}
 			}
 			switch {
@@ -349,13 +351,13 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 				c.State = "in use"
 				disable()
 				if have != want {
-					c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
+					c.updateTheme(name, target, edited)
 				}
 			default:
 				c.State = "installed"
 				use()
 				if have != want {
-					c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
+					c.updateTheme(name, target, edited)
 				}
 				c.Remove, c.RemoveConfirm = removeAction(registry.KindThemes, name, target), "Remove theme "+name+" from "+target+"?"
 			}
@@ -367,6 +369,16 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// updateTheme offers the update, which replaces the folder whole: it asks
+// first when the folder holds files its install did not write as they are.
+func (c *appCell) updateTheme(name, target string, edited []string) {
+	c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
+	if len(edited) > 0 {
+		c.Confirm = "Update theme " + name + " in " + target + "?"
+		c.ConfirmNote = "Its folder is replaced whole. These files were not installed from the registry as they are, and are lost: " + strings.Join(edited, ", ") + "."
+	}
 }
 
 // sendBundle passes the signed manifest before an install, when one held
@@ -1051,7 +1063,7 @@ func writeFolder(dir, name string, files map[string][]byte) error {
 				return err
 			}
 		}
-		return nil
+		return os.WriteFile(filepath.Join(tmp, webui.InstalledFile), webui.InstalledRecord(files), 0o644)
 	})
 }
 

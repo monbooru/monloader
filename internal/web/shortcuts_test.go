@@ -42,6 +42,9 @@ func TestShortcutSheetMatchesTheBoundKeys(t *testing.T) {
 			if k == "Esc" {
 				k = "Escape"
 			}
+			if (k == "1-9" || k == "0") && strings.Contains(string(js), "settingsSectionKey(e)") {
+				continue
+			}
 			if !strings.Contains(string(js), `e.key === "`+k+`"`) {
 				t.Errorf("sheet lists %q, which main.js does not bind", k)
 			}

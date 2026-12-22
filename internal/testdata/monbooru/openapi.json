@@ -946,6 +946,13 @@
                     "builtin": {
                         "type": "boolean"
                     },
+                    "edited": {
+                        "description": "The files of the theme's folder that its install did not write as they are, every file of one put there by hand: what an install over it loses",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
                     "name": {
                         "type": "string"
                     },

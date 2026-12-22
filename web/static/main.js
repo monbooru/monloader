@@ -329,6 +329,10 @@ onClick(".maprow-del", function (del) {
   del.closest(".maprow").remove();
 });
 
+function activeSurfaces() {
+  return document.getElementById("settings-page") ? ["anywhere", "settings"] : ["anywhere"];
+}
+
 // The chords come from the data-chord links; a key typed into a field is the
 // field's.
 document.addEventListener("keydown", function (e) {
@@ -347,6 +351,9 @@ document.addEventListener("keydown", function (e) {
     return;
   }
   if (e.key === "?" && toggleShortcutSheet(e)) {
+    return;
+  }
+  if (settingsSectionKey(e)) {
     return;
   }
   if (e.key === "s" || e.key === "/") {

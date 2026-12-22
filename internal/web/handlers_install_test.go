@@ -891,6 +891,40 @@ func TestAnOutdatedThemeSaysItIsInstalled(t *testing.T) {
 	}
 }
 
+func TestAnUpdateOverAThemeFolderEditedByHandAsksFirst(t *testing.T) {
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []contract.InstallTheme{{Name: "mine", SHA256: cssSum([]byte("old"))}}}}
+	srv, ts := installWeb(t, fake)
+	dir := filepath.Join(srv.themesDir(), "mine")
+	if err := writeFolder(srv.themesDir(), "mine", map[string][]byte{"theme.css": []byte(":root { --bg: #000000; }\n")}); err != nil {
+		t.Fatal(err)
+	}
+	update := func(body, target string) string {
+		_, form, _ := strings.Cut(cellFor(cellOf(body, "mine"), target), `action="/registry/install?`)
+		form, _, _ = strings.Cut(form, "</form>")
+		return form
+	}
+	_, body := get(t, ts, "/registry?view=themes")
+	for _, target := range []string{"monloader", "monbooru"} {
+		if form := update(body, target); !strings.Contains(form, ">update<") || strings.Contains(form, "hx-confirm") {
+			t.Errorf("%s, as installed: %s, want the update with no question", target, form)
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "my-notes.txt"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	fake.st.Themes[0].Edited = []string{"my-notes.txt", "theme.css"}
+	fake.mu.Unlock()
+	_, body = get(t, ts, "/registry?view=themes")
+	for target, files := range map[string]string{"monloader": "my-notes.txt", "monbooru": "my-notes.txt, theme.css"} {
+		cell := update(body, target)
+		if want := `hx-confirm="Update theme mine in ` + target + `?" data-confirm-note="Its folder is replaced whole. These files were not installed from the registry as they are, and are lost: ` + files + `." data-confirm-ok="Update"`; !strings.Contains(cell, want) {
+			t.Errorf("%s, edited: %s\nwant %s", target, cell, want)
+		}
+	}
+}
+
 func holdManifest(t *testing.T, srv *Server, files map[string][]byte, withdrawn ...manifest.Withdrawn) {
 	t.Helper()
 	holdManifestAt(t, srv, time.Now().UTC(), files, withdrawn...)
