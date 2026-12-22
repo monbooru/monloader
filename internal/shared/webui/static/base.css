@@ -51,8 +51,10 @@ button, input, select, textarea {
   border-radius: 0;
   padding: 4px 8px;
 }
+::placeholder { color: var(--fg-dim); opacity: 1; }
 @media (pointer: coarse) {
   input, select, textarea { font-size: 16px !important; }
+  input, select { padding-top: 2.5px; padding-bottom: 2.5px; }
   input::placeholder, textarea::placeholder { font-size: 13px; }
 }
 input[type="text"], input[type="search"] { text-overflow: ellipsis; }
@@ -131,6 +133,7 @@ button {
   #footer-right { margin-left: auto; gap: 3px; flex-wrap: nowrap; }
   .footer-wide, .footer-peer-sep { display: none; }
   #peer-light { font-size: 0; gap: 0; }
+  .footer-conn-kill { margin: 0 8.5px; }
 }
 #footer a { color: var(--link); }
 #footer a:hover { color: var(--fg); }
@@ -142,9 +145,11 @@ button {
 .footer-dot-rejected { background: var(--warning); }
 .footer-dot-down { background: var(--error); }
 .footer-dot-checking { background: var(--fg-dim); }
-.footer-conn-kill { cursor: pointer; border: 0; padding: 0; appearance: none; -webkit-appearance: none; }
+.footer-conn-kill { position: relative; cursor: pointer; border: 0; padding: 0; appearance: none; -webkit-appearance: none; }
+.footer-conn-kill::after { content: ""; position: absolute; inset: -8.5px; }
 .footer-conn-kill:hover, .footer-conn-kill:focus-visible { outline: 1px solid var(--error); outline-offset: 2px; }
 .footer-dot-paused { background: transparent; border: 1px solid var(--fg-dim); box-sizing: border-box; }
+.footer-dot-paused.footer-conn-kill::after { inset: -9.5px; }
 .footer-degraded { color: var(--warning); }
 #nav {
   display: flex;
@@ -504,7 +509,7 @@ a.btn-sm:hover { text-decoration: none; }
 .check-list { list-style: none; padding: 0; margin: 0 0 12px 0; }
 .check-list li { padding: 2px 0; }
 .status-ok { color: var(--success); }
-.status-dim, .status-badge.status-faint { color: var(--fg-dim); opacity: 0.6; }
+.status-dim, .status-badge.status-faint { color: var(--fg-dim); }
 .status-badge {
   display: inline-block;
   margin-left: 8px;
@@ -513,6 +518,7 @@ a.btn-sm:hover { text-decoration: none; }
   border: 1px solid var(--border);
   vertical-align: middle;
 }
+td > .status-badge:first-child { margin-left: 0; }
 .status-badge.status-ok { color: var(--fg); border-color: var(--accent); }
 .status-badge.status-off { color: var(--fg-dim); }
 .status-badge.status-enabled { color: var(--success); border-color: var(--success); }
@@ -612,7 +618,8 @@ button.theme-card-name::after { content: ""; position: absolute; inset: 0; }
 .theme-card-on .theme-card-name small { color: var(--accent); }
 button.theme-card-name:hover small { color: var(--link); }
 .theme-card-x { position: absolute; top: 3px; right: 3px; z-index: 1; }
-.theme-card .theme-remove { width: 20px; height: 20px; padding: 0; line-height: 18px; text-align: center; font-size: 13px; color: var(--fg-dim); background: var(--bg); border: 1px solid var(--border); cursor: pointer; }
+.theme-card .theme-remove { position: relative; width: 20px; height: 20px; padding: 0; line-height: 18px; text-align: center; font-size: 13px; color: var(--fg-dim); background: var(--bg); border: 1px solid var(--border); cursor: pointer; }
+.theme-card .theme-remove::after { content: ""; position: absolute; inset: -3px; }
 .theme-card .theme-remove:hover { color: var(--error); border-color: var(--error); }
 
 #shortcuts-help { width: min(1000px, 92vw); max-height: calc(100vh - 4rem); }

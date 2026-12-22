@@ -357,6 +357,18 @@ function keyInDialog(e) {
   return true;
 }
 
+// The desktop profile's own section takes no digit, so the others keep theirs.
+function settingsSectionKey(e) {
+  if (!document.getElementById('settings-page') || !/^[0-9]$/.test(e.key)) return false;
+  var nth = e.key === '0' ? 9 : parseInt(e.key, 10) - 1;
+  var link = document.querySelectorAll('.settings-nav a:not([href="#desktop"])')[nth];
+  var sec = link && document.querySelector(link.getAttribute('href'));
+  if (!sec) return false;
+  e.preventDefault();
+  sec.scrollIntoView({ block: 'start' });
+  return true;
+}
+
 function toggleShortcutSheet(e) {
   var dlg = document.getElementById('shortcuts-help');
   if (!dlg) return false;
@@ -506,11 +518,24 @@ function unsavedSections(sent) {
   return names;
 }
 
+var reloading = null;
+
+document.body.addEventListener('htmx:beforeRequest', function(e) {
+  var elt = e.detail && e.detail.elt;
+  if (!e.defaultPrevented && elt && elt.dataset && 'reloads' in elt.dataset) reloading = elt;
+});
+
 document.body.addEventListener('htmx:afterRequest', function(e) {
   var form = e.detail && e.detail.elt;
-  if (!form || form.tagName !== 'FORM' || !form.closest('.settings-section') || !e.detail.successful) return;
-  if (/flash-err/.test(e.detail.xhr.responseText) || /"kind":"err"/.test(e.detail.xhr.getResponseHeader('HX-Trigger') || '')) return;
+  if (!form) return;
+  var failed = !e.detail.successful || /flash-err/.test(e.detail.xhr.responseText) || /"kind":"err"/.test(e.detail.xhr.getResponseHeader('HX-Trigger') || '');
+  if (failed && form === reloading) reloading = null;
+  if (failed || form.tagName !== 'FORM' || !form.closest('.settings-section')) return;
   setTimeout(function() { settleFields(form); }, 0);
+});
+
+window.addEventListener('beforeunload', function(e) {
+  if (!reloading && document.querySelector('.settings-nav') && unsavedSections().length) e.preventDefault();
 });
 
 document.body.addEventListener('htmx:confirm', function(e) {

@@ -36,6 +36,9 @@ type InstallTheme struct {
 	Builtin bool   `json:"builtin"`
 	Active  bool   `json:"active"`
 	SHA256  string `json:"sha256,omitempty"`
+	// Edited names the files of the theme's folder that its install did not
+	// write as they are, every file of one put there by hand.
+	Edited []string `json:"edited,omitempty"`
 }
 
 type InstallPlugin struct {

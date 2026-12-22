@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"maps"
+	"net"
 	"slices"
 	"sync"
 	"time"
@@ -16,6 +17,9 @@ const (
 	pendingTTL = 5 * time.Minute
 	// MaxPending caps the waiting requests; the endpoint is unauthenticated.
 	MaxPending = 16
+	// MaxPendingFrom caps those of one source but loopback, so one host
+	// cannot take every place; the apps beside monbooru share loopback.
+	MaxPendingFrom = 4
 )
 
 type State string
@@ -91,18 +95,27 @@ func (s *Store[T, P]) Create(req T) (string, bool) {
 	p := P(&req)
 	r := p.request()
 	s.dropPendingLocked(r.App, r.Label, false)
-	pending := 0
+	pending, from := 0, 0
+	capped := r.Source != "" && !isLoopback(r.Source)
 	for _, q := range s.m {
-		if q.request().State == Pending {
+		if q := q.request(); q.State == Pending {
 			pending++
+			if capped && q.Source == r.Source {
+				from++
+			}
 		}
 	}
-	if pending >= MaxPending {
+	if pending >= MaxPending || from >= MaxPendingFrom {
 		return "", false
 	}
 	r.ID, r.State, r.CreatedAt = pairID(), Pending, time.Now()
 	s.m[r.ID] = p
 	return r.ID, true
+}
+
+func isLoopback(source string) bool {
+	ip := net.ParseIP(source)
+	return ip != nil && ip.IsLoopback()
 }
 
 func (s *Store[T, P]) DropPending(app string) {

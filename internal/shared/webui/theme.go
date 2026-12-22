@@ -244,18 +244,61 @@ func SeedTheme(src fs.FS, srcDir string, files []string, dir, name string) []Not
 	return notes
 }
 
-func readSeed(dir string) map[string]string {
-	seeded := map[string]string{}
-	data, err := os.ReadFile(filepath.Join(dir, SeedFile))
+// InstalledFile records, in a theme folder an install wrote, the bytes of each
+// file it wrote, as SeedFile does.
+const InstalledFile = ".installed"
+
+// InstalledRecord is the InstalledFile of an install of files.
+func InstalledRecord(files map[string][]byte) []byte {
+	var b strings.Builder
+	for _, file := range slices.Sorted(maps.Keys(files)) {
+		fmt.Fprintf(&b, "%s  %s\n", sha256Hex(files[file]), file)
+	}
+	return []byte(b.String())
+}
+
+// ThemeEdited names the files of the theme folder dir that no install wrote
+// as they are now, every file of a folder put there by hand: what installing
+// over it loses.
+func ThemeEdited(dir string) []string {
+	items, err := os.ReadDir(dir)
 	if err != nil {
-		return seeded
+		return nil
+	}
+	installed, record := readRecord(dir, InstalledFile)
+	var out []string
+	for _, it := range items {
+		name := it.Name()
+		if name == InstalledFile {
+			continue
+		}
+		if record && it.Type().IsRegular() {
+			if cur, err := os.ReadFile(filepath.Join(dir, name)); err == nil && installed[name] == sha256Hex(cur) {
+				continue
+			}
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+func readSeed(dir string) map[string]string {
+	seeded, _ := readRecord(dir, SeedFile)
+	return seeded
+}
+
+func readRecord(dir, file string) (map[string]string, bool) {
+	sums := map[string]string{}
+	data, err := os.ReadFile(filepath.Join(dir, file))
+	if err != nil {
+		return sums, false
 	}
 	for line := range strings.Lines(string(data)) {
 		if sum, name, ok := strings.Cut(strings.TrimSpace(line), "  "); ok && filepath.IsLocal(name) {
-			seeded[name] = sum
+			sums[name] = sum
 		}
 	}
-	return seeded
+	return sums, true
 }
 
 func sha256Hex(b []byte) string {

@@ -128,6 +128,29 @@ func TestPendingIsCappedAcrossApps(t *testing.T) {
 	}
 }
 
+func TestOneSourceTakesFourPlaces(t *testing.T) {
+	s := NewStore[Request]()
+	for i := range MaxPendingFrom {
+		if _, ok := s.Create(Request{App: fmt.Sprintf("flood-%d", i), Source: "10.0.0.9"}); !ok {
+			t.Fatalf("request %d refused", i)
+		}
+	}
+	if _, ok := s.Create(Request{App: "flood-more", Source: "10.0.0.9"}); ok {
+		t.Error("a fifth request from one source was accepted")
+	}
+	if _, ok := s.Create(Request{App: "flood-0", Source: "10.0.0.9"}); !ok {
+		t.Error("a repeat from a waiting app was refused")
+	}
+	if _, ok := s.Create(Request{App: "monloader", Source: "10.0.0.2"}); !ok {
+		t.Error("another source was refused")
+	}
+	for i := range MaxPendingFrom + 1 {
+		if _, ok := s.Create(Request{App: fmt.Sprintf("local-%d", i), Source: "::1"}); !ok {
+			t.Errorf("loopback request %d refused", i)
+		}
+	}
+}
+
 func TestAnAgedRequestIsSwept(t *testing.T) {
 	s := NewStore[Request]()
 	id, _ := s.Create(Request{App: "monsender"})

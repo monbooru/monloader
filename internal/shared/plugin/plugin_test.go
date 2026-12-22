@@ -3,6 +3,7 @@ package plugin
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -278,5 +279,18 @@ func TestAValueOffItsPatternIsSentToTheHint(t *testing.T) {
 	_, r := Parse([]byte("contract = 2\n[settings.a]\ntype = \"text\"\nlabel = \"A\"\nhint = \"Lower case.\"\npattern = \"^[a-z]+$\"\ndefault = \"A1\"\n"))
 	if len(r.Refused) != 1 || !strings.Contains(r.Refused[0], "it must match ^[a-z]+$") {
 		t.Errorf("a default off its own pattern: %v", r.Refused)
+	}
+}
+
+func TestParseJSONWarnsOfAnUnknownKeyAsTheFileDoes(t *testing.T) {
+	_, r := ParseJSON([]byte(`{"contract":2,"frob":1,"slot":[{"id":"a","slot":"status","path":"/s","frob":2}],"settings":{"a":{"type":"bool","label":"A","frob":3}}}`))
+	want := []string{"unknown key frob", "unknown key slot.frob", "unknown key settings.a.frob"}
+	if r.Err() != nil || !slices.Equal(r.Warnings, want) {
+		t.Errorf("report = %+v, want warnings %q", r, want)
+	}
+	m, _ := Parse([]byte("contract = 2\n[[slot]]\nid = \"a\"\nslot = \"status\"\npath = \"/s\"\n[settings.a]\ntype = \"bool\"\nlabel = \"A\"\n"))
+	data, _ := json.Marshal(m)
+	if _, r := ParseJSON(data); r.Err() != nil || len(r.Warnings) > 0 {
+		t.Errorf("a kept manifest: %+v", r)
 	}
 }

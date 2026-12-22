@@ -332,3 +332,28 @@ func TestAThemeFolderHoldsItsSheetItsLicenceAndEveryFace(t *testing.T) {
 		t.Error("ValidThemeName does not follow the registry's rule")
 	}
 }
+
+func TestThemeEditedNamesWhatAnInstallDidNotWrite(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string][]byte{"theme.css": []byte(":root{}"), "LICENSE": []byte("x")}
+	for name, body := range files {
+		writeFiles(t, dir, map[string]string{name: string(body)})
+	}
+	if got := ThemeEdited(dir); !slices.Equal(got, []string{"LICENSE", "theme.css"}) {
+		t.Errorf("no record: %v, want every file", got)
+	}
+	writeFiles(t, dir, map[string]string{InstalledFile: string(InstalledRecord(files))})
+	if got := ThemeEdited(dir); got != nil {
+		t.Errorf("as installed: %v", got)
+	}
+	writeFiles(t, dir, map[string]string{"theme.css": ":root{--bg:#f00}", "notes.txt": "mine"})
+	if err := os.Remove(filepath.Join(dir, "LICENSE")); err != nil {
+		t.Fatal(err)
+	}
+	if got := ThemeEdited(dir); !slices.Equal(got, []string{"notes.txt", "theme.css"}) {
+		t.Errorf("edited: %v, want the changed and the added file", got)
+	}
+	if got := ThemeEdited(filepath.Join(dir, "none")); got != nil {
+		t.Errorf("no folder: %v", got)
+	}
+}
