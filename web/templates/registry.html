@@ -7,8 +7,8 @@
   <div class="reg-head">
     <nav class="reg-views" aria-label="Kinds">{{range .Views}}<a href="{{$.Place.In .}}" class="reg-view{{if eq . $.View}} active{{end}}">{{.}}</a>{{end}}</nav>
     <span class="reg-state{{if .RegWarn}} o-warn{{else}} field-hint{{end}}"{{if .Reg.Refreshing}} hx-get="/internal/registry-refresh" hx-trigger="every 1s" hx-target="this" hx-select="unset" hx-swap="innerHTML"{{end}}>{{.RegState}}</span>
-    <form method="POST" action="/registry/refresh" hx-post="/registry/refresh" class="reg-refresh">{{template "reg_back" .Place}}<button type="submit" class="chip do"{{if .Reg.Refreshing}} disabled{{end}}>refresh</button></form>
-    <button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">options</button>
+    <form method="POST" action="/registry/refresh" hx-post="/registry/refresh" class="reg-refresh">{{template "reg_back" .Place}}<button type="submit" class="chip do"{{if .Reg.Refreshing}} disabled{{end}}>Refresh</button></form>
+    <button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">Options</button>
   </div>
   {{with .InstallBanner}}<div class="flash flash-warn reg-banner">{{.}}{{if and $.MonbooruWeb (eq (slice . 0 7) "The ins")}} <a href="{{$.MonbooruWeb}}/settings#plugins-monloader" target="_blank" rel="noopener">Open monbooru's Settings ↗</a>{{end}}</div>{{end}}
   <div id="registry-jobs"{{if .Busy}} hx-get="{{.Place.Status}}" hx-trigger="every 1s" hx-target="this" hx-select="unset" hx-swap="innerHTML"{{end}}>{{template "registry_jobs" (dict "Jobs" .Jobs "Busy" .Busy "Place" .Place)}}</div>
@@ -27,21 +27,21 @@
       <td data-label="Description">{{.Description}}{{if .Size}} <span class="status-dim reg-size">· {{humanBytes .Size}}</span>{{end}}{{range .Models}}{{$m := .Name}}{{$warn := .Warn}}<div class="reg-model"><span class="status-dim">runs {{.Name}} <span class="reg-size">· {{humanBytes .Size}}</span>{{if .Rows}}, on{{if gt (len .Rows) 1}} one of{{end}}:{{end}}</span>
         {{- with .State}}<span class="status-dim"> · </span><span class="{{if $warn}}o-warn{{else}}status-dim{{end}}">{{.}}</span>{{end}}
         {{- if .Rows}}<div class="reg-workers">{{range .Rows}}<span>{{.Worker}}</span><span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{.State}}">{{.State}}</span><span class="reg-acts">
-          {{- if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal();document.getElementById('reg-hf-token').focus()">set token</button>{{end}}
+          {{- if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal();document.getElementById('reg-hf-token').focus()">Set token</button>{{end}}
           {{- with .Act}}{{template "reg_install" dict "Cell" . "ID" "" "Place" $.Place}}{{end}}
-          {{- if .Remove}}<form method="POST" action="{{.Remove}}" hx-post="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="{{.Danger}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do" title="Remove {{$m}} from {{.Worker}}">remove</button></form>{{end}}</span>{{end}}</div>{{end}}</div>{{end}}</td>
+          {{- if .Remove}}<form method="POST" action="{{.Remove}}" hx-post="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="{{.Danger}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do" title="Remove {{$m}} from {{.Worker}}">Remove</button></form>{{end}}</span>{{end}}</div>{{end}}</div>{{end}}</td>
       <td data-label="By" class="status-dim c-by" title="{{.By}}">{{.By}}</td>{{template "reg_votes_cells" .}}{{end}}
       {{range .Cells}}<td data-label="{{.Target}}" class="reg-cell"><span class="actions">
         {{if .State}}<span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{or .StateTitle .State}}">{{if .StateLink}}<a href="{{.StateLink}}"{{if .StateOut}} target="_blank" rel="noopener"{{end}}>{{.State}}{{if .StateOut}} ↗{{end}}</a>{{else}}{{.State}}{{end}}</span>{{end}}
         {{if .Acts}}<span class="reg-acts">
         {{with .Link}}<a href="{{.}}" target="_blank" rel="noopener" class="reg-get">install from its repository ↗</a>{{end}}
-        {{if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal();document.getElementById('reg-hf-token').focus()">set token</button>{{end}}
+        {{if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal();document.getElementById('reg-hf-token').focus()">Set token</button>{{end}}
         {{template "reg_install" dict "Cell" . "ID" (printf "reg-install-%s" $name) "Place" $.Place}}
-        {{if .Use}}<form method="POST" action="{{.Use}}" hx-post="{{.Use}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">use</button></form>{{end}}
+        {{if .Use}}<form method="POST" action="{{.Use}}" hx-post="{{.Use}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">Use</button></form>{{end}}
         {{if .Open}}<a href="{{.Open}}" target="_blank" rel="noopener" class="chip do">{{.OpenLabel}}</a>{{end}}
-        {{if .Disable}}<form method="POST" action="{{.Disable}}" hx-post="{{.Disable}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">disable</button></form>{{end}}
-        {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-post="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted.{{with .RemoveNote}} {{.}}{{end}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">remove</button></form>{{end}}
-        {{with .Source}}<a href="{{.}}" target="_blank" rel="noopener" class="chip do">source ↗</a>{{end}}
+        {{if .Disable}}<form method="POST" action="{{.Disable}}" hx-post="{{.Disable}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">Disable</button></form>{{end}}
+        {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-post="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted.{{with .RemoveNote}} {{.}}{{end}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">Remove</button></form>{{end}}
+        {{with .Source}}<a href="{{.}}" target="_blank" rel="noopener" class="chip do">Source ↗</a>{{end}}
         </span>{{end}}
       </span></td>{{end}}
     </tr>
@@ -73,7 +73,7 @@
         {{if .State}}<span class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{.State}}">{{.State}}</span>{{end}}
         {{if or .Action (and .Href .ActionLabel) .Link}}<span class="reg-acts">
         {{if .Action}}<form method="POST" action="{{.Action}}" hx-post="{{.Action}}">{{template "reg_back" $.Place}}<input type="hidden" name="from" value="registry"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{else if and .Href .ActionLabel}}<a class="chip do" href="{{.Href}}">{{.ActionLabel}}</a>{{end}}
-        {{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener" class="chip do">source ↗</a>{{end}}
+        {{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener" class="chip do">Source ↗</a>{{end}}
         </span>{{end}}
       </span></td>
     </tr>

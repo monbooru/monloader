@@ -29,7 +29,7 @@
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
       <label for="lk-min-similarity">Min similarity</label>
       <span><input id="lk-min-similarity" type="number" name="min_similarity" min="1" max="100" step="1" value="{{draft .Draft "min_similarity" .LookupPanel.MinSimilarity}}"> <span class="field-hint">% for iqdb and saucenao</span></span>
-      <label for="lk-scheduled-budget">Nightly lookups per day</label>
+      <label for="lk-scheduled-budget">Nightly lookups</label>
       <span><input id="lk-scheduled-budget" type="number" name="scheduled_daily_budget" min="0" step="1" value="{{draft .Draft "scheduled_daily_budget" .LookupPanel.ScheduledBudget}}"> <span class="field-hint lookup-budget-left{{if not .LookupPanel.ScheduledLeft}} spent{{end}}">{{.LookupPanel.ScheduledLeft}} left today, resets {{humanDue .LookupPanel.ScheduledResets}}</span></span>
       <div class="settings-actions"><button type="submit">Save</button></div>
     </form>

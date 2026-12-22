@@ -211,7 +211,7 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st monbooru.Install
 			case token:
 				row.State, row.Options = row.State+"; its update needs a Hugging Face token", true
 			default:
-				row.State, row.Act = row.State+"; "+changed, act(w, "update", "Update")
+				row.State, row.Act = row.State+"; "+changed, act(w, "Update", "Update")
 			}
 			if failed && changed == "" {
 				s.transfers.Forget(jobModel, m.Name, w.Name)
@@ -226,11 +226,11 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st monbooru.Install
 			row.State, row.Warn = why, true
 		default:
 			row.State = "not installed"
-			label := "install"
+			label := "Install"
 			if failed {
-				row.State, row.Warn, label = "failed: "+j.Reason, true, "retry"
+				row.State, row.Warn, label = "failed: "+j.Reason, true, "Retry"
 			} else if i >= 0 {
-				row.State, row.Warn, label = strings.TrimSuffix(w.Models[i].State+": "+w.Models[i].Reason, ": "), true, "retry"
+				row.State, row.Warn, label = strings.TrimSuffix(w.Models[i].State+": "+w.Models[i].Reason, ": "), true, "Retry"
 			}
 			switch {
 			case unsigned != "":

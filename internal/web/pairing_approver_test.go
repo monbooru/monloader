@@ -215,13 +215,18 @@ func TestExtPairRequestTooManyPending(t *testing.T) {
 	body := func(i int) string {
 		return `{"app":"app-` + itoa(int64(i)) + `","requested_scopes":["read"]}`
 	}
+	from := func(i int) *http.Request {
+		req := httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(body(i)))
+		req.RemoteAddr = "192.0.2." + itoa(int64(i+1)) + ":1234"
+		return req
+	}
 	for i := 0; i < pairing.MaxPending; i++ {
-		rr := record(h.ServeHTTP, httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(body(i))))
+		rr := record(h.ServeHTTP, from(i))
 		if rr.Code != http.StatusOK {
 			t.Fatalf("request %d: code %d, want 200", i, rr.Code)
 		}
 	}
-	rr := record(h.ServeHTTP, httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(body(pairing.MaxPending))))
+	rr := record(h.ServeHTTP, from(pairing.MaxPending))
 	if rr.Code != http.StatusTooManyRequests {
 		t.Errorf("code = %d, want 429 once %d requests are pending", rr.Code, pairing.MaxPending)
 	}

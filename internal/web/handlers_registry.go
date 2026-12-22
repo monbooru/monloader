@@ -307,13 +307,13 @@ func (s *Server) ruleSetRows(v registry.View) []registryRow {
 		case isAdded && reason != "":
 			row.State, row.Warn = "withdrawn: "+reason, true
 		case isAdded && block.SHA256 != sets.Hash(v.Copy.Raw[registry.KindRules+"/"+name]):
-			row.State, row.Action, row.ActionLabel = "added", "/rules/sets/"+name+"/update", "update"
+			row.State, row.Action, row.ActionLabel = "added", "/rules/sets/"+name+"/update", "Update"
 		case isAdded:
 			row.State = "added"
 		case reason != "":
 			continue
 		default:
-			row.Action, row.ActionLabel = "/rules/sets/"+name+"/add", "add"
+			row.Action, row.ActionLabel = "/rules/sets/"+name+"/add", "Add"
 		}
 		if isAdded {
 			row.Href = "/rules#set-" + name
@@ -343,11 +343,11 @@ func (s *Server) registrySiteRows(v registry.View) []registryRow {
 		shipped, ok := s.mapper.BuiltinProfile(name)
 		switch {
 		case !ok:
-			row.Action, row.ActionLabel = "/sites/"+name+"/update", "add"
+			row.Action, row.ActionLabel = "/sites/"+name+"/update", "Add"
 		case reflect.DeepEqual(withoutTagRules(shipped), site.Profile()):
 			row.State, row.Href = "up to date", "/sites?site="+url.QueryEscape(name)
 		default:
-			row.State, row.Href, row.ActionLabel = "", "/sites?site="+url.QueryEscape(name)+"&update=1", "update"
+			row.State, row.Href, row.ActionLabel = "", "/sites?site="+url.QueryEscape(name)+"&update=1", "Update"
 		}
 		rows = append(rows, row)
 	}
@@ -638,7 +638,7 @@ func (s *Server) endedJobs(ctx context.Context) []flashLine {
 			ended = append(ended, flashLine{Kind: "ok", Msg: "Updated " + j.Name + "; monbooru started it again."})
 			continue
 		}
-		line := flashLine{Kind: "ok", Msg: did + j.Name + ". Enable it in monbooru: Settings, Plugins."}
+		line := flashLine{Kind: "ok", Msg: did + j.Name + ". Enable it in monbooru: Settings > Plugins."}
 		if link := s.monbooruSettings(url.Values{"enable": {j.Name}}, "plugins"); link != "" {
 			line.Msg, line.Link, line.LinkText = did+j.Name+".", link, "Enable it in monbooru ↗"
 		}

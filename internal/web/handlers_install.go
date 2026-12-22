@@ -77,7 +77,7 @@ func (s *Server) installState(ctx context.Context, view string) (monbooru.Instal
 		logx.Warnf("registry: asking monbooru what it holds: %v", err)
 		return st, "monbooru does not answer."
 	case !st.Allowed:
-		return st, "The installs switch is off in monbooru: Settings -> Plugins, monloader's row."
+		return st, "The installs switch is off in monbooru: Settings > Plugins, monloader's row."
 	}
 	return st, ""
 }
@@ -137,7 +137,7 @@ func (s *Server) monbooruSettings(query url.Values, section string) string {
 
 // OK is the button of the cell's dialog.
 func (c appCell) OK() string {
-	if strings.HasPrefix(c.ActionLabel, "update") {
+	if strings.HasPrefix(c.ActionLabel, "Update") {
 		return "Update"
 	}
 	return "Install"
@@ -204,7 +204,7 @@ func (s *Server) jobCell(c *appCell, kind, name string) bool {
 
 func installAction(kind, name, target, label string) (string, string) {
 	q := url.Values{"kind": {kind}, "name": {name}, "target": {target}}
-	if label == "update" {
+	if label == "Update" {
 		q.Set("update", "1")
 	}
 	return "/registry/install?" + q.Encode(), label
@@ -297,14 +297,14 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 			c := appCell{Target: target}
 			use := func() {
 				if target == targetMonbooru {
-					c.Open, c.OpenLabel = s.monbooruSettings(nil, "themes"), "use ↗"
+					c.Open, c.OpenLabel = s.monbooruSettings(nil, "themes"), "Use ↗"
 				} else {
 					c.Use = "/settings/theme?" + url.Values{"theme": {name}}.Encode()
 				}
 			}
 			disable := func() {
 				if target == targetMonbooru {
-					c.Open, c.OpenLabel = s.monbooruSettings(nil, "themes"), "disable ↗"
+					c.Open, c.OpenLabel = s.monbooruSettings(nil, "themes"), "Disable ↗"
 				} else {
 					c.Disable = "/settings/theme"
 				}
@@ -346,7 +346,7 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 			case t.Link:
 				c.State = "link"
 			case have == "":
-				c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "install")
+				c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "Install")
 			case inUse:
 				c.State = "in use"
 				disable()
@@ -374,7 +374,7 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 // updateTheme offers the update, which replaces the folder whole: it asks
 // first when the folder holds files its install did not write as they are.
 func (c *appCell) updateTheme(name, target string, edited []string) {
-	c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
+	c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "Update")
 	if len(edited) > 0 {
 		c.Confirm = "Update theme " + name + " in " + target + "?"
 		c.ConfirmNote = "Its folder is replaced whole. These files were not installed from the registry as they are, and are lost: " + strings.Join(edited, ", ") + "."
@@ -574,7 +574,7 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 			if w.Models[i].Enabled {
 				c.State = "installed, enabled"
 			} else if c.Open = s.monbooruSettings(nil, "tagger-config-summary-"+name); c.Open != "" {
-				c.OpenLabel = "turn on ↗"
+				c.OpenLabel = "Turn on ↗"
 			}
 		}
 		e, ok := catalogEntry(w, name)
@@ -588,7 +588,7 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 		case signed.Gated && len(missingFiles(e, *signed)) > 0 && s.cfg.Current().Registry.HFToken == "":
 			c.State, c.Options = c.State+"; its update needs a Hugging Face token", true
 		default:
-			c.Action, c.ActionLabel = installAction(registry.KindTaggers, name, w.Name, "update")
+			c.Action, c.ActionLabel = installAction(registry.KindTaggers, name, w.Name, "Update")
 			if w.State == contract.WorkerAsleep {
 				c.Confirm, c.ConfirmNote = "Update "+name+" on "+w.Name+"?", w.Name+" is started for the update and billed while it runs."
 			}
@@ -631,7 +631,7 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 		c.State, c.Warn = "no space", true
 		return c
 	}
-	label := "install"
+	label := "Install"
 	if i >= 0 {
 		c.State, c.Warn = w.Models[i].State, true
 		if w.Models[i].Reason != "" {
@@ -639,7 +639,7 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 		}
 	}
 	if j, ok := s.jobFor(registry.KindTaggers, name, w.Name); ok && j.State == registry.JobFailed {
-		label = "retry"
+		label = "Retry"
 	}
 	c.Action, c.ActionLabel = installAction(registry.KindTaggers, name, w.Name, label)
 	if w.State == contract.WorkerAsleep {
@@ -998,7 +998,7 @@ func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
 	if kind == registry.KindPlugins && s.reg.View().Copy.Plugins[name].Format == registry.PluginFormat {
 		msg := strings.TrimSpace("Removed "+name+". "+kept) + " Its tags, data and settings are still in monbooru:"
 		if s.monbooruWebBase() == "" {
-			s.registryFlash(w, r, "ok", msg+" Settings, Plugins.")
+			s.registryFlash(w, r, "ok", msg+" Settings > Plugins.")
 			return
 		}
 		s.registryFlashTo(w, r, "ok", msg, registry.KindPlugins)
@@ -1130,7 +1130,7 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			case contract.InstallInstalled, contract.InstallStopped:
 				c.State = "installed · stopped"
 				if enable != "" {
-					c.Open, c.OpenLabel = enable, "enable ↗"
+					c.Open, c.OpenLabel = enable, "Enable ↗"
 				}
 			case contract.InstallRunning, contract.InstallStarting:
 				c.State, c.Disable = contract.InstallRunning, "/registry/disable?"+url.Values{"name": {name}}.Encode()
@@ -1145,7 +1145,7 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			case tooOld(p, st):
 				c.State += "; its update needs monbooru " + p.Monbooru
 			default:
-				c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "update")
+				c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "Update")
 				c.confirmPlugin("Update", name, p, row.Models)
 				if pluginUp(have.State) {
 					c.ConfirmNote = "monbooru stops it for the update and starts it again.\n" + c.ConfirmNote
@@ -1168,7 +1168,7 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 		case !held:
 			c.State = "no build for " + st.Platform
 		default:
-			c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "install")
+			c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "Install")
 			c.confirmPlugin("Install", name, p, row.Models)
 		}
 		for j := range row.Models {

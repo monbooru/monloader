@@ -100,7 +100,7 @@ Beside the portable archives, Windows builds also ship as an installer, Linux bu
 ### Pair it with monbooru
 
 1. In monloader's **Settings**, check the **API URL** under **Monbooru**. The default, `http://monbooru:8455`, is right when both run from monbooru's compose file.
-2. Under **Pairing**, click **Connect to monbooru**, then approve the request in monbooru under **Settings → Plugins**.
+2. Under **Pairing**, click **Connect to monbooru**, then approve the request in monbooru under **Settings > Plugins**.
 3. Back in monloader, pick the **Default gallery** and save.
 
 Then paste a URL into the add bar on the home page.

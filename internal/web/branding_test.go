@@ -74,6 +74,10 @@ func TestThemePickerListsAndSwitches(t *testing.T) {
 		t.Errorf("an unknown theme = %d, body %q, theme %q",
 			resp.StatusCode, body, srv.cfg.Current().Server.Theme)
 	}
+	resp = postClosed(t, ts, srv, "/settings/theme", url.Values{"theme": {""}})
+	if got := cornerOf(resp.Header); !strings.Contains(got, "Theme set to dark.") || srv.cfg.Current().Server.Theme != "" {
+		t.Errorf("back to the first theme: corner %q, theme %q", got, srv.cfg.Current().Server.Theme)
+	}
 }
 
 func TestThemeSaveFailureShowsItsFlash(t *testing.T) {

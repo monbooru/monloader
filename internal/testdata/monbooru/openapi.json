@@ -2133,7 +2133,7 @@
                                 }
                             }
                         },
-                        "description": "Empty or too long name; also a non-numeric id or an unknown gallery (invalid_gallery)"
+                        "description": "Empty or too long name, or one with a control character; also a non-numeric id or an unknown gallery (invalid_gallery)"
                     },
                     "404": {
                         "content": {
@@ -2317,7 +2317,7 @@
                                         "type": "array"
                                     },
                                     "position": {
-                                        "description": "Where the first id goes, the others after it in the order given; a member already there moves. Omitted, a new member has no position and a present one keeps its own",
+                                        "description": "Where the first id goes, the others after it in the order given, an unknown id taking no place; a member already there moves, and the members from there on move down. Omitted, a new member has no position and a present one keeps its own",
                                         "maximum": 1000000000,
                                         "minimum": 1,
                                         "type": "integer"
@@ -2492,7 +2492,7 @@
                 "operationId": "listEvents",
                 "parameters": [
                     {
-                        "description": "Gallery name",
+                        "description": "Gallery name, also accepted as X-Monbooru-Gallery header",
                         "in": "query",
                         "name": "gallery",
                         "required": true,
@@ -2537,7 +2537,7 @@
                         }
                     },
                     {
-                        "description": "Seconds to wait for an event, 0 (default) to 30; 16 calls of a token may wait at once",
+                        "description": "Seconds to wait for an event, 0 (default) to 30; a token may keep a call waiting per gallery and one more, 16 at least",
                         "in": "query",
                         "name": "wait",
                         "required": false,
@@ -2564,7 +2564,7 @@
                                 }
                             }
                         },
-                        "description": "The events past the cursor, oldest first, none when the wait ended without one. A type is logged while an enabled plugin reads it or Settings -> Plugins keeps events for API clients, and kept 7 days"
+                        "description": "The events past the cursor, oldest first, none when the wait ended without one. A type is logged while an enabled plugin was approved to hear it, and every type is from the first read by a token that is no plugin's, this one's included, until a week after the last such read; an event is kept 7 days"
                     },
                     "400": {
                         "content": {
@@ -2574,7 +2574,17 @@
                                 }
                             }
                         },
-                        "description": "No gallery, an unknown one (invalid_gallery), an unknown type or a bad number; also an unknown gallery (invalid_gallery)"
+                        "description": "No gallery, an unknown one (invalid_gallery), an unknown type or a bad number"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "A contract 2 plugin named a type its manifest was not approved for (event_not_approved)"
                     },
                     "410": {
                         "content": {
@@ -2584,7 +2594,7 @@
                                 }
                             }
                         },
-                        "description": "Events past the cursor are gone, a type asked for was not logged all the time since, log_id names another log, or the gallery closed during the wait (gone): rescan, then read on from oldest"
+                        "description": "Events past the cursor are gone, a type asked for is not logged or was not logged all the time since, log_id names another log, or the gallery closed during the wait (gone): rescan, then read on from oldest"
                     },
                     "429": {
                         "content": {
@@ -2594,17 +2604,7 @@
                                 }
                             }
                         },
-                        "description": "16 calls of this token wait already (too_many_waits)"
-                    },
-                    "503": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Error"
-                                }
-                            }
-                        },
-                        "description": "No active gallery"
+                        "description": "This token already has a call waiting per gallery and one more, or 16 (too_many_waits)"
                     }
                 },
                 "summary": "Read what happened in a gallery"
@@ -3450,7 +3450,7 @@
                                         "type": "string"
                                     },
                                     "ids": {
-                                        "description": "Image ids, in the order {n} counts; one that cannot be moved is counted as failed",
+                                        "description": "Image ids, in the order {n} counts, an id given twice counted once; one that cannot be moved is counted as failed",
                                         "items": {
                                             "type": "integer"
                                         },
@@ -3492,6 +3492,16 @@
                             }
                         },
                         "description": "No ids or over 1000, or neither folder nor template; also an unknown gallery (invalid_gallery)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "An id names no image; nothing is moved"
                     },
                     "409": {
                         "content": {
@@ -3642,7 +3652,7 @@
                                 }
                             }
                         },
-                        "description": "after under another sort, or naming an image that is gone (bad_cursor); also an unknown gallery (invalid_gallery)"
+                        "description": "after that is no image id, under another sort, or naming an image that is gone (bad_cursor); also an unknown gallery (invalid_gallery)"
                     },
                     "503": {
                         "content": {
@@ -3852,7 +3862,7 @@
                                 "description": "Any subset of the editable fields. An absent or null field is left unchanged; an empty string clears a text field. Clearing collection also clears collection_order, and collection_order sent with an empty collection is refused; to clear collection_order on its own, clear the collection.",
                                 "properties": {
                                     "collection": {
-                                        "description": "Collection label (images.series). Empty clears.",
+                                        "description": "Collection label (images.series), without a control character. Empty clears.",
                                         "type": "string"
                                     },
                                     "collection_order": {
@@ -3908,7 +3918,7 @@
                                 }
                             }
                         },
-                        "description": "Invalid request (bad url, order without a collection, or no editable fields supplied); also a non-numeric id or an unknown gallery (invalid_gallery)"
+                        "description": "Invalid request (bad url, a control character in collection, order without a collection, or no editable fields supplied); also a non-numeric id or an unknown gallery (invalid_gallery)"
                     },
                     "404": {
                         "content": {
@@ -4122,7 +4132,7 @@
                                 }
                             }
                         },
-                        "description": "The token is no plugin's (no_plugin)"
+                        "description": "The token is no plugin's (no_plugin), or lacks the write scope (insufficient_scope)"
                     },
                     "404": {
                         "content": {
@@ -4155,7 +4165,7 @@
                         "description": "No active gallery"
                     }
                 },
-                "summary": "Drop plugin data from an image"
+                "summary": "Drop plugin data from an image, with the write scope"
             },
             "put": {
                 "operationId": "putImageData",
@@ -6294,7 +6304,7 @@
                                 }
                             }
                         },
-                        "description": "not_listed: no asset of the kept signed manifest for this platform; withdrawn: the manifest withdraws it; stale_manifest: the kept manifest is more than 7 days old; hash_mismatch: not the listed archive; bad_archive: a link, a path leaving the folder, a name twice, a name both a file and a folder, no plugin.toml, or over 256 MiB unpacked"
+                        "description": "not_listed: no asset of the kept signed manifest for this platform; withdrawn: the manifest withdraws it; stale_manifest: the kept manifest is more than 7 days old; hash_mismatch: not the listed archive; bad_archive: a link, a path leaving the folder, a name twice, letter case aside, a name both a file and a folder, a name Windows or macOS would not keep as written, no plugin.toml, or over 256 MiB unpacked"
                     }
                 },
                 "summary": "Install a plugin the signed manifest lists"
@@ -6379,7 +6389,7 @@
                 "operationId": "installTheme",
                 "parameters": [
                     {
-                        "description": "The theme's folder name, as the registry names it; light and dark are refused",
+                        "description": "The theme's folder name, as the registry names it; light and dark are refused, and so is a Windows device name or one ending in a dot",
                         "in": "path",
                         "name": "name",
                         "required": true,
@@ -7105,7 +7115,7 @@
                                 }
                             }
                         },
-                        "description": "Too many pending pairing requests (too_many_requests)"
+                        "description": "Too many pending pairing requests, 16 in all or 4 from this address (too_many_requests)"
                     }
                 },
                 "security": [],

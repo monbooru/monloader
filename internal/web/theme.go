@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -105,7 +104,7 @@ func (s *Server) settingsThemePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logx.Infof("settings: theme set to %q", name)
-	cornerSaid(w, "ok", "Theme set to "+cmp.Or(name, "the default")+".")
+	cornerSaid(w, "ok", "Theme set to "+s.themes.Active().Name+".")
 	w.Header().Set("HX-Refresh", "true")
 	w.WriteHeader(http.StatusNoContent)
 }

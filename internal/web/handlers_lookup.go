@@ -63,7 +63,7 @@ func (s *Server) saveLookup(w http.ResponseWriter, r *http.Request) {
 	if scheduled {
 		n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("scheduled_daily_budget")))
 		if err != nil || n < 0 {
-			s.refuseSave(w, r, "Nightly lookups per day must be zero or more images.")
+			s.refuseSave(w, r, "Nightly lookups must be zero or more images.")
 			return
 		}
 		budget = n
