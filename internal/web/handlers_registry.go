@@ -266,7 +266,7 @@ func (s *Server) fillRegistry(data map[string]any, place registryPlace) {
 	case registry.KindSites:
 		cols = 5
 	case registry.KindApps:
-		cols = 8
+		cols = 7
 	}
 	data["Cols"] = cols
 }
@@ -298,7 +298,8 @@ func (s *Server) ruleSetRows(v registry.View) []registryRow {
 	}
 	var rows []registryRow
 	for name, set := range v.Copy.Rules {
-		row := registryRow{Name: name, Description: set.Description, By: set.By, Pick: slices.Contains(v.Copy.Index.Picks.Rules, name)}
+		row := registryRow{Name: name, Description: set.Description, By: set.By, Pick: slices.Contains(v.Copy.Index.Picks.Rules, name),
+			Link: registry.EntryPage(s.registryWeb(), registry.KindRules, name)}
 		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindRules, name)
 		reason := v.Copy.Index.IsWithdrawn(registry.KindRules, name)
 		block, isAdded := added[name]
@@ -337,7 +338,7 @@ func (s *Server) registrySiteRows(v registry.View) []registryRow {
 		if v.Copy.Index.IsWithdrawn(registry.KindSites, name) != "" {
 			continue
 		}
-		row := registryRow{Name: name, Description: site.Description}
+		row := registryRow{Name: name, Description: site.Description, Link: registry.EntryPage(s.registryWeb(), registry.KindSites, name)}
 		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindSites, name)
 		shipped, ok := s.mapper.BuiltinProfile(name)
 		switch {

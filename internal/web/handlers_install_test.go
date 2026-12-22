@@ -1338,8 +1338,8 @@ func TestAPluginMonloaderInstallsLinksItsSource(t *testing.T) {
 	_, body := get(t, ts, "/registry?view=plugins")
 	row := cellOf(body, "simple-edit")
 	cell := row[strings.Index(row, `class="reg-cell"`):]
-	if !strings.Contains(cell, `class="chip do">Source ↗</a>`) {
-		t.Errorf("the cell has no source button: %s", cell)
+	if !strings.Contains(row, `<b><a href="`) || !strings.Contains(row, `<span class="reg-ext">`) || strings.Contains(cell, "Source ↗") {
+		t.Errorf("the source is not on the name alone: %s", row)
 	}
 }
 

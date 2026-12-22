@@ -213,7 +213,7 @@ func TestASiteIsUpdatedOrAddedFromTheCopy(t *testing.T) {
 	}
 	_, body = get(t, ts, "/registry?view=sites")
 	for _, name := range []string{"safebooru", "onlyhere"} {
-		if row := cellOf(body, name); !strings.Contains(row, `<b><a href="/sites?site=`+name+`">`+name+`</a></b>`) || !strings.Contains(row, "up to date") || strings.Contains(row, "chip") {
+		if row := cellOf(body, name); !strings.Contains(row, `<b><a href="/sites?site=`+name+`">`+name+`</a>`) || !strings.Contains(row, "up to date") || strings.Contains(row, "chip") {
 			t.Errorf("an added site does not link to its page: %s", row)
 		}
 	}
@@ -355,7 +355,7 @@ func TestTheRegistrysAddressIsCheckedBeforeItLeavesTheBrowser(t *testing.T) {
 func TestAnEmptyViewsLineSpansEveryColumn(t *testing.T) {
 	tree := fstest.MapFS{"registry.json": registryTree(t, "", "")["registry.json"]}
 	_, ts := registryServer(t, tree)
-	for view, cols := range map[string]int{"rules": 6, "sites": 5, "apps": 8, "themes": 6} {
+	for view, cols := range map[string]int{"rules": 6, "sites": 5, "apps": 7, "themes": 6} {
 		_, body := get(t, ts, "/registry?view="+view)
 		head := body[strings.Index(body, "<thead>"):]
 		head = head[:strings.Index(head, "</thead>")]
@@ -365,6 +365,16 @@ func TestAnEmptyViewsLineSpansEveryColumn(t *testing.T) {
 		if !strings.Contains(body, fmt.Sprintf(`<td colspan="%d" class="status-dim">Nothing here yet.</td>`, cols)) {
 			t.Errorf("%s: the empty line does not span its %d columns", view, cols)
 		}
+	}
+}
+
+func TestAnAppOfANewerFormatSaysSo(t *testing.T) {
+	tree := registryTree(t, "", "")
+	tree["apps/future.json"] = &fstest.MapFile{Data: []byte(`{"format": 99}`)}
+	_, ts := registryServer(t, tree)
+	_, body := get(t, ts, "/registry?view=apps")
+	if row := cellOf(body, "future"); !strings.Contains(row, "lk-off") || !strings.Contains(row, "needs a newer monloader") {
+		t.Errorf("an app of a newer format: %s", row)
 	}
 }
 
@@ -478,6 +488,39 @@ func TestTheRegistryTabSaysWhatWasReviewedOnPluginsAndApps(t *testing.T) {
 			t.Errorf("%s view lacks its note", view)
 		} else if want == "" && strings.Contains(body, "reg-note") {
 			t.Errorf("%s view has a note", view)
+		}
+	}
+}
+
+func TestAnEntryLinksToItsFilesOnGitHub(t *testing.T) {
+	tree := installTree(t)
+	tree["themes/plain/theme.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Plain", "by": "someone"}`)}
+	tree["themes/plain/theme.css"] = &fstest.MapFile{Data: []byte(okCSS)}
+	tree["themes/plain/LICENSE"] = &fstest.MapFile{Data: []byte("x")}
+	srv, ts := registryServer(t, tree)
+	home := registry.DefaultHome
+	links := []struct{ view, name, want string }{
+		{"rules", "names", home + "/blob/HEAD/rules/names.json"},
+		{"sites", "onlyhere", home + "/blob/HEAD/sites/onlyhere.json"},
+		{"taggers", "wd-swinv2", home + "/tree/HEAD/taggers/wd-swinv2"},
+		{"themes", "mine", "https://github.com/x/mine"},
+		{"apps", "sender", "https://github.com/x/y"},
+		{"themes", "plain", home + "/tree/HEAD/themes/plain"},
+	}
+	for _, l := range links {
+		_, body := get(t, ts, "/registry?view="+l.view)
+		if row := cellOf(body, l.name); !strings.Contains(row, `href="`+l.want+`"`) {
+			t.Errorf("%s/%s does not link to %s: %s", l.view, l.name, l.want, row)
+		}
+	}
+	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
+	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(cellOf(body, "names"), `<a href="/rules#set-names">names</a><a href="`+links[0].want+`"`) {
+		t.Error("an added set does not link to its rules and its file apart")
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.WebURL = "https://example.org/x/reg" })
+	for _, l := range links {
+		if _, body := get(t, ts, "/registry?view="+l.view); strings.Contains(cellOf(body, l.name), "/HEAD/") {
+			t.Errorf("%s/%s links to a file on a registry that is not on GitHub", l.view, l.name)
 		}
 	}
 }

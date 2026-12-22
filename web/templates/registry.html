@@ -22,7 +22,7 @@
     <tbody>
     {{range .InstallRows}}{{$name := .Name}}
     <tr id="reg-{{.Name}}" class="reg-row{{if or .Newer .Off}} lk-off{{end}}" data-search="{{.Name}} {{.Description}}">
-      <td class="stack-head"><b>{{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">{{.Name}}<span class="reg-ext">&nbsp;↗</span></a>{{else}}{{.Name}}{{end}}</b>{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes_inline" .}}{{if .Preview}}<div class="reg-peek"><iframe src="/internal/theme-preview/{{.Name}}/monbooru" sandbox="allow-same-origin" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><button type="button" title="Preview {{.Name}}" aria-label="Preview {{.Name}}" onclick="document.getElementById('reg-preview-{{.Name}}').showModal()"></button></div>{{end}}</td>
+      <td class="stack-head">{{template "reg_name" .}}{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes_inline" .}}{{if .Preview}}<div class="reg-peek"><iframe src="/internal/theme-preview/{{.Name}}/monbooru" sandbox="allow-same-origin" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><button type="button" title="Preview {{.Name}}" aria-label="Preview {{.Name}}" onclick="document.getElementById('reg-preview-{{.Name}}').showModal()"></button></div>{{end}}</td>
       {{if .Newer}}<td data-label="Description" class="status-dim">{{.State}}</td><td></td><td></td><td></td>{{range $heads}}<td></td>{{end}}{{else}}
       <td data-label="Description">{{.Description}}{{if .Size}} <span class="status-dim reg-size">· {{humanBytes .Size}}</span>{{end}}{{range .Models}}{{$m := .Name}}{{$warn := .Warn}}<div class="reg-model"><span class="status-dim">runs {{.Name}} <span class="reg-size">· {{humanBytes .Size}}</span>{{if .Rows}}, on{{if gt (len .Rows) 1}} one of{{end}}:{{end}}</span>
         {{- with .State}}<span class="status-dim"> · </span><span class="{{if $warn}}o-warn{{else}}status-dim{{end}}">{{.}}</span>{{end}}
@@ -41,7 +41,6 @@
         {{if .Open}}<a href="{{.Open}}" target="_blank" rel="noopener" class="chip do">{{.OpenLabel}}</a>{{end}}
         {{if .Disable}}<form method="POST" action="{{.Disable}}" hx-post="{{.Disable}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">Disable</button></form>{{end}}
         {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-post="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted.{{with .RemoveNote}} {{.}}{{end}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">Remove</button></form>{{end}}
-        {{with .Source}}<a href="{{.}}" target="_blank" rel="noopener" class="chip do">Source ↗</a>{{end}}
         </span>{{end}}
       </span></td>{{end}}
     </tr>
@@ -61,21 +60,20 @@
   {{else}}
   <div class="table-scroll">
   <table class="grid-table registry-table stack-table">
-    <thead><tr><th class="c-name">{{template "reg_sort" dict "Place" .Place "By" "name" "Label" "Name"}}</th><th>Description</th>{{if ne .View "sites"}}<th class="c-by">By</th>{{end}}{{template "reg_votes_heads" .Place}}{{if eq .View "apps"}}<th class="c-plat">Platform</th><th class="c-for">For</th>{{end}}<th class="c-act"></th></tr></thead>
+    <thead><tr><th class="c-name">{{template "reg_sort" dict "Place" .Place "By" "name" "Label" "Name"}}</th><th>Description</th>{{if ne .View "sites"}}<th class="c-by">By</th>{{end}}{{template "reg_votes_heads" .Place}}{{if eq .View "apps"}}<th class="c-plat">Platform</th><th class="c-for">For</th>{{else}}<th class="c-act"></th>{{end}}</tr></thead>
     <tbody>
     {{range .Rows}}
     <tr id="reg-{{.Name}}" class="reg-row{{if .Newer}} lk-off{{end}}" data-search="{{.Name}} {{.Title}} {{.Description}}">
-      <td class="stack-head"><b>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</b>{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes_inline" .}}</td>
-      <td data-label="Description">{{if .Title}}<b>{{.Title}}</b> {{end}}{{.Description}}</td>
+      <td class="stack-head">{{template "reg_name" .}}{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes_inline" .}}</td>
+      <td data-label="Description">{{if .Title}}<b>{{.Title}}</b> {{end}}{{if and .Newer (eq $.View "apps")}}{{.State}}{{else}}{{.Description}}{{end}}</td>
       {{if ne $.View "sites"}}<td data-label="By" class="status-dim c-by" title="{{.By}}">{{.By}}</td>{{end}}{{template "reg_votes_cells" .}}
-      {{if eq $.View "apps"}}<td data-label="Platform">{{.Platform}}</td><td data-label="For" class="status-dim">{{.For}}</td>{{end}}
+      {{if eq $.View "apps"}}<td data-label="Platform">{{.Platform}}</td><td data-label="For" class="status-dim">{{.For}}</td>{{else}}
       <td class="c-act"><span class="actions">
         {{if .State}}<span class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{.State}}">{{.State}}</span>{{end}}
-        {{if or .Action (and .Href .ActionLabel) .Link}}<span class="reg-acts">
+        {{if or .Action (and .Href .ActionLabel)}}<span class="reg-acts">
         {{if .Action}}<form method="POST" action="{{.Action}}" hx-post="{{.Action}}">{{template "reg_back" $.Place}}<input type="hidden" name="from" value="registry"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{else if and .Href .ActionLabel}}<a class="chip do" href="{{.Href}}">{{.ActionLabel}}</a>{{end}}
-        {{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener" class="chip do">Source ↗</a>{{end}}
         </span>{{end}}
-      </span></td>
+      </span></td>{{end}}
     </tr>
     {{else}}
     <tr><td colspan="{{.Cols}}" class="status-dim">Nothing here yet.</td></tr>
@@ -109,3 +107,5 @@
 </div>
 {{template "footer" .}}
 {{template "doc_foot" .}}{{end}}
+
+{{define "reg_name"}}<b>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{with .Link}}<a href="{{.}}" target="_blank" rel="noopener" class="reg-ext" title="Source of {{$.Name}}" aria-label="Source of {{$.Name}}">&nbsp;↗</a>{{end}}{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">{{.Name}}<span class="reg-ext">&nbsp;↗</span></a>{{else}}{{.Name}}{{end}}</b>{{end}}

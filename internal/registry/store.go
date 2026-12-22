@@ -155,6 +155,19 @@ func SignedBase(raw, home string) string {
 	return strings.TrimRight(raw, "/") + "/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1]) + "/signed/"
 }
 
+// EntryPage is where an entry's file, or its folder, reads on GitHub, empty
+// for a registry elsewhere.
+func EntryPage(home, kind, name string) string {
+	if SignedBase("", home) == "" {
+		return ""
+	}
+	at := strings.TrimRight(home, "/")
+	if kind == KindTaggers || kind == KindThemes {
+		return at + "/tree/HEAD/" + kind + "/" + url.PathEscape(name)
+	}
+	return at + "/blob/HEAD/" + kind + "/" + url.PathEscape(name) + ".json"
+}
+
 // Store keeps the registry's copy: the archive last fetched, read into
 // memory; empty until one is.
 type Store struct {

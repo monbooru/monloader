@@ -118,7 +118,7 @@ type appCell struct {
 }
 
 func (c appCell) Acts() bool {
-	return c.Link != "" || c.Source != "" || c.Options || c.Action != "" || c.Remove != "" || c.Open != "" || c.Disable != "" || c.Use != ""
+	return c.Link != "" || c.Options || c.Action != "" || c.Remove != "" || c.Open != "" || c.Disable != "" || c.Use != ""
 }
 
 func (c appCell) StateOut() bool { return !strings.HasPrefix(c.StateLink, "/") }
@@ -287,7 +287,11 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 		t := v.Copy.Themes[name]
 		gone := withdrawnState(v, registry.KindThemes, name)
 		kept := false
-		row := installRow{registryRow: registryRow{Name: name, Description: t.Description, By: t.By, Pick: slices.Contains(v.Copy.Index.Picks.Themes, name), Link: registry.HTTPSLink(t.Source)}}
+		row := installRow{registryRow: registryRow{Name: name, Description: t.Description, By: t.By, Pick: slices.Contains(v.Copy.Index.Picks.Themes, name),
+			Link: registry.HTTPSLink(t.Source)}}
+		if _, listed := v.Copy.Themes[name]; listed && row.Link == "" {
+			row.Link = registry.EntryPage(s.registryWeb(), registry.KindThemes, name)
+		}
 		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindThemes, name)
 		row.Preview = t.CSS != ""
 		want := cssSum([]byte(t.CSS))
@@ -484,6 +488,9 @@ func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner st
 		row := installRow{registryRow: registryRow{Name: name, Description: t.Description, By: t.By, Pick: slices.Contains(v.Copy.Index.Picks.Taggers, name)}}
 		for _, f := range t.Files {
 			row.Size += f.Size
+		}
+		if _, listed := v.Copy.Taggers[name]; listed {
+			row.Link = registry.EntryPage(s.registryWeb(), registry.KindTaggers, name)
 		}
 		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindTaggers, name)
 		if banner == "" {
