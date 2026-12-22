@@ -57,7 +57,7 @@ for target in linux/amd64 linux/arm64 windows/amd64; do
     if [ "$os" = windows ]; then
       (cd stage && zip -qr "../dist/$name.zip" "$name")
     else
-      tar -czf "dist/$name.tar.gz" -C stage "$name"
+      XZ_OPT=-9e tar -cJf "dist/$name.tar.xz" -C stage "$name"
     fi
   done
 done
