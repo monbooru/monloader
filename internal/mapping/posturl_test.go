@@ -21,6 +21,9 @@ func TestPostURL(t *testing.T) {
 		{"the sankaku post page", map[string]any{"category": "sankaku", "id": "vkr3EelGKMZ"}, "https://sankaku.app/posts/vkr3EelGKMZ"},
 		{"the idolcomplex post page", map[string]any{"category": "idolcomplex", "id": "6ea43jg5M3v"}, "https://www.idolcomplex.com/posts/6ea43jg5M3v"},
 		{"the pixiv artwork page", map[string]any{"category": "pixiv", "id": float64(93122368)}, "https://www.pixiv.net/artworks/93122368"},
+		{"the FANBOX post from a creator listing", map[string]any{
+			"category": "fanbox", "subcategory": "creator", "creatorId": "official", "id": "10580243",
+		}, "https://www.fanbox.cc/@official/posts/10580243"},
 		{"the furaffinity submission page", map[string]any{"category": "furaffinity", "id": float64(21835115)}, "https://www.furaffinity.net/view/21835115/"},
 		{"the booruvar post page", map[string]any{"category": "booruvar", "id": float64(1487)}, "https://booru.borvar.art/posts/1487"},
 		{"the leftybooru post page", map[string]any{"category": "leftybooru", "id": float64(100)}, "https://lefty.pictures/post/view/100"},

@@ -1,0 +1,7 @@
+{
+  "family": "generic",
+  "kind": "other",
+  "post_url_template": "https://www.fanbox.cc/@{creatorId}/posts/{id}",
+  "auth": "cookies",
+  "example": "https://www.fanbox.cc/@official/posts/10580243"
+}
