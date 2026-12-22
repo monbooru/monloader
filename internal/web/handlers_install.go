@@ -44,6 +44,7 @@ const (
 	// that answers can be: a build ahead of its release says the one before.
 	installsSince = "v2.0.0"
 	needsInstalls = "Installing into monbooru needs monbooru " + installsSince + "."
+	installsOff   = "Installs into monbooru are turned off in the options."
 )
 
 // tooOld says whether the plugin needs a later monbooru than the one that
@@ -99,6 +100,8 @@ type appCell struct {
 	Link string
 	// Source is where the code of one that installs can be read.
 	Source string
+	// StateTitle is the state's title when it says more than the state.
+	StateTitle string
 	// JobID names the cell's queued or running job, whose poll moves it.
 	JobID int
 	// Options points to the options dialog, where what the cell lacks is set.
@@ -292,6 +295,20 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 		want := cssSum([]byte(t.CSS))
 		for _, target := range s.themeTargets(banner) {
 			c := appCell{Target: target}
+			use := func() {
+				if target == targetMonbooru {
+					c.Open, c.OpenLabel = s.monbooruSettings(nil, "themes"), "use ↗"
+				} else {
+					c.Use = "/settings/theme?" + url.Values{"theme": {name}}.Encode()
+				}
+			}
+			disable := func() {
+				if target == targetMonbooru {
+					c.Open, c.OpenLabel = s.monbooruSettings(nil, "themes"), "disable ↗"
+				} else {
+					c.Disable = "/settings/theme"
+				}
+			}
 			have, inUse, builtin := "", false, false
 			switch target {
 			case targetMonloader:
@@ -318,29 +335,25 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 					c.Remove, c.RemoveConfirm = removeAction(registry.KindThemes, name, target), "Remove theme "+name+" from "+target+"?"
 				}
 			case s.jobCell(&c, registry.KindThemes, name):
+			case builtin && inUse:
+				c.State = "in use"
+				disable()
 			case builtin:
 				c.State = "built in"
+				use()
 			case t.Link:
 				c.State = "link"
 			case have == "":
 				c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "install")
 			case inUse:
 				c.State = "in use"
-				if target == targetMonbooru {
-					c.Open, c.OpenLabel = s.monbooruSettings(nil, "themes"), "disable ↗"
-				} else {
-					c.Disable = "/settings/theme"
-				}
+				disable()
 				if have != want {
 					c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
 				}
 			default:
 				c.State = "installed"
-				if target == targetMonbooru {
-					c.Open, c.OpenLabel = s.monbooruSettings(nil, "themes"), "use ↗"
-				} else {
-					c.Use = "/settings/theme?" + url.Values{"theme": {name}}.Encode()
-				}
+				use()
 				if have != want {
 					c.Action, c.ActionLabel = installAction(registry.KindThemes, name, target, "update")
 				}
@@ -555,6 +568,7 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 		e, ok := catalogEntry(w, name)
 		if e.Legacy {
 			c.State += " · legacy"
+			c.StateTitle = c.State + ": runs on monworker's legacy copy of its files, which a later monworker drops. Its update moves it to the registry's files."
 		}
 		switch {
 		case !ok || vouched == nil || !registryChanged(e, name, vouched) && len(e.Differs) == 0 && !e.Legacy:
@@ -564,7 +578,7 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 		default:
 			c.Action, c.ActionLabel = installAction(registry.KindTaggers, name, w.Name, "update")
 			if w.State == contract.WorkerAsleep {
-				c.Confirm = w.Name + " is started for the update and billed while it runs."
+				c.Confirm, c.ConfirmNote = "Update "+name+" on "+w.Name+"?", w.Name+" is started for the update and billed while it runs."
 			}
 		}
 		if !old {
@@ -617,14 +631,14 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 	}
 	c.Action, c.ActionLabel = installAction(registry.KindTaggers, name, w.Name, label)
 	if w.State == contract.WorkerAsleep {
-		c.Confirm = w.Name + " is started for the install and billed while it runs."
+		c.Confirm, c.ConfirmNote = "Install "+name+" on "+w.Name+"?", w.Name+" is started for the install and billed while it runs."
 	}
 	return c
 }
 
 func (s *Server) installPost(w http.ResponseWriter, r *http.Request) {
 	kind, name, target := r.FormValue("kind"), r.FormValue("name"), r.FormValue("target")
-	if !slices.Contains(s.registryViews(), kind) {
+	if !s.installsInto(kind) {
 		http.NotFound(w, r)
 		return
 	}
@@ -937,7 +951,7 @@ func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
 	if kind == jobModel {
 		view = registry.KindPlugins
 	}
-	if !slices.Contains(s.registryViews(), view) {
+	if !s.installsInto(view) {
 		http.NotFound(w, r)
 		return
 	}
@@ -983,7 +997,7 @@ func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) disablePost(w http.ResponseWriter, r *http.Request) {
 	name := r.FormValue("name")
-	if !slices.Contains(s.registryViews(), registry.KindPlugins) || !registry.ValidName(registry.KindPlugins, name) {
+	if !s.installsInto(registry.KindPlugins) || !registry.ValidName(registry.KindPlugins, name) {
 		http.NotFound(w, r)
 		return
 	}
@@ -1003,6 +1017,11 @@ func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request) {
 	var id int
 	if _, err := fmt.Sscan(r.PathValue("id"), &id); err != nil || !s.transfers.Cancel(id) {
 		http.NotFound(w, r)
+		return
+	}
+	if inPlace(r) {
+		w.Header().Set("HX-Trigger", "registry-changed")
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	http.Redirect(w, r, s.registryPlace(r, r.FormValue("view")).URL(), http.StatusSeeOther)
@@ -1075,6 +1094,8 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 			c.State, c.Warn = gone, true
 			if up := st.Plugins[i].State; pluginUp(up) {
 				c.State += ", " + up
+				c.StateLink = s.monbooruSettings(nil, registry.KindPlugins)
+				c.Disable = "/registry/disable?" + url.Values{"name": {name}}.Encode()
 			} else {
 				remove()
 			}

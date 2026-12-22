@@ -191,6 +191,21 @@ func TestAGroupSaysWhetherTheRegistryHasItAsYourSet(t *testing.T) {
 	}
 }
 
+func TestAGroupWhoseSetWasWithdrawnWithItsFileGoneSaysSo(t *testing.T) {
+	tree := registryTree(t, `{"kind": "rules", "name": "hair", "reason": "merged elsewhere", "since": "2026-12-01"}`, "")
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules", groupForm([][5]string{{"drop", "x", "", "", "hair"}}, [3]string{"hair", "hair", ""}))
+	_, body := get(t, ts, "/rules")
+	if strings.Contains(body, "withdrawn: merged elsewhere") {
+		t.Error("a group says withdrawn with no credit set")
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Credit = "me" })
+	if _, body = get(t, ts, "/rules"); !strings.Contains(body, `<span class="sub ug-state">withdrawn: merged elsewhere</span>`) {
+		t.Errorf("the group's header: %s", truncate(body))
+	}
+}
+
 func TestNothingIsSharedBeforeTheRegistryIsFetched(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })

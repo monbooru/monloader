@@ -1,6 +1,6 @@
-{{define "reg_install"}}{{with .Cell}}{{if or (gt (len .Workers) 1) .Warning}}<button type="button" class="chip do" onclick="document.getElementById('{{$.ID}}').showModal()">{{.ActionLabel}}</button>{{else if .Action}}<form method="POST" action="{{.Action}}" hx-post="{{.Action}}"{{if .Confirm}} hx-confirm="{{.Confirm}}"{{with .ConfirmNote}} data-confirm-note="{{.}}"{{end}} data-confirm-ok="{{.OK}}"{{end}}>{{template "reg_back" $.Place}}{{range .Workers}}<input type="hidden" name="worker" value="{{.Name}}">{{end}}<button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{end}}{{end}}{{end}}
+{{define "reg_install"}}{{with .Cell}}{{if or (gt (len .Workers) 1) .Warning (and .Source .Action)}}<button type="button" class="chip do" onclick="document.getElementById('{{$.ID}}').showModal()">{{.ActionLabel}}</button>{{else if .Action}}<form method="POST" action="{{.Action}}" hx-post="{{.Action}}"{{if .Confirm}} hx-confirm="{{.Confirm}}"{{with .ConfirmNote}} data-confirm-note="{{.}}"{{end}} data-confirm-ok="{{.OK}}"{{end}}>{{template "reg_back" $.Place}}{{range .Workers}}<input type="hidden" name="worker" value="{{.Name}}">{{end}}<button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{end}}{{end}}{{end}}
 
-{{define "reg_ask"}}{{with .Cell}}{{if or (gt (len .Workers) 1) .Warning}}
+{{define "reg_ask"}}{{with .Cell}}{{if or (gt (len .Workers) 1) .Warning (and .Source .Action)}}
   <dialog id="{{$.ID}}" class="reg-ask">
     <form method="POST" action="{{.Action}}" hx-post="{{.Action}}">
       {{template "reg_back" $.Place}}

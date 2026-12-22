@@ -3,6 +3,7 @@ package registry
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/ed25519"
@@ -319,6 +320,7 @@ func (s *Store) refresh(archiveURL, etag string) {
 	if err != nil {
 		s.err = err.Error()
 		s.mu.Unlock()
+		logx.Warnf("registry: the refresh failed: %v", cmp.Or(errors.Unwrap(err), err))
 		return
 	}
 	s.err = ""
@@ -401,6 +403,9 @@ func (s *Store) fetchArchive(ctx context.Context, archiveURL, etag string) (fres
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, archiveURL, nil)
 	if err != nil {
 		return false, nil, "", err
+	}
+	if req.URL.Scheme != "https" && req.URL.Scheme != "http" {
+		return false, nil, "", errors.New("archive_url must start with https:// or http://")
 	}
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
@@ -536,8 +541,9 @@ func (s *Store) save(data []byte, etag string) error {
 }
 
 // unpack reads a tar.gz of the registry in memory: the entries of the six
-// kinds and registry.json, under the archive's one top folder. A link, a
-// path that leaves the tree, or a size over the limits refuses it whole.
+// kinds and registry.json, under the archive's one top folder. No
+// registry.json there, a link, a path that leaves the tree, or a size over
+// the limits refuses it whole.
 func unpack(data []byte) (fs.FS, error) {
 	zr, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
@@ -587,6 +593,9 @@ func unpack(data []byte) (fs.FS, error) {
 			return nil, errors.New("the archive is cut")
 		}
 		files[path.Clean(rel)] = body
+	}
+	if _, ok := files["registry.json"]; !ok {
+		return nil, errors.New("the archive holds no registry.json under its top folder")
 	}
 	return files, nil
 }

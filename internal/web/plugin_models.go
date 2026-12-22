@@ -360,7 +360,7 @@ func (s *Server) queueModel(plugin, model, to string) {
 func (s *Server) modelsPost(w http.ResponseWriter, r *http.Request) {
 	name, model, to := r.FormValue("plugin"), r.FormValue("model"), r.FormValue("worker")
 	v := s.reg.View()
-	if _, ok := v.Copy.Plugins[name]; !ok || !slices.Contains(s.registryViews(), registry.KindPlugins) || withdrawnState(v, registry.KindPlugins, name) != "" {
+	if _, ok := v.Copy.Plugins[name]; !ok || !s.installsInto(registry.KindPlugins) || withdrawnState(v, registry.KindPlugins, name) != "" {
 		http.NotFound(w, r)
 		return
 	}

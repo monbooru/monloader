@@ -712,5 +712,10 @@ func (s *Server) groupStates(gs []ruleGroup) {
 				g.State = "in the registry, same"
 			}
 		}
+		for _, w := range v.Copy.Index.Withdrawn {
+			if _, listed := v.Copy.Rules[w.Name]; g.State == "" && cfg.Registry.Credit != "" && w.Kind == registry.KindRules && !listed && registry.Folded(w.Name) == registry.Folded(g.Name) {
+				g.State = "withdrawn: " + w.Reason
+			}
+		}
 	}
 }

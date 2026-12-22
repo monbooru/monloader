@@ -162,6 +162,53 @@ func TestAnArchiveWithALinkAnEscapeOrABigFileIsKeptOutWhole(t *testing.T) {
 	}
 }
 
+func TestAnArchiveWithNoRegistryJSONUnderItsTopFolderIsRefused(t *testing.T) {
+	rs := serveRegistry(t)
+	rs.archive.Store(tarball(t, treeEntries(validTree(t))...))
+	dir := t.TempDir()
+	s := OpenStore(dir, "v1.16.0", storeOpts(t))
+	s.RefreshNow(rs.URL)
+	disk, _ := os.ReadFile(filepath.Join(dir, "registry.tar.gz"))
+	before := len(s.View().Copy.Sites)
+	var flat []tarEntry
+	for p, f := range validTree(t) {
+		flat = append(flat, tarEntry{name: p, data: f.Data})
+		if p != "registry.json" {
+			flat = append(flat, tarEntry{name: "examples/" + p, data: f.Data})
+		}
+	}
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for _, e := range flat {
+		_ = tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: e.name, Mode: 0o644, Size: int64(len(e.data))})
+		_, _ = tw.Write(e.data)
+	}
+	_ = tw.Close()
+	_ = zw.Close()
+	rs.etag.Store(`"two"`)
+	rs.archive.Store(buf.Bytes())
+	s.RefreshNow(rs.URL)
+	v := s.View()
+	after, _ := os.ReadFile(filepath.Join(dir, "registry.tar.gz"))
+	if v.Err != "the archive holds no registry.json under its top folder" || len(v.Copy.Sites) != before || !bytes.Equal(disk, after) {
+		t.Errorf("err %q, sites %d of %d, file kept %v", v.Err, len(v.Copy.Sites), before, bytes.Equal(disk, after))
+	}
+}
+
+func TestAnArchiveAddressThatIsNotHTTPIsRefusedAndAFailureIsLogged(t *testing.T) {
+	logs := captureLog(t)
+	s := OpenStore(t.TempDir(), "v1.16.0", storeOpts(t))
+	s.RefreshNow("file:///tmp/registry.tar.gz")
+	if got := s.View().Err; got != "archive_url must start with https:// or http://" {
+		t.Errorf("a file address: %q", got)
+	}
+	s.RefreshNow("http://127.0.0.1:1/")
+	if !strings.Contains(logs.String(), "registry: the refresh failed: Get \"http://127.0.0.1:1/\": dial tcp 127.0.0.1:1") {
+		t.Errorf("the log lacks the cause: %s", logs)
+	}
+}
+
 func TestOneBadFileAmongGoodOnesIsLeftOutAlone(t *testing.T) {
 	rs := serveRegistry(t)
 	tree := validTree(t)

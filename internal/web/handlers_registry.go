@@ -24,12 +24,21 @@ import (
 
 const pageRegistry = "registry"
 
-// registryViews are the tab's views; taggers while installs are offered.
+// registryViews are the tab's views.
 func (s *Server) registryViews() []string {
-	if s.cfg.Current().Registry.Install {
-		return []string{registry.KindRules, registry.KindSites, registry.KindThemes, registry.KindTaggers, registry.KindPlugins, registry.KindApps}
+	return []string{registry.KindRules, registry.KindSites, registry.KindThemes, registry.KindTaggers, registry.KindPlugins, registry.KindApps}
+}
+
+// installsInto says whether the tab installs entries of kind: themes always,
+// taggers and plugins while installs into monbooru are offered.
+func (s *Server) installsInto(kind string) bool {
+	switch kind {
+	case registry.KindThemes:
+		return true
+	case registry.KindTaggers, registry.KindPlugins:
+		return s.cfg.Current().Registry.Install
 	}
-	return []string{registry.KindRules, registry.KindSites, registry.KindThemes, registry.KindApps}
+	return false
 }
 
 // signedHost serves the registry's signed branch, registryKey checks what
@@ -234,6 +243,7 @@ func (s *Server) fillRegistry(data map[string]any, place registryPlace) {
 	data["Views"] = s.registryViews()
 	data["Reg"] = v
 	data["RegWeb"] = s.registryWeb()
+	data["RegElsewhere"] = s.registryArchive() != registry.DefaultArchive
 	data["RegNotice"] = v.Copy.Index.Notice
 	data["RegState"] = registryState(v)
 	data["RegWarn"] = v.Err != ""
@@ -312,7 +322,11 @@ func (s *Server) ruleSetRows(v registry.View) []registryRow {
 	}
 	for _, rs := range cfg.RuleSets {
 		if _, listed := v.Copy.Rules[rs.Name]; !listed {
-			rows = append(rows, registryRow{Name: rs.Name, State: "not in the registry", Href: "/rules#set-" + rs.Name})
+			row := registryRow{Name: rs.Name, State: "not in the registry", Href: "/rules#set-" + rs.Name}
+			if reason := v.Copy.Index.IsWithdrawn(registry.KindRules, rs.Name); reason != "" {
+				row.State, row.Warn = "withdrawn: "+reason, true
+			}
+			rows = append(rows, row)
 		}
 	}
 	return rows
@@ -563,8 +577,11 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, place registr
 	v, view := s.reg.View(), place.View
 	var st monbooru.InstallState
 	banner := ""
-	if s.cfg.Current().Registry.Install {
+	switch {
+	case s.cfg.Current().Registry.Install:
 		st, banner = s.installState(r.Context(), view)
+	case view != registry.KindThemes:
+		banner = installsOff
 	}
 	data["Install"] = true
 	data["InstallBanner"] = banner

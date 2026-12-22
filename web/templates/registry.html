@@ -27,15 +27,15 @@
       <td data-label="Description">{{.Description}}{{if .Size}} <span class="status-dim reg-size">· {{humanBytes .Size}}</span>{{end}}{{range .Models}}{{$m := .Name}}{{$warn := .Warn}}<div class="reg-model"><span class="status-dim">runs {{.Name}} <span class="reg-size">· {{humanBytes .Size}}</span>{{if .Rows}}, on{{if gt (len .Rows) 1}} one of{{end}}:{{end}}</span>
         {{- with .State}}<span class="status-dim"> · </span><span class="{{if $warn}}o-warn{{else}}status-dim{{end}}">{{.}}</span>{{end}}
         {{- if .Rows}}<div class="reg-workers">{{range .Rows}}<span>{{.Worker}}</span><span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{.State}}">{{.State}}</span><span class="reg-acts">
-          {{- if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">set token</button>{{end}}
+          {{- if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal();document.getElementById('reg-hf-token').focus()">set token</button>{{end}}
           {{- with .Act}}{{template "reg_install" dict "Cell" . "ID" "" "Place" $.Place}}{{end}}
           {{- if .Remove}}<form method="POST" action="{{.Remove}}" hx-post="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="{{.Danger}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do" title="Remove {{$m}} from {{.Worker}}">remove</button></form>{{end}}</span>{{end}}</div>{{end}}</div>{{end}}</td>
       <td data-label="By" class="status-dim c-by" title="{{.By}}">{{.By}}</td>{{template "reg_votes_cells" .}}{{end}}
       {{range .Cells}}<td data-label="{{.Target}}" class="reg-cell"><span class="actions">
-        {{if .State}}<span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{.State}}">{{if .StateLink}}<a href="{{.StateLink}}"{{if .StateOut}} target="_blank" rel="noopener"{{end}}>{{.State}}{{if .StateOut}} ↗{{end}}</a>{{else}}{{.State}}{{end}}</span>{{end}}
+        {{if .State}}<span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{or .StateTitle .State}}">{{if .StateLink}}<a href="{{.StateLink}}"{{if .StateOut}} target="_blank" rel="noopener"{{end}}>{{.State}}{{if .StateOut}} ↗{{end}}</a>{{else}}{{.State}}{{end}}</span>{{end}}
         {{if .Acts}}<span class="reg-acts">
         {{with .Link}}<a href="{{.}}" target="_blank" rel="noopener" class="reg-get">install from its repository ↗</a>{{end}}
-        {{if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">set token</button>{{end}}
+        {{if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal();document.getElementById('reg-hf-token').focus()">set token</button>{{end}}
         {{template "reg_install" dict "Cell" . "ID" (printf "reg-install-%s" $name) "Place" $.Place}}
         {{if .Use}}<form method="POST" action="{{.Use}}" hx-post="{{.Use}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">use</button></form>{{end}}
         {{if .Open}}<a href="{{.Open}}" target="_blank" rel="noopener" class="chip do">{{.OpenLabel}}</a>{{end}}
@@ -99,7 +99,7 @@
         <div class="field-hint">For gated models. Sent only to huggingface.co.{{if .RegCfg.HFToken}} <label class="checkbox-inline"><input type="checkbox" name="clear_hf_token" value="1"> clear it</label>{{end}}</div></div>
       <div class="field"><label for="reg-web-url">The registry's address</label>
         <input id="reg-web-url" type="url" name="web_url" pattern="https://.+" title="An https address" value="{{.RegCfg.WebURL}}" placeholder="{{.RegWeb}}"></div>
-      {{with .Reg.Copy.NotRead}}<p class="field-hint">{{if eq . 1}}1 entry skipped: this monloader is too old to read it.{{else}}{{.}} entries skipped: this monloader is too old to read them.{{end}}</p>{{end}}
+      {{with .Reg.Copy.NotRead}}<p class="field-hint">{{if $.RegElsewhere}}{{if eq . 1}}1 entry skipped: it breaks the registry's rules.{{else}}{{.}} entries skipped: they break the registry's rules.{{end}}{{else if eq . 1}}1 entry skipped: this monloader cannot read it; a newer one may.{{else}}{{.}} entries skipped: this monloader cannot read them; a newer one may.{{end}}</p>{{end}}
       <div id="registry-options-flash"></div>
       {{template "webui/dialog_actions" dict "ID" "registry-options" "Submit" "Save"}}
     </form>

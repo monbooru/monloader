@@ -130,6 +130,20 @@ func TestTheRegistryTabListsRowsWithTheirState(t *testing.T) {
 	}
 }
 
+func TestASetWithdrawnWithItsFileGoneReadsWithdrawn(t *testing.T) {
+	tree := registryTree(t, "", "")
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
+	delete(tree, "rules/names.json")
+	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", `{"kind": "rules", "name": "names", "reason": "replaced by starter", "since": "2026-12-01"}`, "NOTICE", "").Replace(regIndex))}
+	seedRegistry(t, srv, tree)
+	_, body := get(t, ts, "/registry?view=rules")
+	if row := cellOf(body, "names"); !strings.Contains(row, "withdrawn: replaced by starter") || strings.Contains(row, "not in the registry") {
+		t.Errorf("a set withdrawn with its file gone: %s", row)
+	}
+}
+
 func TestASetIsAddedEditedUpdatedWithdrawnAndOutlivesTheCopy(t *testing.T) {
 	tree := registryTree(t, "", "")
 	srv, ts := registryServer(t, tree)
@@ -334,13 +348,18 @@ func TestTheOptionsCountOneFileNotReadInTheSingular(t *testing.T) {
 	tree["apps/broken.json"] = &fstest.MapFile{Data: []byte("{")}
 	srv, ts := registryServer(t, tree)
 	srv.reg.Reread()
-	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "1 entry skipped: this monloader is too old to read it.") {
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.ArchiveURL = registry.DefaultArchive })
+	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "1 entry skipped: this monloader cannot read it; a newer one may.") {
 		t.Error("one file not read is not said in the singular")
 	}
 	tree["apps/broken2.json"] = &fstest.MapFile{Data: []byte("{")}
 	seedRegistry(t, srv, tree)
-	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "2 entries skipped: this monloader is too old to read them.") {
+	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "2 entries skipped: this monloader cannot read them; a newer one may.") {
 		t.Error("two files not read")
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.ArchiveURL = "https://git.example.org/registry/archive/main.tar.gz" })
+	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "2 entries skipped: they break the registry's rules.") || strings.Contains(body, "a newer one may") {
+		t.Error("files a registry elsewhere serves broken are blamed on this monloader")
 	}
 	srv, ts = registryServer(t, registryTree(t, "", ""))
 	srv.reg.Reread()

@@ -618,7 +618,7 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .reg-state { margin-left: auto; }
 @media (max-width: 600px) {
   .reg-views { flex: 0 0 100%; flex-wrap: nowrap; overflow-x: auto; }
-  .reg-view { padding: 4px 5px; }
+  .reg-view { padding: 4px 3px; }
   .reg-state { flex: 1 1 0; min-width: 0; text-align: right; }
 }
 .reg-note { margin: 0 0 12px; border-color: var(--border); }
@@ -652,6 +652,15 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .reg-workers .reg-acts { margin-left: 0; justify-content: flex-start; }
 .reg-workers .chip { min-width: 66px; }
 @media (min-width: 601px) { .registry-table.reg-install { min-width: calc(748px + var(--reg-targets) * 228px); } }
+@media (min-width: 601px) and (max-width: 1000px) {
+  .registry-table th.c-name { width: 152px; }
+  .registry-table th.c-by { width: 80px; }
+  .registry-table th.c-votes { width: 64px; }
+  .registry-table th.c-stars { width: 56px; }
+  .registry-table.reg-install { min-width: calc(504px + var(--reg-targets) * 228px); }
+  .registry-table .reg-peek { width: 130px; height: 53px; }
+  .registry-table .reg-peek iframe { transform: scale(0.2); }
+}
 .reg-ext { font-weight: normal; opacity: 0.6; }
 .reg-peek { position: relative; width: 162px; height: 66px; margin-top: 6px; border: 1px solid var(--border); overflow: hidden; }
 .reg-peek iframe { width: 640px; height: 256px; border: 0; transform: scale(0.25); transform-origin: 0 0; }
@@ -676,7 +685,7 @@ dialog.reg-preview { width: 720px; max-width: 94vw; }
 .reg-job-state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; line-height: 22px; }
 .reg-job.queued .reg-job-state { grid-column: 2 / 4; }
 .reg-job form { display: flex; margin: 0; }
-dialog.reg-ask { width: 550px; max-width: 94vw; }
+dialog.reg-ask, dialog#registry-options { width: 550px; max-width: 94vw; }
 dialog.reg-ask .field > select { min-width: 220px; }
 @media (max-width: 600px) {
   .reg-job { grid-template-columns: minmax(0, 1fr) 22px; grid-template-areas: "what x" "bar bar" "state state"; gap: 2px 8px; margin-bottom: 8px; }

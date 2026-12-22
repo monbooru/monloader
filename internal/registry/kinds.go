@@ -598,7 +598,7 @@ func (c *checker) modelFiles(what string, files []worker.CatalogFile) {
 	}
 	names := map[string]bool{}
 	for _, f := range files {
-		if !hfURL.MatchString(f.URL) {
+		if !hfFile(f.URL) {
 			c.addAt(f.URL, CodeTaggerURL, "%q: a file is https://huggingface.co/OWNER/REPO/resolve/<40 hex revision>/PATH", f.URL)
 		}
 		if !fileRE.MatchString(f.Filename) || names[f.Filename] {
@@ -984,8 +984,11 @@ func ParseIndex(data []byte, names map[string]map[string]bool, sets map[string]R
 		}
 		for kind, list := range map[string][]string{KindRules: x.Picks.Rules, KindTaggers: x.Picks.Taggers, KindThemes: x.Picks.Themes, KindPlugins: x.Picks.Plugins, KindApps: x.Picks.Apps} {
 			for _, n := range list {
-				if !names[kind][n] {
+				switch {
+				case !names[kind][n]:
 					c.addAt(`"`+n+`"`, CodeIndexPick, "pick %q is no file of %s/", n, kind)
+				case x.IsWithdrawn(kind, n) != "":
+					c.addAt(`"`+n+`"`, CodeIndexPick, "pick %q is withdrawn", n)
 				}
 			}
 		}
@@ -996,6 +999,14 @@ func ParseIndex(data []byte, names map[string]map[string]bool, sets map[string]R
 		}
 	}
 	return x, c.problems
+}
+
+// hfFile passes a Hugging Face file at a revision whose path has no "." or
+// ".." segment, so it names the repository and revision it seems to.
+func hfFile(raw string) bool {
+	return hfURL.MatchString(raw) && !slices.ContainsFunc(strings.Split(strings.TrimPrefix(raw, "https://huggingface.co/"), "/"), func(seg string) bool {
+		return seg == "." || seg == ".."
+	})
 }
 
 // HTTPSLink is a link shown from a file, or nothing.

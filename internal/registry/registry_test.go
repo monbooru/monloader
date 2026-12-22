@@ -259,6 +259,33 @@ func TestEveryRefusalHasAFixtureThatFailsForItAlone(t *testing.T) {
 	}
 }
 
+func TestAWithdrawnPickAndAHuggingFacePathWithDotSegmentsAreRefused(t *testing.T) {
+	tree := validTree(t)
+	var x Index
+	if err := json.Unmarshal(tree["registry.json"].Data, &x); err != nil {
+		t.Fatal(err)
+	}
+	x.Withdrawn = append(x.Withdrawn, Withdrawn{Kind: KindTaggers, Name: "wd", Reason: "unsafe", Since: "2027-01-10"})
+	tree["registry.json"] = &fstest.MapFile{Data: WrittenIndex(x)}
+	if _, ps := Read(tree, opts(t)); !slices.Equal(codes(ps), []string{CodeIndexPick}) || !strings.Contains(ps[0].Msg, `pick "wd" is withdrawn`) {
+		t.Errorf("a withdrawn pick: %v", ps)
+	}
+	rev := strings.Repeat("0", 40)
+	for _, path := range []string{"a/b/resolve/" + rev + "/../../../../c/d/resolve/main/x", "a/b/resolve/" + rev + "/./model.onnx", "../b/resolve/" + rev + "/model.onnx", "a/../resolve/" + rev + "/model.onnx"} {
+		tree := validTree(t)
+		s := string(tree["taggers/wd/model.json"].Data)
+		i := strings.Index(s, "https://huggingface.co/")
+		j := strings.Index(s[i:], `"`)
+		tree["taggers/wd/model.json"] = &fstest.MapFile{Data: []byte(s[:i] + "https://huggingface.co/" + path + s[i+j:])}
+		if _, ps := Read(tree, opts(t)); !slices.Equal(codes(ps), []string{CodeTaggerURL}) {
+			t.Errorf("%s: %v", path, ps)
+		}
+		if ModelFileURL("https://huggingface.co/" + path) {
+			t.Errorf("%s is fetched", path)
+		}
+	}
+}
+
 func TestAPullRequestChangesOneFileOfOneKindOutsideTheMaintainersPaths(t *testing.T) {
 	base := validTree(t)
 	for code, change := range map[string]func(fstest.MapFS){

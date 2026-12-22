@@ -127,6 +127,15 @@ func installWeb(t *testing.T, fake *installMonbooru) (*Server, *httptest.Server)
 	return srv, newTestServer(t, srv)
 }
 
+func askOf(body, row string) string {
+	i := strings.Index(body, `<dialog id="reg-install-`+row+`" class="reg-ask">`)
+	if i < 0 {
+		return ""
+	}
+	j := strings.Index(body[i:], "</dialog>")
+	return body[i : i+j]
+}
+
 func cellOf(body, row string) string {
 	i := strings.Index(body, `id="reg-`+row+`"`)
 	if i < 0 {
@@ -326,12 +335,15 @@ func TestAPluginsCellReadsEveryState(t *testing.T) {
 	ts := newTestServer(t, srv)
 	_, body := get(t, ts, "/registry?view=plugins")
 	for name, want := range map[string]string{
-		"fresh": "fresh asks for read and write. It adds two buttons.", "idle": "installed", "busy": "running", "halted": "stopped",
+		"fresh": ">install<", "idle": "installed", "busy": "running", "halted": "stopped",
 		"broken": "failing exits at once", "pending": "waiting for approval", "unlisted": "not yet signed by the registry", "scripted": "repository ↗",
 	} {
 		if row := cellOf(body, name); !strings.Contains(row, want) {
 			t.Errorf("%s: %q lacks %q", name, row, want)
 		}
+	}
+	if ask := askOf(body, "fresh"); !strings.Contains(ask, "fresh asks for read and write. It adds two buttons.") || !strings.Contains(ask, `<a href="https://github.com/x/fresh" target="_blank" rel="noopener">Read its source ↗</a>`) {
+		t.Errorf("the install's dialog: %s", ask)
 	}
 	if row := cellOf(body, "busy"); strings.Contains(row, ">remove<") {
 		t.Error("a running plugin offers remove")
@@ -406,8 +418,8 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 	if row := cellOf(body, "idle"); !strings.Contains(row, "Its tags, data and settings stay until you remove it in monbooru too.") {
 		t.Errorf("the remove does not say what stays: %s", row)
 	}
-	if row := cellOf(body, "old"); !strings.Contains(row, "old asks for read and write. It adds two buttons.") || !strings.Contains(row, `data-confirm-note="A plugin is a program: read its source and make sure you trust it before you run it."`) {
-		t.Errorf("a contract 1 plugin's dialog: %s", row)
+	if ask := askOf(body, "old"); !strings.Contains(ask, "old asks for read and write. It adds two buttons.") || !strings.Contains(ask, `<p class="confirm-dialog-danger confirm-dialog-note">A plugin is a program: read its source and make sure you trust it before you run it.</p>`) || !strings.Contains(ask, "Read its source ↗") {
+		t.Errorf("a contract 1 plugin's dialog: %s", ask)
 	}
 
 	postClosed(t, ts, srv, "/registry/install?kind=plugins&name=later&target=monbooru", url.Values{})
@@ -484,11 +496,11 @@ func TestAnInstalledPluginIsUpdatedToTheRegistrysBuild(t *testing.T) {
 			}
 		}
 	}
-	if row := cellOf(body, "idle"); !strings.Contains(row, `data-confirm-ok="Update"`) || !strings.Contains(row, "idle asks for read and write. It adds two buttons.") {
-		t.Errorf("the update's dialog: %s", row)
+	if ask := askOf(body, "idle"); !strings.Contains(ask, ">Update</button>") || !strings.Contains(ask, "idle asks for read and write. It adds two buttons.") {
+		t.Errorf("the update's dialog: %s", ask)
 	}
-	if row := cellOf(body, "busy2"); !strings.Contains(row, "monbooru stops it for the update and starts it again.") || !strings.Contains(row, ">disable<") {
-		t.Errorf("a running contract 2 plugin's update: %s", row)
+	if ask := askOf(body, "busy2"); !strings.Contains(ask, "monbooru stops it for the update and starts it again.") || !strings.Contains(cellOf(body, "busy2"), ">disable<") {
+		t.Errorf("a running contract 2 plugin's update: %s", ask)
 	}
 	if row := cellOf(body, "busy"); !strings.Contains(row, ">disable<") {
 		t.Errorf("a running plugin with an update waiting offers no disable: %s", row)
@@ -824,6 +836,50 @@ func TestAnEndedUpdateSaysUpdated(t *testing.T) {
 	}
 }
 
+func TestTheBuiltInLightThemeOffersUseAndDisable(t *testing.T) {
+	tree := installTree(t)
+	for _, f := range []string{"theme.json", "theme.css", "LICENSE"} {
+		tree["themes/light/"+f] = tree["themes/mine/"+f]
+	}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []contract.InstallTheme{{Name: "light", Builtin: true}}}}
+	mb := httptest.NewServer(fake)
+	t.Cleanup(mb.Close)
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false; c.Monbooru.WebURL = "http://booru.lan/" })
+	seedRegistry(t, srv, tree)
+	ts := newTestServer(t, srv)
+	_, body := get(t, ts, "/registry?view=themes")
+	row := cellOf(body, "light")
+	for target, want := range map[string]string{targetMonloader: `action="/settings/theme?theme=light"`, targetMonbooru: `<a href="http://booru.lan/settings#themes" target="_blank" rel="noopener" class="chip do">use ↗</a>`} {
+		if cell := cellFor(row, target); !strings.Contains(cell, ">built in<") || !strings.Contains(cell, want) || strings.Contains(cell, "/registry/remove?") {
+			t.Errorf("%s, light not in use: %s", target, cell)
+		}
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Server.Theme = "light" })
+	fake.mu.Lock()
+	fake.st.Themes[0].Active = true
+	fake.mu.Unlock()
+	_, body = get(t, ts, "/registry?view=themes")
+	row = cellOf(body, "light")
+	for target, want := range map[string]string{targetMonloader: `action="/settings/theme"`, targetMonbooru: `class="chip do">disable ↗</a>`} {
+		if cell := cellFor(row, target); !strings.Contains(cell, ">in use<") || !strings.Contains(cell, want) || strings.Contains(cell, "/registry/remove?") {
+			t.Errorf("%s, light in use: %s", target, cell)
+		}
+	}
+}
+
+func TestAnAsleepWorkersInstallNamesWhatItInstalls(t *testing.T) {
+	sum := strings.Repeat("a", 64)
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "sleepy", State: contract.WorkerAsleep, Writable: true,
+		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: sum}}}}}}}}
+	_, ts := installWeb(t, fake)
+	_, body := get(t, ts, "/registry?view=taggers")
+	if cell := cellFor(cellOf(body, "wd-swinv2"), "sleepy"); !strings.Contains(cell, `hx-confirm="Install wd-swinv2 on sleepy?" data-confirm-note="sleepy is started for the install and billed while it runs."`) {
+		t.Errorf("an asleep worker's install: %s", cell)
+	}
+}
+
 func TestAnOutdatedThemeSaysItIsInstalled(t *testing.T) {
 	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []contract.InstallTheme{{Name: "mine", SHA256: cssSum([]byte("old"))}}}}
 	_, ts := installWeb(t, fake)
@@ -1148,6 +1204,53 @@ func TestAWithdrawnEntryStaysWhereItIsInstalledWithItsRemove(t *testing.T) {
 	}
 }
 
+func TestAWithdrawnPluginThatRunsKeepsItsDisable(t *testing.T) {
+	tree := installTree(t)
+	tree["plugins/simple-edit.json"] = &fstest.MapFile{Data: pluginFile("simple-edit", "go")}
+	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", `{"kind": "plugins", "name": "simple-edit", "reason": "malware", "since": "2026-12-01"}`, "NOTICE", "").Replace(regIndex))}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Plugins: []contract.InstallPlugin{{Name: "simple-edit", State: contract.InstallRunning}}}}
+	mb := httptest.NewServer(fake)
+	t.Cleanup(mb.Close)
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false; c.Monbooru.WebURL = "http://booru.lan/" })
+	seedRegistry(t, srv, tree)
+	ts := newTestServer(t, srv)
+	_, body := get(t, ts, "/registry?view=plugins")
+	row := cellOf(body, "simple-edit")
+	for _, want := range []string{`<a href="http://booru.lan/settings#plugins" target="_blank" rel="noopener">withdrawn: malware, running ↗</a>`, `action="/registry/disable?name=simple-edit"`} {
+		if !strings.Contains(row, want) {
+			t.Errorf("a withdrawn plugin that runs lacks %s: %s", want, row)
+		}
+	}
+	if strings.Contains(row, "/registry/remove?") {
+		t.Errorf("a running plugin offers its remove: %s", row)
+	}
+}
+
+func TestWithInstallsNotOfferedTaggersAndPluginsAreStillListed(t *testing.T) {
+	tree := installTree(t)
+	tree["plugins/linked.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "linked", "by": "someone", "source": "https://github.com/x/linked", "language": "python", "contract": 1, "monbooru": "v1.22.1", "asks": ["read"], "adds": "a tag cloud"}`)}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true}}}}
+	srv, ts := signedWeb(t, fake, tree)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Install = false })
+	for view, name := range map[string]string{"taggers": "wd-swinv2", "plugins": "linked"} {
+		_, body := get(t, ts, "/registry?view="+view)
+		if !strings.Contains(body, `class="reg-view active">`+view+`</a>`) || !strings.Contains(body, "Installs into monbooru are turned off in the options.") {
+			t.Errorf("%s: the view or its banner is missing: %s", view, truncate(body))
+		}
+		row := cellOf(body, name)
+		if row == "" || strings.Contains(row, "reg-cell") || strings.Contains(row, "/registry/install?") {
+			t.Errorf("%s: %s", view, row)
+		}
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.got) != 0 {
+		t.Errorf("monbooru was asked %v", fake.got)
+	}
+}
+
 func TestAWithdrawnEntryInstalledSaysMonbooruTurnsItOff(t *testing.T) {
 	tree := installTree(t)
 	tree["plugins/simple-edit.json"] = &fstest.MapFile{Data: pluginFile("simple-edit", "go")}
@@ -1432,6 +1535,21 @@ func TestACancelComesBackOnceTheJobHasEnded(t *testing.T) {
 	if j := srv.transfers.Jobs()[0]; j.State != registry.JobCanceled {
 		t.Errorf("the cancel came back with the job %s", j.State)
 	}
+	next, _ := srv.transfers.Add(registry.KindThemes, "elsewhere", targetMonbooru, func(ctx context.Context, report registry.Report) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/registry/jobs/"+strconv.Itoa(next.ID)+"/cancel", strings.NewReader(url.Values{"view": {"themes"}, "_csrf": {srv.sessions.CSRFToken("anon")}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("HX-Trigger") != "registry-changed" {
+		t.Errorf("a cancel from the tab answered %d, trigger %q", resp.StatusCode, resp.Header.Get("HX-Trigger"))
+	}
 }
 
 func TestAnInstallOfATaggerAlreadyUpToDateEndsDone(t *testing.T) {
@@ -1484,7 +1602,7 @@ func TestAGatedTaggerAsksForATokenBeforeItsInstall(t *testing.T) {
 		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Gated: true, Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}}}}}}
 	srv, ts := installWeb(t, fake)
 	_, body := get(t, ts, "/registry?view=taggers")
-	if row := cellOf(body, "wd-swinv2"); !strings.Contains(row, "needs a Hugging Face token") || !strings.Contains(row, "registry-options") || strings.Contains(row, ">install<") {
+	if row := cellOf(body, "wd-swinv2"); !strings.Contains(row, "needs a Hugging Face token") || !strings.Contains(row, `showModal();document.getElementById('reg-hf-token').focus()">set token</button>`) || strings.Contains(row, ">install<") {
 		t.Errorf("no token: %s", row)
 	}
 	if err := srv.installTagger(context.Background(), "wd-swinv2", "local", func(string, int) {}); err == nil || !strings.Contains(err.Error(), "Hugging Face token") {
@@ -2147,6 +2265,10 @@ func TestALegacyTaggersUpdateHandsTheWorkerTheRegistrysFiles(t *testing.T) {
 	t.Cleanup(files.Close)
 	srv.fetches = toLocal(files)
 	holdManifest(t, srv, taggerFiles(tree))
+	_, body := get(t, ts, "/registry?view=taggers")
+	if cell := cellFor(cellOf(body, "wd-swinv2"), "local"); !strings.Contains(cell, `title="installed · legacy: runs on monworker&#39;s legacy copy of its files, which a later monworker drops. Its update moves it to the registry&#39;s files.">installed · legacy<`) {
+		t.Errorf("the legacy cell says nothing of what legacy means: %s", cell)
+	}
 
 	postClosed(t, ts, srv, "/registry/install?kind=taggers&name=wd-swinv2&target=local", url.Values{})
 	if jobs := waitJobs(t, srv); len(jobs) != 1 || jobs[0].State != registry.JobDone {
