@@ -238,6 +238,36 @@ func TestNothingIsAskedUnlessARefreshIs(t *testing.T) {
 	}
 }
 
+func TestACheckThatGotNoAnswerIsDueAgainAfterAMinute(t *testing.T) {
+	rs := serveRegistry(t)
+	rs.archive.Store(tarball(t, treeEntries(validTree(t))...))
+	s := OpenStore(t.TempDir(), "v1.16.0", storeOpts(t))
+	start := time.Now()
+	s.now = func() time.Time { return start }
+	s.RefreshNow("http://127.0.0.1:1/")
+	if s.Due() {
+		t.Error("a check is due again at once")
+	}
+	s.now = func() time.Time { return start.Add(61 * time.Second) }
+	if !s.Due() {
+		t.Fatal("a check that got no answer is not due a minute later")
+	}
+	s.RefreshNow(rs.URL)
+	s.now = func() time.Time { return start.Add(3 * time.Minute) }
+	if s.Due() {
+		t.Error("a check the registry answered is due again before ten minutes")
+	}
+	s.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusServiceUnavailable, Status: "503 Service Unavailable", Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+	})}
+	s.now = func() time.Time { return start.Add(12 * time.Minute) }
+	s.RefreshNow(rs.URL)
+	s.now = func() time.Time { return start.Add(15 * time.Minute) }
+	if s.Due() {
+		t.Error("an error answer is asked again before ten minutes")
+	}
+}
+
 func TestVotesOlderThanSevenDaysAreNotShown(t *testing.T) {
 	s := OpenStore(t.TempDir(), "v1.16.0", storeOpts(t))
 	s.stats = Stats{Format: 1, At: time.Now().Add(-8 * 24 * time.Hour), Votes: map[string]Vote{"rules/names": {Up: 3}}}

@@ -17,6 +17,7 @@ import (
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monloader/internal/sets"
+	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/shared/logx"
 	"github.com/monbooru/monloader/internal/shared/manifest"
 )
@@ -603,23 +604,32 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, place registr
 func (s *Server) endedJobs(ctx context.Context) []flashLine {
 	var ended []flashLine
 	for _, j := range s.transfers.Ended() {
-		if j.State == registry.JobDone {
-			if j.Kind != registry.KindPlugins {
-				ended = append(ended, flashLine{Kind: "ok", Msg: "Installed " + j.Name + " in " + j.Target + "."})
-				continue
+		did, verb := "Installed ", "install "
+		if j.Update {
+			did, verb = "Updated ", "update "
+		}
+		if j.State != registry.JobDone {
+			ended = append(ended, flashLine{Kind: "err", Msg: "Could not " + verb + j.Name + " in " + j.Target + ": " + strings.TrimSuffix(j.Reason, ".") + "."})
+			continue
+		}
+		if j.Kind != registry.KindPlugins {
+			ended = append(ended, flashLine{Kind: "ok", Msg: did + j.Name + " in " + j.Target + "."})
+			continue
+		}
+		st, banner := s.installState(ctx, registry.KindPlugins)
+		if i := slices.IndexFunc(st.Plugins, func(p contract.InstallPlugin) bool { return p.Name == j.Name }); j.Update && banner == "" && i >= 0 && pluginUp(st.Plugins[i].State) {
+			ended = append(ended, flashLine{Kind: "ok", Msg: "Updated " + j.Name + "; monbooru started it again."})
+			continue
+		}
+		line := flashLine{Kind: "ok", Msg: did + j.Name + ". Enable it in monbooru: Settings, Plugins."}
+		if link := s.monbooruSettings(url.Values{"enable": {j.Name}}, "plugins"); link != "" {
+			line.Msg, line.Link, line.LinkText = did+j.Name+".", link, "Enable it in monbooru ↗"
+		}
+		ended = append(ended, line)
+		if banner == "" {
+			if warn := cannotRun(j.Name, s.pluginModels(s.reg.View(), st, j.Name)); warn != "" {
+				ended = append(ended, flashLine{Kind: "warn", Msg: warn})
 			}
-			line := flashLine{Kind: "ok", Msg: "Installed " + j.Name + ". Enable it in monbooru: Settings, Plugins."}
-			if link := s.monbooruSettings(url.Values{"enable": {j.Name}}, "plugins"); link != "" {
-				line.Msg, line.Link, line.LinkText = "Installed "+j.Name+".", link, "Enable it in monbooru ↗"
-			}
-			ended = append(ended, line)
-			if st, banner := s.installState(ctx, registry.KindPlugins); banner == "" {
-				if warn := cannotRun(j.Name, s.pluginModels(s.reg.View(), st, j.Name)); warn != "" {
-					ended = append(ended, flashLine{Kind: "warn", Msg: warn})
-				}
-			}
-		} else {
-			ended = append(ended, flashLine{Kind: "err", Msg: "Could not install " + j.Name + " in " + j.Target + ": " + strings.TrimSuffix(j.Reason, ".") + "."})
 		}
 	}
 	return ended

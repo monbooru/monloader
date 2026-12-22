@@ -193,14 +193,13 @@ func TestATaggersCellReadsEveryStateOfTheWorker(t *testing.T) {
 		{Name: "other", State: "online", Writable: true},
 	}
 	srv, ts := installWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: workers}})
-	_ = srv
 	_, body := get(t, ts, "/registry?view=taggers")
 	row := cellOf(body, "wd-swinv2")
 	if !strings.Contains(row, `WD <span class="status-dim reg-size">· 5 B</span>`) {
 		t.Errorf("the row does not say what the files weigh: %s", row)
 	}
 	for name, want := range map[string]string{
-		"installed": "installed, enabled", "partial": ">retry<", "failing": "failing tagged nothing", "fresh": ">install<",
+		"installed": "installed, enabled", "partial": ">install<", "failing": "failing tagged nothing", "fresh": ">install<",
 		"full": "no space", "readonly": "read-only", "off": "offline", "held": "paused", "sleepy": "is started for the install and billed while it runs",
 		"old": "needs monworker v1.1.0", "oldlist": "needs monworker v1.1.0", "oldkept": "installed", "other": "not in this worker&#39;s list",
 	} {
@@ -219,6 +218,15 @@ func TestATaggersCellReadsEveryStateOfTheWorker(t *testing.T) {
 		if name == "oldkept" && strings.Contains(cell, "/registry/remove") {
 			t.Errorf("a worker without the remove route offers [x]: %q", cell)
 		}
+	}
+	srv.transfers.Add(registry.KindTaggers, "wd-swinv2", "failing", func(context.Context, registry.Report) error { return errors.New("cut") })
+	waitJobs(t, srv)
+	_, body = get(t, ts, "/registry?view=taggers")
+	if cell := cellFor(cellOf(body, "wd-swinv2"), "failing"); !strings.Contains(cell, ">retry<") {
+		t.Errorf("after a failed install: %q", cell)
+	}
+	if cell := cellFor(cellOf(body, "wd-swinv2"), "partial"); !strings.Contains(cell, ">install<") {
+		t.Errorf("a folder no install touched: %q", cell)
 	}
 }
 
@@ -486,17 +494,17 @@ func TestAnInstalledPluginIsUpdatedToTheRegistrysBuild(t *testing.T) {
 		t.Errorf("a running plugin with an update waiting offers no disable: %s", row)
 	}
 
-	for name, want := range map[string]string{"idle": "", "busy": "busy is running: stop it first", "same": "same is up to date", "unheld": "unheld has no update the registry signed"} {
+	for name, want := range map[string]string{"idle": "", "busy": "busy is running: stop it first", "same": "", "unheld": "unheld has no update the registry signed"} {
 		fake.mu.Lock()
 		fake.got = nil
 		fake.mu.Unlock()
 		postClosed(t, ts, srv, "/registry/install?kind=plugins&name="+name+"&target=monbooru", url.Values{})
 		waitJobs(t, srv)
-		if j, _ := srv.jobFor(registry.KindPlugins, name, targetMonbooru); j.Reason != want {
+		if j, _ := srv.jobFor(registry.KindPlugins, name, targetMonbooru); j.Reason != want || (want == "") != (j.State == registry.JobDone) {
 			t.Errorf("%s: job %+v, want %q", name, j, want)
 		}
 		fake.mu.Lock()
-		if sent := string(fake.body["/api/v1/install/plugins/"+name]); (sent == "tarball") != (want == "") {
+		if sent := string(fake.body["/api/v1/install/plugins/"+name]); (sent == "tarball") != (name == "idle") {
 			t.Errorf("%s: monbooru got %v, %q", name, fake.got, sent)
 		}
 		fake.mu.Unlock()
@@ -769,6 +777,50 @@ func TestAThemeInUseIsOfferedItsUpdateAndNoRemove(t *testing.T) {
 	row := cellOf(body, "mine")
 	if strings.Count(row, ">update<") != 2 || strings.Count(row, ">in use</span>") != 2 || strings.Contains(row, "/registry/remove?") {
 		t.Errorf("an outdated theme in use: %s", row)
+	}
+}
+
+func TestAnEndedUpdateSaysUpdated(t *testing.T) {
+	tree := installTree(t)
+	for _, name := range []string{"idle", "busy"} {
+		tree["plugins/"+name+".json"] = &fstest.MapFile{Data: pluginFile(name, "go")}
+	}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Version: "v1.26.0",
+		Themes:  []contract.InstallTheme{{Name: "mine", SHA256: cssSum([]byte("old"))}},
+		Plugins: []contract.InstallPlugin{{Name: "idle", State: contract.InstallInstalled}, {Name: "busy", State: contract.InstallRunning}}}}
+	mb := httptest.NewServer(fake)
+	t.Cleanup(mb.Close)
+	srv := newWebServer(t, mb.URL, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false; c.Monbooru.WebURL = "http://booru.lan/" })
+	seedRegistry(t, srv, tree)
+	ts := newTestServer(t, srv)
+
+	_, body := get(t, ts, "/registry?view=themes")
+	if cell := cellFor(cellOf(body, "mine"), targetMonbooru); !strings.Contains(cell, `action="/registry/install?kind=themes&amp;name=mine&amp;target=monbooru&amp;update=1"`) {
+		t.Fatalf("the update does not say it is one: %s", cell)
+	}
+	postClosed(t, ts, srv, "/registry/install?kind=themes&name=mine&target=monbooru&update=1", url.Values{})
+	waitJobs(t, srv)
+	if _, body = get(t, ts, "/registry?view=themes"); !strings.Contains(body, `<div class="flash flash-ok">Updated mine in monbooru.</div>`) {
+		t.Errorf("the line after a theme's update: %s", truncate(body))
+	}
+	srv.transfers.AddUpdate(registry.KindThemes, "mine", targetMonloader, func(context.Context, registry.Report) error { return errors.New("no room") })
+	waitJobs(t, srv)
+	if _, body = get(t, ts, "/registry?view=themes"); !strings.Contains(body, `<div class="flash flash-err">Could not update mine in monloader: no room.</div>`) {
+		t.Errorf("the line after a failed update: %s", truncate(body))
+	}
+	srv.transfers.AddUpdate(registry.KindPlugins, "idle", targetMonbooru, func(context.Context, registry.Report) error { return nil })
+	srv.transfers.AddUpdate(registry.KindPlugins, "busy", targetMonbooru, func(context.Context, registry.Report) error { return nil })
+	waitJobs(t, srv)
+	_, body = get(t, ts, "/registry?view=plugins")
+	for _, want := range []string{
+		`<div class="flash flash-ok">Updated idle. <a href="http://booru.lan/settings?enable=idle#plugins" target="_blank" rel="noopener">Enable it in monbooru ↗</a></div>`,
+		`<div class="flash flash-ok">Updated busy; monbooru started it again.</div>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %s", want)
+		}
 	}
 }
 
@@ -1326,6 +1378,79 @@ func TestARunningJobsCellMovesWithTheJobLine(t *testing.T) {
 	}
 	if _, poll = get(t, ts, "/internal/registry-status?view=rules"); strings.Contains(poll, "hx-swap-oob") {
 		t.Errorf("the poll sends a cell the view does not draw: %s", poll)
+	}
+}
+
+func TestThePollRedrawsTheTabWhenAJobEndsWithOthersQueued(t *testing.T) {
+	srv, ts := installWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true}})
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	srv.transfers.Add(registry.KindThemes, "mine", targetMonloader, func(context.Context, registry.Report) error { return nil })
+	srv.transfers.Add(registry.KindThemes, "elsewhere", targetMonloader, func(context.Context, registry.Report) error {
+		<-release
+		return nil
+	})
+	for i := 0; i < 100 && srv.transfers.Jobs()[0].State != registry.JobDone; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	resp, err := ts.Client().Get(ts.URL + "/internal/registry-status?view=themes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("HX-Trigger") != "registry-changed" {
+		t.Fatal("a job that ended does not redraw the tab while another is queued")
+	}
+	_, body := get(t, ts, "/registry?view=themes")
+	if !strings.Contains(body, "Installed mine in monloader.") {
+		t.Error("the redraw does not say how the job went")
+	}
+	resp, err = ts.Client().Get(ts.URL + "/internal/registry-status?view=themes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("HX-Trigger") != "" {
+		t.Error("the poll redraws the tab again for a job already told")
+	}
+}
+
+func TestACancelComesBackOnceTheJobHasEnded(t *testing.T) {
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true}}
+	srv, ts := installWeb(t, fake)
+	job, _ := srv.transfers.Add(registry.KindThemes, "mine", targetMonbooru, func(ctx context.Context, report registry.Report) error {
+		report("sending", 10)
+		<-ctx.Done()
+		time.Sleep(200 * time.Millisecond)
+		return ctx.Err()
+	})
+	for i := 0; i < 100 && srv.transfers.Jobs()[0].State != registry.JobRunning; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	resp := postForm(t, ts, srv, "/registry/jobs/"+strconv.Itoa(job.ID)+"/cancel", url.Values{"view": {"themes"}})
+	resp.Body.Close()
+	if j := srv.transfers.Jobs()[0]; j.State != registry.JobCanceled {
+		t.Errorf("the cancel came back with the job %s", j.State)
+	}
+}
+
+func TestAnInstallOfATaggerAlreadyUpToDateEndsDone(t *testing.T) {
+	model := []byte(`{"version": 1, "description": "WD", "by": "someone", "files": [{"url": "` + hfFile + `", "filename": "model.onnx", "size": 5, "sha256": "` + strings.Repeat("a", 64) + `"}], "gated": false, "default_threshold": 0.35}`)
+	tree := installTree(t)
+	tree["taggers/wd-swinv2/model.json"] = &fstest.MapFile{Data: model}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+		Models:  []contract.InstallModel{{Name: "wd-swinv2", State: contract.InstallInstalled}},
+		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Registry: map[string]string{"model.json": hexSum(model)}, Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}}}}}}
+	srv, ts := signedWeb(t, fake, tree)
+	holdManifest(t, srv, map[string][]byte{"taggers/wd-swinv2/model.json": model})
+	postClosed(t, ts, srv, "/registry/install?kind=taggers&name=wd-swinv2&target=local", url.Values{})
+	if j := waitJobs(t, srv)[0]; j.State != registry.JobDone {
+		t.Errorf("the job: %+v", j)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.got) != 0 {
+		t.Errorf("monbooru got %v", fake.got)
 	}
 }
 
@@ -2031,5 +2156,100 @@ func TestALegacyTaggersUpdateHandsTheWorkerTheRegistrysFiles(t *testing.T) {
 	defer fake.mu.Unlock()
 	if !slices.Contains(fake.got, "POST /api/v1/install/workers/local/models/wd-swinv2/registry") {
 		t.Errorf("the worker was not handed the registry's files: %v", fake.got)
+	}
+}
+
+func TestAnInstallOnAFolderTheWorkerListsSendsOnlyWhatItLacks(t *testing.T) {
+	tree, legacy := editedTagger(t, []byte("hello"), []byte("a,b"), []byte("x"))
+	legacy.Registry, legacy.Legacy = nil, true
+	var doc worker.ModelFile
+	if err := json.Unmarshal(tree["taggers/wd-swinv2/model.json"].Data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+		Catalog: []worker.CatalogEntry{legacy}, Models: []contract.InstallModel{{Name: "wd-swinv2", State: contract.InstallPartial}}}}}}
+	fake.onRegistry = func(st *monbooru.InstallState) {
+		received := doc.Entry("wd-swinv2")
+		received.Registry = map[string]string{}
+		for p, data := range taggerFiles(tree) {
+			received.Registry[strings.TrimPrefix(p, "taggers/wd-swinv2/")] = hexSum(data)
+		}
+		received.Differs = []string{"tags.csv", "extra.bin"}
+		st.Workers[0].Catalog = []worker.CatalogEntry{received}
+	}
+	srv, ts := signedWeb(t, fake, tree)
+	var fetched []string
+	var mu sync.Mutex
+	served := map[string]string{"model.onnx": "hello", "tags.csv": "a,b", "extra.bin": "x"}
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		fetched = append(fetched, filepath.Base(r.URL.Path))
+		mu.Unlock()
+		_, _ = w.Write([]byte(served[filepath.Base(r.URL.Path)]))
+	}))
+	t.Cleanup(files.Close)
+	srv.fetches = toLocal(files)
+	holdManifest(t, srv, taggerFiles(tree))
+
+	postClosed(t, ts, srv, "/registry/install?kind=taggers&name=wd-swinv2&target=local", url.Values{})
+	if jobs := waitJobs(t, srv); len(jobs) != 1 || jobs[0].State != registry.JobDone {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	base := "/api/v1/install/workers/local/models/wd-swinv2"
+	if want := []string{"PUT /api/v1/install/manifest", "POST " + base + "/registry", "PUT " + base + "/files/tags.csv", "PUT " + base + "/files/extra.bin", "POST " + base + "/check"}; !slices.Equal(fake.got, want) {
+		t.Errorf("monbooru got %v", fake.got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if slices.Contains(fetched, "model.onnx") {
+		t.Errorf("the weights the folder holds were fetched: %v", fetched)
+	}
+}
+
+func TestAnInstallOnAFolderThatNamesNoFileSendsAllOnlyWhenTheWorkerMissesSome(t *testing.T) {
+	tree, legacy := editedTagger(t, []byte("hello"), []byte("a,b"), []byte("x"))
+	legacy.Registry, legacy.Legacy = nil, true
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+		Catalog: []worker.CatalogEntry{legacy}, Models: []contract.InstallModel{{Name: "wd-swinv2", State: contract.InstallFailing, Reason: "no labels"}}}}}}
+	var doc worker.ModelFile
+	if err := json.Unmarshal(tree["taggers/wd-swinv2/model.json"].Data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	srv, ts := signedWeb(t, fake, tree)
+	served := map[string]string{"model.onnx": "hello", "tags.csv": "a,b", "extra.bin": "x"}
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(served[filepath.Base(r.URL.Path)]))
+	}))
+	t.Cleanup(files.Close)
+	srv.fetches = toLocal(files)
+	holdManifest(t, srv, taggerFiles(tree))
+	base := "/api/v1/install/workers/local/models/wd-swinv2"
+	for _, c := range []struct {
+		command string
+		want    []string
+	}{
+		{"curl -fLO model.onnx", []string{"PUT /api/v1/install/manifest", "POST " + base + "/registry", "PUT " + base + "/files/model.onnx", "PUT " + base + "/files/tags.csv", "PUT " + base + "/files/extra.bin", "POST " + base + "/check"}},
+		{"", []string{"PUT /api/v1/install/manifest", "POST " + base + "/registry", "POST " + base + "/check"}},
+	} {
+		fake.mu.Lock()
+		fake.got = nil
+		fake.st.Workers[0].Catalog = []worker.CatalogEntry{legacy}
+		fake.onRegistry = func(st *monbooru.InstallState) {
+			e := doc.Entry("wd-swinv2")
+			e.Command = c.command
+			st.Workers[0].Catalog = []worker.CatalogEntry{e}
+		}
+		fake.mu.Unlock()
+		postClosed(t, ts, srv, "/registry/install?kind=taggers&name=wd-swinv2&target=local", url.Values{})
+		if jobs := waitJobs(t, srv); jobs[len(jobs)-1].State != registry.JobDone {
+			t.Fatalf("jobs = %+v", jobs)
+		}
+		fake.mu.Lock()
+		if !slices.Equal(fake.got, c.want) {
+			t.Errorf("command %q: monbooru got %v", c.command, fake.got)
+		}
+		fake.mu.Unlock()
 	}
 }

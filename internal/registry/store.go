@@ -37,6 +37,7 @@ const (
 	headerWait   = 5 * time.Second
 	bodyWait     = 10 * time.Minute
 	staleAfter   = 10 * time.Minute
+	retryAfter   = time.Minute
 	votesTimeout = 7 * 24 * time.Hour
 )
 
@@ -170,6 +171,7 @@ type Store struct {
 	meta       meta
 	stats      Stats
 	checkedAt  time.Time
+	triedAt    time.Time
 	err        string
 	refreshing bool
 	onNew      []func(Copy)
@@ -258,11 +260,13 @@ func (s *Store) View() View {
 	return v
 }
 
-// Due says whether opening the tab asks for changes.
+// Due says whether opening the tab asks for changes: the registry last
+// answered over ten minutes ago, and nothing was asked in the last minute.
 func (s *Store) Due() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !s.refreshing && s.now().Sub(s.checkedAt) > staleAfter
+	now := s.now()
+	return !s.refreshing && now.Sub(s.checkedAt) > staleAfter && now.Sub(s.triedAt) > retryAfter
 }
 
 // Refresh asks archiveURL for changes in the background; it returns at
@@ -288,7 +292,7 @@ func (s *Store) begin() (etag string, ok bool) {
 	if s.refreshing {
 		return "", false
 	}
-	s.refreshing, s.checkedAt = true, s.now()
+	s.refreshing, s.triedAt = true, s.now()
 	if s.fromDisk {
 		etag = s.meta.ETag
 	}
@@ -309,6 +313,9 @@ func (s *Store) refresh(archiveURL, etag string) {
 	}
 	s.mu.Lock()
 	s.refreshing = false
+	if !errors.As(err, new(noAnswer)) {
+		s.checkedAt = s.triedAt
+	}
 	if err != nil {
 		s.err = err.Error()
 		s.mu.Unlock()
@@ -400,7 +407,7 @@ func (s *Store) fetchArchive(ctx context.Context, archiveURL, etag string) (fres
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return false, nil, "", errors.New(hostLabel(req.URL) + " unreachable")
+		return false, nil, "", noAnswer{hostLabel(req.URL), err}
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
@@ -419,6 +426,15 @@ func (s *Store) fetchArchive(ctx context.Context, archiveURL, etag string) (fres
 	}
 	return true, data, resp.Header.Get("ETag"), nil
 }
+
+// noAnswer is a refresh that got no answer from the host it asked.
+type noAnswer struct {
+	host string
+	err  error
+}
+
+func (e noAnswer) Error() string { return e.host + " unreachable" }
+func (e noAnswer) Unwrap() error { return e.err }
 
 // hostLabel names the host a failed refresh asked: GitHub for its own.
 func hostLabel(u *url.URL) string {

@@ -200,7 +200,11 @@ func (s *Server) jobCell(c *appCell, kind, name string) bool {
 }
 
 func installAction(kind, name, target, label string) (string, string) {
-	return "/registry/install?" + url.Values{"kind": {kind}, "name": {name}, "target": {target}}.Encode(), label
+	q := url.Values{"kind": {kind}, "name": {name}, "target": {target}}
+	if label == "update" {
+		q.Set("update", "1")
+	}
+	return "/registry/install?" + q.Encode(), label
 }
 
 func removeAction(kind, name, target string) string {
@@ -607,6 +611,8 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 		if w.Models[i].Reason != "" {
 			c.State += " " + w.Models[i].Reason
 		}
+	}
+	if j, ok := s.jobFor(registry.KindTaggers, name, w.Name); ok && j.State == registry.JobFailed {
 		label = "retry"
 	}
 	c.Action, c.ActionLabel = installAction(registry.KindTaggers, name, w.Name, label)
@@ -665,7 +671,11 @@ func (s *Server) installPost(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.transfers.Add(kind, name, target, run)
+	if r.FormValue("update") != "" {
+		s.transfers.AddUpdate(kind, name, target, run)
+	} else {
+		s.transfers.Add(kind, name, target, run)
+	}
 	http.Redirect(w, r, s.registryPlace(r, kind).URL(), http.StatusSeeOther)
 }
 
@@ -731,7 +741,9 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 		return s.updateTagger(ctx, v, st, st.Workers[i], name, bundle, held, report)
 	}
 	entry, ok := catalogEntry(st.Workers[i], name)
-	if t, inCopy := v.Copy.Taggers[name]; (!ok || st.Workers[i].State == contract.WorkerAsleep) && held && st.Signed && inCopy {
+	t, inCopy := v.Copy.Taggers[name]
+	migrate := ok && held && st.Signed && inCopy
+	if (!ok || st.Workers[i].State == contract.WorkerAsleep || migrate) && held && st.Signed && inCopy {
 		entry, ok = t.Entry(name), true
 	}
 	if !ok && st.Signed && v.OutOfDate(registry.KindTaggers, name) {
@@ -746,11 +758,45 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 	if err := s.sendBundle(ctx, bundle, held); err != nil {
 		return err
 	}
-	if err := s.sendModelFiles(ctx, st.Workers[i], name, entry.Gated, entry.Files, report); err != nil {
+	files := entry.Files
+	if migrate {
+		var err error
+		if files, err = s.lackedFiles(ctx, st.Workers[i], name, entry, report); err != nil {
+			return err
+		}
+	}
+	if err := s.sendModelFiles(ctx, st.Workers[i], name, entry.Gated, files, report); err != nil {
 		return err
 	}
 	logx.Infof("registry: installed %s on %s", name, workerName)
 	return nil
+}
+
+// lackedFiles hands a worker that lists the tagger, as a folder it holds,
+// the registry's files of it, then names the files of entry the folder
+// lacks or holds with other bytes: all of them when it names none but says
+// the folder still misses files, as it does for one that holds none.
+func (s *Server) lackedFiles(ctx context.Context, w monbooru.InstallWorker, name string, entry worker.CatalogEntry, report registry.Report) ([]worker.CatalogFile, error) {
+	if w.State == contract.WorkerAsleep {
+		report("waking "+w.Name, 0)
+	}
+	report("sending the registry files", 0)
+	if err := s.client.UpdateRegistry(ctx, w.Name, name); err != nil {
+		return nil, err
+	}
+	st, banner := s.installState(ctx, registry.KindTaggers)
+	if banner != "" {
+		return nil, errors.New(banner)
+	}
+	i := slices.IndexFunc(st.Workers, func(x monbooru.InstallWorker) bool { return x.Name == w.Name })
+	if i < 0 {
+		return nil, fmt.Errorf("monbooru has no worker %s", w.Name)
+	}
+	running, _ := catalogEntry(st.Workers[i], name)
+	if missing := missingFiles(running, entry); len(missing) > 0 || running.Command == "" {
+		return missing, nil
+	}
+	return entry.Files, nil
 }
 
 // updateTagger brings an installed tagger to the copy's registry files:
@@ -766,7 +812,7 @@ func (s *Server) updateTagger(ctx context.Context, v registry.View, st monbooru.
 	}
 	running, _ := catalogEntry(w, name)
 	if !registryChanged(running, name, bundle.Files) && len(running.Differs) == 0 && !running.Legacy {
-		return fmt.Errorf("%s on %s is up to date", name, w.Name)
+		return nil
 	}
 	entry := t.Entry(name)
 	missing := missingFiles(running, entry)
@@ -964,6 +1010,9 @@ func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request) {
 
 // registryStatus is the job list the tab polls while a job runs.
 func (s *Server) registryStatus(w http.ResponseWriter, r *http.Request) {
+	if s.transfers.Untold() {
+		w.Header().Set("HX-Trigger", "registry-changed")
+	}
 	if !s.transfers.Busy() {
 		w.Header().Set("HX-Trigger", "registry-changed")
 		w.WriteHeader(http.StatusNoContent)
@@ -1200,7 +1249,7 @@ func (s *Server) installPlugin(ctx context.Context, name string, report registry
 			return fmt.Errorf("%s is %s: stop it first", name, have.State)
 		case have.SHA256 == "":
 		case ok && a.SHA256 == have.SHA256:
-			return fmt.Errorf("%s is up to date", name)
+			return nil
 		case !ok && v.OutOfDate(registry.KindPlugins, name):
 			return errOutOfDate
 		case !ok:

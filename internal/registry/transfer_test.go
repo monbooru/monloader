@@ -266,6 +266,42 @@ func TestADownloadGivesUpOnAHostThatSendsNoHeaders(t *testing.T) {
 	}
 }
 
+func TestADownloadThatStopsSendingFailsAsStalledAndKeepsItsPart(t *testing.T) {
+	old := downloadIdleWait
+	downloadIdleWait = 100 * time.Millisecond
+	t.Cleanup(func() { downloadIdleWait = old })
+	data := bytes.Repeat([]byte("monbooru"), 512)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		_, _ = w.Write(data[:1000])
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() { close(release); srv.Close() })
+	d := Download{Dir: t.TempDir()}
+	s := sum(data)
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.Fetch(context.Background(), srv.URL, int64(len(data)), s, nil)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || err.Error() != "stalled: no data for 60 s" {
+			t.Errorf("the error: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the download still waits for its next byte")
+	}
+	if got, err := os.ReadFile(filepath.Join(d.Dir, s+".part")); err != nil || len(got) != 1000 {
+		t.Errorf("the part: %d bytes, %v", len(got), err)
+	}
+}
+
 func TestARunningJobNamesItsStepFromTheStart(t *testing.T) {
 	tr := NewTransfers()
 	release := make(chan struct{})

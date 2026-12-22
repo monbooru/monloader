@@ -29,7 +29,9 @@ type Job struct {
 	Step    string
 	Percent int
 	Reason  string
+	Update  bool
 	cancel  context.CancelFunc
+	done    chan struct{}
 	told    bool
 }
 
@@ -60,6 +62,15 @@ func NewTransfers() *Transfers {
 // Add queues run as the job (kind, name, target); one already queued or
 // running is returned instead, with false.
 func (t *Transfers) Add(kind, name, target string, run func(ctx context.Context, report Report) error) (Job, bool) {
+	return t.add(kind, name, target, false, run)
+}
+
+// AddUpdate is Add for a job that updates what is installed.
+func (t *Transfers) AddUpdate(kind, name, target string, run func(ctx context.Context, report Report) error) (Job, bool) {
+	return t.add(kind, name, target, true, run)
+}
+
+func (t *Transfers) add(kind, name, target string, update bool, run func(ctx context.Context, report Report) error) (Job, bool) {
 	t.mu.Lock()
 	for _, j := range t.jobs {
 		if j.Kind == kind && j.Name == name && j.Target == target && (j.State == JobQueued || j.State == JobRunning) {
@@ -71,7 +82,7 @@ func (t *Transfers) Add(kind, name, target string, run func(ctx context.Context,
 	}
 	t.nextID++
 	ctx, cancel := context.WithCancel(context.Background())
-	j := &Job{ID: t.nextID, Kind: kind, Name: name, Target: target, State: JobQueued, cancel: cancel}
+	j := &Job{ID: t.nextID, Kind: kind, Name: name, Target: target, State: JobQueued, Update: update, cancel: cancel, done: make(chan struct{})}
 	t.jobs = append(t.jobs, j)
 	added := *j
 	added.cancel = nil
@@ -101,6 +112,7 @@ func (t *Transfers) start(ctx context.Context, j *Job) (started, canceled bool) 
 }
 
 func (t *Transfers) run(ctx context.Context, j *Job, run func(context.Context, Report) error) {
+	defer close(j.done)
 	for {
 		started, canceled := t.start(ctx, j)
 		if canceled {
@@ -132,15 +144,25 @@ func (t *Transfers) run(ctx context.Context, j *Job, run func(context.Context, R
 	j.cancel()
 }
 
-// Cancel stops a queued or running job.
+// cancelWait is how long Cancel waits for the job to end.
+var cancelWait = 10 * time.Second
+
+// Cancel stops a queued or running job and returns once it has ended, or
+// after cancelWait.
 func (t *Transfers) Cancel(id int) bool {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	i := slices.IndexFunc(t.jobs, func(j *Job) bool { return j.ID == id })
 	if i < 0 {
+		t.mu.Unlock()
 		return false
 	}
 	t.jobs[i].cancel()
+	done := t.jobs[i].done
+	t.mu.Unlock()
+	select {
+	case <-done:
+	case <-time.After(cancelWait):
+	}
 	return true
 }
 
@@ -169,6 +191,14 @@ func (t *Transfers) Ended() []Job {
 		}
 	}
 	return out
+}
+
+// Untold says whether a job ended done or failed that Ended has not handed
+// out yet.
+func (t *Transfers) Untold() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.ContainsFunc(t.jobs, func(j *Job) bool { return (j.State == JobDone || j.State == JobFailed) && !j.told })
 }
 
 func (t *Transfers) Forget(kind, name, target string) {
@@ -248,6 +278,11 @@ var ErrChecksum = errors.New("checksum mismatch")
 // downloadHeaderWait is how long a download waits for an answer's headers.
 var downloadHeaderWait = 30 * time.Second
 
+// downloadIdleWait is how long a download waits for its next byte.
+var downloadIdleWait = 60 * time.Second
+
+var errStalled = errors.New("stalled: no data for 60 s")
+
 func (d Download) client() *http.Client {
 	c := d.Client
 	if c == nil {
@@ -298,7 +333,9 @@ func (d Download) Fetch(ctx context.Context, rawURL string, size int64, sum stri
 			have = n
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	rctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	req, err := http.NewRequestWithContext(rctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return "", err
 	}
@@ -338,9 +375,12 @@ func (d Download) Fetch(ctx context.Context, rawURL string, size int64, sum stri
 	}
 	w := io.MultiWriter(f, h)
 	buf := make([]byte, 256<<10)
+	idle := time.AfterFunc(downloadIdleWait, func() { stop(errStalled) })
+	defer idle.Stop()
 	for have < size {
 		n, rerr := resp.Body.Read(buf[:min(int64(len(buf)), size-have)])
 		if n > 0 {
+			idle.Reset(downloadIdleWait)
 			if _, err := w.Write(buf[:n]); err != nil {
 				_ = f.Close()
 				return "", err
@@ -355,6 +395,9 @@ func (d Download) Fetch(ctx context.Context, rawURL string, size int64, sum stri
 		}
 		if rerr != nil {
 			_ = f.Close()
+			if errors.Is(context.Cause(rctx), errStalled) {
+				return "", errStalled
+			}
 			return "", rerr
 		}
 	}
