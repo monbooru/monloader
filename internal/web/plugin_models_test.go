@@ -54,7 +54,7 @@ func holding(name, state string, e worker.CatalogEntry) monbooru.InstallWorker {
 
 func upscaleWeb(t *testing.T, lang string, plugins []contract.InstallPlugin, workers ...monbooru.InstallWorker) (*Server, *httptest.Server, *installMonbooru, []byte) {
 	t.Helper()
-	plugin := pluginFile2("upscale", lang, "v1.26.0")
+	plugin := pluginFile2("upscale", lang, "v2.0.0")
 	if lang != "go" {
 		plugin = []byte(strings.Split(string(plugin), `, "repo"`)[0] + "}")
 	}
@@ -92,7 +92,7 @@ func upscaleRow(t *testing.T, ts *httptest.Server) string {
 }
 
 func TestAPluginsRowSaysWhichModelItRunsAndWhereItIs(t *testing.T) {
-	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	old := entry
 	old.Files = []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("d", 64)}}
 	scale := entry
@@ -169,7 +169,7 @@ func TestTheRowWarnsOfAMissingModelOnceThePluginIsInstalled(t *testing.T) {
 }
 
 func TestAnInstallAsksWhichWorkerGetsTheModel(t *testing.T) {
-	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	asleep := taking("attic")
 	asleep.State, asleep.Writable = contract.WorkerAsleep, false
 	off := taking("cellar")
@@ -298,7 +298,7 @@ func TestItsModelIsInstalledForAPluginThatIsALink(t *testing.T) {
 }
 
 func TestAModelTheRegistryChangedIsSentAgainWhereItIs(t *testing.T) {
-	old := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	old := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	current := old
 	old.Registry = map[string]string{"upscale.json": strings.Repeat("e", 64)}
 	old.Files = []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("d", 64)}}
@@ -343,7 +343,7 @@ func TestAModelTheRegistryChangedIsSentAgainWhereItIs(t *testing.T) {
 }
 
 func TestAModelOnOneWorkerGoesToAnotherAndComesOffEach(t *testing.T) {
-	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	srv, ts, fake, _ := upscaleWeb(t, "go", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, holding("box", contract.InstallInstalled, entry), taking("attic"))
 	row := upscaleRow(t, ts)
 	for _, want := range []string{
@@ -386,7 +386,7 @@ func TestAModelOnOneWorkerGoesToAnotherAndComesOffEach(t *testing.T) {
 }
 
 func TestAModelOnAnAwayWorkerOffersNoRemove(t *testing.T) {
-	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	for _, state := range []string{contract.WorkerOffline, contract.WorkerPaused} {
 		away := holding("box", contract.InstallInstalled, entry)
 		away.State = state
@@ -426,7 +426,7 @@ func TestASendToOneWorkerLeavesTheOthersTheirButtons(t *testing.T) {
 }
 
 func TestAFailureHasItsWholeTextInItsTitle(t *testing.T) {
-	failing := holding("box", contract.InstallFailing, x4Entry(t, pluginFile2("upscale", "go", "v1.26.0")))
+	failing := holding("box", contract.InstallFailing, x4Entry(t, pluginFile2("upscale", "go", "v2.0.0")))
 	failing.Models[0].Reason = "libonnxruntime.so is too old"
 	_, ts, _, _ := upscaleWeb(t, "go", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, failing)
 	row := upscaleRow(t, ts)
@@ -439,7 +439,7 @@ func TestAFailureHasItsWholeTextInItsTitle(t *testing.T) {
 }
 
 func TestAFailureIsForgottenOnceItsWorkerHeldTheModelOrALaterSendWentWell(t *testing.T) {
-	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	srv, ts, fake, _ := upscaleWeb(t, "python", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, taking("box"))
 	srv.fetches = served(t, []byte("other"))
 	postClosed(t, ts, srv, "/registry/models?plugin=upscale", url.Values{"worker": {"box"}})
@@ -491,7 +491,7 @@ func TestNothingIsSentForAPluginWithdrawnOrUnsigned(t *testing.T) {
 }
 
 func TestAGatedModelWaitsForAToken(t *testing.T) {
-	plugin := bytes.Replace(pluginFile2("upscale", "go", "v1.26.0"), []byte(`"gated": false`), []byte(`"gated": true`), 1)
+	plugin := bytes.Replace(pluginFile2("upscale", "go", "v2.0.0"), []byte(`"gated": false`), []byte(`"gated": true`), 1)
 	tree := installTree(t)
 	tree["plugins/upscale.json"] = &fstest.MapFile{Data: plugin}
 	srv, ts := signedWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64", Workers: []monbooru.InstallWorker{taking("box")}}}, tree)
@@ -502,7 +502,7 @@ func TestAGatedModelWaitsForAToken(t *testing.T) {
 }
 
 func TestRemovingAPluginSaysItsModelStays(t *testing.T) {
-	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	srv, ts, _, _ := upscaleWeb(t, "go", []contract.InstallPlugin{{Name: "upscale", State: contract.InstallInstalled}}, holding("box", contract.InstallInstalled, entry))
 	const stays = "realesrgan-x4 stays on box."
 	if row := html.UnescapeString(upscaleRow(t, ts)); !strings.Contains(row, `hx-confirm="Remove plugin upscale from monbooru?"`) || !strings.Contains(row, "Its files are deleted. Its tags, data and settings stay until you remove it in monbooru too. "+stays) {
@@ -533,7 +533,7 @@ func TestRemovingAPluginSaysItsModelStays(t *testing.T) {
 }
 
 func TestASendCutShortIsForgottenOnceTheWorkerHoldsTheFile(t *testing.T) {
-	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	srv, ts, fake, _ := upscaleWeb(t, "python", nil, taking("box"))
 	srv.fetches = served(t, []byte("other"))
 	postClosed(t, ts, srv, "/registry/models?plugin=upscale", url.Values{"worker": {"box"}})
@@ -549,7 +549,7 @@ func TestASendCutShortIsForgottenOnceTheWorkerHoldsTheFile(t *testing.T) {
 }
 
 func TestAModelWhosePluginWasWithdrawnGetsTheFileAlone(t *testing.T) {
-	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	for name, c := range map[string]struct {
 		differs []string
 		files   []string
@@ -585,7 +585,7 @@ func TestAModelWhosePluginWasWithdrawnGetsTheFileAlone(t *testing.T) {
 }
 
 func TestAPluginsInstallPassesItsFileWhereItsModelIs(t *testing.T) {
-	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	another := entry
 	another.Registry = map[string]string{"other.json": strings.Repeat("e", 64)}
 	byHand, changed := another, another
@@ -614,7 +614,7 @@ func TestAPluginsInstallPassesItsFileWhereItsModelIs(t *testing.T) {
 }
 
 func TestAWorkerThatRefusesThePluginsFileIsOfferedForNoneOfItsModels(t *testing.T) {
-	plugin := pluginFile2("upscale", "python", "v1.26.0")
+	plugin := pluginFile2("upscale", "python", "v2.0.0")
 	plugin = []byte(strings.Split(string(plugin), `, "repo"`)[0] + "}")
 	plugin = bytes.Replace(plugin, []byte(`"models": [{`), []byte(`"models": [{"name": "another-x2", "kind": "upscaler", "scale": 2, "description": "x2", "by": "someone", "files": [{"url": "`+hfFile+`", "filename": "model.onnx", "size": 5, "sha256": "`+hexSum([]byte("hello"))+`"}], "gated": false}, {`), 1)
 	plugin = bytes.Replace(plugin, []byte(`"models": ["realesrgan-x4"]`), []byte(`"models": ["another-x2", "realesrgan-x4"]`), 1)
@@ -638,7 +638,7 @@ func TestAWorkerThatIsAwaySaysSoOverAnOldFailure(t *testing.T) {
 	if row := upscaleRow(t, ts); !strings.Contains(row, ">failed: model.onnx: checksum mismatch<") {
 		t.Errorf("after it failed: %s", row)
 	}
-	failing := holding("box", contract.InstallFailing, x4Entry(t, pluginFile2("upscale", "go", "v1.26.0")))
+	failing := holding("box", contract.InstallFailing, x4Entry(t, pluginFile2("upscale", "go", "v2.0.0")))
 	for _, w := range []monbooru.InstallWorker{taking("box"), failing} {
 		for _, state := range []string{contract.WorkerOffline, contract.WorkerPaused} {
 			w.State = state
@@ -653,7 +653,7 @@ func TestAWorkerThatIsAwaySaysSoOverAnOldFailure(t *testing.T) {
 }
 
 func TestAnUpdateSaysWhichWorkerItStarts(t *testing.T) {
-	old := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	old := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	old.Files = []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("d", 64)}}
 	asleep := holding("attic", contract.InstallInstalled, old)
 	asleep.State = contract.WorkerAsleep
@@ -665,7 +665,7 @@ func TestAnUpdateSaysWhichWorkerItStarts(t *testing.T) {
 }
 
 func TestAnAsleepWorkerLastSeenOldIsOfferedTheModel(t *testing.T) {
-	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	attic := taking("attic")
 	attic.State = contract.WorkerAsleep
 	attic.Catalog = []worker.CatalogEntry{{Name: "joytag", Files: []worker.CatalogFile{{Filename: "m"}}}}
@@ -677,7 +677,7 @@ func TestAnAsleepWorkerLastSeenOldIsOfferedTheModel(t *testing.T) {
 }
 
 func TestAWorkerThatCannotTakeAModelAnotherHoldsSaysWhy(t *testing.T) {
-	entry := x4Entry(t, pluginFile2("upscale", "go", "v1.26.0"))
+	entry := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	for why, f := range map[string]func(*monbooru.InstallWorker){
 		"offline":            func(w *monbooru.InstallWorker) { w.State = contract.WorkerOffline },
 		"paused in monbooru": func(w *monbooru.InstallWorker) { w.State = contract.WorkerPaused },

@@ -76,7 +76,7 @@ func TestFixWritesEveryKindAndTheIndexInTheirWrittenForm(t *testing.T) {
 func TestFixWritesAFormat2PluginWithItsAsksInOrder(t *testing.T) {
 	dir := sampleTree(t)
 	file := filepath.Join(dir, "plugins", "upscale.json")
-	if err := os.WriteFile(file, []byte(`{"format": 2, "description": "x & y", "by": "x", "source": "https://github.com/x/y", "language": "python", "contract": 2, "monbooru": "v1.26.0", "asks": {"grants": ["read", "infer", "read"]}}`), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte(`{"format": 2, "description": "x & y", "by": "x", "source": "https://github.com/x/y", "language": "python", "contract": 2, "monbooru": "v2.0.0", "asks": {"grants": ["read", "infer", "read"]}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if code, out := check(t, dir); code != 1 || !strings.Contains(out, "plugins/upscale.json") {
@@ -96,7 +96,7 @@ func TestFixWritesAFormat2PluginWithItsAsksInOrder(t *testing.T) {
   "source": "https://github.com/x/y",
   "language": "python",
   "contract": 2,
-  "monbooru": "v1.26.0",
+  "monbooru": "v2.0.0",
   "asks": {
     "grants": [
       "infer",

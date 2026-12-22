@@ -726,7 +726,7 @@ func sortedAsks(a plugin.Asks) plugin.Asks {
 func (p Plugin) Installable() bool { return p.Language == "go" && len(p.Assets) > 0 }
 
 // contract2Since is the first monbooru that speaks plugin contract 2.
-const contract2Since = "v1.26.0"
+const contract2Since = "v2.0.0"
 
 // Older compares two vX.Y.Z; one that does not read so is not older.
 func Older(have, want string) bool {

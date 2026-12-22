@@ -33,6 +33,7 @@ type setupData struct {
 	Paired       bool
 	Pair         bool
 	LAN          bool
+	BindPinned   string
 	Menu         bool
 	Autostart    bool
 	Port         string
@@ -102,6 +103,7 @@ func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, d setupData
 		port = contract.PortMonloader
 	}
 	d.Port = port
+	d.BindPinned = config.BindPinned()
 	d.BooruName = s.booruName()
 	d.CSRFToken = s.csrf(r)
 	d.Paired = s.hasPairedToken(contract.AppMonbooru)
@@ -164,17 +166,21 @@ func (s *Server) setupPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var bind string
 	err := s.cfg.Update(func(c *config.Config) error {
 		c.Monbooru.APIURL = form.APIURL
-		_, port, splitErr := net.SplitHostPort(c.Server.BindAddress)
-		if splitErr != nil {
-			return splitErr
+		if config.BindPinned() == "" {
+			_, port, splitErr := net.SplitHostPort(c.Server.BindAddress)
+			if splitErr != nil {
+				return splitErr
+			}
+			host := "127.0.0.1"
+			if form.LAN {
+				host = "0.0.0.0"
+			}
+			c.Server.BindAddress = net.JoinHostPort(host, port)
 		}
-		host := "127.0.0.1"
-		if form.LAN {
-			host = "0.0.0.0"
-		}
-		c.Server.BindAddress = net.JoinHostPort(host, port)
+		bind = c.Server.BindAddress
 		c.SetupDone = true
 		return nil
 	})
@@ -198,6 +204,6 @@ func (s *Server) setupPost(w http.ResponseWriter, r *http.Request) {
 				url.QueryEscape("Setup finished, but the pairing request failed: "+err.Error()) + "#pairing"
 		}
 	}
-	logx.Infof("setup: done, reachable from %s", map[bool]string{true: "the network", false: "this computer"}[form.LAN])
+	logx.Infof("setup: done, reachable from %s", map[bool]string{true: "the network", false: "this computer"}[!desktop.IsLoopbackAddr(bind)])
 	http.Redirect(w, r, done, http.StatusSeeOther)
 }

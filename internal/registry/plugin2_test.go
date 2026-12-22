@@ -22,7 +22,7 @@ const upscale2 = `{
   "source": "https://github.com/monbooru/registry/tree/main/examples/plugins/upscale",
   "language": "go",
   "contract": 2,
-  "monbooru": "v1.26.0",
+  "monbooru": "v2.0.0",
   "asks": {
     "grants": [
       "infer",
@@ -181,8 +181,8 @@ func TestAFormat2PluginIsRefusedForEachRuleAlone(t *testing.T) {
 		"too many labels":                    {adds, "[\n    \"" + strings.Join(manyLabels(33), "\",\n    \"") + "\"\n  ]", CodePluginAdds, "32 at most"},
 		"a moving commit":                    {`"commit": "` + pcom + `"`, `"commit": "main"`, CodePluginCommit, "40 hex"},
 		"a path outside":                     {`"path": "examples/plugins/upscale"`, `"path": "../upscale"`, CodePluginSource, "path"},
-		"no oldest version":                  {`"monbooru": "v1.26.0"`, `"monbooru": ""`, CodePluginVersion, "vX.Y.Z"},
-		"before contract 2":                  {`"monbooru": "v1.26.0"`, `"monbooru": "v1.25.9"`, CodePluginVersion, "v1.26.0 or later"},
+		"no oldest version":                  {`"monbooru": "v2.0.0"`, `"monbooru": ""`, CodePluginVersion, "vX.Y.Z"},
+		"before contract 2":                  {`"monbooru": "v2.0.0"`, `"monbooru": "v1.25.9"`, CodePluginVersion, "v2.0.0 or later"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if strings.Count(upscale2, c.from) != 1 {

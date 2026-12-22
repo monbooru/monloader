@@ -18,7 +18,7 @@ import (
 
 // ErrNoInstall is a monbooru released before installs: its answer to
 // GET /api/v1/install is 404.
-var ErrNoInstall = errors.New("installing needs monbooru v1.26.0")
+var ErrNoInstall = errors.New("installing needs monbooru v2.0.0")
 
 // ErrNoManifest is a monbooru released before the signed manifest: its
 // answer to PUT /api/v1/install/manifest is 404.

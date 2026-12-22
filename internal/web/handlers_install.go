@@ -42,7 +42,7 @@ const (
 const (
 	// installsSince is the first monbooru that takes installs, the least one
 	// that answers can be: a build ahead of its release says the one before.
-	installsSince = "v1.26.0"
+	installsSince = "v2.0.0"
 	needsInstalls = "Installing into monbooru needs monbooru " + installsSince + "."
 )
 

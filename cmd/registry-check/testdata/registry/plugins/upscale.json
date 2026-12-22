@@ -5,7 +5,7 @@
   "source": "https://github.com/monbooru/registry/tree/main/examples/plugins/upscale",
   "language": "go",
   "contract": 2,
-  "monbooru": "v1.26.0",
+  "monbooru": "v2.0.0",
   "asks": {
     "grants": [
       "infer",

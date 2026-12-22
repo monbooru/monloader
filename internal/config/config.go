@@ -751,8 +751,19 @@ func ValidateSiteAgent(s string) error {
 	return nil
 }
 
+const bindAddressEnv = "MONLOADER_SERVER_BIND_ADDRESS"
+
+// BindPinned names the variable that sets server.bind_address, while it is
+// set.
+func BindPinned() string {
+	if os.Getenv(bindAddressEnv) == "" {
+		return ""
+	}
+	return bindAddressEnv
+}
+
 func applyEnvOverrides(cfg *Config) {
-	envOverride("MONLOADER_SERVER_BIND_ADDRESS", &cfg.Server.BindAddress, parseString)
+	envOverride(bindAddressEnv, &cfg.Server.BindAddress, parseString)
 	envOverride("MONLOADER_SERVER_BASE_URL", &cfg.Server.BaseURL, parseString)
 	envOverride("MONLOADER_MONBOORU_API_URL", &cfg.Monbooru.APIURL, parseString)
 	envOverride("MONLOADER_MONBOORU_API_TOKEN", &cfg.Monbooru.APIToken, parseString)

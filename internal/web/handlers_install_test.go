@@ -224,14 +224,18 @@ func TestATaggersCellReadsEveryStateOfTheWorker(t *testing.T) {
 
 func TestTheBannersSayWhyNothingInstalls(t *testing.T) {
 	for want, fake := range map[string]*installMonbooru{
-		"Installing into monbooru needs monbooru v1.26.0": {status: http.StatusNotFound},
-		"The installs switch is off":                      {st: monbooru.InstallState{Allowed: false}},
-		"monbooru has no worker":                          {st: monbooru.InstallState{Allowed: true}},
+		"Installing into monbooru needs monbooru v2.0.0": {status: http.StatusNotFound},
+		"The installs switch is off":                     {st: monbooru.InstallState{Allowed: false}},
+		"monbooru has no worker":                         {st: monbooru.InstallState{Allowed: true}},
 	} {
-		_, ts := installWeb(t, fake)
+		srv, ts := installWeb(t, fake)
+		mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "http://booru.lan" })
 		_, body := get(t, ts, "/registry?view=taggers")
 		if !strings.Contains(body, want) {
 			t.Errorf("no banner %q", want)
+		}
+		if link := `href="http://booru.lan/settings#plugins-monloader"`; strings.Contains(body, link) != (want == "The installs switch is off") {
+			t.Errorf("under %q the link to monloader's row in monbooru is wrong", want)
 		}
 		if row := cellOf(body, "wd-swinv2"); !strings.Contains(row, "WD") || !strings.Contains(row, "someone") || strings.Contains(row, ">install<") {
 			t.Errorf("under %q the tagger is not listed alone: %q", want, row)
@@ -337,12 +341,12 @@ func pluginFile2(name, lang, oldest string) []byte {
 
 func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 	tree := installTree(t)
-	for name, oldest := range map[string]string{"fresh": "v1.26.0", "idle": "v1.26.0", "hello": "v1.26.0", "busy": "v1.26.0", "halted": "v1.26.0", "broken": "v1.26.0",
-		"more": "v1.26.0", "mute": "v1.26.0", "later": "v1.27.0", "gone": "v1.26.0"} {
+	for name, oldest := range map[string]string{"fresh": "v2.0.0", "idle": "v2.0.0", "hello": "v2.0.0", "busy": "v2.0.0", "halted": "v2.0.0", "broken": "v2.0.0",
+		"more": "v2.0.0", "mute": "v2.0.0", "later": "v2.1.0", "gone": "v2.0.0"} {
 		tree["plugins/"+name+".json"] = &fstest.MapFile{Data: pluginFile2(name, "go", oldest)}
 	}
 	tree["plugins/old.json"] = &fstest.MapFile{Data: pluginFile("old", "go")}
-	script := strings.Split(string(pluginFile2("scripted", "python", "v1.26.0")), `, "repo"`)[0] + "}"
+	script := strings.Split(string(pluginFile2("scripted", "python", "v2.0.0")), `, "repo"`)[0] + "}"
 	tree["plugins/scripted.json"] = &fstest.MapFile{Data: []byte(script)}
 	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", `{"kind": "plugins", "name": "gone", "reason": "malware", "since": "2026-12-01"}`, "NOTICE", "").Replace(regIndex))}
 	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64", Version: "v1.25.1", Plugins: []contract.InstallPlugin{
@@ -364,7 +368,7 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 	for name, c := range map[string]struct{ state, button string }{
 		"fresh": {"", install}, "idle": {">installed · stopped<", remove}, "hello": {">running<", ""}, "busy": {">running<", ""}, "halted": {">installed · stopped<", remove},
 		"broken": {">failing exits at once<", remove}, "more": {">asks for more: infer, realesrgan-x4<", remove}, "mute": {">asks for more<", remove},
-		"later": {">needs monbooru v1.27.0<", ""}, "gone": {">withdrawn: malware, starting<", ""}, "scripted": {"repository ↗", ""},
+		"later": {">needs monbooru v2.1.0<", ""}, "gone": {">withdrawn: malware, starting<", ""}, "scripted": {"repository ↗", ""},
 	} {
 		row := cellOf(body, name)
 		if !strings.Contains(row, c.state) {
@@ -399,7 +403,7 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 	}
 
 	postClosed(t, ts, srv, "/registry/install?kind=plugins&name=later&target=monbooru", url.Values{})
-	if jobs := waitJobs(t, srv); len(jobs) != 1 || jobs[0].Reason != "later needs monbooru v1.27.0" {
+	if jobs := waitJobs(t, srv); len(jobs) != 1 || jobs[0].Reason != "later needs monbooru v2.1.0" {
 		t.Errorf("jobs = %+v", jobs)
 	}
 
@@ -407,7 +411,7 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 	fake.status = http.StatusNotFound
 	fake.mu.Unlock()
 	_, body = get(t, ts, "/registry?view=plugins")
-	if !strings.Contains(body, "Installing into monbooru needs monbooru v1.26.0") || !strings.Contains(cellOf(body, "fresh"), "lk-off") || strings.Contains(cellOf(body, "old"), "lk-off") {
+	if !strings.Contains(body, "Installing into monbooru needs monbooru v2.0.0") || !strings.Contains(cellOf(body, "fresh"), "lk-off") || strings.Contains(cellOf(body, "old"), "lk-off") {
 		t.Errorf("under a monbooru of contract 1: %s / %s", cellOf(body, "fresh"), cellOf(body, "old"))
 	}
 }
@@ -436,10 +440,10 @@ func TestAnInstalledPluginIsUpdatedToTheRegistrysBuild(t *testing.T) {
 		installed = append(installed, p)
 		data := pluginBuilt(p.Name, asset)
 		if p.Name == "later" {
-			data = []byte(strings.Replace(string(data), "v1.22.1", "v1.27.0", 1))
+			data = []byte(strings.Replace(string(data), "v1.22.1", "v2.1.0", 1))
 		}
 		if p.Name == "busy2" {
-			data = []byte(strings.NewReplacer(`"format": 1`, `"format": 2`, `"contract": 1`, `"contract": 2`, `"asks": ["read", "write"]`, `"asks": {"grants": ["read", "write"]}`, `"adds": "two buttons"`, `"adds": ["two buttons"]`, `"v1.22.1"`, `"v1.26.0"`).Replace(string(data)))
+			data = []byte(strings.NewReplacer(`"format": 1`, `"format": 2`, `"contract": 1`, `"contract": 2`, `"asks": ["read", "write"]`, `"asks": {"grants": ["read", "write"]}`, `"adds": "two buttons"`, `"adds": ["two buttons"]`, `"v1.22.1"`, `"v2.0.0"`).Replace(string(data)))
 		}
 		path := "plugins/" + p.Name + ".json"
 		tree[path] = &fstest.MapFile{Data: data}
@@ -447,7 +451,7 @@ func TestAnInstalledPluginIsUpdatedToTheRegistrysBuild(t *testing.T) {
 			held[path] = data
 		}
 	}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Version: "v1.26.0", Platform: "linux_amd64", Plugins: installed}}
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Version: "v2.0.0", Platform: "linux_amd64", Plugins: installed}}
 	srv, ts := signedWeb(t, fake, tree)
 	srv.fetches = toLocal(files)
 	holdManifest(t, srv, held)
@@ -459,7 +463,7 @@ func TestAnInstalledPluginIsUpdatedToTheRegistrysBuild(t *testing.T) {
 	}{
 		"idle": {">installed · stopped<", []string{update, remove}}, "halted": {">installed · stopped<", []string{update, remove}}, "broken": {">failing exits at once<", []string{update, remove}},
 		"more": {">asks for more: infer<", []string{update, remove}}, "pending": {">waiting for approval<", []string{update, remove}},
-		"busy": {">running · update waits<", nil}, "hello": {">running · update waits<", nil}, "busy2": {">running<", []string{update}}, "later": {">installed · stopped; its update needs monbooru v1.27.0<", []string{remove}},
+		"busy": {">running · update waits<", nil}, "hello": {">running · update waits<", nil}, "busy2": {">running<", []string{update}}, "later": {">installed · stopped; its update needs monbooru v2.1.0<", []string{remove}},
 		"same": {">installed · stopped<", []string{remove}}, "by-hand": {">installed · stopped<", []string{remove}}, "unheld": {">installed · stopped<", []string{remove}},
 	} {
 		row := cellOf(body, name)
@@ -1270,7 +1274,7 @@ func TestEachViewsBannerSaysWhatItMeansThere(t *testing.T) {
 	}
 	srv, ts = installWeb(t, &installMonbooru{status: http.StatusNotFound})
 	_ = srv
-	if _, body := get(t, ts, "/registry?view=themes"); !strings.Contains(body, "Installing into monbooru needs monbooru v1.26.0.") || !strings.Contains(body, "target=monloader") {
+	if _, body := get(t, ts, "/registry?view=themes"); !strings.Contains(body, "Installing into monbooru needs monbooru v2.0.0.") || !strings.Contains(body, "target=monloader") {
 		t.Error("an old monbooru's banner on themes")
 	}
 }
@@ -1812,7 +1816,7 @@ func TestEveryStateOfAnInstallHasItsWayBackFromTheTab(t *testing.T) {
 	for _, name := range []string{"idle", "busy", "pending"} {
 		tree["plugins/"+name+".json"] = &fstest.MapFile{Data: pluginFile(name, "go")}
 	}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Version: "v1.26.0",
+	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Version: "v2.0.0",
 		Themes:  []contract.InstallTheme{{Name: "mine", SHA256: cssSum([]byte(okCSS)), Active: true}},
 		Plugins: []contract.InstallPlugin{{Name: "idle", State: contract.InstallInstalled}, {Name: "busy", State: contract.InstallStarting}, {Name: "pending", State: contract.InstallWaiting}},
 		Workers: []monbooru.InstallWorker{{Name: "local", State: contract.WorkerOnline, Writable: true,

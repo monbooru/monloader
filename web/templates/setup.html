@@ -36,10 +36,11 @@
 
     <h2>Who can open {{.BooruName}}?</h2>
     <div class="field">
-      <label><input type="radio" name="reach" value="local" {{if not .LAN}}checked{{end}}> Only this computer</label>
+      <label><input type="radio" name="reach" value="local" {{if not .LAN}}checked{{end}}{{if .BindPinned}} disabled{{end}}> Only this computer</label>
       <p class="field-hint">Open it at http://localhost:{{.Port}}.</p>
-      <label><input type="radio" name="reach" value="lan" {{if .LAN}}checked{{end}}> Other devices on the LAN too</label>
+      <label><input type="radio" name="reach" value="lan" {{if .LAN}}checked{{end}}{{if .BindPinned}} disabled{{end}}> Other devices on the LAN too</label>
       <p class="field-hint">At this machine's address, port {{.Port}}. Takes effect after a restart.</p>
+      {{if .BindPinned}}<p class="field-hint">Set by {{.BindPinned}} in the environment.</p>{{end}}
     </div>
 
     {{$dk := .Integration}}

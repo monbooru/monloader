@@ -59,6 +59,10 @@
                         "description": "Members whose file is present",
                         "type": "integer"
                     },
+                    "id": {
+                        "description": "Stable across a rename, and gone with the last member. Absent in a list while a rename is moving the members left under this name",
+                        "type": "integer"
+                    },
                     "name": {
                         "description": "The label; images/search?q=collection:\"<name>\"&sort=order pages its members in reading order",
                         "type": "string"
@@ -237,6 +241,118 @@
                 },
                 "type": "object"
             },
+            "Event": {
+                "properties": {
+                    "at": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "data": {
+                        "description": "image.added {path, origin, sha256, type, transfer?}; image.tags {added?, removed?}, each a list of {tag, category}, a run of one image and source folded into one; image.changed {fields}; image.moved {from, to}; image.replaced {old, new}, sha256s; image.missing and image.found {path}; image.deleted {path, sha256, transfer?}; collection.created and collection.dissolved {id, name}; collection.renamed {id, name, from}; collection.members {id, name, ids, removed?}; tag.renamed {id, name, category, from}, from {name, category}; tag.merged {id, name, category, merged, count}; tag.deleted {id, name, category, count}; tag.aliased {id, name, category, alias}; tag.implied {id, name, category, implied, removed?}; relation.changed {kind, ids, removed?}. merged, alias and implied are {id, name, category}, a key marked ? is absent when it has nothing to say, and transfer names the gallery at the other end",
+                        "type": "object"
+                    },
+                    "image_id": {
+                        "description": "Of an image.* event. An id comes back once its image is deleted; sha256 does not",
+                        "type": "integer"
+                    },
+                    "seq": {
+                        "type": "integer"
+                    },
+                    "source": {
+                        "description": "Whose call caused it: plugin:NAME, a paired app's name or token:NAME. Absent for the web UI and monbooru's own work",
+                        "type": "string"
+                    },
+                    "type": {
+                        "enum": [
+                            "image.added",
+                            "image.tags",
+                            "image.changed",
+                            "image.moved",
+                            "image.replaced",
+                            "image.missing",
+                            "image.found",
+                            "image.deleted",
+                            "collection.created",
+                            "collection.renamed",
+                            "collection.members",
+                            "collection.dissolved",
+                            "tag.renamed",
+                            "tag.merged",
+                            "tag.deleted",
+                            "tag.aliased",
+                            "tag.implied",
+                            "relation.changed"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "seq",
+                    "at",
+                    "type",
+                    "data"
+                ],
+                "type": "object"
+            },
+            "Events": {
+                "properties": {
+                    "events": {
+                        "items": {
+                            "$ref": "#/components/schemas/Event"
+                        },
+                        "type": "array"
+                    },
+                    "log_id": {
+                        "description": "Changes when an import replaces the library, and not when the gallery is renamed",
+                        "type": "string"
+                    },
+                    "newest": {
+                        "description": "The cursor past the last event kept: the after that reads from now on, without what came before",
+                        "minimum": 1,
+                        "type": "integer"
+                    },
+                    "next": {
+                        "description": "The after of the next call",
+                        "minimum": 1,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "log_id",
+                    "events",
+                    "next",
+                    "newest"
+                ],
+                "type": "object"
+            },
+            "EventsGone": {
+                "properties": {
+                    "code": {
+                        "enum": [
+                            "gone"
+                        ],
+                        "type": "string"
+                    },
+                    "error": {
+                        "type": "string"
+                    },
+                    "log_id": {
+                        "type": "string"
+                    },
+                    "oldest": {
+                        "description": "The cursor that reads all the log keeps",
+                        "minimum": 1,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "error",
+                    "code",
+                    "oldest",
+                    "log_id"
+                ],
+                "type": "object"
+            },
             "Folder": {
                 "properties": {
                     "folders": {
@@ -269,6 +385,7 @@
                         "type": "integer"
                     },
                     "name": {
+                        "description": "What ?gallery= takes. It is the gallery's only handle and the operator may change it, which no event tells: the old one then answers invalid_gallery",
                         "type": "string"
                     },
                     "tags": {
@@ -291,6 +408,50 @@
                     "min_peer_api": {
                         "description": "The oldest monloader API version it works with",
                         "type": "integer"
+                    },
+                    "plugins": {
+                        "properties": {
+                            "blocks": {
+                                "description": "The block types a panel can hold",
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            },
+                            "contract": {
+                                "description": "The plugin contract this monbooru speaks",
+                                "type": "integer"
+                            },
+                            "events": {
+                                "description": "The event types a plugin can read",
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            },
+                            "providers": {
+                                "description": "The slots monbooru asks the plugin for something through",
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            },
+                            "slots": {
+                                "description": "The places a plugin can add to",
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            }
+                        },
+                        "required": [
+                            "contract",
+                            "slots",
+                            "blocks",
+                            "events",
+                            "providers"
+                        ],
+                        "type": "object"
                     },
                     "status": {
                         "type": "string"
@@ -380,6 +541,21 @@
                             "type": "object"
                         },
                         "type": "array"
+                    },
+                    "data": {
+                        "additionalProperties": {
+                            "oneOf": [
+                                {
+                                    "type": "number"
+                                },
+                                {
+                                    "maxLength": 256,
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "description": "What plugins keep on the image, by PLUGIN.KEY; absent without any. q takes it as data:PLUGIN.KEY, data:PLUGIN.KEY:>0.4 or data:PLUGIN.KEY:text",
+                        "type": "object"
                     },
                     "file_size": {
                         "type": "integer"
@@ -667,6 +843,7 @@
             "InstallModel": {
                 "properties": {
                     "enabled": {
+                        "description": "Of a tagger; false for another kind, which has no switch",
                         "type": "boolean"
                     },
                     "kind": {
@@ -677,6 +854,7 @@
                         "type": "string"
                     },
                     "reason": {
+                        "description": "Why it is failing, reading the weights for one installed, or withdrawn by the registry for a tagger turned off that the kept manifest withdraws",
                         "type": "string"
                     },
                     "state": {
@@ -696,6 +874,7 @@
                         "type": "string"
                     },
                     "reason": {
+                        "description": "Why it is failing, what it asks for more, or withdrawn by the registry for one turned off that the kept manifest withdraws",
                         "type": "string"
                     },
                     "sha256": {
@@ -703,12 +882,15 @@
                         "type": "string"
                     },
                     "state": {
+                        "description": "waiting is a contract 1 plugin whose pairing request waits for a click, starting a contract 2 one that did not say hello yet, asks_more one whose update asks for more than was approved",
                         "enum": [
                             "installed",
                             "waiting",
+                            "starting",
                             "running",
                             "stopped",
-                            "failing"
+                            "failing",
+                            "asks_more"
                         ],
                         "type": "string"
                     }
@@ -718,15 +900,8 @@
             "InstallState": {
                 "properties": {
                     "allowed": {
-                        "description": "false while installs are off on monloader's row; nothing else is sent then",
+                        "description": "false while installs are off on monloader's row; only signed and the plugins monloader installed are sent then",
                         "type": "boolean"
-                    },
-                    "listed_plugins": {
-                        "additionalProperties": {
-                            "$ref": "#/components/schemas/PluginAsset"
-                        },
-                        "description": "The plugins this release lists for this platform, by name",
-                        "type": "object"
                     },
                     "platform": {
                         "description": "GOOS_GOARCH, the key of a plugin's assets",
@@ -739,7 +914,7 @@
                         "type": "array"
                     },
                     "signed": {
-                        "description": "true when it installs what the registry's signed manifest lists, beyond this release's own lists",
+                        "description": "true: an install rests on the registry's signed manifest passed with PUT /install/manifest",
                         "type": "boolean"
                     },
                     "themes": {
@@ -784,7 +959,7 @@
             "InstallWorker": {
                 "properties": {
                     "catalog": {
-                        "description": "The worker's own /v1/catalog",
+                        "description": "The worker's own /v1/catalog; an entry's kind is absent for a tagger, and its registry is the sha256 of each registry file the worker runs the model with, by file name, its differs the files a received model's folder lacks or holds with other bytes",
                         "items": {
                             "type": "object"
                         },
@@ -819,6 +994,18 @@
                         "type": "boolean"
                     }
                 },
+                "type": "object"
+            },
+            "JobStarted": {
+                "properties": {
+                    "job": {
+                        "description": "GET /jobs/current follows the run",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "job"
+                ],
                 "type": "object"
             },
             "MergeSummary": {
@@ -973,6 +1160,56 @@
                         "type": "string"
                     }
                 },
+                "type": "object"
+            },
+            "PluginHello": {
+                "properties": {
+                    "blocks": {
+                        "description": "The block types a panel can hold here",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "contract": {
+                        "description": "The plugin contract this monbooru speaks",
+                        "type": "integer"
+                    },
+                    "events": {
+                        "description": "The event types a manifest can name here",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "providers": {
+                        "description": "The slots monbooru asks the plugin for something through",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "settings": {
+                        "additionalProperties": true,
+                        "description": "The plugin's settings, secrets included",
+                        "type": "object"
+                    },
+                    "slots": {
+                        "description": "The slots a manifest can name here",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": [
+                    "contract",
+                    "settings",
+                    "slots",
+                    "blocks",
+                    "events",
+                    "providers"
+                ],
                 "type": "object"
             },
             "ReplaceFileResponse": {
@@ -1130,7 +1367,7 @@
             "Tagger": {
                 "properties": {
                     "applies": {
-                        "description": "An auto-tag in the selected gallery runs it: enabled, available and in scope for the gallery",
+                        "description": "An auto-tag in the selected gallery runs it: enabled, available, in scope for the gallery and not held by on-demand workers alone",
                         "type": "boolean"
                     },
                     "available": {
@@ -1181,7 +1418,7 @@
         "securitySchemes": {
             "bearerAuth": {
                 "bearerFormat": "token",
-                "description": "Named, scoped token from Settings -> Authentication. Scopes: read (GET), write (POST/PATCH), delete (DELETE); a token missing the scope gets 403 insufficient_scope.",
+                "description": "Named, scoped token from Settings -> Authentication. Scopes: read (GET), write (POST/PUT/PATCH), delete (DELETE); a token missing the scope gets 403 insufficient_scope.",
                 "scheme": "bearer",
                 "type": "http"
             }
@@ -1675,6 +1912,697 @@
                 "summary": "List collections"
             }
         },
+        "/collections/{id}": {
+            "delete": {
+                "operationId": "deleteCollection",
+                "parameters": [
+                    {
+                        "description": "Collection ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobStarted"
+                                }
+                            }
+                        },
+                        "description": "Its members leave it as a job; the images stay"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: a non-numeric id or an unknown gallery (invalid_gallery)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Unknown collection"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Another background job is running"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Dissolve a collection"
+            },
+            "get": {
+                "operationId": "getCollection",
+                "parameters": [
+                    {
+                        "description": "Collection ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Collection"
+                                }
+                            }
+                        },
+                        "description": "The collection"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: a non-numeric id or an unknown gallery (invalid_gallery)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Unknown collection"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Get a collection"
+            },
+            "patch": {
+                "operationId": "patchCollection",
+                "parameters": [
+                    {
+                        "description": "Collection ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "name": {
+                                        "description": "The new label, which keeps the id. One another collection holds merges into it, under that one's id",
+                                        "maxLength": 200,
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "name"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Collection"
+                                }
+                            }
+                        },
+                        "description": "The name is already that one"
+                    },
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobStarted"
+                                }
+                            }
+                        },
+                        "description": "The rename runs as a job"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Empty or too long name; also a non-numeric id or an unknown gallery (invalid_gallery)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Unknown collection"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Another background job is running"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "JSON body exceeds 16 MiB"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Rename a collection"
+            }
+        },
+        "/collections/{id}/images": {
+            "delete": {
+                "operationId": "removeCollectionImages",
+                "parameters": [
+                    {
+                        "description": "Collection ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "ids": {
+                                        "description": "Image ids; one that is no member is skipped",
+                                        "items": {
+                                            "type": "integer"
+                                        },
+                                        "maxItems": 1000,
+                                        "minItems": 1,
+                                        "type": "array"
+                                    }
+                                },
+                                "required": [
+                                    "ids"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Collection"
+                                }
+                            }
+                        },
+                        "description": "The collection, with its new count; at 0 with no missing member left, its id is gone"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No ids, or over 1000; also a non-numeric id or an unknown gallery (invalid_gallery)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Unknown collection"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "JSON body exceeds 16 MiB"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Take images out of a collection"
+            },
+            "post": {
+                "operationId": "addCollectionImages",
+                "parameters": [
+                    {
+                        "description": "Collection ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "ids": {
+                                        "description": "Image ids; an unknown one is skipped",
+                                        "items": {
+                                            "type": "integer"
+                                        },
+                                        "maxItems": 1000,
+                                        "minItems": 1,
+                                        "type": "array"
+                                    },
+                                    "position": {
+                                        "description": "Where the first id goes, the others after it in the order given; a member already there moves. Omitted, a new member has no position and a present one keeps its own",
+                                        "maximum": 1000000000,
+                                        "minimum": 1,
+                                        "type": "integer"
+                                    }
+                                },
+                                "required": [
+                                    "ids"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Collection"
+                                }
+                            }
+                        },
+                        "description": "The collection, with its new count"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No ids, or over 1000; a position out of bounds; also a non-numeric id or an unknown gallery (invalid_gallery)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Unknown collection"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "JSON body exceeds 16 MiB"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Add images to a collection"
+            }
+        },
+        "/collections/{id}/order": {
+            "put": {
+                "operationId": "orderCollection",
+                "parameters": [
+                    {
+                        "description": "Collection ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "ids": {
+                                        "description": "Members in reading order, positions 1 and up; a member left out loses its position",
+                                        "items": {
+                                            "type": "integer"
+                                        },
+                                        "type": "array"
+                                    }
+                                },
+                                "required": [
+                                    "ids"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Collection"
+                                }
+                            }
+                        },
+                        "description": "The collection"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No ids; also a non-numeric id or an unknown gallery (invalid_gallery)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Unknown collection"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "JSON body exceeds 16 MiB"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Order a collection"
+            }
+        },
+        "/events": {
+            "get": {
+                "operationId": "listEvents",
+                "parameters": [
+                    {
+                        "description": "Gallery name",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Cursor: the next of the last answer, or 0 (default) for the oldest event kept",
+                        "in": "query",
+                        "name": "after",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated event types; when empty every type logged, for a contract 2 plugin those its manifest was approved for: image.added, image.tags, image.changed, image.moved, image.replaced, image.missing, image.found, image.deleted, collection.created, collection.renamed, collection.members, collection.dissolved, tag.renamed, tag.merged, tag.deleted, tag.aliased, tag.implied, relation.changed",
+                        "in": "query",
+                        "name": "types",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "1 includes the events this token caused; without it they are left out, a plugin's own from its earlier runs too",
+                        "in": "query",
+                        "name": "self",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The log_id of the answer after comes from; another log now answers 410",
+                        "in": "query",
+                        "name": "log_id",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Seconds to wait for an event, 0 (default) to 30; 16 calls of a token may wait at once",
+                        "in": "query",
+                        "name": "wait",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Events read per call (default 500, max 1000)",
+                        "in": "query",
+                        "name": "limit",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Events"
+                                }
+                            }
+                        },
+                        "description": "The events past the cursor, oldest first, none when the wait ended without one. A type is logged while an enabled plugin reads it or Settings -> Plugins keeps events for API clients, and kept 7 days"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No gallery, an unknown one (invalid_gallery), an unknown type or a bad number; also an unknown gallery (invalid_gallery)"
+                    },
+                    "410": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EventsGone"
+                                }
+                            }
+                        },
+                        "description": "Events past the cursor are gone, a type asked for was not logged all the time since, log_id names another log, or the gallery closed during the wait (gone): rescan, then read on from oldest"
+                    },
+                    "429": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "16 calls of this token wait already (too_many_waits)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Read what happened in a gallery"
+            }
+        },
         "/folders": {
             "get": {
                 "operationId": "listFolders",
@@ -2162,7 +3090,7 @@
                                         "type": "string"
                                     },
                                     "via": {
-                                        "description": "Optional caller-supplied identifier (app name, URL...). Stored as images.origin and attached to each initial tag via image_tags.tagger_name, unless a non-empty source is sent, which takes the attribution instead so each source owns a prunable slice. Blank defaults images.origin to 'upload' for multipart mode.",
+                                        "description": "Optional caller-supplied identifier (app name, URL...). Stored as images.origin and attached to each initial tag via image_tags.tagger_name, unless a non-empty source is sent, which takes the attribution instead so each source owns a prunable slice. A contract 2 plugin's is plugin:NAME, whatever it sends as via or source. Blank defaults images.origin to 'upload' for multipart mode.",
                                         "type": "string"
                                     },
                                     "withheld_categories": {
@@ -2233,6 +3161,16 @@
                             }
                         },
                         "description": "The file does not decode as an image"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "via or source starts with plugin: or automation:, which names a tag source of theirs (reserved_source)"
                     },
                     "500": {
                         "content": {
@@ -2317,7 +3255,7 @@
                                 }
                             }
                         },
-                        "description": "Invalid ids, or no enabled tagger (or not the named one) applies to the gallery; also an unknown gallery (invalid_gallery)"
+                        "description": "Invalid ids, no enabled tagger (or not the named one) applies to the gallery, or only an on-demand worker could run it; also an unknown gallery (invalid_gallery)"
                     },
                     "404": {
                         "content": {
@@ -2353,6 +3291,245 @@
                 "summary": "Auto-tag several images"
             }
         },
+        "/images/data/{key}": {
+            "put": {
+                "operationId": "putPluginData",
+                "parameters": [
+                    {
+                        "description": "A key of the calling plugin's own: a lower-case letter, then up to 31 of a-z, 0-9 and _",
+                        "in": "path",
+                        "name": "key",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "values": {
+                                        "additionalProperties": {
+                                            "oneOf": [
+                                                {
+                                                    "type": "number"
+                                                },
+                                                {
+                                                    "maxLength": 256,
+                                                    "type": "string"
+                                                }
+                                            ]
+                                        },
+                                        "description": "Image id to value. An unknown image is skipped",
+                                        "maxProperties": 10000,
+                                        "type": "object"
+                                    }
+                                },
+                                "required": [
+                                    "values"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "written": {
+                                            "description": "Images that hold the value now",
+                                            "type": "integer"
+                                        }
+                                    },
+                                    "required": [
+                                        "written"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "Written"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No values; also an unknown gallery (invalid_gallery)"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The token is no plugin's (no_plugin)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "JSON body exceeds 16 MiB"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "A bad key, id or value, over 10000 values (too_many_values), or a 33rd key for the plugin in the gallery (too_many_keys)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Write plugin data on images"
+            }
+        },
+        "/images/move": {
+            "post": {
+                "operationId": "moveImages",
+                "parameters": [
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "folder": {
+                                        "description": "As on /images/{id}/move",
+                                        "type": "string"
+                                    },
+                                    "ids": {
+                                        "description": "Image ids, in the order {n} counts; one that cannot be moved is counted as failed",
+                                        "items": {
+                                            "type": "integer"
+                                        },
+                                        "maxItems": 1000,
+                                        "minItems": 1,
+                                        "type": "array"
+                                    },
+                                    "template": {
+                                        "description": "File name template; one without a token is numbered. One of folder and template is required",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "ids"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobStarted"
+                                }
+                            }
+                        },
+                        "description": "The move runs as one job"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No ids or over 1000, or neither folder nor template; also an unknown gallery (invalid_gallery)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Another background job is running"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "JSON body exceeds 16 MiB"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "A folder outside the gallery, or a template monbooru refuses"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Move or rename several images"
+            }
+        },
         "/images/search": {
             "get": {
                 "operationId": "searchImages",
@@ -2376,7 +3553,7 @@
                         }
                     },
                     {
-                        "description": "Sort field: newest, filesize, order, random, similarity (ranks by tag overlap with the image a similar: term names; newest without one), id",
+                        "description": "Sort field: newest, filesize, order, random, similarity (ranks by tag overlap with the image a similar: term names; newest without one), id, data:PLUGIN.KEY (a plugin's data; an image without it goes last, and pages go by offset)",
                         "in": "query",
                         "name": "sort",
                         "required": false,
@@ -2406,6 +3583,15 @@
                         "description": "Page number (1-based)",
                         "in": "query",
                         "name": "page",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Image id: reads the results past that image and ignores page, so a walk misses none when one is added or gone meanwhile. For the sorts newest, filesize and, outside a collection, order",
+                        "in": "query",
+                        "name": "after",
                         "required": false,
                         "schema": {
                             "type": "string"
@@ -2449,7 +3635,7 @@
                                 }
                             }
                         },
-                        "description": "Invalid request: an unknown gallery (invalid_gallery)"
+                        "description": "after under another sort, or naming an image that is gone (bad_cursor); also an unknown gallery (invalid_gallery)"
                     },
                     "503": {
                         "content": {
@@ -2747,6 +3933,16 @@
                         },
                         "description": "JSON body exceeds 16 MiB"
                     },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "source starts with plugin: or automation:, which names a tag source of theirs (reserved_source)"
+                    },
                     "500": {
                         "content": {
                             "application/json": {
@@ -2829,7 +4025,7 @@
                                 }
                             }
                         },
-                        "description": "Invalid ids, or no enabled tagger (or not the named one) applies to the gallery; also a non-numeric id or an unknown gallery (invalid_gallery)"
+                        "description": "Invalid ids, no enabled tagger (or not the named one) applies to the gallery, or only an on-demand worker could run it; also a non-numeric id or an unknown gallery (invalid_gallery)"
                     },
                     "404": {
                         "content": {
@@ -2863,6 +4059,220 @@
                     }
                 },
                 "summary": "Auto-tag an image"
+            }
+        },
+        "/images/{id}/data/{key}": {
+            "delete": {
+                "operationId": "deleteImageData",
+                "parameters": [
+                    {
+                        "description": "Image ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "A key of the calling plugin's own: a lower-case letter, then up to 31 of a-z, 0-9 and _",
+                        "in": "path",
+                        "name": "key",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The image holds no such value now"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: a non-numeric id or an unknown gallery (invalid_gallery)"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The token is no plugin's (no_plugin)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Image not found"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "A bad key"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Drop plugin data from an image"
+            },
+            "put": {
+                "operationId": "putImageData",
+                "parameters": [
+                    {
+                        "description": "Image ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "A key of the calling plugin's own: a lower-case letter, then up to 31 of a-z, 0-9 and _",
+                        "in": "path",
+                        "name": "key",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "value": {
+                                        "oneOf": [
+                                            {
+                                                "type": "number"
+                                            },
+                                            {
+                                                "maxLength": 256,
+                                                "type": "string"
+                                            }
+                                        ]
+                                    }
+                                },
+                                "required": [
+                                    "value"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Written"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: a non-numeric id or an unknown gallery (invalid_gallery)"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The token is no plugin's (no_plugin)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Image not found"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "JSON body exceeds 16 MiB"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "A bad key or value, or a 33rd key for the plugin in the gallery (too_many_keys)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Write plugin data on an image"
             }
         },
         "/images/{id}/enrich": {
@@ -3010,6 +4420,16 @@
                         },
                         "description": "Invalid request: a non-numeric id or an unknown gallery (invalid_gallery)"
                     },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The token of a contract 2 plugin, whose tags go under its own source (forbidden)"
+                    },
                     "404": {
                         "content": {
                             "application/json": {
@@ -3039,6 +4459,16 @@
                             }
                         },
                         "description": "JSON body exceeds 16 MiB"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "source starts with plugin: or automation:, which names a tag source of theirs (reserved_source)"
                     },
                     "500": {
                         "content": {
@@ -3403,6 +4833,16 @@
                         },
                         "description": "The file does not decode as an image"
                     },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "source starts with plugin: or automation:, which names a tag source of theirs (reserved_source)"
+                    },
                     "500": {
                         "content": {
                             "application/json": {
@@ -3425,6 +4865,133 @@
                     }
                 },
                 "summary": "Replace the image's file in place"
+            }
+        },
+        "/images/{id}/move": {
+            "post": {
+                "operationId": "moveImage",
+                "parameters": [
+                    {
+                        "description": "Image ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "folder": {
+                                        "description": "Destination folder relative to the gallery, or a template; empty is the gallery root, absent keeps the folder. Created when it does not exist",
+                                        "type": "string"
+                                    },
+                                    "name": {
+                                        "description": "New file name, or a template; absent or empty keeps the name. The extension stays",
+                                        "type": "string"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "path": {
+                                            "description": "The image's new canonical_path; a name already taken there is numbered",
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "path"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "The file is there"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Neither folder nor name; also a non-numeric id or an unknown gallery (invalid_gallery)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Image not found"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Another background job is running"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "JSON body exceeds 16 MiB"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "A folder outside the gallery, a name or a template monbooru refuses, or a missing file"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Move or rename an image"
             }
         },
         "/images/{id}/page/{n}": {
@@ -3983,21 +5550,49 @@
                         "application/json": {
                             "schema": {
                                 "properties": {
+                                    "items": {
+                                        "description": "Tags to add with what the caller knows of them; a tag the same via gave before takes its new confidence",
+                                        "items": {
+                                            "properties": {
+                                                "confidence": {
+                                                    "maximum": 1,
+                                                    "minimum": 0,
+                                                    "type": "number"
+                                                },
+                                                "is_auto": {
+                                                    "description": "Adds it as an auto-tagger's: needs confidence, counts the image as auto-tagged, goes with Remove auto tags, and as a rating yields to one no tagger gave",
+                                                    "type": "boolean"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "name"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        "type": "array"
+                                    },
+                                    "remove": {
+                                        "description": "For the token of a contract 2 plugin alone: tag names to take off before the adds, each only as far as its own source, plugin:NAME, gave it. A tag another source gives too stays",
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "type": "array"
+                                    },
                                     "tags": {
-                                        "description": "Tag names to add",
+                                        "description": "Tag names to add; one of tags, items and remove is required",
                                         "items": {
                                             "type": "string"
                                         },
                                         "type": "array"
                                     },
                                     "via": {
-                                        "description": "Optional caller-supplied identifier attached to each added tag (app name, URL...); stored in image_tags.tagger_name so the detail page can surface which third party contributed them",
+                                        "description": "Optional caller-supplied identifier attached to each added tag (app name, URL...); stored in image_tags.tagger_name so the detail page can surface which third party contributed them. A contract 2 plugin's tags go under plugin:NAME whatever it sends",
                                         "type": "string"
                                     }
                                 },
-                                "required": [
-                                    "tags"
-                                ],
                                 "type": "object"
                             }
                         }
@@ -4049,6 +5644,16 @@
                         },
                         "description": "Invalid request (invalid JSON, no tags, or a malformed via); also a non-numeric id or an unknown gallery (invalid_gallery)"
                     },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "remove on a token that is no contract 2 plugin's (no_plugin)"
+                    },
                     "404": {
                         "content": {
                             "application/json": {
@@ -4059,6 +5664,16 @@
                         },
                         "description": "Image not found"
                     },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "A name in remove matches more than one tag on the image: name it category:name"
+                    },
                     "413": {
                         "content": {
                             "application/json": {
@@ -4068,6 +5683,16 @@
                             }
                         },
                         "description": "JSON body exceeds 16 MiB"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "An item without a name, with is_auto and no confidence, or with one outside 0 to 1; or a via that starts with plugin: or automation:, which names a tag source of theirs (reserved_source)"
                     },
                     "500": {
                         "content": {
@@ -4090,7 +5715,7 @@
                         "description": "No active gallery"
                     }
                 },
-                "summary": "Add tags to image"
+                "summary": "Add tags to image, or take the caller's own off"
             }
         },
         "/images/{id}/thumbnail": {
@@ -4172,6 +5797,361 @@
                 "summary": "Download the static thumbnail"
             }
         },
+        "/infer": {
+            "post": {
+                "operationId": "startInfer",
+                "parameters": [
+                    {
+                        "description": "The image's gallery; the active one when absent",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "image_id": {
+                                        "type": "integer"
+                                    },
+                                    "model": {
+                                        "description": "One the plugin's approved manifest names, an upscaler",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "model",
+                                    "image_id"
+                                ],
+                                "type": "object"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "properties": {
+                                    "file": {
+                                        "description": "A picture of the plugin's own, 64 MiB at most",
+                                        "format": "binary",
+                                        "type": "string"
+                                    },
+                                    "model": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "model",
+                                    "file"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "job": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "job"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "The job, for GET, GET .../result and DELETE. The worker gets the picture turned upright, at its own size, its transparency flattened, an animation's first frame. A plugin has one job running and at most 8 waiting. A job waits while the workers that hold the model tag, 5 minutes at most, except while monbooru waits for the plugin's viewer variant of that image"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No model, no image_id or no file; also an unknown gallery (invalid_gallery)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The token is no longer one of monbooru's"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "no_plugin: not the token of a contract 2 plugin; insufficient_scope: it was not approved with the infer grant; model_not_approved: its approved manifest does not name the model"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No such image, or its file is missing"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No worker can run it now, with the reason: no_model, worker_too_old (it needs monworker v1.1.0), worker_asleep (an on-demand worker the plugin's row does not name), worker_paused, worker_offline, not_ready, or withdrawn by the registry"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "file_too_large: the file is over 64 MiB; too_large: the upscaled picture would pass 8192 px a side; also a JSON body over 16 MiB"
+                    },
+                    "415": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "unsupported_type: a video, an archive, or no picture"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "unreadable_picture"
+                    },
+                    "429": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "too_many_jobs: 8 wait already"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Run a model on a worker"
+            }
+        },
+        "/infer/{job}": {
+            "delete": {
+                "operationId": "deleteInfer",
+                "parameters": [
+                    {
+                        "description": "The job POST /infer answered",
+                        "in": "path",
+                        "name": "job",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Stopped on its worker too"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "no_plugin or insufficient_scope"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "job_gone: another plugin's, deleted, past its 10 minutes, or lost with a restart of monbooru or of the worker"
+                    }
+                },
+                "summary": "Stop an infer job or free its result"
+            },
+            "get": {
+                "operationId": "inferProgress",
+                "parameters": [
+                    {
+                        "description": "The job POST /infer answered",
+                        "in": "path",
+                        "name": "job",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "done": {
+                                            "description": "Reaches total once the result can be read",
+                                            "type": "integer"
+                                        },
+                                        "error": {
+                                            "description": "Why it failed; it is over then",
+                                            "type": "string"
+                                        },
+                                        "total": {
+                                            "type": "integer"
+                                        }
+                                    },
+                                    "required": [
+                                        "done",
+                                        "total"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "How far it is, in tiles. A job that waits has none done of one"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "no_plugin or insufficient_scope"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "job_gone: another plugin's, deleted, past its 10 minutes, or lost with a restart of monbooru or of the worker"
+                    }
+                },
+                "summary": "Follow an infer job"
+            }
+        },
+        "/infer/{job}/result": {
+            "get": {
+                "operationId": "inferResult",
+                "parameters": [
+                    {
+                        "description": "The job POST /infer answered",
+                        "in": "path",
+                        "name": "job",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "image/png": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "The PNG, passed on from the worker; it can be read again until DELETE or for 10 minutes"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "no_plugin or insufficient_scope"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "job_gone: another plugin's, deleted, past its 10 minutes, or lost with a restart of monbooru or of the worker"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "not_done: it waits, runs or failed"
+                    },
+                    "502": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "worker_refused: the worker that holds it stopped answering"
+                    }
+                },
+                "summary": "Read what an infer job made"
+            }
+        },
         "/install": {
             "get": {
                 "operationId": "installState",
@@ -4184,7 +6164,7 @@
                                 }
                             }
                         },
-                        "description": "For monloader's paired token: {\"allowed\": false} while installs are off on its row in Settings -> Plugins; otherwise allowed, version, platform, themes, plugins, listed_plugins and workers, each worker with its state (online, offline, paused, asleep), free_bytes when it says, writable, its own catalog and its models (installed, partial or failing, and enabled)"
+                        "description": "For monloader's paired token: {\"allowed\": false} while installs are off on its row in Settings -> Plugins; otherwise allowed, version, platform, themes, plugins, signed and workers, each worker with its state (online, offline, paused, asleep), free_bytes when it says, writable, its own catalog and its models (installed, also while the worker reads the weights of a folder that misses no file, partial or failing, and enabled)"
                     },
                     "403": {
                         "content": {
@@ -4203,37 +6183,49 @@
         "/install/manifest": {
             "put": {
                 "operationId": "installManifest",
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "properties": {
-                                    "files": {
-                                        "additionalProperties": {
-                                            "description": "The file's bytes, base64",
-                                            "type": "string"
-                                        },
-                                        "description": "The registry files of the entry about to be installed, by their path in the registry",
-                                        "type": "object"
-                                    },
-                                    "manifest": {
-                                        "description": "manifest.json of the registry's signed branch, base64",
-                                        "type": "string"
-                                    },
-                                    "signature": {
-                                        "description": "manifest.sig, the ed25519 signature of the manifest, base64",
-                                        "type": "string"
-                                    }
-                                },
-                                "type": "object"
-                            }
-                        }
-                    },
-                    "required": true
-                },
                 "responses": {
                     "204": {
-                        "description": "Checked and held for the install that follows"
+                        "description": "Body: {\"manifest\", \"signature\", \"files\"}, the manifest's bytes, their ed25519 signature and each registry file by its path, base64. Checked with the registry's key built into this release and kept, in memory and on disk, for the installs that follow: a plugin whose plugins/<name>.json lists the archive, a tagger whose files, or an upscaler whose plugin's file, go to the worker first. An installed plugin and a tagger the manifest withdraws are turned off, a plugin it withdraws runs no model, and a manifest newer than the one kept goes on, without files, to every worker online"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "invalid_request: not a bundle"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Not monloader's paired token, or files sent while installs are off; the manifest alone is taken then, for what it withdraws"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "older_manifest: older than the newest manifest taken; stale_manifest: more than 7 days old"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The bundle is over 4 MiB"
                     },
                     "422": {
                         "content": {
@@ -4243,10 +6235,10 @@
                                 }
                             }
                         },
-                        "description": "The signature, a file's hash, a withdrawn entry or a manifest older than one already accepted"
+                        "description": "bad_manifest: the signature, the format or a file's sha256 does not check"
                     }
                 },
-                "summary": "Pass the registry's signed manifest before an install"
+                "summary": "Pass the registry's signed manifest and an entry's registry files"
             }
         },
         "/install/plugins/{name}": {
@@ -4265,17 +6257,7 @@
                 ],
                 "responses": {
                     "204": {
-                        "description": "Unpacked into the plugins folder through a temporary folder, the top folder taken off; not enabled"
-                    },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Error"
-                                }
-                            }
-                        },
-                        "description": "Invalid request: a non-numeric name"
+                        "description": "Unpacked into the plugins folder through a temporary folder, the top folder taken off; not enabled. What the folder held beyond the files of its last archive is kept. One whose plugin.toml is refused reads failing in GET /install, with the reason, and can be removed"
                     },
                     "409": {
                         "content": {
@@ -4305,10 +6287,10 @@
                                 }
                             }
                         },
-                        "description": "not_listed: no asset of this release for this platform; hash_mismatch: not the listed archive; bad_archive: a link, a path leaving the folder, a name twice, or over 256 MiB unpacked"
+                        "description": "not_listed: no asset of the kept signed manifest for this platform; withdrawn: the manifest withdraws it; stale_manifest: the kept manifest is more than 7 days old; hash_mismatch: not the listed archive; bad_archive: a link, a path leaving the folder, a name twice, a name both a file and a folder, no plugin.toml, or over 256 MiB unpacked"
                     }
                 },
-                "summary": "Install a plugin this release lists"
+                "summary": "Install a plugin the signed manifest lists"
             }
         },
         "/install/plugins/{name}/remove": {
@@ -4327,17 +6309,7 @@
                 ],
                 "responses": {
                     "204": {
-                        "description": "The folder is gone"
-                    },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Error"
-                                }
-                            }
-                        },
-                        "description": "Invalid request: a non-numeric name"
+                        "description": "The folder is gone; an enabled plugin that is not running, a crashing one waiting to restart, is turned off and stopped first, and a paired one's pairing ends: its token is revoked and its buttons go. The code folder alone goes: the tags, data and settings of a contract 2 plugin stay until Remove on its row in Settings -> Plugins"
                     },
                     "404": {
                         "content": {
@@ -4363,6 +6335,38 @@
                 "summary": "Remove an installed plugin"
             }
         },
+        "/install/plugins/{name}/stop": {
+            "post": {
+                "operationId": "stopPlugin",
+                "parameters": [
+                    {
+                        "description": "The plugin's folder name",
+                        "in": "path",
+                        "name": "name",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The plugin is off, as Disable on its row in Settings -> Plugins turns it off: it is stopped, and not started again at the next start of monbooru, until Enable there"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "not_installed: no such plugin folder"
+                    }
+                },
+                "summary": "Stop an installed plugin"
+            }
+        },
         "/install/themes/{name}": {
             "put": {
                 "operationId": "installTheme",
@@ -4380,16 +6384,6 @@
                 "responses": {
                     "204": {
                         "description": "Written through a temporary folder; it is in the theme picker at once"
-                    },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Error"
-                                }
-                            }
-                        },
-                        "description": "Invalid request: a non-numeric name"
                     },
                     "403": {
                         "content": {
@@ -4409,7 +6403,7 @@
                                 }
                             }
                         },
-                        "description": "read_only: the themes folder cannot be written"
+                        "description": "read_only: the themes folder cannot be written; name_taken: a CSS-only theme holds the name"
                     },
                     "413": {
                         "content": {
@@ -4419,7 +6413,7 @@
                                 }
                             }
                         },
-                        "description": "The tar is over 1 MiB"
+                        "description": "too_large: the tar is over 1 MiB"
                     },
                     "422": {
                         "content": {
@@ -4452,16 +6446,6 @@
                 "responses": {
                     "204": {
                         "description": "The folder is gone"
-                    },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Error"
-                                }
-                            }
-                        },
-                        "description": "Invalid request: a non-numeric name"
                     },
                     "404": {
                         "content": {
@@ -4519,17 +6503,7 @@
                                 }
                             }
                         },
-                        "description": "{\"ok\": true}, or {\"ok\": false, \"reason\"}: the worker's models are read again, then a built-in picture is tagged with the model on it alone. A failure marks that copy failing until a check or an install passes; a failing copy takes no tag job"
-                    },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Error"
-                                }
-                            }
-                        },
-                        "description": "Invalid request: a non-numeric worker or a non-numeric model"
+                        "description": "{\"ok\": true}, or {\"ok\": false, \"reason\"}: the worker's models are read again, then a tagger tags a built-in picture on it alone, or an upscaler upscales it, made 64 px a side, within 5 minutes. A failure marks that copy failing until a check or an install passes; a failing copy takes no call"
                     }
                 },
                 "summary": "Check a model on a worker"
@@ -4569,17 +6543,7 @@
                 ],
                 "responses": {
                     "204": {
-                        "description": "The worker kept the file: its size and sha256 match its catalog's. Passed on as it arrives, never stored here; an asleep on-demand worker is woken first"
-                    },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Error"
-                                }
-                            }
-                        },
-                        "description": "Invalid request: a non-numeric worker or a non-numeric model or a non-numeric file"
+                        "description": "The worker kept the file: its size and sha256 match its catalog's. Passed on as it arrives, never stored here; an asleep on-demand worker is woken first. A model the worker's catalog lacks whose registry files the kept signed manifest holds has them sent to the worker first"
                     },
                     "404": {
                         "content": {
@@ -4609,7 +6573,7 @@
                                 }
                             }
                         },
-                        "description": "worker_offline, worker_paused, or the worker's in_use"
+                        "description": "worker_offline, worker_paused, worker_too_old (a model out of the worker's catalog, whose registry files the kept manifest holds, and a worker older than monworker v1.1.0), or the worker's in_use, older_manifest or stale_manifest"
                     },
                     "411": {
                         "content": {
@@ -4629,7 +6593,7 @@
                                 }
                             }
                         },
-                        "description": "The worker's bad_hash"
+                        "description": "stale_manifest: the kept manifest that holds the model's registry files is more than 7 days old; or the worker's bad_hash, bad_manifest or withdrawn"
                     },
                     "502": {
                         "content": {
@@ -4639,7 +6603,7 @@
                                 }
                             }
                         },
-                        "description": "worker_refused: any other answer of the worker"
+                        "description": "worker_refused: any other answer of the worker, or a worker that stopped answering"
                     },
                     "504": {
                         "content": {
@@ -4663,6 +6627,87 @@
                     }
                 },
                 "summary": "Send a model file to a worker"
+            }
+        },
+        "/install/workers/{worker}/models/{model}/registry": {
+            "post": {
+                "operationId": "updateModelRegistry",
+                "parameters": [
+                    {
+                        "description": "A worker of monbooru's own list",
+                        "in": "path",
+                        "name": "worker",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "A tagger whose registry files the kept signed manifest holds, or an upscaler a plugin's file held there declares",
+                        "in": "path",
+                        "name": "model",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The kept signed manifest with the files under taggers/<model>/, or the plugins/<plugin>.json of each plugin that declares the model, went to the worker, which runs the model with them from then on, one its catalog already lists or its release ships included; the worker's catalog is read again, its registry hashes the new files'. Files the new list has and the folder lacks are then sent with the file route"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "unknown_worker; or the worker's own 404"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "not_kept: no kept file lists the model; worker_offline, worker_paused, worker_too_old (a worker older than monworker v1.1.0), or the worker's older_manifest or stale_manifest"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "stale_manifest: the kept manifest is more than 7 days old; or the worker's bad_manifest or withdrawn"
+                    },
+                    "502": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "worker_refused: any other answer of the worker, or a worker that stopped answering"
+                    },
+                    "504": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "worker_asleep: the on-demand worker did not come up"
+                    }
+                },
+                "summary": "Send a model's registry files to a worker"
             }
         },
         "/install/workers/{worker}/models/{model}/remove": {
@@ -4690,17 +6735,7 @@
                 ],
                 "responses": {
                     "204": {
-                        "description": "The worker removed the folder; removing the last working copy drops the tagger's entry"
-                    },
-                    "400": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Error"
-                                }
-                            }
-                        },
-                        "description": "Invalid request: a non-numeric worker or a non-numeric model"
+                        "description": "The worker removed the folder; a tagger whose last working copy went is turned off, and its entry goes once no worker holds it"
                     },
                     "409": {
                         "content": {
@@ -4710,7 +6745,7 @@
                                 }
                             }
                         },
-                        "description": "enabled: the model is enabled and this worker holds its last working copy; job_running"
+                        "description": "job_running, for a tagger; in_use: the worker runs the upscaler for a plugin now; or the worker's own in_use"
                     }
                 },
                 "summary": "Remove a model from a worker"
@@ -4732,6 +6767,95 @@
                     }
                 },
                 "summary": "Read the background job state"
+            }
+        },
+        "/notices": {
+            "post": {
+                "operationId": "addPluginNotice",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "level": {
+                                        "default": "info",
+                                        "enum": [
+                                            "info",
+                                            "warn"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "text": {
+                                        "description": "An http or https address in it is a link",
+                                        "maxLength": 200,
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "text"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Each browser shows it once, under the plugin's name, on its open page or the next one within a day"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No text, one over 200 characters, or another level"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The token is no longer one of monbooru's"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Not the token of a contract 2 plugin (no_plugin)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "JSON body exceeds 16 MiB"
+                    },
+                    "429": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Over five in a minute (too_many_notices)"
+                    }
+                },
+                "summary": "Say something to whoever has monbooru open"
             }
         },
         "/pair/check": {
@@ -4885,6 +7009,17 @@
                                         "description": "The plugin contract the client speaks",
                                         "type": "integer"
                                     },
+                                    "manifest": {
+                                        "description": "What a contract 2 plugin that runs on its own asks for: the keys of plugin.toml as an object, or the file's text, its launch line ignored. Its grants are the token's scopes; requested_scopes and buttons are not read",
+                                        "oneOf": [
+                                            {
+                                                "type": "object"
+                                            },
+                                            {
+                                                "type": "string"
+                                            }
+                                        ]
+                                    },
                                     "peer_token": {
                                         "description": "The client's own token for monbooru's calls back",
                                         "type": "string"
@@ -4953,7 +7088,7 @@
                                 }
                             }
                         },
-                        "description": "A plugin contract newer than this monbooru's (contract_unsupported)"
+                        "description": "A plugin contract newer than this monbooru's (contract_unsupported), the name of a contract 2 plugin monbooru runs (managed_plugin), or another plugin's name but for the case (name_taken)"
                     },
                     "429": {
                         "content": {
@@ -5028,6 +7163,150 @@
                 },
                 "security": [],
                 "summary": "Poll a pairing request"
+            }
+        },
+        "/plugin/hello": {
+            "post": {
+                "operationId": "pluginHello",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "base": {
+                                        "description": "The address the plugin serves on, on this machine: http://127.0.0.1:PORT",
+                                        "type": "string"
+                                    },
+                                    "peer_token": {
+                                        "description": "The secret monbooru sends as bearer on every call to the plugin",
+                                        "type": "string"
+                                    },
+                                    "version": {
+                                        "maxLength": 32,
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "base",
+                                    "peer_token"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PluginHello"
+                                }
+                            }
+                        },
+                        "description": "monbooru calls the plugin from now on"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "base is not an address of this machine, peer_token is missing, or version is too long"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The token is no longer one of monbooru's"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Not the token monbooru gave a plugin it runs, MONBOORU_TOKEN (no_plugin)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The address of an earlier hello still answers (already_running)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "JSON body exceeds 16 MiB"
+                    }
+                },
+                "summary": "Say where a plugin monbooru runs answers"
+            }
+        },
+        "/plugin/settings": {
+            "get": {
+                "operationId": "pluginSettings",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "values": {
+                                            "additionalProperties": true,
+                                            "description": "By key: what the operator saved, else the manifest's default, else the type's empty value, null for an int; secrets included",
+                                            "type": "object"
+                                        }
+                                    },
+                                    "required": [
+                                        "values"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "What the plugin gets after its hello and after each save, as POST /settings on its own address"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The token is no longer one of monbooru's"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Not the token of a contract 2 plugin (no_plugin)"
+                    }
+                },
+                "summary": "Read the plugin's settings"
             }
         },
         "/relations": {
@@ -5234,6 +7513,84 @@
                 "summary": "Declare a relation"
             }
         },
+        "/sources/{source}": {
+            "delete": {
+                "operationId": "deleteSource",
+                "parameters": [
+                    {
+                        "description": "plugin: and the calling plugin's name",
+                        "in": "path",
+                        "name": "source",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Target gallery name; omit for the active gallery (also accepted as X-Monbooru-Gallery header)",
+                        "in": "query",
+                        "name": "gallery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobStarted"
+                                }
+                            }
+                        },
+                        "description": "Every tag that source alone gives comes off, as a job; one another source gives too stays, and a rating the source's displaced does not come back"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Invalid request: an unknown gallery (invalid_gallery)"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The source is not the calling plugin's own (not_yours)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Another background job is running"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No active gallery"
+                    }
+                },
+                "summary": "Take a plugin's tags off a gallery"
+            }
+        },
         "/tagger/rules": {
             "get": {
                 "operationId": "listTaggerRules",
@@ -5254,7 +7611,7 @@
                                 }
                             }
                         },
-                        "description": "Every tagger's mappings (Settings -> Auto-Tagger -> Configure -> mappings) in the taggers' order, each tagger's by label, leaving out what a rule set may not hold: a rule on a rating label, into rating, or into a category that is not built in"
+                        "description": "Every tagger's mappings (Settings -> Models -> Configure -> mappings) in the taggers' order, each tagger's by label, leaving out what a rule set may not hold: a rule on a rating label, into rating, or into a category that is not built in"
                     }
                 },
                 "summary": "List your mappings as rule set rules"
@@ -6520,6 +8877,273 @@
                 },
                 "summary": "Remove an implication"
             }
+        },
+        "/tasks": {
+            "post": {
+                "operationId": "addPluginTask",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "label": {
+                                        "maxLength": 40,
+                                        "type": "string"
+                                    },
+                                    "total": {
+                                        "description": "How much there is to do, 0 when it is not known",
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    }
+                                },
+                                "required": [
+                                    "label"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "id": {
+                                            "type": "integer"
+                                        }
+                                    },
+                                    "required": [
+                                        "id"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "The task, shown beside the job until it is ended or the plugin stops. It does not take the job's place"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "No label, one over 40 characters, or a total below 0"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The token is no longer one of monbooru's"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Not the token of a contract 2 plugin (no_plugin)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The plugin has 4 tasks already (too_many_tasks)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "JSON body exceeds 16 MiB"
+                    }
+                },
+                "summary": "Show a plugin's long work"
+            }
+        },
+        "/tasks/{id}": {
+            "delete": {
+                "operationId": "endPluginTask",
+                "parameters": [
+                    {
+                        "description": "The task's id, as its POST answered it",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Ended"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The id is not a number; also a non-numeric id"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The token is no longer one of monbooru's"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Not the token of a contract 2 plugin (no_plugin)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Not a task of this plugin"
+                    }
+                },
+                "summary": "End a task"
+            },
+            "patch": {
+                "operationId": "editPluginTask",
+                "parameters": [
+                    {
+                        "description": "The task's id, as its POST answered it",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "done": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    },
+                                    "message": {
+                                        "maxLength": 120,
+                                        "type": "string"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "cancel": {
+                                            "type": "boolean"
+                                        }
+                                    },
+                                    "required": [
+                                        "cancel"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "Whether the operator cancelled it: the plugin stops and ends the task"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "done below 0, or a message over 120 characters; also a non-numeric id"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "The token is no longer one of monbooru's"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Not the token of a contract 2 plugin (no_plugin)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "Not a task of this plugin"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        },
+                        "description": "JSON body exceeds 16 MiB"
+                    }
+                },
+                "summary": "Say how far a task is"
+            }
         }
     },
     "security": [
@@ -6532,5 +9156,836 @@
             "description": "This server",
             "url": "http://localhost:8455/api/v1"
         }
-    ]
+    ],
+    "x-plugin-calls": {
+        "health": {
+            "method": "GET",
+            "parameters": [
+                {
+                    "description": "Bearer and the peer_token of the hello or the offer: what tells the plugin that monbooru calls",
+                    "in": "header",
+                    "name": "Authorization",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                }
+            ],
+            "path": "/health",
+            "request": {
+                "in": "path",
+                "schema": {
+                    "properties": {},
+                    "type": "object"
+                }
+            },
+            "responses": {
+                "200": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "version": {
+                                        "description": "Shown on the plugin's row",
+                                        "type": "string"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "description": "It is up, whatever the body. Another status or no answer greys the plugin, the reason on its row and in the log"
+                }
+            },
+            "summary": "Whether the plugin is up, after its hello and every 30s",
+            "timeout": "4s"
+        },
+        "page": {
+            "method": "GET",
+            "parameters": [
+                {
+                    "description": "Bearer and the peer_token of the hello or the offer: what tells the plugin that monbooru calls",
+                    "in": "header",
+                    "name": "Authorization",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                },
+                {
+                    "description": "general, sensitive, questionable or explicit: the highest rating shown to whoever looks, so that the answer leaves the rest out",
+                    "in": "header",
+                    "name": "X-Monbooru-Ceiling",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                },
+                {
+                    "description": "The mount the page is served under, for the links it writes",
+                    "in": "header",
+                    "name": "X-Monbooru-Plugin-Base",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                }
+            ],
+            "path": "the page's path; POST and DELETE under the mount are passed on too",
+            "request": {
+                "in": "path",
+                "schema": {
+                    "properties": {},
+                    "type": "object"
+                }
+            },
+            "responses": {
+                "2XX": {
+                    "description": "Passed on to the browser, without its cookies. A redirect to the plugin's own address lands on its mount"
+                }
+            },
+            "summary": "A page of the plugin's own, of a nav slot or an open button, and whatever it asks for under its mount",
+            "timeout": "no limit"
+        },
+        "panel": {
+            "method": "GET",
+            "parameters": [
+                {
+                    "description": "Bearer and the peer_token of the hello or the offer: what tells the plugin that monbooru calls",
+                    "in": "header",
+                    "name": "Authorization",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                },
+                {
+                    "description": "general, sensitive, questionable or explicit: the highest rating shown to whoever looks, so that the answer leaves the rest out",
+                    "in": "header",
+                    "name": "X-Monbooru-Ceiling",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                }
+            ],
+            "path": "the path of the slot, its variables filled in",
+            "request": {
+                "in": "path",
+                "schema": {
+                    "properties": {
+                        "a": {
+                            "type": "integer"
+                        },
+                        "b": {
+                            "type": "integer"
+                        },
+                        "gallery": {
+                            "type": "string"
+                        },
+                        "image_id": {
+                            "type": "integer"
+                        },
+                        "sha256": {
+                            "type": "string"
+                        },
+                        "tag": {
+                            "type": "string"
+                        }
+                    },
+                    "type": "object"
+                }
+            },
+            "responses": {
+                "200": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "blocks": {
+                                        "description": "The first 64. A text past its limit is cut; a block with another thing past its own is left out whole, the reason on the plugin's row",
+                                        "items": {
+                                            "description": "One of the types at /health under plugins.blocks, told by its key; another is skipped",
+                                            "properties": {
+                                                "button": {
+                                                    "description": "A button's label, 1 to 40 characters",
+                                                    "type": "string"
+                                                },
+                                                "confirm": {
+                                                    "description": "What a button asks first, 512 characters",
+                                                    "type": "string"
+                                                },
+                                                "form": {
+                                                    "description": "1 to 32 fields, each key once",
+                                                    "items": {
+                                                        "properties": {
+                                                            "choices": {
+                                                                "description": "Of a choice, 1 to 20, none empty",
+                                                                "items": {
+                                                                    "type": "string"
+                                                                },
+                                                                "maxItems": 20,
+                                                                "minItems": 1,
+                                                                "type": "array"
+                                                            },
+                                                            "hint": {
+                                                                "description": "200 characters",
+                                                                "type": "string"
+                                                            },
+                                                            "key": {
+                                                                "description": "A lower-case letter, then up to 31 of a-z, 0-9 and _",
+                                                                "type": "string"
+                                                            },
+                                                            "label": {
+                                                                "description": "1 to 40 characters",
+                                                                "type": "string"
+                                                            },
+                                                            "max": {
+                                                                "description": "Of an int",
+                                                                "type": "integer"
+                                                            },
+                                                            "min": {
+                                                                "description": "Of an int",
+                                                                "type": "integer"
+                                                            },
+                                                            "pattern": {
+                                                                "description": "An expression a text must match, 200 bytes",
+                                                                "type": "string"
+                                                            },
+                                                            "required": {
+                                                                "description": "It cannot be sent empty",
+                                                                "type": "boolean"
+                                                            },
+                                                            "type": {
+                                                                "enum": [
+                                                                    "text",
+                                                                    "secret",
+                                                                    "int",
+                                                                    "bool",
+                                                                    "choice",
+                                                                    "tags",
+                                                                    "search",
+                                                                    "folder",
+                                                                    "gallery",
+                                                                    "collection"
+                                                                ],
+                                                                "type": "string"
+                                                            },
+                                                            "value": {
+                                                                "description": "What the field starts with, of its type and within its own checks; a text is 4096 bytes"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "key",
+                                                            "type",
+                                                            "label"
+                                                        ],
+                                                        "type": "object"
+                                                    },
+                                                    "maxItems": 32,
+                                                    "type": "array"
+                                                },
+                                                "images": {
+                                                    "description": "The ids of the first 24; one the gallery lacks or the viewer hides is left out",
+                                                    "items": {
+                                                        "type": "integer"
+                                                    },
+                                                    "maxItems": 24,
+                                                    "type": "array"
+                                                },
+                                                "label": {
+                                                    "description": "Of a meter, tags or a link, 512 characters: it is then a row of the table",
+                                                    "type": "string"
+                                                },
+                                                "level": {
+                                                    "enum": [
+                                                        "info",
+                                                        "warn"
+                                                    ],
+                                                    "type": "string"
+                                                },
+                                                "link": {
+                                                    "description": "Words that open a search in the gallery, 512 characters; right after a row, they close it",
+                                                    "type": "string"
+                                                },
+                                                "meter": {
+                                                    "maximum": 1,
+                                                    "minimum": 0,
+                                                    "type": "number"
+                                                },
+                                                "mode": {
+                                                    "enum": [
+                                                        "relay",
+                                                        "open"
+                                                    ],
+                                                    "type": "string"
+                                                },
+                                                "notice": {
+                                                    "description": "A line, 4096 characters",
+                                                    "type": "string"
+                                                },
+                                                "pair": {
+                                                    "description": "A label, 512 characters, and a value, 4096: a row of the box's table",
+                                                    "items": {
+                                                        "type": "string"
+                                                    },
+                                                    "maxItems": 2,
+                                                    "minItems": 2,
+                                                    "type": "array"
+                                                },
+                                                "path": {
+                                                    "description": "Of a button or a form: it starts with / and stays under the plugin's own pages, 256 bytes",
+                                                    "type": "string"
+                                                },
+                                                "search": {
+                                                    "description": "The search a link opens, as the search box takes it, 4096 bytes",
+                                                    "type": "string"
+                                                },
+                                                "submit": {
+                                                    "description": "A form's button, 1 to 40 characters",
+                                                    "type": "string"
+                                                },
+                                                "table": {
+                                                    "properties": {
+                                                        "head": {
+                                                            "items": {
+                                                                "type": "string"
+                                                            },
+                                                            "type": "array"
+                                                        },
+                                                        "rows": {
+                                                            "description": "The first 100, 8 cells each, 512 characters a cell",
+                                                            "items": {
+                                                                "items": {
+                                                                    "type": "string"
+                                                                },
+                                                                "maxItems": 8,
+                                                                "type": "array"
+                                                            },
+                                                            "maxItems": 100,
+                                                            "type": "array"
+                                                        }
+                                                    },
+                                                    "type": "object"
+                                                },
+                                                "tags": {
+                                                    "description": "The first 100, each as the API writes it: character:hakurei_reimu",
+                                                    "items": {
+                                                        "type": "string"
+                                                    },
+                                                    "maxItems": 100,
+                                                    "type": "array"
+                                                },
+                                                "text": {
+                                                    "description": "A paragraph, 4096 characters",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "type": "object"
+                                        },
+                                        "maxItems": 64,
+                                        "type": "array"
+                                    },
+                                    "refresh": {
+                                        "description": "Seconds until the next call, 2 to 60; 0 for none",
+                                        "type": "number"
+                                    }
+                                },
+                                "required": [
+                                    "blocks"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "description": "The box, 256 KiB at most"
+                },
+                "204": {
+                    "description": "No box here"
+                }
+            },
+            "summary": "What a box holds, once its page is drawn and on each refresh",
+            "timeout": "2s"
+        },
+        "relay": {
+            "method": "POST",
+            "parameters": [
+                {
+                    "description": "Bearer and the peer_token of the hello or the offer: what tells the plugin that monbooru calls",
+                    "in": "header",
+                    "name": "Authorization",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                },
+                {
+                    "description": "general, sensitive, questionable or explicit: the highest rating shown to whoever looks, so that the answer leaves the rest out",
+                    "in": "header",
+                    "name": "X-Monbooru-Ceiling",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                }
+            ],
+            "path": "the button's path, or the base without one",
+            "request": {
+                "in": "body",
+                "schema": {
+                    "properties": {
+                        "button": {
+                            "description": "The button's label",
+                            "type": "string"
+                        },
+                        "form": {
+                            "additionalProperties": true,
+                            "description": "By field key, each value of its field's type",
+                            "type": "object"
+                        },
+                        "gallery": {
+                            "type": "string"
+                        },
+                        "image_ids": {
+                            "items": {
+                                "type": "integer"
+                            },
+                            "type": "array"
+                        },
+                        "monbooru": {
+                            "description": "This monbooru's version",
+                            "type": "string"
+                        },
+                        "payload": {
+                            "enum": [
+                                1
+                            ],
+                            "type": "integer"
+                        },
+                        "scope": {
+                            "description": "What the click was about: the one of them the slot goes with",
+                            "properties": {
+                                "collection": {
+                                    "properties": {
+                                        "id": {
+                                            "type": "integer"
+                                        },
+                                        "name": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "id",
+                                        "name"
+                                    ],
+                                    "type": "object"
+                                },
+                                "image_ids": {
+                                    "items": {
+                                        "type": "integer"
+                                    },
+                                    "type": "array"
+                                },
+                                "pair": {
+                                    "description": "The left image and the right one of the relations session",
+                                    "properties": {
+                                        "a": {
+                                            "type": "integer"
+                                        },
+                                        "b": {
+                                            "type": "integer"
+                                        }
+                                    },
+                                    "required": [
+                                        "a",
+                                        "b"
+                                    ],
+                                    "type": "object"
+                                },
+                                "tag": {
+                                    "properties": {
+                                        "category": {
+                                            "type": "string"
+                                        },
+                                        "id": {
+                                            "type": "integer"
+                                        },
+                                        "name": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "id",
+                                        "name",
+                                        "category"
+                                    ],
+                                    "type": "object"
+                                }
+                            },
+                            "type": "object"
+                        },
+                        "slot": {
+                            "description": "The place's name",
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "payload",
+                        "monbooru",
+                        "gallery",
+                        "slot",
+                        "button",
+                        "image_ids"
+                    ],
+                    "type": "object"
+                }
+            },
+            "responses": {
+                "200": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "level": {
+                                        "description": "With ok false: a refusal the person can act on, shown as a warning",
+                                        "enum": [
+                                            "warn"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "message": {
+                                        "description": "200 characters; an http or https address in it is a link",
+                                        "type": "string"
+                                    },
+                                    "ok": {
+                                        "type": "boolean"
+                                    },
+                                    "refresh": {
+                                        "description": "Load the page again",
+                                        "type": "boolean"
+                                    }
+                                },
+                                "required": [
+                                    "ok"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "description": "What to say to whoever clicked"
+                }
+            },
+            "summary": "A button was pressed, or a panel's form sent",
+            "timeout": "10s"
+        },
+        "removed": {
+            "method": "POST",
+            "parameters": [
+                {
+                    "description": "Bearer and the peer_token of the hello or the offer: what tells the plugin that monbooru calls",
+                    "in": "header",
+                    "name": "Authorization",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                }
+            ],
+            "path": "/api/v1/pair/remove",
+            "request": {
+                "in": "body",
+                "schema": {
+                    "properties": {},
+                    "type": "object"
+                }
+            },
+            "responses": {
+                "2XX": {
+                    "description": "Its token opens nothing any more"
+                }
+            },
+            "summary": "The pairing was removed, for a plugin that runs on its own",
+            "timeout": "4s"
+        },
+        "schedule": {
+            "method": "POST",
+            "parameters": [
+                {
+                    "description": "Bearer and the peer_token of the hello or the offer: what tells the plugin that monbooru calls",
+                    "in": "header",
+                    "name": "Authorization",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                }
+            ],
+            "path": "the path of the slot, its variables filled in",
+            "request": {
+                "in": "body",
+                "schema": {
+                    "properties": {
+                        "gallery": {
+                            "type": "string"
+                        },
+                        "phase": {
+                            "description": "The slot's id",
+                            "type": "string"
+                        },
+                        "run": {
+                            "description": "The start of the run, the same for each of its steps",
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "gallery",
+                        "phase",
+                        "run"
+                    ],
+                    "type": "object"
+                }
+            },
+            "responses": {
+                "202": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "task": {
+                                        "description": "A task of the plugin's own, from POST /tasks",
+                                        "type": "integer"
+                                    }
+                                },
+                                "required": [
+                                    "task"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "description": "The step lasts as long as the task"
+                },
+                "204": {
+                    "description": "Nothing to do"
+                }
+            },
+            "summary": "The plugin's step of the daily schedule, on one gallery",
+            "timeout": "10s"
+        },
+        "settings": {
+            "method": "POST",
+            "parameters": [
+                {
+                    "description": "Bearer and the peer_token of the hello or the offer: what tells the plugin that monbooru calls",
+                    "in": "header",
+                    "name": "Authorization",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                }
+            ],
+            "path": "/settings",
+            "request": {
+                "in": "body",
+                "schema": {
+                    "properties": {
+                        "values": {
+                            "additionalProperties": true,
+                            "description": "As GET /plugin/settings answers them",
+                            "type": "object"
+                        }
+                    },
+                    "required": [
+                        "values"
+                    ],
+                    "type": "object"
+                }
+            },
+            "responses": {
+                "2XX": {
+                    "description": "Taken"
+                }
+            },
+            "summary": "The plugin's settings, after its hello and after each save, when its manifest has some",
+            "timeout": "5s"
+        },
+        "status": {
+            "method": "GET",
+            "parameters": [
+                {
+                    "description": "Bearer and the peer_token of the hello or the offer: what tells the plugin that monbooru calls",
+                    "in": "header",
+                    "name": "Authorization",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                }
+            ],
+            "path": "the path of the slot, its variables filled in",
+            "request": {
+                "in": "path",
+                "schema": {
+                    "properties": {},
+                    "type": "object"
+                }
+            },
+            "responses": {
+                "200": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "level": {
+                                        "enum": [
+                                            "ok",
+                                            "warn",
+                                            "off"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "text": {
+                                        "description": "40 characters",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "level"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "description": "The line"
+                }
+            },
+            "summary": "The plugin's line in the footer, every 30s",
+            "timeout": "2s"
+        },
+        "viewer-variant": {
+            "method": "GET",
+            "parameters": [
+                {
+                    "description": "Bearer and the peer_token of the hello or the offer: what tells the plugin that monbooru calls",
+                    "in": "header",
+                    "name": "Authorization",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                },
+                {
+                    "description": "general, sensitive, questionable or explicit: the highest rating shown to whoever looks, so that the answer leaves the rest out",
+                    "in": "header",
+                    "name": "X-Monbooru-Ceiling",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                }
+            ],
+            "path": "the path of the slot, its variables filled in",
+            "request": {
+                "in": "path",
+                "schema": {
+                    "properties": {
+                        "gallery": {
+                            "type": "string"
+                        },
+                        "image_id": {
+                            "type": "integer"
+                        },
+                        "sha256": {
+                            "type": "string"
+                        }
+                    },
+                    "type": "object"
+                }
+            },
+            "responses": {
+                "200": {
+                    "content": {
+                        "image/*": {
+                            "schema": {
+                                "format": "binary",
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "description": "The copy, an image of a type monbooru keeps and not SVG"
+                },
+                "202": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "progress": {
+                                        "maximum": 1,
+                                        "minimum": 0,
+                                        "type": "number"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "description": "Being made: asked again a second later"
+                },
+                "204": {
+                    "description": "No copy of this image"
+                }
+            },
+            "summary": "A copy of the image in the viewer",
+            "timeout": "5s"
+        },
+        "viewer-variant-left": {
+            "method": "DELETE",
+            "parameters": [
+                {
+                    "description": "Bearer and the peer_token of the hello or the offer: what tells the plugin that monbooru calls",
+                    "in": "header",
+                    "name": "Authorization",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                },
+                {
+                    "description": "general, sensitive, questionable or explicit: the highest rating shown to whoever looks, so that the answer leaves the rest out",
+                    "in": "header",
+                    "name": "X-Monbooru-Ceiling",
+                    "required": true,
+                    "schema": {
+                        "type": "string"
+                    }
+                }
+            ],
+            "path": "the path of the slot, its variables filled in",
+            "request": {
+                "in": "path",
+                "schema": {
+                    "properties": {
+                        "gallery": {
+                            "type": "string"
+                        },
+                        "image_id": {
+                            "type": "integer"
+                        },
+                        "sha256": {
+                            "type": "string"
+                        }
+                    },
+                    "type": "object"
+                }
+            },
+            "responses": {
+                "2XX": {
+                    "description": "The work can stop"
+                }
+            },
+            "summary": "The viewer left the image before its copy came",
+            "timeout": "5s"
+        }
+    }
 }

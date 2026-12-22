@@ -443,6 +443,20 @@ func TestLoopbackBindRefusesAReboundHost(t *testing.T) {
 	}
 }
 
+func TestEveryAnswerRefusesAFrameFromAnotherSite(t *testing.T) {
+	h := desktopServer(t).Handler()
+	for _, path := range []string{"/settings", "/health", "/static/main.css", "/no-such-page"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, localRequest("GET", path, ""))
+		if got := w.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'self'" {
+			t.Errorf("%s: Content-Security-Policy = %q", path, got)
+		}
+		if got := w.Header().Get("X-Frame-Options"); got != "SAMEORIGIN" {
+			t.Errorf("%s: X-Frame-Options = %q", path, got)
+		}
+	}
+}
+
 func TestDesktopHookFilesMonloaderUnderPhotography(t *testing.T) {
 	if got := desktopServer(t).DesktopHook().Categories; got != "Graphics;Photography;" {
 		t.Errorf("menu categories = %q", got)

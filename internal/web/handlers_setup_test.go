@@ -259,6 +259,26 @@ func TestSetupWritesTheBind(t *testing.T) {
 	}
 }
 
+func TestSetupNamesAndKeepsAnEnvironmentPinnedBind(t *testing.T) {
+	srv := setupServer(t)
+	const note = "Set by MONLOADER_SERVER_BIND_ADDRESS in the environment."
+	if body := record(srv.setupPage, localRequest("GET", "/setup", "")).Body.String(); strings.Contains(body, note) {
+		t.Error("a bind from the config file is named as the environment's")
+	}
+	t.Setenv("MONLOADER_SERVER_BIND_ADDRESS", "0.0.0.0:8456")
+	storeCfg(srv, func(c *config.Config) { c.Server.BindAddress = "0.0.0.0:8456" })
+	body := record(srv.setupPage, localRequest("GET", "/setup", "")).Body.String()
+	if !strings.Contains(body, note) || !strings.Contains(body, `value="lan" checked disabled`) {
+		t.Errorf("the pinned bind is not shown as set by the environment:\n%s", body)
+	}
+	if w := record(srv.setupPost, localRequest("POST", "/setup", "menu_entry=on")); w.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
+	}
+	if got := srv.cfg.Current().Server.BindAddress; got != "0.0.0.0:8456" {
+		t.Errorf("bind = %q, want the environment's 0.0.0.0:8456", got)
+	}
+}
+
 func TestSetupLeavesThePasswordAlone(t *testing.T) {
 	srv := setupServer(t)
 	cfg := srv.cfg.Current().Clone()
