@@ -1023,9 +1023,6 @@ func TestProviderUpdateRefusalChangesNothing(t *testing.T) {
 func TestDropCategoriesForAddsTheSitesOwn(t *testing.T) {
 	cfg := Default()
 	cfg.Tags.DropCategories = []string{"meta"}
-	if cfg.FindSite("e621") == nil {
-		cfg.Sites = append(cfg.Sites, Site{Name: "e621"})
-	}
 	cfg.FindSite("e621").DropCategories = []string{"lore", "meta"}
 	if got := cfg.DropCategoriesFor("e621"); !slices.Equal(got, []string{"meta", "lore"}) {
 		t.Errorf("e621 = %v, want the global list then the site's, once each", got)

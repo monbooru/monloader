@@ -538,8 +538,6 @@ func ParseTheme(name string, files map[string][]byte, o Options) (Theme, []Probl
 
 type Tagger struct {
 	worker.ModelFile
-	// Extra holds the tagger's other files, read as JSON only.
-	Extra map[string][]byte `json:"-"`
 }
 
 var (
@@ -574,16 +572,13 @@ func ParseTagger(name string, files map[string][]byte, o Options) (Tagger, []Pro
 		c.addAt(`"kind"`, CodeModelKind, "a tagger's model.json has no kind and no scale")
 	}
 	c.modelFiles("a tagger", t.Files)
-	t.Extra = map[string][]byte{}
 	for f, data := range files {
 		switch {
 		case f == "model.json":
 		case slices.Contains(taggerExtra, f):
 			fc := &checker{path: dir + f, data: data, reader: true}
 			var v any
-			if fc.decode(&v) {
-				t.Extra[f] = data
-			}
+			fc.decode(&v)
 			c.problems = append(c.problems, fc.problems...)
 		default:
 			c.problems = append(c.problems, Problem{Path: dir + f, Line: 1, Code: CodeTaggerFile, Msg: "a tagger folder holds model.json, dispatch_default.json and profile_default.json"})
@@ -722,7 +717,6 @@ func sortedAsks(a plugin.Asks) plugin.Asks {
 	return plugin.Manifest{Grants: a.Grants, Models: a.Models, Events: a.Events}.Asks()
 }
 
-// Installable is a Go plugin whose assets are released.
 func (p Plugin) Installable() bool { return p.Language == "go" && len(p.Assets) > 0 }
 
 // contract2Since is the first monbooru that speaks plugin contract 2.

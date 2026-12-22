@@ -21,11 +21,9 @@ import (
 	"github.com/monbooru/monloader/internal/shared/worker"
 )
 
-// Online checks what only the network shows, before the maintainer
-// publishes: a model file's size and sha256 against what Hugging Face
-// states (not for a gated model, whose files need a token), an app's link,
-// a plugin's source, a Go plugin's commit and what a contract 2 one's
-// plugin.toml asks and adds there.
+// Online checks what only the network shows: model files against what Hugging Face
+// states, links, and a Go plugin's commit and manifest. A gated model is left out: its
+// files need a token.
 func Online(ctx context.Context, cp Copy, client *http.Client) []Problem {
 	var problems []Problem
 	head := func(raw string, follow bool) (*http.Response, error) {
@@ -145,8 +143,8 @@ func onDefaultBranch(ctx context.Context, client *http.Client, p Plugin) error {
 
 const rawHost = "https://raw.githubusercontent.com"
 
-// checkManifest compares a contract 2 plugin's file with its plugin.toml at
-// the pinned commit: the operator approves the manifest's.
+// checkManifest compares a contract 2 plugin's file with its plugin.toml at the pinned
+// commit: the manifest's asks are the ones approved in monbooru.
 func checkManifest(ctx context.Context, client *http.Client, p Plugin) (code, msg string) {
 	repo, err := url.Parse(p.Repo)
 	if err != nil {

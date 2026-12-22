@@ -339,7 +339,7 @@ func pageForPath(path string) (page, section string) {
 		return pageRules, "rules"
 	case strings.HasPrefix(path, "/sites/-/lookup"):
 		return pageSites, "lookup"
-	case path == "/sites" || strings.HasPrefix(path, "/sites/"):
+	case strings.HasPrefix(path, "/sites/"):
 		return pageSites, "sites"
 	}
 	head, _, _ := strings.Cut(strings.TrimPrefix(path, "/settings/"), "/")

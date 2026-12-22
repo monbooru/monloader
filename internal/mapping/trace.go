@@ -24,7 +24,6 @@ type TraceRow struct {
 	MapDropped    bool
 	Ruled         string
 	RuleDropped   bool
-	RuleGlobal    bool
 	RuleSite      string
 	RuleSet       string
 	Reads         []TraceRead
@@ -81,7 +80,7 @@ func (m *Mapper) Trace(meta map[string]any) PostTrace {
 		source := normalizeTag(s)
 		after, _, list, set := tagRules.matchSet(source)
 		mapped := splitPostTag(source)
-		r := TraceRow{Field: field, Listed: mapped.name, Category: mapped.category, Mapped: source, Ruled: after, RuleDropped: after == "" && source != "", RuleGlobal: list == contract.ListGlobal, RuleSet: set}
+		r := TraceRow{Field: field, Listed: mapped.name, Category: mapped.category, Mapped: source, Ruled: after, RuleDropped: after == "" && source != "", RuleSet: set}
 		if list == contract.ListSite {
 			r.RuleSite = category
 		}

@@ -304,7 +304,7 @@ func TestACheckThatGotNoAnswerIsDueAgainAfterAMinute(t *testing.T) {
 	if s.Due() {
 		t.Error("a check the registry answered is due again before ten minutes")
 	}
-	s.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	s.client = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusServiceUnavailable, Status: "503 Service Unavailable", Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 	})}
 	s.now = func() time.Time { return start.Add(12 * time.Minute) }
@@ -687,14 +687,10 @@ func TestAFailedRefreshNamesTheHostItAsked(t *testing.T) {
 		{"https://git.example.org/registry/archive/main.tar.gz", notFound, "git.example.org answered 404 Not Found"},
 	} {
 		s := OpenStore(t.TempDir(), "v1.16.0", storeOpts(t))
-		s.client = &http.Client{Transport: roundTripFunc(c.rt)}
+		s.client = &http.Client{Transport: roundTrip(c.rt)}
 		s.RefreshNow(c.url)
 		if got := s.View().Err; got != c.want {
 			t.Errorf("%s: %q, want %q", c.url, got, c.want)
 		}
 	}
 }
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

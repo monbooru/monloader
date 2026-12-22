@@ -209,7 +209,6 @@
   #sidebar .settings-nav a { white-space: nowrap; }
 }
 
-.sites-title-link { margin-left: auto; font-size: 12px; font-weight: normal; white-space: nowrap; }
 
 .settings-cols > .field input[type=text], .settings-cols > .field select { width: 100%; max-width: none; }
 
@@ -220,10 +219,6 @@
 .downloads-grid .field { margin-bottom: 0; }
 @media (max-width: 600px) { .downloads-grid { grid-template-columns: 1fr; } }
 .downloads-grid .path-row { max-width: 300px; }
-.trace-bar { display: flex; gap: 8px; align-items: center; }
-#settings-page .trace-bar input[type="text"] { flex: 1; min-width: 0; max-width: none; }
-#settings-page .trace-bar + .field-hint { margin-bottom: 8px; }
-#rules-trace .table-scroll { max-height: 400px; overflow-y: auto; }
 .trace-table td, .trace-table th { white-space: nowrap; font-size: 12px; padding: 3px 6px; }
 .trace-table thead th { position: sticky; top: 0; z-index: 1; background: var(--bg-surface); opacity: 1; }
 .trace-hit { color: var(--bg); background: var(--warning); padding: 0 3px; }
@@ -254,7 +249,6 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .search-table th:nth-child(2), .search-table td:nth-child(2) { width: auto; }
 .search-table th:nth-child(3), .search-table td:nth-child(3) { width: 14%; }
 .search-table th:nth-child(4), .search-table td:nth-child(4) { width: 14%; }
-.search-table th:nth-child(5), .search-table td:nth-child(5) { width: 80px; }
 @media (min-width: 601px) {
   .site-search .search-table th:first-child, .site-search .search-table td:first-child { padding-left: 26px; }
   .site-search .search-table th:last-child, .site-search .search-table td:last-child { padding-right: 10px; }
@@ -264,13 +258,6 @@ dialog textarea { resize: vertical; max-height: 60vh; }
   .site-search .search-table tr:last-child { border-bottom: 0; }
 }
 .sites-group { font-size: 12px; color: var(--fg-dim); margin: 14px 0 4px; }
-.chain-table th:nth-child(1), .chain-table td:nth-child(1) { width: 30px; text-align: center; }
-.chain-table th:nth-child(2), .chain-table td:nth-child(2) { width: 15%; }
-.chain-table th:nth-child(3), .chain-table td:nth-child(3) { width: 110px; }
-.chain-table th:nth-child(4), .chain-table td:nth-child(4) { width: auto; }
-.chain-table th:nth-child(5), .chain-table td:nth-child(5) { width: 22%; }
-.chain-table th:nth-child(6), .chain-table td:nth-child(6) { width: 180px; }
-.chain-table .actions button { white-space: nowrap; }
 
 .lookup-budget-left { color: var(--success); white-space: nowrap; }
 .lookup-budget-left.spent { color: var(--warning); }

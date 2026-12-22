@@ -2320,7 +2320,6 @@ func TestSiteSearch(t *testing.T) {
 
 func TestSiteSearchOffersEditForARegistrySiteOnceListed(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	if _, body := get(t, ts, "/sites/-/search?q=onlyhere"); !strings.Contains(body, "from the registry") {
 		t.Fatalf("a registry site is not offered: %q", body)
 	}
@@ -2812,7 +2811,6 @@ func TestSitesTableRows(t *testing.T) {
 
 func TestAProfileUpdateShowsBesideTheSiteName(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	mustUpdate(t, srv, func(c *config.Config) {
 		c.Sites = append(c.Sites, config.Site{Name: "safebooru", Gallery: "art"})
 	})
@@ -3173,7 +3171,6 @@ func TestASitesRowCountsTheSkipRulesOfItsSetsToo(t *testing.T) {
 	tree := registryTree(t, "", "")
 	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "x", "by": "x", "base": "", "rules": [{"skip": "flag", "site": "danbooru"}, {"skip": "gore"}]}`)}
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "feral", "", "danbooru"}))
 	_, body := get(t, ts, "/sites")

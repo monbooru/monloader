@@ -2,15 +2,12 @@ package web
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/outcome"
-	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/similarity"
 )
 
@@ -26,24 +23,18 @@ type lookupPanelView struct {
 	ScheduledBudget int
 	ScheduledLeft   int
 	ScheduledResets int64
-	SaucenaoLimited int64
 }
 
 func (s *Server) lookupPanel() lookupPanelView {
 	cfg := s.cfg.Current()
-	now := time.Now()
 	budget, left, resets := s.queue.LookupBudget()
-	view := lookupPanelView{
+	return lookupPanelView{
 		MinSimilarity:   cfg.Lookup.MinSimilarity,
 		SaucenaoKeySet:  cfg.Lookup.Saucenao.APIKey != "",
 		ScheduledBudget: budget,
 		ScheduledLeft:   left,
 		ScheduledResets: resets.Unix(),
 	}
-	if until := s.sim.LimitedUntil(contract.TrailSauceNAO); now.Before(until) {
-		view.SaucenaoLimited = until.Unix()
-	}
-	return view
 }
 
 // The section's row and the saucenao key dialog both post here, so a
@@ -88,24 +79,6 @@ func (s *Server) clearSaucenaoKey(w http.ResponseWriter, r *http.Request) {
 	s.saveFlash(w, r, err, "SauceNAO key cleared.")
 }
 
-func probeFailure(w http.ResponseWriter, err error) {
-	var ce *outcome.CodedError
-	if !errors.As(err, &ce) {
-		siteState(w, "err", "failed", err.Error())
-		return
-	}
-	switch ce.Code {
-	case outcome.ErrCodeRateLimited:
-		siteState(w, "warn", "rate limited", ce.Msg)
-	case outcome.ErrCodeAuthRequired:
-		siteState(w, "warn", "auth rejected", ce.Msg)
-	case outcome.ErrCodeBlocked:
-		siteState(w, "err", "blocked", ce.Msg)
-	default:
-		siteState(w, "err", "failed", ce.Msg)
-	}
-}
-
 func (s *Server) testSimilarityService(w http.ResponseWriter, r *http.Request, service string) {
 	if label, missing := s.sim.Missing(service); missing {
 		siteState(w, "warn", "needs "+label, "")
@@ -115,7 +88,7 @@ func (s *Server) testSimilarityService(w http.ResponseWriter, r *http.Request, s
 	defer cancel()
 	res, err := s.sim.Search(ctx, service, similarity.ProbeImage())
 	if err != nil {
-		probeFailure(w, err)
+		writeTestResult(w, []stateLine{failureLine(err)})
 		return
 	}
 	msg := "ok"

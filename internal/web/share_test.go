@@ -55,7 +55,6 @@ func TestTheShareCheckRefusesANameTheRegistryReadsAsAnother(t *testing.T) {
 	tree := registryTree(t, "", "")
 	tree["rules/verify-two.json"] = &fstest.MapFile{Data: regSet("solo")}
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
 	_, page := get(t, ts, "/rules/share")
 	tagme := shareBoxes(t, page)["drop tagme"]
@@ -77,7 +76,6 @@ func TestTheShareCheckRefusesANameTheRegistryReadsAsAnother(t *testing.T) {
 
 func TestTheShareOffersYourPTRRulesButNotItsSkips(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", "ptr"}, [4]string{"skip", "gore", "", "ptr"}))
 	_, page := get(t, ts, "/rules/share")
 	if !strings.Contains(page, `<span class="what">drop tagme</span><span class="where">ptr</span>`) ||
@@ -162,7 +160,6 @@ func TestAGroupSaysWhetherTheRegistryHasItAsYourSet(t *testing.T) {
 	tree["rules/touhou_names.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Touhou", "by": "me", "base": "", "rules": [{"tag": "reimu", "rename": "hakurei_reimu"}, {"tagger": "wd-swinv2", "label": "solo", "category": "general"}]}`)}
 	tree["rules/gone-names.json"] = &fstest.MapFile{Data: regSet("x")}
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Credit = "me" })
 	save := func(rows ...[5]string) {
 		postClosed(t, ts, srv, "/rules", groupForm(rows, [3]string{"touhou-names", "touhou-names", ""}, [3]string{"names", "names", ""}, [3]string{"gone-names", "gone-names", ""}))
@@ -197,7 +194,6 @@ func TestAGroupSaysWhetherTheRegistryHasItAsYourSet(t *testing.T) {
 func TestAGroupWhoseSetWasWithdrawnWithItsFileGoneSaysSo(t *testing.T) {
 	tree := registryTree(t, `{"kind": "rules", "name": "hair", "reason": "merged elsewhere", "since": "2026-12-01"}`, "")
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules", groupForm([][5]string{{"drop", "x", "", "", "hair"}}, [3]string{"hair", "hair", ""}))
 	_, body := get(t, ts, "/rules")
 	if strings.Contains(body, "withdrawn: merged elsewhere") {
@@ -231,7 +227,6 @@ func TestNothingIsSharedBeforeTheRegistryIsFetched(t *testing.T) {
 
 func TestAllYourRulesGreyWhatASetCannotHold(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}, [4]string{"rename", "*_(va)", "artist:*", "danbooru"}, [4]string{"category", "*", "", ""}))
 	_, page := get(t, ts, "/rules/share")
 	for _, want := range []string{
@@ -253,7 +248,6 @@ func TestShareTakesAGitHubLoginAndMatchesItWhateverTheCase(t *testing.T) {
 	tree := registryTree(t, "", "")
 	tree["rules/hair.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Hair", "by": "leqwin", "base": "", "rules": [{"tag": "blonde", "rename": "blonde_hair"}]}`)}
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"rename", "blonde", "yellow_hair", ""}))
 	_, page := get(t, ts, "/rules/share")
 	if !strings.Contains(page, `name="by" maxlength="39" pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*"`) {

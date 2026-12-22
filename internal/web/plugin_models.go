@@ -26,7 +26,6 @@ import (
 // declares.
 const jobModel = "model"
 
-// pluginModel is a model a plugin declares, as monbooru's workers hold it.
 type pluginModel struct {
 	Name  string
 	Size  int64
@@ -105,17 +104,15 @@ func carries(running worker.CatalogEntry, files map[string][]byte) bool {
 	return true
 }
 
-// holdsModel says whether the worker has the model ready to run.
 func holdsModel(w monbooru.InstallWorker, declared worker.CatalogEntry) bool {
 	return slices.ContainsFunc(w.Models, func(m contract.InstallModel) bool {
 		return m.Name == declared.Name && m.Kind == declared.Kind && m.State == contract.InstallInstalled
 	})
 }
 
-// passToHolders gives a plugin's file, which monbooru has, to the workers that
-// run one of its models without it: they keep the model in their list once
-// another plugin that declares it is withdrawn. A model the file changes waits
-// for its own update, and so does one on a worker that would have to start.
+// passToHolders gives a plugin's file to the workers that run one of its models
+// without it, so they keep the model once another plugin that declares it is withdrawn.
+// A changed model, or one on a worker that would have to start, waits for its update.
 func (s *Server) passToHolders(ctx context.Context, plugin registry.Plugin, st monbooru.InstallState, files map[string][]byte) {
 	for _, w := range st.Workers {
 		if w.State != contract.WorkerOnline {
@@ -287,7 +284,6 @@ func cannotRun(plugin string, models []pluginModel) string {
 	return strings.Join(out, " ")
 }
 
-// takers are the workers one of the missing models could go to.
 func takers(models []pluginModel) []monbooru.InstallWorker {
 	var out []monbooru.InstallWorker
 	for _, m := range models {
@@ -301,21 +297,13 @@ func takers(models []pluginModel) []monbooru.InstallWorker {
 }
 
 func (c *appCell) noteBilled(workerName string) {
-	if note := workerName + " is started for it and billed while it runs."; !strings.HasSuffix(c.ConfirmNote, note) {
-		c.ConfirmNote = strings.TrimSpace(c.ConfirmNote + "\n" + note)
-	}
+	c.ConfirmNote = strings.TrimSpace(c.ConfirmNote + "\n" + workerName + " is started for it and billed while it runs.")
 }
 
 // askWorkers has the cell's dialog ask which worker gets the models that are
 // missing, or name it when there is one.
 func (c *appCell) askWorkers(models []pluginModel) {
-	var names []string
-	for _, m := range models {
-		if len(m.free) > 0 {
-			names = append(names, m.Name)
-		}
-	}
-	c.Workers, c.Sends = takers(models), strings.Join(names, ", ")
+	c.Workers = takers(models)
 	if len(c.Workers) == 1 && c.Workers[0].State == contract.WorkerAsleep {
 		c.noteBilled(c.Workers[0].Name)
 	}
@@ -339,8 +327,6 @@ func runsText(models []pluginModel, to []monbooru.InstallWorker) string {
 	return strings.Join(out, "; ")
 }
 
-// keptModels says which of the plugin's models stay on the workers once it
-// is removed.
 func keptModels(models []pluginModel) string {
 	var out []string
 	for _, m := range models {

@@ -1747,9 +1747,6 @@ func TestDropEveryCategoryNamesTheCustomOnes(t *testing.T) {
 func TestASitesDropCategoriesWithholdOnItsSiteOnly(t *testing.T) {
 	cfg := config.Default()
 	cfg.Tags.DropCategories = []string{"meta"}
-	if cfg.FindSite("e621") == nil {
-		cfg.Sites = append(cfg.Sites, config.Site{Name: "e621"})
-	}
 	cfg.FindSite("e621").DropCategories = []string{"species"}
 	m := newMapper(t, cfg)
 	post := func(site string) map[string]any {

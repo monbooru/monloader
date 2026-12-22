@@ -585,8 +585,8 @@ func Save(cfg *Config, path string) error {
 	})
 }
 
-// Every element type is a plain value except Token.Scopes, the Tags lists and rules
-// and Site.Blacklist and DropCategories; a new slice or map inside one must be cloned here too.
+// Every element type is a plain value except the lists and maps cloned below; a new
+// slice or map inside one must be cloned here too.
 func (cfg *Config) Clone() *Config {
 	cp := *cfg
 	cp.Sites = append([]Site(nil), cfg.Sites...)

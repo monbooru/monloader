@@ -112,10 +112,9 @@ type appCell struct {
 	Disable         string
 	// Use makes an installed theme the one monloader shows.
 	Use string
-	// Workers are those that can take Sends, the models an install brings:
-	// its dialog names the one there is, or asks which.
+	// Workers are those that can take the models an install brings: its dialog
+	// names the one there is, or asks which.
 	Workers []monbooru.InstallWorker
-	Sends   string
 }
 
 func (c appCell) Acts() bool {
@@ -145,8 +144,7 @@ func (c appCell) OK() string {
 
 type installRow struct {
 	registryRow
-	Cells []appCell
-	// Models are the models a plugin declares.
+	Cells  []appCell
 	Models []pluginModel
 	// Off greys an entry this monbooru is too old for.
 	Off bool
@@ -532,21 +530,18 @@ func registryChanged(e worker.CatalogEntry, name string, files map[string][]byte
 	return false
 }
 
-// oldWorker says whether the worker takes no model file: its list gives none
-// a sha256. An asleep worker's list is the one it gave when last up, and it
-// may have been updated since: the install wakes it, and monbooru then refuses
-// one that is still old.
+// oldWorker says whether the worker takes no model file: its list gives none a
+// sha256. An asleep worker's list may be out of date, so the install wakes it and
+// monbooru refuses one that is still old.
 func oldWorker(w monbooru.InstallWorker) bool {
 	return w.State != contract.WorkerAsleep && len(w.Catalog) > 0 && !slices.ContainsFunc(w.Catalog, func(e worker.CatalogEntry) bool {
 		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
 	})
 }
 
-// taggerCell reads the worker's list, else signed: the registry's entry when
-// monbooru takes what the manifest lists, unsigned saying why when the
-// manifest held does not vouch for it, vouched the copy's files it vouches
-// for. A withdrawn tagger, gone, shows only where it is installed, off when
-// monbooru turns it off.
+// taggerCell reads the worker's own list, or signed when the manifest vouches for
+// the registry's entry; unsigned says why it does not. A withdrawn tagger, gone,
+// shows only where it is installed.
 func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worker.CatalogEntry, vouched map[string][]byte, unsigned, gone string, off bool) appCell {
 	c := appCell{Target: w.Name}
 	old := oldWorker(w)
@@ -724,13 +719,7 @@ func (s *Server) installTheme(ctx context.Context, name string, t registry.Theme
 	}
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	for _, f := range slices.Sorted(func(yield func(string) bool) {
-		for f := range files {
-			if !yield(f) {
-				return
-			}
-		}
-	}) {
+	for _, f := range slices.Sorted(maps.Keys(files)) {
 		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: f, Mode: 0o644, Size: int64(len(files[f]))}); err != nil {
 			return err
 		}
@@ -769,7 +758,7 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 	entry, ok := catalogEntry(st.Workers[i], name)
 	t, inCopy := v.Copy.Taggers[name]
 	migrate := ok && held && st.Signed && inCopy
-	if (!ok || st.Workers[i].State == contract.WorkerAsleep || migrate) && held && st.Signed && inCopy {
+	if held && st.Signed && inCopy {
 		entry, ok = t.Entry(name), true
 	}
 	if !ok && st.Signed && v.OutOfDate(registry.KindTaggers, name) {
@@ -798,10 +787,9 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 	return nil
 }
 
-// lackedFiles hands a worker that lists the tagger, as a folder it holds,
-// the registry's files of it, then names the files of entry the folder
-// lacks or holds with other bytes: all of them when it names none but says
-// the folder still misses files, as it does for one that holds none.
+// lackedFiles sends the registry's files to a worker that already lists the tagger,
+// then names the model files it lacks or holds with other bytes: all of them when
+// the worker names none but still misses some.
 func (s *Server) lackedFiles(ctx context.Context, w monbooru.InstallWorker, name string, entry worker.CatalogEntry, report registry.Report) ([]worker.CatalogFile, error) {
 	if w.State == contract.WorkerAsleep {
 		report("waking "+w.Name, 0)
@@ -918,8 +906,6 @@ func (s *Server) fetchModelFile(ctx context.Context, gated bool, files []worker.
 	return path, nil
 }
 
-// sendModelFiles fetches each file and sends it to the worker, then asks
-// monbooru to check the model.
 func (s *Server) sendModelFiles(ctx context.Context, w monbooru.InstallWorker, name string, gated bool, files []worker.CatalogFile, report registry.Report) error {
 	for k, f := range files {
 		path, err := s.fetchModelFile(ctx, gated, files, k, report)
@@ -978,9 +964,7 @@ func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
 		}
 	case kind == registry.KindThemes && target == targetMonbooru && s.cfg.Current().Registry.Install:
 		err = s.client.RemoveTheme(ctx, name)
-	case kind == registry.KindTaggers:
-		err = s.client.RemoveModel(ctx, target, name)
-	case kind == jobModel:
+	case kind == registry.KindTaggers || kind == jobModel:
 		err = s.client.RemoveModel(ctx, target, name)
 	case kind == registry.KindPlugins && target == targetMonbooru:
 		if st, banner := s.installState(ctx, kind); banner == "" {
@@ -1039,7 +1023,6 @@ func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, s.registryPlace(r, r.FormValue("view")).URL(), http.StatusSeeOther)
 }
 
-// registryStatus is the job list the tab polls while a job runs.
 func (s *Server) registryStatus(w http.ResponseWriter, r *http.Request) {
 	if s.transfers.Untold() {
 		w.Header().Set("HX-Trigger", "registry-changed")
@@ -1259,9 +1242,9 @@ func (c *appCell) confirmPlugin(verb, name string, p registry.Plugin, models []p
 	}
 }
 
-// installPlugin fetches the registry's build of the plugin the signed
-// manifest lists, and sends it; monbooru checks it against the same list. One installed from an
-// archive is only updated to another build the registry signed.
+// installPlugin sends the registry's build the signed manifest lists; monbooru checks
+// it against the same list. A plugin installed from an archive is only updated to a
+// build the registry signed.
 func (s *Server) installPlugin(ctx context.Context, name string, report registry.Report) error {
 	st, banner := s.installState(ctx, registry.KindPlugins)
 	if banner != "" {
@@ -1304,9 +1287,7 @@ func (s *Server) installPlugin(ctx context.Context, name string, report registry
 	if err := s.sendBundle(ctx, bundle, held); err != nil {
 		return err
 	}
-	if held && st.Signed {
-		s.passToHolders(ctx, v.Copy.Plugins[name], st, bundle.Files)
-	}
+	s.passToHolders(ctx, v.Copy.Plugins[name], st, bundle.Files)
 	path, err := registry.Download{Dir: s.downloadDir(), Client: s.fetches}.Fetch(ctx, a.URL, a.Size, a.SHA256, report)
 	if err != nil {
 		return err
@@ -1320,7 +1301,6 @@ func (s *Server) installPlugin(ctx context.Context, name string, report registry
 	return s.client.PutPlugin(ctx, name, a.Size, &sendProgress{r: f, size: a.Size, report: func(pct int) { report("sending", pct) }})
 }
 
-// sendProgress reports how much of a file monbooru has read.
 type sendProgress struct {
 	r          io.Reader
 	sent, size int64

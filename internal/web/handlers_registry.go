@@ -24,7 +24,6 @@ import (
 
 const pageRegistry = "registry"
 
-// registryViews are the tab's views.
 func (s *Server) registryViews() []string {
 	return []string{registry.KindRules, registry.KindSites, registry.KindThemes, registry.KindTaggers, registry.KindPlugins, registry.KindApps}
 }
@@ -347,7 +346,7 @@ func (s *Server) registrySiteRows(v registry.View) []registryRow {
 		case reflect.DeepEqual(withoutTagRules(shipped), site.Profile()):
 			row.State, row.Href = "up to date", "/sites?site="+url.QueryEscape(name)
 		default:
-			row.State, row.Href, row.ActionLabel = "", "/sites?site="+url.QueryEscape(name)+"&update=1", "Update"
+			row.Href, row.ActionLabel = "/sites?site="+url.QueryEscape(name)+"&update=1", "Update"
 		}
 		rows = append(rows, row)
 	}
@@ -385,8 +384,6 @@ func (s *Server) registryRefresh(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, s.registryPlace(r, r.FormValue("view")).URL(), http.StatusSeeOther)
 }
 
-// registryStateFragment answers the header's poll while a refresh runs;
-// once it ends the page loads again.
 func (s *Server) registryStateFragment(w http.ResponseWriter, r *http.Request) {
 	if !s.reg.View().Refreshing {
 		w.Header().Set("HX-Trigger", "registry-changed")
@@ -455,8 +452,8 @@ type fieldRow struct {
 	Edited, Changed, Warn         bool
 }
 
-// siteProfileState is the Profile column: what the registry's copy offers
-// against shipped(S).
+// siteProfileState says what the registry's copy offers against the profile
+// monloader ships.
 func (s *Server) siteProfileState(v registry.View, name string) string {
 	site, listed := v.Copy.Sites[name]
 	shipped, ok := s.mapper.BuiltinProfile(name)

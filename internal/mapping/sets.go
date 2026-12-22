@@ -13,10 +13,8 @@ import (
 	"github.com/monbooru/monloader/internal/shared/contract"
 )
 
-// SetRule is one rule of a set's file: tag and rename, tag and drop,
-// category and drop, or skip, for all sites or the one in Site; or, with
-// Tagger, an auto-tagger's label to a category, a category and a name, or
-// dropped, which monbooru applies.
+// SetRule is one rule of a set's file, for all sites or the one in Site; one with
+// Tagger is about an auto-tagger's label, and monbooru applies it.
 type SetRule struct {
 	Tagger   string `json:"tagger,omitempty"`
 	Label    string `json:"label,omitempty"`
@@ -28,7 +26,6 @@ type SetRule struct {
 	Site     string `json:"site,omitempty"`
 }
 
-// EditKind is the kind of rule an edit names.
 func (r SetRule) EditKind() string {
 	switch {
 	case r.Tagger != "":
@@ -115,7 +112,6 @@ func (m *Mapper) ruleSets() []loadedSet {
 	return sets
 }
 
-// SetsPath is the folder of the added sets' copies.
 func (m *Mapper) SetsPath() string { return m.setsDir }
 
 // SetProblem is why an added set is not read, empty when it is.
@@ -238,7 +234,6 @@ type setSiteRule struct {
 	SetRule
 }
 
-// setSiteRules are the rules of the sets that are on that name one site.
 func (m *Mapper) setSiteRules() []setSiteRule {
 	var out []setSiteRule
 	for _, set := range m.ruleSets() {
@@ -251,7 +246,6 @@ func (m *Mapper) setSiteRules() []setSiteRule {
 	return out
 }
 
-// SetTaggerRule is a tagger rule of a set that is on, named by its set.
 type SetTaggerRule struct {
 	Set string
 	SetRule
@@ -277,8 +271,7 @@ type TaggerFound struct {
 	NotUsed string
 }
 
-// FindTaggerRules lists the tagger rules of the sets that are on for one
-// label, in the sets' order: monbooru applies the first for each tagger.
+// FindTaggerRules lists the rules for one label, in the sets' order.
 func (m *Mapper) FindTaggerRules(label string) []TaggerFound {
 	label = normalizeName(label)
 	var out []TaggerFound
@@ -298,7 +291,6 @@ func (m *Mapper) FindTaggerRules(label string) []TaggerFound {
 	return out
 }
 
-// SetSites names every site a rule of a set that is on names.
 func (m *Mapper) SetSites() []string {
 	var out []string
 	for _, set := range m.ruleSets() {
@@ -312,8 +304,8 @@ func (m *Mapper) SetSites() []string {
 	return out
 }
 
-// SetRuleCounts counts the site rules of the sets that are on, tagger
-// rules aside: all of them, and those of each site they name.
+// SetRuleCounts counts the rules for one site in the sets that are on, by site, tagger
+// rules aside.
 func (m *Mapper) SetRuleCounts() map[string]int {
 	bySite := map[string]int{}
 	for _, set := range m.ruleSets() {
@@ -326,7 +318,6 @@ func (m *Mapper) SetRuleCounts() map[string]int {
 	return bySite
 }
 
-// SetSkipCount counts the skip lines the sets that are on hold for one site.
 func (m *Mapper) SetSkipCount(site string) int {
 	n := 0
 	for _, r := range m.setSiteRules() {

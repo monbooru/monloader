@@ -379,8 +379,8 @@ func (c *Client) getOK(ctx context.Context, endpoint string) ([]byte, error) {
 	return body, nil
 }
 
-// TaggerRules are monbooru's tagger mappings as a rule set's tagger rules;
-// none from a monbooru older than v2.0.0.
+// TaggerRules are monbooru's tagger mappings as a rule set's tagger rules; none from
+// a monbooru without the route.
 func (c *Client) TaggerRules(ctx context.Context) ([]contract.TaggerRule, error) {
 	resp, body, err := c.do(ctx, http.MethodGet, c.base()+"/api/v1/tagger/rules", "", nil, c.token())
 	if err != nil {

@@ -1,7 +1,5 @@
-// Package sets carries a rule set's life in the config: added from the
-// registry, updated, switched, moved, removed, withdrawn, offered as a
-// default. Each function changes a *config.Config inside a save and the
-// set's copy beside it.
+// Package sets carries a rule set's life in the config. Each function changes a
+// *config.Config inside a save and the set's copy beside it.
 package sets
 
 import (
@@ -150,7 +148,6 @@ func Remove(c *config.Config, dir, name string, defaults []string) error {
 	return nil
 }
 
-// Move swaps a set with the one before it, or after it.
 func Move(c *config.Config, name string, up bool) {
 	i := find(c, name)
 	j := i + 1
@@ -230,7 +227,6 @@ func Lines(c *config.Config, dir string, withdrawn map[string]string) []Line {
 	return out
 }
 
-// Dismiss drops a withdrawal's line for good.
 func Dismiss(c *config.Config, name string) {
 	if i := find(c, name); i >= 0 {
 		c.RuleSets[i].Seen = true

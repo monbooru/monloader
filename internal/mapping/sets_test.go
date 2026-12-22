@@ -228,9 +228,6 @@ func siteAnswer(t *testing.T, rules []contract.TagRule, site string) contract.Ta
 
 func TestTheRulesAnswerNamesTheSetAndReadsItAsAnOlderMonbooruWould(t *testing.T) {
 	cfg := config.Default()
-	if cfg.FindSite("e621") == nil {
-		cfg.Sites = append(cfg.Sites, config.Site{Name: "e621"})
-	}
 	cfg.FindSite("e621").DropCategories = []string{"species"}
 	m := setsMapper(t, cfg, testSet{name: "names", rules: []SetRule{
 		{Tag: "blonde", Rename: "blonde_hair"},

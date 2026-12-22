@@ -212,13 +212,13 @@ func TestGlobalTagRulesComeAfterASitesOwn(t *testing.T) {
 	assertTags(t, m.MapPTR([]string{"smile", "creator:soandso_(va)", "tagme"}), "grin", "character:soandso")
 
 	tr := m.Trace(post("danbooru"))
-	if r := traceRow(t, tr, "smile"); r.Ruled != "smiling" || r.RuleGlobal {
+	if r := traceRow(t, tr, "smile"); r.Ruled != "smiling" || r.RuleSite != "danbooru" {
 		t.Errorf("smile on danbooru = %+v, want the site's own rule", r)
 	}
-	if r := traceRow(t, tr, "soandso_(va)"); r.Ruled != "character:soandso" || !r.RuleGlobal {
+	if r := traceRow(t, tr, "soandso_(va)"); r.Ruled != "character:soandso" || r.RuleSite != "" {
 		t.Errorf("soandso_(va) on danbooru = %+v, want the rule for all sites named", r)
 	}
-	if r := traceRow(t, tr, "tagme"); !r.RuleDropped || !r.RuleGlobal {
+	if r := traceRow(t, tr, "tagme"); !r.RuleDropped || r.RuleSite != "" {
 		t.Errorf("tagme on danbooru = %+v, want it dropped by the rule for all sites", r)
 	}
 }

@@ -268,14 +268,6 @@ func splitRuleKey(key string) (category, name string) {
 	return "", key
 }
 
-// The full form is tried before the bare name, and a general tag
-// containing a colon matches by its full form. A key holding a * is only
-// read when no exact key names the tag.
-func applyTagRule(rules map[string]string, tag string) string {
-	after, _ := matchTagRule(rules, tag)
-	return after
-}
-
 // key is the rule that matched, empty when none did.
 func matchTagRule(rules map[string]string, tag string) (after, key string) {
 	return matchRule(rules, tag, true)
@@ -287,6 +279,9 @@ func matchSetTagRule(rules map[string]string, tag string) (after, key string) {
 	return matchRule(rules, tag, false)
 }
 
+// The full form is tried before the bare name, and a general tag
+// containing a colon matches by its full form. A key holding a * is only
+// read when no exact key names the tag.
 func matchRule(rules map[string]string, tag string, bareAnyCategory bool) (after, key string) {
 	if len(rules) == 0 {
 		return tag, ""
@@ -353,13 +348,8 @@ func (m *Mapper) globalTagRules() map[string]string {
 }
 
 func (r tagRules) apply(tag string) string {
-	after, _, _ := r.match(tag)
+	after, _, _, _ := r.matchSet(tag)
 	return after
-}
-
-func (r tagRules) match(tag string) (after, key, list string) {
-	after, key, list, _ = r.matchSet(tag)
-	return after, key, list
 }
 
 // matchSet also names the set whose rule matched, empty for yours. A rating

@@ -224,7 +224,7 @@ func (m *Mapper) RuleSites() []string { return m.ruleSites() }
 
 func SkipLineProblem(line string) string {
 	if _, bad := parseBlacklistRule(line); bad != "" {
-		return strings.TrimSpace(bad) + " is not a tag, a category:name or a rating"
+		return bad + " is not a tag, a category:name or a rating"
 	}
 	return ""
 }
@@ -298,7 +298,6 @@ func (m *Mapper) SetRules(name string) []SetRule {
 	return nil
 }
 
-// SetRulesEdited is an added set's rules with your edits applied.
 func (m *Mapper) SetRulesEdited(name string) []SetRule {
 	for _, ref := range m.cfg.Current().RuleSets {
 		if ref.Name == name {

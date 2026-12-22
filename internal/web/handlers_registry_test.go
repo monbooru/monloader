@@ -56,12 +56,7 @@ func registryTree(t *testing.T, withdrawn, notice string) fstest.MapFS {
 func registryServer(t *testing.T, tree fstest.MapFS) (*Server, *httptest.Server) {
 	t.Helper()
 	srv, ts := serveWeb(t, "")
-	if err := srv.cfg.Update(func(c *config.Config) error {
-		c.Registry.CheckOnOpen = false
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
 	seedRegistry(t, srv, tree)
 	return srv, ts
 }
@@ -107,8 +102,7 @@ func seedRegistry(t *testing.T, srv *Server, tree fs.FS) {
 func TestTheRegistryTabListsRowsWithTheirState(t *testing.T) {
 	tree := registryTree(t, `{"kind": "rules", "name": "old", "reason": "a mistake", "since": "2026-12-01"}`, "Moving soon")
 	tree["apps/broken.json"] = &fstest.MapFile{Data: []byte("{")}
-	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
+	_, ts := registryServer(t, tree)
 	_, body := get(t, ts, "/registry?view=rules")
 	for _, want := range []string{"Moving soon", `id="reg-names"`, `class="reg-pick"`, "/rules/sets/names/add", "checked ", "1 entry skipped"} {
 		if !strings.Contains(body, want) {
@@ -133,7 +127,6 @@ func TestTheRegistryTabListsRowsWithTheirState(t *testing.T) {
 func TestASetWithdrawnWithItsFileGoneReadsWithdrawn(t *testing.T) {
 	tree := registryTree(t, "", "")
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
 	delete(tree, "rules/names.json")
 	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", `{"kind": "rules", "name": "names", "reason": "replaced by starter", "since": "2026-12-01"}`, "NOTICE", "").Replace(regIndex))}
@@ -147,7 +140,6 @@ func TestASetWithdrawnWithItsFileGoneReadsWithdrawn(t *testing.T) {
 func TestASetIsAddedEditedUpdatedWithdrawnAndOutlivesTheCopy(t *testing.T) {
 	tree := registryTree(t, "", "")
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	if resp := postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}}); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("add: %d", resp.StatusCode)
 	}
@@ -200,7 +192,6 @@ func TestASetIsAddedEditedUpdatedWithdrawnAndOutlivesTheCopy(t *testing.T) {
 
 func TestASiteIsUpdatedOrAddedFromTheCopy(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	_, body := get(t, ts, "/sites/safebooru/update")
 	if !strings.Contains(body, "example") || !strings.Contains(body, "id=7") {
 		t.Fatalf("the update dialog does not show the changed field: %s", truncate(body))
@@ -230,7 +221,6 @@ func TestASiteIsUpdatedOrAddedFromTheCopy(t *testing.T) {
 
 func TestSharingBuildsACheckedFileAndAShortAddressOrTheClipboard(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	resp := postForm(t, ts, srv, "/sites/danbooru/share", url.Values{"share_description": {"Danbooru"}})
 	body := readBody(t, resp)
 	p, _ := srv.mapper.Lookup("danbooru")
@@ -248,12 +238,7 @@ func TestSharingBuildsACheckedFileAndAShortAddressOrTheClipboard(t *testing.T) {
 	if u, clip := srv.shareURL("sites", "x", []byte(strings.Repeat("a", maxPrefill)), false); !clip || strings.Contains(u, "value=") {
 		t.Errorf("a long file: %s %v", u, clip)
 	}
-	if err := srv.cfg.Update(func(c *config.Config) error {
-		c.Tags.Rules = map[string]string{"blonde": "blonde_hair"}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Tags.Rules = map[string]string{"blonde": "blonde_hair"} })
 	_, page := get(t, ts, "/rules/share")
 	resp = postForm(t, ts, srv, "/rules/share", url.Values{"name": {"mine"}, "description": {"My names"}, "by": {"me"}, "rule": {shareBoxes(t, page)["blonde to blonde_hair"]}})
 	body = readBody(t, resp)
@@ -273,12 +258,7 @@ func TestTheRegistryIsAskedOnlyWhenTheTabOpens(t *testing.T) {
 	}))
 	t.Cleanup(gh.Close)
 	srv, ts := serveWeb(t, "")
-	if err := srv.cfg.Update(func(c *config.Config) error {
-		c.Registry.ArchiveURL = gh.URL
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.ArchiveURL = gh.URL })
 	for _, path := range []string{"/", "/queue", "/rules", "/sites", "/settings"} {
 		get(t, ts, path)
 	}
@@ -304,7 +284,6 @@ func TestSharingASiteTheRegistryHasAsItIsOffersNothing(t *testing.T) {
 	tree := registryTree(t, "", "")
 	tree["sites/danbooru.json"] = &fstest.MapFile{Data: registry.WrittenSite(registry.SiteFromProfile(p, "Danbooru"))}
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	for _, desc := range []string{"", "Danbooru"} {
 		body := readBody(t, postForm(t, ts, srv, "/sites/danbooru/share", url.Values{"share_description": {desc}}))
 		if !strings.Contains(body, "Same as the registry's: nothing to share.") || strings.Contains(body, "share-propose") {
@@ -347,7 +326,6 @@ func TestTheOptionsCountOneFileNotReadInTheSingular(t *testing.T) {
 	tree := registryTree(t, "", "")
 	tree["apps/broken.json"] = &fstest.MapFile{Data: []byte("{")}
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.ArchiveURL = registry.DefaultArchive })
 	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "1 entry skipped: this monloader cannot read it; a newer one may.") {
 		t.Error("one file not read is not said in the singular")
@@ -361,16 +339,14 @@ func TestTheOptionsCountOneFileNotReadInTheSingular(t *testing.T) {
 	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "2 entries skipped: they break the registry's rules.") || strings.Contains(body, "a newer one may") {
 		t.Error("files a registry elsewhere serves broken are blamed on this monloader")
 	}
-	srv, ts = registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
+	_, ts = registryServer(t, registryTree(t, "", ""))
 	if _, body := get(t, ts, "/registry?view=rules"); strings.Contains(body, "skipped") || strings.Contains(body, "Every file") {
 		t.Error("a list read whole says so")
 	}
 }
 
 func TestTheRegistrysAddressIsCheckedBeforeItLeavesTheBrowser(t *testing.T) {
-	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
+	_, ts := registryServer(t, registryTree(t, "", ""))
 	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, `id="reg-web-url" type="url" name="web_url" pattern="https://.+"`) {
 		t.Error("the address field takes an http address the server then refuses")
 	}
@@ -378,8 +354,7 @@ func TestTheRegistrysAddressIsCheckedBeforeItLeavesTheBrowser(t *testing.T) {
 
 func TestAnEmptyViewsLineSpansEveryColumn(t *testing.T) {
 	tree := fstest.MapFS{"registry.json": registryTree(t, "", "")["registry.json"]}
-	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
+	_, ts := registryServer(t, tree)
 	for view, cols := range map[string]int{"rules": 6, "sites": 5, "apps": 8, "themes": 6} {
 		_, body := get(t, ts, "/registry?view="+view)
 		head := body[strings.Index(body, "<thead>"):]
@@ -456,7 +431,6 @@ func TestTheRegistryIsSortedFromItsHeaders(t *testing.T) {
 
 func TestTheRegistrysSortOutlivesWhatItsFormsDo(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	const kept = "&sort=stars&order=asc"
 	_, body := get(t, ts, "/registry?view=rules"+kept+"&kind=ok&msg=Done.")
 	for _, want := range []string{
@@ -493,8 +467,7 @@ func TestTheRegistrysSortOutlivesWhatItsFormsDo(t *testing.T) {
 }
 
 func TestTheRegistryTabSaysWhatWasReviewedOnPluginsAndApps(t *testing.T) {
-	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
+	_, ts := registryServer(t, registryTree(t, "", ""))
 	notes := map[string]string{
 		"plugins": "These are plugins made by the community. The ones monloader installs get a review first, but read their source before you install one. The others are links to a repository, which its author can change at any time.",
 		"apps":    "These are unofficial third-party apps made by the community. Give each one its own token, so you can revoke it.",

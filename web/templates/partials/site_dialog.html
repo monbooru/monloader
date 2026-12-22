@@ -138,10 +138,10 @@
       <pre class="export-block">{{range .ExportLines}}<span{{if .Mark}} class="exp-{{.Mark}}"{{end}}>{{.Text}}</span>{{end}}</pre>
       <textarea id="sd-export-json" hidden readonly>{{.ExportJSON}}</textarea>
     </div>
-    {{if not .PTR}}<div class="field sd-propose"><label>Propose it to the registry</label>
+    <div class="field"><label>Propose it to the registry</label>
       <div class="sd-propose-row"><input type="text" name="share_description" aria-label="Description" maxlength="120" placeholder="one line on the site">
       <button type="button" class="chip do" hx-post="/sites/{{.Category}}/share" hx-target="#sd-share-result" hx-swap="innerHTML">Check</button></div>
-      <div id="sd-share-result"></div></div>{{end}}
+      <div id="sd-share-result"></div></div>
   </div>
 
   {{end}}

@@ -52,10 +52,6 @@ func FieldJSON(p Profile, field string) string {
 	return string(data)
 }
 
-// DiffFields names the fields of p that differ from base.
-func DiffFields(p, base Profile) []string { return diffFields(p, base) }
-
-// diffFields names the fields of p that differ from base.
 func diffFields(p, base Profile) []string {
 	out := []string{}
 	a, b := reflect.ValueOf(p), reflect.ValueOf(base)
@@ -81,9 +77,8 @@ func takeFields(dst *Profile, src Profile, names []string) {
 	}
 }
 
-// userFile is a profile file of yours: the profile whole, as today, so an
-// older monloader reads it, and the fields you changed. Edited is nil for a
-// file written before this version.
+// userFile holds the profile whole, so an older monloader reads it, and the fields
+// you changed. Edited is nil in a file an older monloader wrote.
 type userFile struct {
 	Profile
 	Edited *[]string `json:"edited,omitempty"`
@@ -116,9 +111,9 @@ func shippedApplies(base, p Profile) bool {
 	return reflect.DeepEqual(p, base) || reflect.DeepEqual(p, blank)
 }
 
-// inUse is your file laid over shipped(S): your value for each field you
-// changed, and your tag rules. A file with no edited list changed what
-// differs from the release's profile, the one it was saved against.
+// inUse lays your file over the shipped profile: the fields you changed and your tag
+// rules. A file with no edited list changed what differs from the release's profile,
+// the one it was saved against.
 func inUse(base, release Profile, f userFile) Profile {
 	var edited []string
 	if f.Edited != nil {
@@ -234,25 +229,21 @@ func (m *Mapper) DropUpdated(category string) error {
 	return nil
 }
 
-// UpdatedSites names the sites whose shipped profile is the registry's.
 func (m *Mapper) UpdatedSites() []string {
 	return slices.Sorted(maps.Keys(m.view().updated))
 }
 
-// ReleaseProfile is the profile this release ships for the site.
 func (m *Mapper) ReleaseProfile(category string) (Profile, bool) {
 	p, ok := m.builtin[category]
 	return p, ok
 }
 
-// Updated says whether the site's shipped profile is the registry's.
 func (m *Mapper) Updated(category string) bool {
 	_, ok := m.view().updated[category]
 	return ok
 }
 
-// UseShipped takes shipped(S)'s value for a field you changed: your file
-// is rewritten with it, and the field is no longer yours.
+// UseShipped gives a field you changed back to the shipped profile.
 func (m *Mapper) UseShipped(category, field string) error {
 	if !slices.Contains(profileFields, field) {
 		return fmt.Errorf("%q is not a field of a profile", field)

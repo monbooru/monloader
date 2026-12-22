@@ -296,11 +296,9 @@ type Change struct {
 	Lines []string
 }
 
-// PullRequest checks head against base as main's workflow does: a
-// contributor changes one file of one kind, or one theme's or tagger's
-// folder, never a plugin's assets or a path outside the six kinds, and the
-// problems reported are the changed files' own and any the change brings to
-// another file; one base already had is left out.
+// PullRequest checks head against base: a contributor changes one entry of one kind and
+// never a plugin's assets. It reports the changed files' problems and any the change
+// brings to another file.
 func PullRequest(base, head fs.FS, author, maintainer string, o Options) (Change, []Problem) {
 	before, after := files(base), files(head)
 	var ch Change
@@ -496,7 +494,6 @@ func summarize(base, head Copy) []string {
 	return lines
 }
 
-// newFiles says where the files of a model whose address old lacks come from.
 func newFiles(model string, old, files []worker.CatalogFile) []string {
 	var lines []string
 	for _, f := range files {

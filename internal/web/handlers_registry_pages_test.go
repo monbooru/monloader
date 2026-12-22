@@ -82,7 +82,6 @@ func setRuleLine(body, key string) string {
 
 func TestASetsDialogSaysHowEachRuleIsUsed(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	if code, _ := get(t, ts, "/rules/sets/names"); code != http.StatusNotFound {
 		t.Errorf("a set not added: %d", code)
 	}
@@ -176,8 +175,7 @@ func TestAFieldGoesBackToTheShippedValue(t *testing.T) {
 }
 
 func TestOnlyTheSitesViewHasNoAuthorColumn(t *testing.T) {
-	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
+	_, ts := registryServer(t, registryTree(t, "", ""))
 	for view, want := range map[string]bool{"sites": false, "rules": true, "apps": true} {
 		if _, body := get(t, ts, "/registry?view="+view); strings.Contains(body, `<th class="c-by">By</th>`) != want {
 			t.Errorf("%s view: a By column is %v, want %v", view, !want, want)
@@ -193,7 +191,6 @@ func TestASetsTaggerRuleShowsItsTaggerAndTurnsOff(t *testing.T) {
 	tree := registryTree(t, "", "")
 	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Tagger names", "by": "someone", "base": "", "rules": [{"tagger": "wd-swinv2", "label": "monochrome", "category": "medium"}]}`)}
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
 	if got := srv.mapper.SetTaggerRules(); len(got) != 1 || got[0].Label != "monochrome" {
 		t.Fatalf("after add: %+v", got)
@@ -215,7 +212,6 @@ func TestTheSharePageSaysWhereEachRuleApplies(t *testing.T) {
 	tree := registryTree(t, "", "")
 	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Tagger names", "by": "someone", "base": "", "rules": [{"tag": "tagme", "drop": true}, {"tag": "x", "drop": true, "site": "danbooru"}, {"tagger": "wd-swinv2", "label": "english_text", "category": "meta"}]}`)}
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	_, body := get(t, ts, "/rules/share")
 	if !strings.Contains(body, `<p class="share-empty">You have no rule to share yet. <a href="/rules">Back to Rules</a></p>`) || strings.Contains(body, "Build the file") {
 		t.Errorf("with no rule, only a line and a link: %q", truncate(body))
@@ -244,7 +240,6 @@ func TestASetsTaggerRuleSaysItAppliesInMonbooru(t *testing.T) {
 	tree := registryTree(t, "", "")
 	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Tagger names", "by": "someone", "base": "", "rules": [{"tag": "tagme", "drop": true}, {"tagger": "wd-swinv2", "label": "english_text", "category": "meta"}]}`)}
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
 	_, body := get(t, ts, "/rules/sets/tg")
 	if !strings.Contains(body, `<h4>Tagger rules, used by monbooru · <span class="o-warn">not sent: monbooru is not paired</span></h4>`) {
@@ -285,7 +280,6 @@ func TestASetsTaggerRuleSaysItAppliesInMonbooru(t *testing.T) {
 
 func TestTheShareNameIsCheckedInTheBrowserAndTheCheckReadsWithoutAPath(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
 	if _, body := get(t, ts, "/rules/share"); !strings.Contains(body, `pattern="[a-z0-9]([a-z0-9._\-]{0,38}[a-z0-9_\-])?"`) {
 		t.Errorf("the name's pattern breaks under the v flag: %q", truncate(body))
@@ -298,7 +292,6 @@ func TestTheShareNameIsCheckedInTheBrowserAndTheCheckReadsWithoutAPath(t *testin
 
 func TestASetWithNoRuleTickedIsNotReadyToShare(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
 	body := readBody(t, postForm(t, ts, srv, "/rules/share", url.Values{"name": {"empty"}, "description": {"x"}, "by": {"me"}}))
 	if !strings.Contains(body, "Not ready to share:<ul><li>tick at least one rule</li>") || strings.Contains(body, "Ready to share.") || strings.Contains(body, "share-propose") {
@@ -308,7 +301,6 @@ func TestASetWithNoRuleTickedIsNotReadyToShare(t *testing.T) {
 
 func TestSharingASetFillsItsNameOnlyForItsAuthor(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
 	nameField := func() string {
 		_, body := get(t, ts, "/rules/share?set=names")
@@ -329,7 +321,6 @@ func TestSharingASetFillsItsNameOnlyForItsAuthor(t *testing.T) {
 
 func TestASetsRuleKeepsYourEditWhileItIsOff(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
 	for _, c := range []struct{ kind, key, do, rename, line string }{
 		{"rename", "blonde", "rename", "yellow_hair", "blonde rename yellow_hair yours every site edit on"},
@@ -356,7 +347,6 @@ func TestASetsRuleKeepsYourEditWhileItIsOff(t *testing.T) {
 
 func TestASetsEditAnswersTheDialogAndTheSetsBehindIt(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
 	edit := func(rename string) string {
 		return readBody(t, postForm(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"rename"}, "key": {"blonde"}, "do": {"rename"}, "rename": {rename}}))
@@ -374,8 +364,7 @@ func TestASetsEditAnswersTheDialogAndTheSetsBehindIt(t *testing.T) {
 }
 
 func TestTheRegistrySearchHasALineForNoMatch(t *testing.T) {
-	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
+	_, ts := registryServer(t, registryTree(t, "", ""))
 	for _, view := range []string{"rules", "sites", "apps"} {
 		if _, body := get(t, ts, "/registry?view="+view); !strings.Contains(body, `<p class="field-hint reg-none" hidden>Nothing matches.</p>`) {
 			t.Errorf("the %s view has no line for a search that matches nothing", view)
@@ -385,7 +374,6 @@ func TestTheRegistrySearchHasALineForNoMatch(t *testing.T) {
 
 func TestASetsRenameIsNormalizedAsYourRulesAre(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
 	postClosed(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"rename"}, "key": {"blonde"}, "do": {"rename"}, "rename": {"  Yellow Hair "}})
 	if edits := srv.cfg.Current().RuleSets[0].Edits; len(edits) != 1 || edits[0].Rename != "yellow_hair" {
@@ -400,7 +388,6 @@ func TestASetsRenameIsNormalizedAsYourRulesAre(t *testing.T) {
 
 func TestAnActionInARowSaysWhatItDid(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	for _, name := range []string{"names", "old"} {
 		postClosed(t, ts, srv, "/rules/sets/"+name+"/add", url.Values{"from": {"registry"}})
 	}
@@ -426,7 +413,6 @@ func TestAnActionInARowSaysWhatItDid(t *testing.T) {
 
 func TestASetsEditSaysWhatItDid(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
 	for _, c := range [][3]string{
 		{"rename", "golden", "Set names now renames blonde to golden, by your edit."},
@@ -447,7 +433,6 @@ func TestASetsEditSaysWhatItDid(t *testing.T) {
 
 func TestASectionsSaveSpeaksInTheHeader(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	send := func(path string, vals url.Values) (string, string) {
 		vals.Set("_csrf", srv.sessions.CSRFToken("anon"))
 		req, _ := http.NewRequest("POST", ts.URL+path, strings.NewReader(vals.Encode()))

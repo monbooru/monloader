@@ -252,7 +252,6 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 });
 
-// ?site=X opens X's dialog.
 document.addEventListener("DOMContentLoaded", function () {
   var site = new URLSearchParams(location.search).get("site");
   if (location.pathname !== "/sites" || !site) {

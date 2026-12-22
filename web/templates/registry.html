@@ -3,7 +3,7 @@
 <div class="content-scroll">
 <main id="content" class="content-wide registry-page">
   <div id="reg-body" hx-get="{{.Place.URL}}" hx-trigger="registry-changed[!document.querySelector('dialog[open]')] from:body" hx-target="#reg-body" hx-select="#reg-body" hx-swap="outerHTML">
-  {{with .RegNotice}}<div class="flash flash-warn reg-notice">{{.}}</div>{{end}}
+  {{with .RegNotice}}<div class="flash flash-warn">{{.}}</div>{{end}}
   <div class="reg-head">
     <nav class="reg-views" aria-label="Kinds">{{range .Views}}<a href="{{$.Place.In .}}" class="reg-view{{if eq . $.View}} active{{end}}">{{.}}</a>{{end}}</nav>
     <span class="reg-state{{if .RegWarn}} o-warn{{else}} field-hint{{end}}"{{if .Reg.Refreshing}} hx-get="/internal/registry-refresh" hx-trigger="every 1s" hx-target="this" hx-select="unset" hx-swap="innerHTML"{{end}}>{{.RegState}}</span>
@@ -66,7 +66,7 @@
     {{range .Rows}}
     <tr id="reg-{{.Name}}" class="reg-row{{if .Newer}} lk-off{{end}}" data-search="{{.Name}} {{.Title}} {{.Description}}">
       <td class="stack-head"><b>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</b>{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes_inline" .}}</td>
-      <td data-label="Description">{{if .Title}}<b>{{.Title}}</b> {{end}}{{.Description}}{{if .Size}} <span class="status-dim reg-size">· {{humanBytes .Size}}</span>{{end}}</td>
+      <td data-label="Description">{{if .Title}}<b>{{.Title}}</b> {{end}}{{.Description}}</td>
       {{if ne $.View "sites"}}<td data-label="By" class="status-dim c-by" title="{{.By}}">{{.By}}</td>{{end}}{{template "reg_votes_cells" .}}
       {{if eq $.View "apps"}}<td data-label="Platform">{{.Platform}}</td><td data-label="For" class="status-dim">{{.For}}</td>{{end}}
       <td class="c-act"><span class="actions">

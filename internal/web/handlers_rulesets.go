@@ -79,8 +79,6 @@ func (s *Server) fillSets(data map[string]any) {
 	data["SetOffers"] = s.setOffers(v)
 }
 
-// setBack answers a set's action where it was asked: the Registry tab or
-// Rules.
 func (s *Server) setBack(w http.ResponseWriter, r *http.Request, kind, msg string) {
 	if r.FormValue("from") == "registry" {
 		http.Redirect(w, r, s.registryPlace(r, registry.KindRules).URL()+"&kind="+kind+"&msg="+url.QueryEscape(msg), http.StatusSeeOther)
@@ -315,8 +313,6 @@ func (s *Server) setDialogData(r *http.Request, name string, posted setEditForm)
 	}, true
 }
 
-// setEdit writes one edit of a set's rule: off, on again, a rename, a
-// drop, or back to the registry's.
 func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 	name, do := r.PathValue("name"), r.FormValue("do")
 	posted := setEditForm{kind: r.FormValue("kind"), site: r.FormValue("site"), key: r.FormValue("key"), rename: r.FormValue("rename")}

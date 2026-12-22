@@ -262,7 +262,6 @@ func TestRulesForPutsTheSitesWithRulesFirstWithTheirCounts(t *testing.T) {
 	tree := registryTree(t, "", "")
 	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "x", "by": "x", "base": "", "rules": [{"tag": "a", "drop": true, "site": "danbooru"}, {"tag": "b", "drop": true}, {"tagger": "wd-swinv2", "label": "monochrome", "category": "medium"}]}`)}
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
 	postClosed(t, ts, srv, "/rules", rulesForm(
 		[4]string{"skip", "feral", "", "e621"},
@@ -387,7 +386,6 @@ func TestRulesForCountsASitesSetRulesApartFromYours(t *testing.T) {
 	tree := registryTree(t, "", "")
 	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "x", "by": "x", "base": "", "rules": [{"tag": "a", "drop": true, "site": "danbooru"}, {"category": "copyright", "drop": true, "site": "danbooru"}, {"skip": "flag", "site": "danbooru"}]}`)}
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
 	_, body := get(t, ts, "/rules?site=danbooru")
@@ -404,7 +402,6 @@ func TestTheTraceNamesTheSiteOfACategoryDrop(t *testing.T) {
 	tree := registryTree(t, "", "")
 	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "x", "by": "x", "base": "", "rules": [{"category": "copyright", "drop": true, "site": "danbooru"}]}`)}
 	srv, ts := registryServer(t, tree)
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"category", "artist", "", "danbooru"}, [4]string{"category", "meta", "", ""}))
 	srv.runner = &traceRunner{meta: map[string]any{
@@ -457,7 +454,6 @@ func TestAnUpdateSaysWhatBecameOfYourEditsPlainly(t *testing.T) {
 
 func TestTheBoxCallsASetsEditedRuleYours(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
 	postClosed(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"rename"}, "key": {"blonde"}, "do": {"rename"}, "rename": {"golden"}})
 	box := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"blonde"}}))

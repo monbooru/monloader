@@ -309,7 +309,7 @@ func (s *Store) refresh(archiveURL, etag string) {
 		var fsys fs.FS
 		if fsys, err = unpack(data); err == nil {
 			cp, _ = Read(fsys, s.opts())
-			err = s.save(data, newTag)
+			err = s.save(data)
 		}
 	}
 	s.mu.Lock()
@@ -355,7 +355,6 @@ func (s *Store) refresh(archiveURL, etag string) {
 	s.refreshManifest(ctx, signing)
 }
 
-// RefreshManifest asks for the signed manifest alone.
 func (s *Store) RefreshManifest(ctx context.Context) {
 	s.mu.Lock()
 	var signing Signing
@@ -432,7 +431,6 @@ func (s *Store) fetchArchive(ctx context.Context, archiveURL, etag string) (fres
 	return true, data, resp.Header.Get("ETag"), nil
 }
 
-// noAnswer is a refresh that got no answer from the host it asked.
 type noAnswer struct {
 	host string
 	err  error
@@ -441,7 +439,6 @@ type noAnswer struct {
 func (e noAnswer) Error() string { return e.host + " unreachable" }
 func (e noAnswer) Unwrap() error { return e.err }
 
-// hostLabel names the host a failed refresh asked: GitHub for its own.
 func hostLabel(u *url.URL) string {
 	h := u.Hostname()
 	if h == "github.com" || strings.HasSuffix(h, ".github.com") || strings.HasSuffix(h, ".githubusercontent.com") {
@@ -533,17 +530,16 @@ func (s *Store) fetchManifest(ctx context.Context, sg Signing) (newer bool, err 
 	return m.At.After(held), nil
 }
 
-func (s *Store) save(data []byte, etag string) error {
+func (s *Store) save(data []byte) error {
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return err
 	}
 	return fsx.WriteFile(filepath.Join(s.dir, "registry.tar.gz"), data)
 }
 
-// unpack reads a tar.gz of the registry in memory: the entries of the six
-// kinds and registry.json, under the archive's one top folder. No
-// registry.json there, a link, a path that leaves the tree, or a size over
-// the limits refuses it whole.
+// unpack reads a tar.gz of the registry in memory, what is under its one top folder. A
+// link, a path that leaves the tree, a size over the limits or no registry.json
+// refuses it whole.
 func unpack(data []byte) (fs.FS, error) {
 	zr, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
@@ -600,7 +596,6 @@ func unpack(data []byte) (fs.FS, error) {
 	return files, nil
 }
 
-// memFS is the archive as read: the files the reader walks, by path.
 type memFS map[string][]byte
 
 // MemFS is a tree held in memory, its files by path, as an archive reads.

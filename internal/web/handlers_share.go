@@ -112,7 +112,6 @@ func (s *Server) saveCredit(by string) {
 	}
 }
 
-// shareSite builds the registry's file of a site from the profile in use.
 func (s *Server) shareSite(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	p, ok := s.mapper.Lookup(name)
@@ -129,7 +128,7 @@ func (s *Server) shareSite(w http.ResponseWriter, r *http.Request) {
 	}
 	file := registry.WrittenSite(registry.SiteFromProfile(p, desc))
 	_, ps := registry.ParseSite(name, file, s.checkOptions())
-	res := shareResult{File: string(file), Problems: problemTexts(ps), Kind: registry.KindSites, Name: name}
+	res := shareResult{File: string(file), Problems: problemTexts(ps)}
 	if !s.reg.View().Fetched {
 		res.Problems = append(res.Problems, notFetched)
 	}
@@ -152,7 +151,6 @@ func (r shareRule) Key() string {
 	return string(b)
 }
 
-// sharePick is a list of rules to tick, each with where it applies.
 type sharePick struct {
 	Title, Field string
 	Rules        []shareRule
@@ -330,8 +328,7 @@ func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 	if listed, ok := v.Copy.Rules[set]; set != "" && (!ok || (credit != "" && strings.EqualFold(listed.By, credit))) {
 		data["ShareName"] = set
 	}
-	pick := newSharePick("Rules", "rule", rules)
-	data["ShareRules"] = pick
+	data["ShareRules"] = newSharePick("Rules", "rule", rules)
 	data["TaggerNote"] = note
 	data["Credit"] = credit
 	data["Description"] = v.Copy.Rules[set].Description
@@ -389,7 +386,7 @@ func (s *Server) shareRulesBuild(w http.ResponseWriter, r *http.Request) {
 	}
 	registry.SortRules(set.Rules)
 	file := registry.WrittenRuleSet(set)
-	res := shareResult{File: string(file), Kind: registry.KindRules, Name: name}
+	res := shareResult{File: string(file)}
 	res.Problems = problemTexts(s.checkRuleSet(cmp.Or(name, "x"), file))
 	if name == "" {
 		res.Problems = append(res.Problems, "the set needs a name")

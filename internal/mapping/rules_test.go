@@ -74,7 +74,10 @@ func TestRenamedIntoReadsAStarBackwards(t *testing.T) {
 		{"va", "va:x", nil},
 		{"general", "smile", nil},
 	} {
-		apply := func(tag string) string { return applyTagRule(rules, tag) }
+		apply := func(tag string) string {
+			after, _ := matchTagRule(rules, tag)
+			return after
+		}
 		if got := renamedInto(rules, apply, c.category, c.tag); !slices.Equal(got, c.want) {
 			t.Errorf("%s = %v, want %v", c.tag, got, c.want)
 		}

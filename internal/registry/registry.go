@@ -45,8 +45,7 @@ const (
 	maxLabel       = 200
 )
 
-// A Problem is one refusal: its code names the rule of the specification
-// that refused, so a test can hold one fixture per rule.
+// A Problem is one refusal; Code names the rule that refused.
 type Problem struct {
 	Path  string
 	Line  int

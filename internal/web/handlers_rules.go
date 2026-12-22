@@ -263,9 +263,6 @@ func newRuleSave() ruleSave {
 
 const skipNeedsATag = "a skip rule needs at least one tag the post must have"
 
-// A row left as it was keeps its stored text, a refused one included; any
-// other row must pass the checks a save makes today. A stored skip line made
-// only of exclusions still loads and saves: it was accepted before.
 // rowError is a refused row, numbered as the list in view shows it: hidden
 // is a row that list does not show, numbered among every site's.
 type rowError struct {
@@ -283,7 +280,8 @@ func (e *rowError) Error() string {
 }
 
 // readRuleRows reads the rows posted with the list showing view's rules, or
-// every site's when view is empty.
+// every site's when view is empty. A row left as it was keeps its stored text,
+// even one the checks would refuse, such as a skip line of only exclusions.
 func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, turnedOn map[string]string) (ruleSave, error) {
 	out := newRuleSave()
 	shown := 0
@@ -683,7 +681,7 @@ func (s *Server) testRules(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	s.render(w, "rules_found", map[string]any{
-		"Found": s.mapper.FindRules(q, site), "Typed": q,
+		"Found":   s.mapper.FindRules(q, site),
 		"Taggers": taggers, "Paired": s.hasPairedToken(contract.AppMonbooru),
 	})
 }

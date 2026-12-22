@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,7 +42,6 @@ const (
 	JobCanceled = "canceled"
 )
 
-// Report moves a running job's step and bar.
 type Report func(step string, percent int)
 
 // Transfers runs one job at a time, the others waiting in click order.
@@ -51,11 +49,10 @@ type Transfers struct {
 	mu     sync.Mutex
 	jobs   []*Job
 	nextID int
-	wake   chan struct{}
 }
 
 func NewTransfers() *Transfers {
-	t := &Transfers{wake: make(chan struct{}, 1)}
+	t := &Transfers{}
 	return t
 }
 
@@ -144,7 +141,6 @@ func (t *Transfers) run(ctx context.Context, j *Job, run func(context.Context, R
 	j.cancel()
 }
 
-// cancelWait is how long Cancel waits for the job to end.
 var cancelWait = 10 * time.Second
 
 // Cancel stops a queued or running job and returns once it has ended, or
@@ -209,7 +205,6 @@ func (t *Transfers) Forget(kind, name, target string) {
 	})
 }
 
-// Busy says whether a job is queued or running.
 func (t *Transfers) Busy() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -225,19 +220,16 @@ type Download struct {
 	Token string
 }
 
-var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
-
 // PartAge is how old a file or a part is before a start deletes it.
 const PartAge = 7 * 24 * time.Hour
 
-// Prune deletes the files and parts older than PartAge.
 func Prune(dir string, now time.Time) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	for _, e := range entries {
-		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > PartAge && sha256Hex.MatchString(strings.TrimSuffix(e.Name(), ".part")) {
+		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > PartAge && hex64.MatchString(strings.TrimSuffix(e.Name(), ".part")) {
 			_ = os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}
@@ -275,10 +267,8 @@ func PluginAssetURL(raw string, homes ...string) bool {
 // ErrChecksum is a file whose bytes are not the ones listed.
 var ErrChecksum = errors.New("checksum mismatch")
 
-// downloadHeaderWait is how long a download waits for an answer's headers.
 var downloadHeaderWait = 30 * time.Second
 
-// downloadIdleWait is how long a download waits for its next byte.
 var downloadIdleWait = 60 * time.Second
 
 var errStalled = errors.New("stalled: no data for 60 s")
@@ -308,7 +298,7 @@ func (d Download) client() *http.Client {
 
 // Fetch brings rawURL to Dir/SHA256, checking its size and sha256.
 func (d Download) Fetch(ctx context.Context, rawURL string, size int64, sum string, report Report) (string, error) {
-	if !sha256Hex.MatchString(sum) || size <= 0 {
+	if !hex64.MatchString(sum) || size <= 0 {
 		return "", errors.New("the registry lists no size and sha256 for this file")
 	}
 	if err := os.MkdirAll(d.Dir, 0o755); err != nil {
@@ -339,7 +329,7 @@ func (d Download) Fetch(ctx context.Context, rawURL string, size int64, sum stri
 	if err != nil {
 		return "", err
 	}
-	if d.Token != "" && (req.URL.Host == "huggingface.co") {
+	if d.Token != "" && req.URL.Host == "huggingface.co" {
 		req.Header.Set("Authorization", "Bearer "+d.Token)
 	}
 	if have > 0 {

@@ -55,8 +55,7 @@ type lookupEntry struct {
 	service bool
 }
 
-// The sites and services in the lookup order, by their number: one number
-// space, as the chain save kept it.
+// Sites and services share one number space.
 func lookupOrder(cfg *config.Config) []lookupEntry {
 	var out []lookupEntry
 	for _, name := range config.LookupServices {
@@ -192,8 +191,7 @@ func (s *Server) siteLine(name string, rank int) siteLine {
 	return l
 }
 
-// on puts a source last, off takes it out; up and down swap it with its
-// neighbour. The numbers stay one space shared by sites and services.
+// on puts a source last, off takes it out; up and down swap it with its neighbour.
 func (s *Server) moveLookup(w http.ResponseWriter, r *http.Request) {
 	name, dir := r.PathValue("name"), r.PathValue("dir")
 	cfg := s.cfg.Current()

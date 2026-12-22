@@ -140,7 +140,6 @@ func summaryText(ch registry.Change, problems []registry.Problem) string {
 	return b.String()
 }
 
-// rewrite writes every file that parses in its written form, rules sorted.
 func rewrite(dir string, tree fs.FS, o registry.Options) error {
 	cp, _ := registry.Read(tree, o)
 	files := map[string][]byte{}

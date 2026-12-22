@@ -105,7 +105,6 @@ func TestAnOlderFileCountsWhatDiffersFromTheReleaseAsYours(t *testing.T) {
 
 func TestABlankFileAndAnEmptyOlderTagBehaveAsToday(t *testing.T) {
 	m, dir := shippedMapper(t, nil)
-	writeFile(t, dir, "gelbooru", Profile{Family: FamilyGeneric, Kind: KindOther, Auth: AuthAPIRequired})
 	mine := release(t, m, "gelbooru")
 	mine.OlderTag = ""
 	mine.Auth = AuthCookies

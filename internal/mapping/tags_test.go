@@ -55,17 +55,17 @@ func TestNormalizeTagSplitsAKnownCustomCategory(t *testing.T) {
 
 func TestApplyTagRuleCustomCategory(t *testing.T) {
 	rules := map[string]string{"artist:soandso_(va)": "va:soandso", "artist:other": "re:zero", "va:old": "new"}
-	if got := applyTagRule(rules, "artist:soandso_(va)"); got != "artist:va:soandso" {
+	if got, _ := matchTagRule(rules, "artist:soandso_(va)"); got != "artist:va:soandso" {
 		t.Errorf("before monbooru answers = %q, want a rename inside the tag's own category", got)
 	}
 	withCustomCategories(t, "va")
-	if got := applyTagRule(rules, "artist:soandso_(va)"); got != "va:soandso" {
+	if got, _ := matchTagRule(rules, "artist:soandso_(va)"); got != "va:soandso" {
 		t.Errorf("retarget = %q, want the tag moved to the custom category", got)
 	}
-	if got := applyTagRule(rules, "artist:other"); got != "artist:re:zero" {
+	if got, _ := matchTagRule(rules, "artist:other"); got != "artist:re:zero" {
 		t.Errorf("incidental colon = %q, want a rename, not a retarget", got)
 	}
-	if got := applyTagRule(rules, "va:old"); got != "va:new" {
+	if got, _ := matchTagRule(rules, "va:old"); got != "va:new" {
 		t.Errorf("a bare replacement = %q, want the custom category kept", got)
 	}
 }
@@ -99,7 +99,7 @@ func TestApplyTagRuleStar(t *testing.T) {
 		"smile":                "smile",
 		"character:(va)_first": "character:(va)_first",
 	} {
-		if got := applyTagRule(rules, tag); got != want {
+		if got, _ := matchTagRule(rules, tag); got != want {
 			t.Errorf("%q = %q, want %q", tag, got, want)
 		}
 	}

@@ -146,8 +146,7 @@ func (m *Mapper) Lookup(category string) (Profile, bool) {
 	return p, ok
 }
 
-// BuiltinProfile is shipped(S): the release's profile, or the registry's
-// once you updated to it.
+// BuiltinProfile is the release's profile, or the registry's once you updated to it.
 func (m *Mapper) BuiltinProfile(category string) (Profile, bool) {
 	return m.shipped(category)
 }
