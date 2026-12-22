@@ -271,26 +271,35 @@ const skipNeedsATag = "a skip rule needs at least one tag the post must have"
 type rowError struct {
 	row    int
 	hidden bool
+	group  string
 	msg    string
 }
 
-func (e *rowError) Error() string { return fmt.Sprintf("row %d: %s", e.row, e.msg) }
+func (e *rowError) Error() string {
+	if e.group != "" {
+		return fmt.Sprintf("group %s: %s", e.group, e.msg)
+	}
+	return fmt.Sprintf("row %d: %s", e.row, e.msg)
+}
 
 // readRuleRows reads the rows posted with the list showing view's rules, or
 // every site's when view is empty.
-func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string) (ruleSave, error) {
+func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, turnedOn map[string]string) (ruleSave, error) {
 	out := newRuleSave()
 	shown := 0
+	first := map[string]rowError{}
 	for i, row := range rows {
-		visible := view == "" || row.Site == "" || row.Site == view
+		ptrSkip := view == config.SitePTR && (row.Comment || row.Action == mapping.RuleKindSkip)
+		visible := view == "" || row.Site == view || (row.Site == "" && !ptrSkip)
 		if visible {
 			shown++
 		}
+		at := rowError{row: i + 1, hidden: true, group: row.Group}
+		if visible {
+			at = rowError{row: shown, group: row.Group}
+		}
 		refuse := func(format string, args ...any) error {
-			if visible {
-				return &rowError{row: shown, msg: fmt.Sprintf(format, args...)}
-			}
-			return &rowError{row: i + 1, hidden: true, msg: fmt.Sprintf(format, args...)}
+			return &rowError{row: at.row, hidden: at.hidden, msg: fmt.Sprintf(format, args...)}
 		}
 		if row.Comment {
 			row.Action = mapping.RuleKindSkip
@@ -316,6 +325,9 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string) 
 			from, to := row.Match, row.Target
 			if !kept {
 				from, to = mapping.NormalizeRuleKey(row.Match), mapping.NormalizeRuleTarget(row.Target)
+				if from == "" {
+					return out, refuse("tag rule %q has no tag name", row.Match)
+				}
 				if row.Action == mapping.RuleKindDrop {
 					to = ""
 				} else if to == "" {
@@ -333,7 +345,17 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string) 
 				if prev == to {
 					continue
 				}
+				if p := first[row.Site+" "+from]; !row.Off && p.group != row.Group && (turnedOn[row.Group] != "" || turnedOn[p.group] != "") {
+					group, other := turnedOn[row.Group], p
+					if group == "" {
+						group, other = turnedOn[p.group], at
+					}
+					return out, &rowError{row: other.row, hidden: other.hidden, group: group, msg: fmt.Sprintf("a rule for %s is already in your rules, row %d", from, other.row)}
+				}
 				return out, refuse("a rule for %s is already above it", from)
+			}
+			if !row.Off {
+				first[row.Site+" "+from] = at
 			}
 			if rules == nil {
 				rules = map[string]string{}
@@ -431,7 +453,7 @@ func appendNew(list []string, name string) []string {
 }
 
 func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
-	_, before, err := s.readGroups()
+	saved, before, err := s.readGroups()
 	if err != nil {
 		s.refuseSave(w, r, "could not read the groups: "+err.Error()+" - nothing was saved.")
 		return
@@ -453,7 +475,13 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 	for i := range posted {
 		posted[i].Off = slices.ContainsFunc(gs, func(g ruleGroup) bool { return g.Key == posted[i].Group && !g.On })
 	}
-	save, err := readRuleRows(posted, notUsed, stored, r.PostFormValue("site"))
+	turnedOn := map[string]string{}
+	for _, g := range gs {
+		if g.On && slices.ContainsFunc(saved.Groups, func(o groups.Group) bool { return o.Name == g.Key && o.Off }) {
+			turnedOn[g.Key] = g.Name
+		}
+	}
+	save, err := readRuleRows(posted, notUsed, stored, r.PostFormValue("site"), turnedOn)
 	if err == nil {
 		for i := range save.rows {
 			if !slices.ContainsFunc(gs, func(g ruleGroup) bool { return g.Key == save.rows[i].Group }) {
@@ -687,7 +715,7 @@ func (s *Server) groupStates(gs []ruleGroup) {
 			}
 		}
 		for name, listed := range v.Copy.Rules {
-			if registry.Folded(name) != registry.Folded(g.Name) || cfg.Registry.Credit == "" || listed.By != cfg.Registry.Credit {
+			if registry.Folded(name) != registry.Folded(g.Name) || cfg.Registry.Credit == "" || !strings.EqualFold(listed.By, cfg.Registry.Credit) {
 				continue
 			}
 			if reason := v.Copy.Index.IsWithdrawn(registry.KindRules, name); reason != "" {

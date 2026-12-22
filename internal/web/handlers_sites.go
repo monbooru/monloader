@@ -38,11 +38,11 @@ func authLabel(auth string) string {
 }
 
 type siteSearchRow struct {
-	Category   string
-	Name       string
-	Login      string
-	Configured bool
-	Registry   bool
+	Category string
+	Name     string
+	Login    string
+	Listed   bool
+	Registry bool
 }
 
 func (s *Server) searchSites(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +92,7 @@ func (s *Server) searchSites(w http.ResponseWriter, r *http.Request) {
 	for _, cat := range cats {
 		rows = append(rows, siteSearchRow{
 			Category: cat, Name: supported[cat].Name, Login: authLabel(s.siteView(cat).Auth),
-			Configured: s.hasSettings(cat), Registry: fromCopy[cat],
+			Listed: s.onSites(cat), Registry: fromCopy[cat],
 		})
 	}
 	s.render(w, "site_search", map[string]any{"Rows": rows, "More": total - len(cats), "CSRF": s.csrf(r)})

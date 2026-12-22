@@ -378,6 +378,9 @@ document.addEventListener("keydown", function (e) {
     return;
   }
   var rows, holder, form, pick, pop, find, saved;
+  function skipRow(row) {
+    return row.classList.contains("ur-comment") || row.querySelector('select[name="r_action"]').value === "skip";
+  }
   function rulesText(n) {
     return n + " rule" + (n === 1 ? "" : "s");
   }
@@ -387,7 +390,7 @@ document.addEventListener("keydown", function (e) {
     var global = 0;
     var off = 0;
     rows.querySelectorAll(".ur").forEach(function (row) {
-      var keep = !site || !row.dataset.site || row.dataset.site === site;
+      var keep = !site || row.dataset.site === site || (!row.dataset.site && !(site === "ptr" && skipRow(row)));
       row.hidden = !keep;
       if (keep && !row.classList.contains("ur-comment")) {
         if (row.closest(".ug-off")) {
@@ -837,7 +840,7 @@ function countTicked(pick) {
 }
 onClick(".share-pick [data-tick]", function (btn) {
   var pick = btn.closest(".share-pick");
-  pick.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
+  pick.querySelectorAll('input[type="checkbox"]:not(:disabled)').forEach(function (box) {
     box.checked = btn.dataset.tick === "all";
   });
   countTicked(pick);

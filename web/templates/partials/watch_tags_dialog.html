@@ -7,7 +7,7 @@
     <div class="watch-tags-field">
       {{template "webui/tags_input" dict "Route" .Route "Name" "tags" "InputID" "watch-tags-input" "SuggestID" "watch-tags-suggest" "ValsKey" "tag" "Value" .Tags "Placeholder" "artist:name wip ..."}}
     </div>
-    <span class="field-hint">Space-separated, category:name for a category. Added to every new post from the next check.</span>
+    <span class="field-hint">Separated by spaces or commas, category:name for a category. Added to every new post from the next check.</span>
   </div>
   <div id="watch-tags-flash"></div>
   {{template "webui/dialog_actions" dict "ID" "watch-tags-dialog" "Submit" "Save"}}

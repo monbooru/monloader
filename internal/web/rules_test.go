@@ -146,6 +146,7 @@ func TestRulesSaveRefusesARowAndKeepsWhatWasTyped(t *testing.T) {
 		{[4]string{"skip", "score:<0", "", ""}, "Row 2: score:&lt;0 is not a tag"},
 		{[4]string{"category", "../x", "", ""}, "Row 2: &#34;../x&#34; names no tag category"},
 		{[4]string{"skip", "x", "", "../etc"}, "Row 2: &#34;../etc&#34; is not a site name"},
+		{[4]string{"drop", "artist:", "", "danbooru"}, "Row 2: tag rule &#34;artist:&#34; has no tag name"},
 		{[4]string{"rename", "guro", "a", ""}, ""},
 	} {
 		form := rulesForm([4]string{"rename", "guro", "gore", ""}, tc.row)
@@ -493,7 +494,7 @@ func TestDropEveryCategoryOfASite(t *testing.T) {
 	if found := srv.mapper.FindRules("original", "danbooru"); found.Sent != "original" {
 		t.Errorf("danbooru sends %q, want the rule kept to pixiv", found.Sent)
 	}
-	if _, body := get(t, ts, "/rules/share?from=yours"); strings.Contains(body, "drop category *") {
+	if _, body := get(t, ts, "/rules/share?from=yours"); !strings.Contains(body, `disabled><span class="what">drop category *<span class="share-why">`) {
 		t.Error("the share offers a rule the registry refuses")
 	}
 	postClosed(t, ts, srv, "/rules", rulesForm())
@@ -734,8 +735,16 @@ func TestTurningAGroupOnStopsOnARuleOfYoursForTheSameTag(t *testing.T) {
 		t.Fatalf("a live rule beside the off group: %v", got)
 	}
 	body := refusedSave(t, postForm(t, ts, srv, "/rules", offForm(false, [][6]string{live, grouped}, [3]string{"touhou-names", "touhou-names", ""})))
-	if !strings.Contains(body, "Row 2: a rule for reimu is already above it - nothing was saved.") {
+	if !strings.Contains(body, "Group touhou-names: a rule for reimu is already in your rules, row 1 - nothing was saved.") {
 		t.Errorf("turning on over a drop of the same tag: %q", truncate(body))
+	}
+	body = refusedSave(t, postForm(t, ts, srv, "/rules", offForm(false, [][6]string{grouped, live}, [3]string{"touhou-names", "touhou-names", ""})))
+	if !strings.Contains(body, "Group touhou-names: a rule for reimu is already in your rules, row 2 - nothing was saved.") {
+		t.Errorf("turning on a group listed first: %q", truncate(body))
+	}
+	body = refusedSave(t, postForm(t, ts, srv, "/rules", offForm(true, [][6]string{live, grouped, {"rename", "reimu", "x", "", "", ""}}, [3]string{"touhou-names", "touhou-names", ""})))
+	if !strings.Contains(body, "Row 3: a rule for reimu is already above it - nothing was saved.") {
+		t.Errorf("a row added over a rule of yours: %q", truncate(body))
 	}
 	if !readGroupsFile(t, srv).Groups[0].Off {
 		t.Error("a refused turn-on turned the group on")
@@ -744,5 +753,26 @@ func TestTurningAGroupOnStopsOnARuleOfYoursForTheSameTag(t *testing.T) {
 	postClosed(t, ts, srv, "/rules", offForm(false, [][6]string{live, grouped}, [3]string{"touhou-names", "touhou-names", ""}))
 	if got := srv.cfg.Current().Tags.Rules; !reflect.DeepEqual(got, map[string]string{"reimu": "hakurei_reimu"}) {
 		t.Errorf("the same rule live and in the group: %v", got)
+	}
+}
+
+func TestThePTRsViewLeavesOutTheSkipsForAllSites(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	form := rulesForm([4]string{"skip", "gore", "", ""}, [4]string{"rename", "a*b*c", "x", ""})
+	form.Set("site", "ptr")
+	if body := refusedSave(t, postForm(t, ts, srv, "/rules", form)); !strings.Contains(body, "Row 1: tag rule &#34;a*b*c&#34; has more than one *") {
+		t.Errorf("the PTR's view numbers a skip for all sites: %q", truncate(body))
+	}
+	form.Set("site", "danbooru")
+	if body := refusedSave(t, postForm(t, ts, srv, "/rules", form)); !strings.Contains(body, "Row 2: tag rule &#34;a*b*c&#34; has more than one *") {
+		t.Errorf("another site's view: %q", truncate(body))
+	}
+}
+
+func TestAnUnknownSetOnRulesSaysSo(t *testing.T) {
+	_, ts := serveWeb(t, "")
+	_, body := get(t, ts, "/rules?set=nope")
+	if !strings.Contains(body, "No set named nope is added.") || strings.Contains(body, `data-open="nope"`) {
+		t.Errorf("an unknown set: %q", truncate(body))
 	}
 }

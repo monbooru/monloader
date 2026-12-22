@@ -78,6 +78,27 @@ func TestARuleRenamingATagToItselfKeepsItPastEveryLaterList(t *testing.T) {
 	assertTags(t, m.Map(danbooruPost("keep_me")).Tags, "keep_me")
 }
 
+func TestASetsBareKeyMatchesGeneralTagsOnlyAndYoursEveryCategory(t *testing.T) {
+	cfg := config.Default()
+	cfg.Tags.Rules = map[string]string{"mine": "my_name"}
+	m := setsMapper(t, cfg, testSet{name: "s", rules: []SetRule{
+		{Tag: "error", Rename: "artistic_error"}, {Tag: "hair", Drop: true}, {Tag: "*_(va)", Rename: "va_*"},
+		{Tag: "artist:fit", Rename: "artist:fit_(artist)"}, {Tag: "character:*_(kantai_collection)", Rename: "character:*_(kancolle)"},
+	}})
+	post := danbooruPost("error", "hair", "aoi_(va)", "mine")
+	post["tags_artist"] = []any{"error", "hair", "aoi_(va)", "fit", "mine"}
+	post["tags_character"] = []any{"fubuki_(kantai_collection)"}
+	tags := m.Map(post).Tags
+	assertTags(t, tags, "artistic_error", "va_aoi", "artist:error", "artist:hair", "artist:aoi_(va)", "artist:fit_(artist)", "character:fubuki_(kancolle)", "my_name", "artist:my_name")
+	assertNoTags(t, tags, "hair", "error", "artist:artistic_error", "artist:va_aoi")
+	if found := m.FindRules("artist:error", "danbooru"); found.Sent != "artist:error" || len(found.Rules) != 0 {
+		t.Errorf("artist:error = %+v", found)
+	}
+	if r := m.TagRules("artist", "hair", []string{"danbooru"}).Sites[0]; r.Rule != contract.RuleNone || r.RuleSet != "" {
+		t.Errorf("artist:hair = %+v", r)
+	}
+}
+
 func TestASetsCategoryDropWithholdsForItsSitesAndIsNamedToMonbooru(t *testing.T) {
 	m := setsMapper(t, nil, testSet{name: "s", rules: []SetRule{{Category: "meta", Drop: true, Site: "danbooru"}, {Category: "year", Drop: true}}})
 	post := map[string]any{"category": "danbooru", "id": float64(1), "rating": "s", "tags_meta": []any{"highres"}, "tags_general": []any{"x"}}
@@ -213,6 +234,7 @@ func TestTheRulesAnswerNamesTheSetAndReadsItAsAnOlderMonbooruWould(t *testing.T)
 	cfg.FindSite("e621").DropCategories = []string{"species"}
 	m := setsMapper(t, cfg, testSet{name: "names", rules: []SetRule{
 		{Tag: "blonde", Rename: "blonde_hair"},
+		{Tag: "meta:blond", Rename: "meta:blonde_hair"},
 		{Tag: "canis_lupus", Rename: "wolf", Site: "e621"},
 		{Skip: "gore"},
 		{Skip: "feral", Site: "e621"},
@@ -248,7 +270,7 @@ func TestTheRulesAnswerNamesTheSetAndReadsItAsAnOlderMonbooruWould(t *testing.T)
 	if r := siteAnswer(t, species.Sites, "e621"); r.Kept || !species.CategoryKept || r.CategorySet != "" || r.RuleList != "site" {
 		t.Errorf("your own drop for one site = %+v, category kept %v: read as today, as site", r, species.CategoryKept)
 	}
-	if r := siteAnswer(t, m.TagRules("meta", "blonde_hair", sites).Sites, "danbooru"); r.RuleList != "site" || len(r.RenamedFromGlobal) != 0 || !slices.Contains(r.RenamedFrom, "blonde") {
+	if r := siteAnswer(t, m.TagRules("meta", "blonde_hair", sites).Sites, "danbooru"); r.RuleList != "site" || len(r.RenamedFromGlobal) != 0 || !slices.Equal(r.RenamedFrom, []string{"meta:blond"}) {
 		t.Errorf("a site whose kept differs reads as its own, so no monbooru folds it under all sites: %+v", r)
 	}
 	if got := m.SetSites(); !slices.Equal(got, []string{"danbooru", "e621"}) {

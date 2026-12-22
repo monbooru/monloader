@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -97,8 +98,13 @@ func (s *Server) checkRuleSet(name string, file []byte) []registry.Problem {
 	return ps
 }
 
+// githubLogin is what GitHub takes for a login, 39 characters at most.
+var githubLogin = regexp.MustCompile(`^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$`)
+
+func validLogin(by string) bool { return len(by) <= 39 && githubLogin.MatchString(by) }
+
 func (s *Server) saveCredit(by string) {
-	if by != "" && by != s.cfg.Current().Registry.Credit {
+	if validLogin(by) && by != s.cfg.Current().Registry.Credit {
 		_ = s.cfg.Update(func(c *config.Config) error {
 			c.Registry.Credit = by
 			return nil
@@ -159,7 +165,7 @@ func newSharePick(title, field string, rules []shareRule) sharePick {
 	for _, r := range rules {
 		if r.Checked {
 			p.Ticked++
-		} else if r.Skip != "" {
+		} else if r.Skip != "" && r.Why == "" {
 			p.Note = "skip rules start unticked"
 		}
 	}
@@ -179,15 +185,7 @@ func ruleWhere(r mapping.SetRule) string {
 // yourSetRules are your rules as a set's: renames, drops and category drops
 // ticked, skips not.
 func (s *Server) yourSetRules() []shareRule {
-	var out []shareRule
-	for _, row := range s.ruleRows() {
-		rule, why := setRuleOf(row)
-		if row.Comment || row.Off || why != "" {
-			continue
-		}
-		out = append(out, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)), Checked: rule.Skip == ""})
-	}
-	return out
+	return s.shareRows(func(row ruleRow) bool { return !row.Off }, false)
 }
 
 func setRuleOf(row ruleRow) (registry.Rule, string) {
@@ -215,17 +213,25 @@ func setRuleOf(row ruleRow) (registry.Rule, string) {
 }
 
 func (s *Server) groupSetRules(group string) []shareRule {
+	return s.shareRows(func(row ruleRow) bool {
+		return (group == noGroup && row.Group == "") || (group != noGroup && row.Group == group)
+	}, true)
+}
+
+// shareRows lists a rule a set cannot hold greyed with why, so Build never
+// meets a rule the page ticked.
+func (s *Server) shareRows(in func(ruleRow) bool, skips bool) []shareRule {
 	var out []shareRule
 	o := s.checkOptions()
 	for _, row := range s.ruleRows() {
-		if row.Comment || (group == noGroup && row.Group != "") || (group != noGroup && row.Group != group) {
+		if row.Comment || !in(row) {
 			continue
 		}
 		rule, why := setRuleOf(row)
 		if why == "" {
 			why = registry.RuleProblem(rule, o)
 		}
-		out = append(out, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)), Checked: why == "", Why: why})
+		out = append(out, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)), Checked: why == "" && (skips || rule.Skip == ""), Why: why})
 	}
 	return out
 }
@@ -290,7 +296,7 @@ func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 	data := s.base(r, pageRules, "Share rules - "+s.titleName())
 	group, groupName, ok := s.shareGroup(r)
 	if !ok {
-		http.NotFound(w, r)
+		s.notFound(w, r)
 		return
 	}
 	rules, note := s.yourShareRules(r.Context())
@@ -299,14 +305,21 @@ func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 	}
 	fromMonbooru := set == "" && groupName == "" && r.URL.Query().Get("from") == contract.AppMonbooru
 	if fromMonbooru {
+		mappings := 0
 		for i := range rules {
 			rules[i].Checked = rules[i].Tagger != ""
+			if rules[i].Checked {
+				mappings++
+			}
+		}
+		if mappings == 0 && note == "" {
+			note = "monbooru has no tagger mapping of yours to share."
 		}
 	}
 	if set != "" {
 		note = ""
 		if !slices.ContainsFunc(s.cfg.Current().RuleSets, func(rs config.RuleSet) bool { return rs.Name == set }) {
-			http.NotFound(w, r)
+			s.notFound(w, r)
 			return
 		}
 		rules = s.editedSetRules(set)
@@ -314,7 +327,7 @@ func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 	v := s.reg.View()
 	credit := s.cfg.Current().Registry.Credit
 	data["Set"] = set
-	if listed, ok := v.Copy.Rules[set]; set != "" && (!ok || (credit != "" && listed.By == credit)) {
+	if listed, ok := v.Copy.Rules[set]; set != "" && (!ok || (credit != "" && strings.EqualFold(listed.By, credit))) {
 		data["ShareName"] = set
 	}
 	pick := newSharePick("Rules", "rule", rules)
@@ -360,6 +373,11 @@ func (s *Server) shareRulesBuild(w http.ResponseWriter, r *http.Request) {
 			byKey[rule.Key()] = rule.Rule
 		}
 	}
+	v := s.reg.View()
+	listed, exists := v.Copy.Rules[name]
+	if exists && strings.EqualFold(listed.By, by) {
+		by = listed.By
+	}
 	set := registry.RuleSet{Format: registry.Format, Description: desc, By: by, Base: base}
 	gone := 0
 	for _, key := range r.Form["rule"] {
@@ -376,6 +394,9 @@ func (s *Server) shareRulesBuild(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		res.Problems = append(res.Problems, "the set needs a name")
 	}
+	if !validLogin(by) {
+		res.Problems = append(res.Problems, fmt.Sprintf("by %q is not a GitHub login: letters, digits and single hyphens, 39 at most", by))
+	}
 	if gone > 0 {
 		gonePhrase := "1 ticked rule is"
 		if gone > 1 {
@@ -388,11 +409,9 @@ func (s *Server) shareRulesBuild(w http.ResponseWriter, r *http.Request) {
 	} else if len(set.Rules) == 0 {
 		res.Problems = append(res.Problems, "tick at least one rule")
 	}
-	v := s.reg.View()
 	if !v.Fetched {
 		res.Problems = append(res.Problems, notFetched)
 	}
-	listed, exists := v.Copy.Rules[name]
 	res.URL, res.Clip = s.shareURL(registry.KindRules, name, file, exists && listed.By == by)
 	if exists && listed.By != by {
 		res.Problems = append(res.Problems, "the registry has a set named "+name+": pick another name")

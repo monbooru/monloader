@@ -256,6 +256,12 @@ func TestASetsTaggerRuleSaysItAppliesInMonbooru(t *testing.T) {
 	if body := box(); !strings.Contains(body, "<td>label english_text to meta</td><td>tagger wd-swinv2, set tg</td>") || !strings.Contains(body, "not sent: monbooru is not paired") {
 		t.Errorf("the box lacks the set's tagger rule: %q", truncate(body))
 	}
+	if body := box(); !strings.Contains(body, "No site rule names english_text.") {
+		t.Errorf("the box says no rule names a label it lists tagger rules for: %q", truncate(body))
+	}
+	if body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"solo"}})); !strings.Contains(body, "No rule names solo.") {
+		t.Errorf("with no tagger rule either: %q", truncate(body))
+	}
 
 	pairMB(t, srv)
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "http://booru.example/" })

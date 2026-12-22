@@ -80,7 +80,8 @@ func TestTheShareOffersYourPTRRulesButNotItsSkips(t *testing.T) {
 	srv.reg.Reread()
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", "ptr"}, [4]string{"skip", "gore", "", "ptr"}))
 	_, page := get(t, ts, "/rules/share")
-	if !strings.Contains(page, `<span class="what">drop tagme</span><span class="where">ptr</span>`) || strings.Contains(page, "skip gore") {
+	if !strings.Contains(page, `<span class="what">drop tagme</span><span class="where">ptr</span>`) ||
+		!strings.Contains(page, `disabled><span class="what">skip gore<span class="share-why">not shareable: a set holds no skip for the PTR</span>`) {
 		t.Fatalf("the PTR's rules on the share page: %q", truncate(page))
 	}
 	got := html.UnescapeString(readBody(t, postForm(t, ts, srv, "/rules/share", url.Values{"name": {"mine"}, "description": {"Mine"}, "by": {"me"}, "rule": {shareBoxes(t, page)["drop tagme"]}})))
@@ -146,8 +147,10 @@ func TestASharedGroupStartsFromItsRulesAndKeepsItsDescription(t *testing.T) {
 	if b := shareBoxes(t, rest); len(b) != 2 || b["drop tagme"] == "" {
 		t.Errorf("your rules in no group: %v", b)
 	}
-	if code, _ := get(t, ts, "/rules/share?group=nope"); code != http.StatusNotFound {
-		t.Errorf("an unknown group answered %d", code)
+	for _, q := range []string{"group=nope", "set=nope"} {
+		if code, body := get(t, ts, "/rules/share?"+q); code != http.StatusNotFound || !strings.Contains(body, `id="topbar"`) || !strings.Contains(body, "doesn&#39;t exist") {
+			t.Errorf("%s answered %d without monloader's not-found page: %q", q, code, truncate(body))
+		}
 	}
 	if _, set := get(t, ts, "/rules/share"); !strings.Contains(set, `<option value="" selected>all your rules</option>`) {
 		t.Error("all your rules is not the default")
@@ -223,5 +226,67 @@ func TestNothingIsSharedBeforeTheRegistryIsFetched(t *testing.T) {
 	rules = html.UnescapeString(readBody(t, postForm(t, ts, srv, "/rules/share", url.Values{"name": {"mine"}, "description": {"Mine"}, "by": {"me"}, "rule": {tagme}})))
 	if !strings.Contains(rules, "Ready to share.") {
 		t.Errorf("a rule set is not shared once fetched: %s", truncate(rules))
+	}
+}
+
+func TestAllYourRulesGreyWhatASetCannotHold(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}, [4]string{"rename", "*_(va)", "artist:*", "danbooru"}, [4]string{"category", "*", "", ""}))
+	_, page := get(t, ts, "/rules/share")
+	for _, want := range []string{
+		`<b>Rules</b> <span class="share-ticked">1</span> of 3 ticked`,
+		`disabled><span class="what">*_(va) to artist:*<span class="share-why">not shareable: `,
+		`disabled><span class="what">drop category *<span class="share-why">not shareable: every category`,
+	} {
+		if !strings.Contains(html.UnescapeString(page), want) {
+			t.Errorf("all your rules lack %q", want)
+		}
+	}
+	got := html.UnescapeString(readBody(t, postForm(t, ts, srv, "/rules/share", url.Values{"name": {"mine"}, "description": {"Mine"}, "by": {"me"}, "rule": {shareBoxes(t, page)["drop tagme"]}})))
+	if !strings.Contains(got, "Ready to share.") {
+		t.Errorf("the rules ticked by default: %s", truncate(got))
+	}
+}
+
+func TestShareTakesAGitHubLoginAndMatchesItWhateverTheCase(t *testing.T) {
+	tree := registryTree(t, "", "")
+	tree["rules/hair.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Hair", "by": "leqwin", "base": "", "rules": [{"tag": "blonde", "rename": "blonde_hair"}]}`)}
+	srv, ts := registryServer(t, tree)
+	srv.reg.Reread()
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"rename", "blonde", "yellow_hair", ""}))
+	_, page := get(t, ts, "/rules/share")
+	if !strings.Contains(page, `name="by" maxlength="39" pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*"`) {
+		t.Errorf("the by field takes anything: %q", truncate(page))
+	}
+	build := func(name, by string) string {
+		return html.UnescapeString(readBody(t, postForm(t, ts, srv, "/rules/share", url.Values{"name": {name}, "description": {"Hair"}, "by": {by}, "rule": {shareBoxes(t, page)["blonde to yellow_hair"]}})))
+	}
+	for _, by := range []string{"not a login!", "-bad", "bad-", "two--hyphens", strings.Repeat("a", 40)} {
+		if got := build("mine", by); !strings.Contains(got, "is not a GitHub login") || strings.Contains(got, "Ready to share.") {
+			t.Errorf("by %q: %s", by, truncate(got))
+		}
+	}
+	if c := srv.cfg.Current().Registry.Credit; c != "" {
+		t.Errorf("a by that is no login was kept as your credit: %q", c)
+	}
+	got := build("hair", "Leqwin")
+	if !strings.Contains(got, "Ready to share.") || !strings.Contains(got, `"by": "leqwin"`) || !strings.Contains(got, "/edit/main/rules/hair.json") {
+		t.Errorf("Leqwin is refused leqwin's set: %s", truncate(got))
+	}
+	if got := build("mine", strings.Repeat("a", 39)); !strings.Contains(got, "Ready to share.") {
+		t.Errorf("a 39-letter login: %s", truncate(got))
+	}
+}
+
+func TestShareFromMonbooruSaysWhenItHasNoMapping(t *testing.T) {
+	srv, ts := installWeb(t, &installMonbooru{taggerRules: `{"rules":[]}`})
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
+	_, body := get(t, ts, "/rules/share?from=monbooru")
+	if !strings.Contains(body, "monbooru has no tagger mapping of yours to share.") {
+		t.Errorf("no word on monbooru's mappings: %q", truncate(body))
+	}
+	if _, all := get(t, ts, "/rules/share"); strings.Contains(all, "no tagger mapping of yours") {
+		t.Error("all your rules say monbooru has no mapping")
 	}
 }

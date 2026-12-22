@@ -2305,8 +2305,8 @@ func TestSiteSearch(t *testing.T) {
 	}
 
 	postForm(t, ts, srv, "/sites/twitter", url.Values{"gallery": {"art"}}).Body.Close()
-	if _, body := get(t, ts, "/sites/-/search?q=twitter"); !strings.Contains(body, "disabled") {
-		t.Errorf("a configured site's add button should be disabled, got %q", body)
+	if _, body := get(t, ts, "/sites/-/search?q=twitter"); !strings.Contains(body, `data-site="twitter" title="Edit this site">Edit</button> <span class="status-dim">listed</span>`) {
+		t.Errorf("a listed site should offer edit, got %q", body)
 	}
 
 	if _, body := get(t, ts, "/sites/-/search?q="); strings.TrimSpace(body) != "" {
@@ -2315,6 +2315,19 @@ func TestSiteSearch(t *testing.T) {
 
 	if _, body := get(t, ts, "/sites/-/search?q=zzzznothing"); !strings.Contains(body, "No supported site matches") {
 		t.Errorf("a miss should say so, got %q", body)
+	}
+}
+
+func TestSiteSearchOffersEditForARegistrySiteOnceListed(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	srv.reg.Reread()
+	if _, body := get(t, ts, "/sites/-/search?q=onlyhere"); !strings.Contains(body, "from the registry") {
+		t.Fatalf("a registry site is not offered: %q", body)
+	}
+	postClosed(t, ts, srv, "/sites/onlyhere/update", url.Values{})
+	postClosed(t, ts, srv, "/sites/onlyhere", url.Values{"label": {"Only here"}})
+	if _, body := get(t, ts, "/sites/-/search?q=onlyhere"); !strings.Contains(body, ">Edit</button> <span class=\"status-dim\">listed</span>") || strings.Contains(body, "from the registry") {
+		t.Errorf("a listed registry site is offered for adding again: %q", body)
 	}
 }
 

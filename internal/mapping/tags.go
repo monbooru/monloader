@@ -278,6 +278,16 @@ func applyTagRule(rules map[string]string, tag string) string {
 
 // key is the rule that matched, empty when none did.
 func matchTagRule(rules map[string]string, tag string) (after, key string) {
+	return matchRule(rules, tag, true)
+}
+
+// In a set a bare key names a general tag: a Danbooru rename such as error ->
+// artistic_error must leave the artist error alone.
+func matchSetTagRule(rules map[string]string, tag string) (after, key string) {
+	return matchRule(rules, tag, false)
+}
+
+func matchRule(rules map[string]string, tag string, bareAnyCategory bool) (after, key string) {
 	if len(rules) == 0 {
 		return tag, ""
 	}
@@ -285,14 +295,15 @@ func matchTagRule(rules map[string]string, tag string) (after, key string) {
 	if cat, rest, found := strings.Cut(tag, ":"); found && isTagCategory(cat) {
 		prefix, name = cat, rest
 	}
+	bare := bareAnyCategory || prefix == ""
 	repl, ok := rules[tag]
 	key = tag
-	if !ok && prefix != "" {
+	if !ok && prefix != "" && bare {
 		repl, ok = rules[name]
 		key = name
 	}
 	if !ok {
-		repl, key = patternRule(rules, tag, name)
+		repl, key = patternRule(rules, tag, name, bare)
 		ok = key != ""
 	}
 	switch {
@@ -359,10 +370,14 @@ func (r tagRules) matchSet(tag string) (after, key, list, set string) {
 		if i > 0 && strings.HasPrefix(tag, "rating:") {
 			break
 		}
-		if after, key = matchTagRule(l.site, tag); key != "" {
+		match := matchTagRule
+		if l.set != "" {
+			match = matchSetTagRule
+		}
+		if after, key = match(l.site, tag); key != "" {
 			return after, key, contract.ListSite, l.set
 		}
-		if after, key = matchTagRule(l.global, tag); key != "" {
+		if after, key = match(l.global, tag); key != "" {
 			return after, key, contract.ListGlobal, l.set
 		}
 	}
@@ -371,7 +386,7 @@ func (r tagRules) matchSet(tag string) (after, key, list, set string) {
 
 // The longest key wins, then the first in key order, so the answer never
 // depends on the map's order.
-func patternRule(rules map[string]string, tag, name string) (repl, best string) {
+func patternRule(rules map[string]string, tag, name string, bare bool) (repl, best string) {
 	for key, to := range rules {
 		head, tail, found := strings.Cut(key, "*")
 		if !found || (best != "" && (len(key) < len(best) || (len(key) == len(best) && key > best))) {
@@ -380,6 +395,8 @@ func patternRule(rules map[string]string, tag, name string) (repl, best string) 
 		subject := name
 		if category, _ := splitRuleKey(key); category != "" {
 			subject = tag
+		} else if !bare {
+			continue
 		}
 		if text, hit := starText(subject, head, tail); hit {
 			best, repl = key, strings.ReplaceAll(to, "*", text)

@@ -10,7 +10,7 @@
     <td>{{with .Site}}{{.}}{{else}}all{{end}}</td>
     <td>{{if .Used}}<span class="o-created">used</span>{{else}}<span class="status-dim">not used: {{.NotUsed}}</span>{{end}}</td></tr>{{end}}
   </tbody></table></div>
-{{else}}<p class="field-hint">No rule names {{.Tag}}. <button type="button" class="btn-link-accent" data-rule-for="{{.Tag}}" data-rule-site="{{.Site}}">[+ add a rule for it]</button></p>{{end}}
+{{else}}<p class="field-hint">No {{if $.Taggers}}site {{end}}rule names {{.Tag}}. <button type="button" class="btn-link-accent" data-rule-for="{{.Tag}}" data-rule-site="{{.Site}}">[+ add a rule for it]</button></p>{{end}}
 {{end}}
 {{with .Taggers}}<p class="field-hint">monbooru applies tagger rules when it tags. Your own mappings there win:</p>
 <div class="table-scroll"><table class="grid-table rules-found">

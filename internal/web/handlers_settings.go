@@ -148,7 +148,13 @@ func (s *Server) rulesData(r *http.Request) map[string]any {
 		data["RulesFor"] = site
 	}
 	data["RulesQ"] = r.URL.Query().Get("q")
-	data["OpenSet"] = r.URL.Query().Get("set")
+	if set := r.URL.Query().Get("set"); set != "" {
+		if slices.ContainsFunc(s.cfg.Current().RuleSets, func(rs config.RuleSet) bool { return rs.Name == set }) {
+			data["OpenSet"] = set
+		} else {
+			addFlash(data, flashLine{Kind: "warn", Msg: "No set named " + set + " is added."})
+		}
+	}
 	s.fillSets(data)
 	data["Draft"] = map[string]string{}
 	return data

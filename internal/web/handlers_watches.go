@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
@@ -151,7 +152,7 @@ func (s *Server) addWatch(w http.ResponseWriter, r *http.Request) {
 		cornerRefused(w, "Pick how many posts to fetch.")
 		return
 	}
-	tags, msg := watchTags(strings.Fields(r.FormValue("tags")))
+	tags, msg := watchTags(splitTags(r.FormValue("tags")))
 	if msg != "" {
 		cornerRefused(w, msg)
 		return
@@ -189,6 +190,10 @@ func (s *Server) watchJob(w http.ResponseWriter, r *http.Request) {
 	s.queueRows(w, r)
 }
 
+func splitTags(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+}
+
 // A watch keeps its tags as monbooru will get them, so what it shows is what
 // lands: folded, the first of a repeat kept, at most the cap.
 func watchTags(given []string) ([]string, string) {
@@ -218,7 +223,7 @@ func (s *Server) watchTagsDialog(w http.ResponseWriter, r *http.Request) {
 	if r.FormValue("id") == "" {
 		s.render(w, "watch_tags_dialog", watchTagsDialog{
 			URL:   strings.TrimSpace(r.FormValue("url")),
-			Tags:  strings.Join(strings.Fields(r.FormValue("tags")), " "),
+			Tags:  strings.Join(splitTags(r.FormValue("tags")), " "),
 			Route: tagSuggestURL(s.mapper.Gallery(s.mapper.SiteOfURL(r.FormValue("url")))),
 		})
 		return
@@ -257,7 +262,7 @@ func (s *Server) watchAddTagsReset(w http.ResponseWriter, r *http.Request) {
 // The add bar's dialog saves here, so the bar holds its tags as the watch
 // will: the same fold and cap a row's save takes.
 func (s *Server) setWatchAddTags(w http.ResponseWriter, r *http.Request) {
-	tags, msg := watchTags(strings.Fields(r.FormValue("tags")))
+	tags, msg := watchTags(splitTags(r.FormValue("tags")))
 	if msg != "" {
 		retargetFlash(w, "#watch-tags-flash", msg)
 		return
@@ -266,7 +271,7 @@ func (s *Server) setWatchAddTags(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setWatchTags(w http.ResponseWriter, r *http.Request) {
-	tags, msg := watchTags(strings.Fields(r.FormValue("tags")))
+	tags, msg := watchTags(splitTags(r.FormValue("tags")))
 	if msg != "" {
 		retargetFlash(w, "#watch-tags-flash", msg)
 		return

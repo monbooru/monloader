@@ -86,11 +86,11 @@ func TestWatchTagsDialog(t *testing.T) {
 	}{
 		{"a row's opens on its tags and saves to it, suggesting from its site's gallery before its first check", "id=" + strconv.FormatInt(id, 10),
 			[]string{`hx-post="/watches/` + strconv.FormatInt(id, 10) + `/tags"`, `value="artist:user_a wip"`, `https://danbooru.donmai.us/posts?tags=a`,
-				`hx-get="/internal/tags/suggest?gallery=art"`, `id="watch-tags-suggest"`},
+				`hx-get="/internal/tags/suggest?gallery=art"`, `id="watch-tags-suggest"`, `Separated by spaces or commas`},
 			[]string{`hx-post="/internal/watch-tags"`}},
 		{"a row for a site with no gallery of its own asks the default one", "id=" + strconv.FormatInt(other, 10),
 			[]string{`hx-get="/internal/tags/suggest?gallery=main"`}, nil},
-		{"the add bar's holds what the bar does", "tags=" + url.QueryEscape("user_a  wip"),
+		{"the add bar's holds what the bar does", "tags=" + url.QueryEscape("user_a,  wip"),
 			[]string{`hx-post="/internal/watch-tags" hx-target="#watch-add-tags-box"`, `value="user_a wip"`, `The watch you are adding`, `hx-get="/internal/tags/suggest?gallery=main"`}, nil},
 		{"the add bar's asks the gallery of the site typed", "url=" + url.QueryEscape("https://danbooru.donmai.us/posts?tags=b"),
 			[]string{`https://danbooru.donmai.us/posts?tags=b`, `hx-get="/internal/tags/suggest?gallery=art"`}, []string{`The watch you are adding`}},
@@ -119,6 +119,7 @@ func TestSetWatchTags(t *testing.T) {
 		refusal    string
 	}{
 		{"spelled as monbooru gets them, repeats dropped", " Artist:user_a WIP  wip ", []string{"artist:user_a", "wip"}, ""},
+		{"split on commas too", "alpha_tag, beta_tag,gamma ,", []string{"alpha_tag", "beta_tag", "gamma"}, ""},
 		{"emptied", "", nil, ""},
 		{"at the cap", manyTags(queue.MaxOptionTags), strings.Fields(manyTags(queue.MaxOptionTags)), ""},
 		{"past the cap refused", manyTags(queue.MaxOptionTags + 1), []string{"kept"}, "At most 64 tags."},
@@ -157,6 +158,7 @@ func TestTheAddBarHoldsItsTagsAsTheWatchWill(t *testing.T) {
 			[]string{`id="watch-add-tags-box"`, `value="wip artist:user_a"`, `title="Adds wip artist:user_a"`, `Tags <span class="watch-tags-count">2</span>`},
 			[]string{`WIP`}},
 		{"emptied", "  ", "", []string{`value=""`, `title="Tags this watch adds to every post"`, `>Tags</button>`}, []string{`watch-tags-count`}},
+		{"split on commas too", "wip, artist:user_a", "", []string{`value="wip artist:user_a"`}, []string{`wip,`}},
 		{"past the cap refused in the dialog", manyTags(queue.MaxOptionTags + 1), "#watch-tags-flash", []string{"At most 64 tags."}, []string{`watch-add-tags-box`}},
 	}
 	for _, tc := range cases {
@@ -200,7 +202,7 @@ func TestAddWatchTakesTheBarsTags(t *testing.T) {
 	if body := readAnswer(t, postForm(t, ts, srv, "/watches", vals)); !strings.Contains(body, "At most 64 tags.") || len(srv.queue.Watches()) != 0 {
 		t.Fatalf("too many tags = %q with %d watches, want the refusal and none", truncate(body), len(srv.queue.Watches()))
 	}
-	vals.Set("tags", "user_a WIP user_a")
+	vals.Set("tags", "user_a, WIP,user_a")
 	readAnswer(t, postForm(t, ts, srv, "/watches", vals))
 	if ws := srv.queue.Watches(); len(ws) != 1 || !slices.Equal(ws[0].Tags, []string{"user_a", "wip"}) {
 		t.Errorf("watches = %+v, want one with the bar's tags", ws)

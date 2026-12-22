@@ -85,7 +85,7 @@ func (m *Mapper) FindRules(tag, site string) RulesFound {
 			if rule.Tag == "" || (site != "" && rule.Site != "" && rule.Site != site) {
 				continue
 			}
-			target, key := matchTagRule(map[string]string{rule.Tag: rule.Rename}, tag)
+			target, key := matchSetTagRule(map[string]string{rule.Tag: rule.Rename}, tag)
 			if key == "" {
 				continue
 			}

@@ -561,7 +561,7 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .share-rule .where { font-size: 12px; color: var(--fg-dim); }
 .share-rule.share-no { color: var(--fg-dim); }
 .share-rule .share-why { display: block; font-size: 11px; line-height: 16px; }
-#share-from { width: 100%; height: 28px; box-sizing: border-box; }
+#share-from { width: 100%; height: 28px; box-sizing: border-box; padding: 0 8px; }
 .share-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .share-actions button, .share-back, .share-propose { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 28px; min-width: 142px; padding: 0 14px; margin: 0; }
 .share-back { border: 1px solid var(--border); color: var(--fg); }
