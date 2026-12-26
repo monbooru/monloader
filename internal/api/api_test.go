@@ -22,6 +22,8 @@ import (
 
 	"github.com/monbooru/moncore/apitoken"
 	appconfig "github.com/monbooru/moncore/app/config"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/theme"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
@@ -187,11 +189,22 @@ func serveProfiles(t *testing.T, cfg *config.Config, ptrService PTRService, proc
 	siteState := sitestate.New()
 	supported := map[string]gdl.SupportedSite{"weirdsite": {Category: "weirdsite", Name: "Weird Site", URL: "https://weird.example/", Auth: "Supported"}}
 	h := New(q, fakeRunner{probe: gdl.ProbeResult{Status: gdl.ProbeOK}}, mapper, config.NewProvider(cfg), gdl.NewCatalog("1.32.1", "1.32.1", false, extractors, supported), "v1.2.3", siteState, ptrService, Host{SimMissing: noSimMissing, Monbooru: mb})
-	mux := http.NewServeMux()
-	h.Mount(mux)
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(mount(t, h))
 	t.Cleanup(func() { srv.Close(); q.Close() })
 	return srv, siteState
+}
+
+func mount(t *testing.T, h *Handler) *shell.Routes {
+	t.Helper()
+	srv := shell.New(shell.Options[config.Config]{
+		App: "monloader", Settings: config.File(), Conf: h.cfg,
+		Themes: shell.Themes{Builtin: []theme.Theme{{Name: "dark", Builtin: true}}},
+		API:    Guard,
+	})
+	t.Cleanup(srv.EndWaits)
+	rt := srv.NewRoutes()
+	h.Mount(rt)
+	return rt
 }
 
 func newTestServer(t *testing.T, token string) *httptest.Server {
@@ -266,9 +279,7 @@ func serveSavingConfig(t *testing.T, cfg *config.Config, ptrSvc PTRService) (*ht
 	t.Helper()
 	provider := config.NewProvider(cfg)
 	h := New(queue.New(fakeProc{}, 1, 100), nil, nil, provider, nil, "", nil, ptrSvc, Host{})
-	mux := http.NewServeMux()
-	h.Mount(mux)
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(mount(t, h))
 	t.Cleanup(srv.Close)
 	return srv, provider
 }

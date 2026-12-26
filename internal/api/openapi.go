@@ -24,7 +24,8 @@ type endpoint struct {
 	Params    []param
 	Request   *reqBody
 	Responses []response
-	// Nil for a route the web frame serves.
+	// Frame marks a route the web frame serves, which has no Handler.
+	Frame   bool
 	Handler http.HandlerFunc
 }
 
@@ -101,7 +102,7 @@ func (h *Handler) endpoints() []endpoint {
 	eps := []endpoint{
 		{
 			Method: "GET", Path: monwire.PathHealth,
-			Summary: "Liveness and versions", OperationID: "health", NoAuth: true,
+			Summary: "Liveness and versions", OperationID: "health", NoAuth: true, Frame: true,
 			Responses: []response{
 				{Status: "200", Description: "Service status and versions", Ref: "Health"},
 			},
@@ -749,7 +750,7 @@ func (h *Handler) endpoints() []endpoint {
 		},
 		{
 			Method: "POST", Path: pair.PathRequest,
-			Summary: "Offer a pairing", OperationID: "pairRequest", NoAuth: true,
+			Summary: "Offer a pairing", OperationID: "pairRequest", NoAuth: true, Frame: true,
 			Description: "Step one of the handshake a client runs before it can call anything else. " +
 				"Nothing is issued here: the operator approves the request in monloader's settings, " +
 				"after which the client claims its token from GET /api/v1/pair/status. Unauthenticated " +
@@ -773,7 +774,7 @@ func (h *Handler) endpoints() []endpoint {
 		},
 		{
 			Method: "GET", Path: pair.PathStatus,
-			Summary: "Poll a pairing request", OperationID: "pairStatus", NoAuth: true,
+			Summary: "Poll a pairing request", OperationID: "pairStatus", NoAuth: true, Frame: true,
 			Description: "Reports pending / denied / approved. The first poll after approval mints the " +
 				"client's token, returns the secret once and forgets the request, so a later poll gets 404; " +
 				"a poll racing the claim answers approved with no token.",
@@ -791,7 +792,7 @@ func (h *Handler) endpoints() []endpoint {
 		},
 		{
 			Method: "POST", Path: pair.PathRemove,
-			Summary: "Drop a pairing from the client side", OperationID: "pairRemove", NoAuth: true,
+			Summary: "Drop a pairing from the client side", OperationID: "pairRemove", NoAuth: true, Frame: true,
 			Description: "Authenticates with the paired token itself rather than the bearer gate, so one " +
 				"\"remove pairing\" tears down both ends. monloader removes only locally and never calls back.",
 			Responses: []response{

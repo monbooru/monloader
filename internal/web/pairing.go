@@ -11,6 +11,7 @@ import (
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/pairing"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/pair"
@@ -91,11 +92,11 @@ func (s *Server) monbooruPairPoll(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case msg != "":
 		cornerSaid(w, "err", msg)
-	case out == link.Committed:
+	case out == pairing.Committed:
 		cornerSaid(w, "ok", "Connected to monbooru.")
 	}
 	s.RenderTemplate(w, "monbooru_pair", s.monbooruPairData())
-	if out == link.Committed {
+	if out == pairing.Committed {
 		s.RenderAuthTokensOOB(w, r)
 		s.renderDefaultGalleryOOB(w, r)
 	}

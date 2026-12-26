@@ -36,8 +36,6 @@ func (s *Server) newAnswer() *link.Answer {
 		Admit:    s.admitSender,
 		Pairings: link.Tokens[config.Config]{Conf: s.Conf},
 		Unpair:   s.unpairCaller,
-
-		WordsOnly: true,
 	}
 }
 
@@ -99,11 +97,7 @@ func (s *Server) admitSender(r *http.Request, body link.Body) (link.Offer, *pair
 }
 
 func (s *Server) pendingPairs() link.Requests {
-	out := link.Requests{Route: "/settings/auth/pair", Target: "monsender-pairing"}
-	for _, req := range s.answer.Pairs.ListPending() {
-		out.Rows = append(out.Rows, link.Row{ID: req.ID, App: req.App, Source: req.Source, Scopes: req.Scopes, ExpiresAt: req.ExpiresAt()})
-	}
-	return out
+	return link.Requests{Route: "/settings/auth/pair", Target: "monsender-pairing", Rows: s.answer.Pending(nil)}
 }
 
 func (s *Server) extPairData(r *http.Request) map[string]any {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/monbooru/moncore/apitoken"
 	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/monloader/internal/config"
@@ -64,30 +63,31 @@ func New(q *queue.Queue, runner gdl.Runner, mapper *mapping.Mapper, cfg *appconf
 	}
 }
 
+// Guard is the frame's guard of this API: its CORS, then the token.
+var Guard = shell.Guard{
+	CORS:  func(w http.ResponseWriter, r *http.Request) bool { SetCORS(w, r); return true },
+	Scope: scopeForMethod,
+}
+
 // Mounting from endpoints(), which also builds the OpenAPI document,
 // keeps every route documented.
-func (h *Handler) Mount(mux *http.ServeMux) {
-	guard := shell.Guard{
-		Tokens: func() apitoken.List { return h.cfg.Current().Auth.Tokens },
-		CORS:   func(w http.ResponseWriter, r *http.Request) bool { SetCORS(w, r); return true },
-		Scope:  scopeForMethod,
-	}
+func (h *Handler) Mount(rt *shell.Routes) {
 	for _, e := range h.endpoints() {
-		fn := e.Handler
-		if fn == nil {
-			continue
+		pattern := e.Method + " " + e.Path
+		switch {
+		case e.Frame:
+		case e.Handler == nil:
+			panic("api: no handler for " + pattern)
+		case e.NoAuth:
+			rt.Unguarded(pattern, e.Handler)
+		case e.ReadScope:
+			rt.API(pattern, monwire.ScopeRead, e.Handler)
+		default:
+			rt.API(pattern, "", e.Handler)
 		}
-		if !e.NoAuth {
-			scope := scopeForMethod(e.Method)
-			if e.ReadScope {
-				scope = monwire.ScopeRead
-			}
-			fn = guard.Route(scope, fn)
-		}
-		mux.HandleFunc(e.Method+" "+e.Path, fn)
 	}
 
-	mux.HandleFunc("OPTIONS /api/v1/", func(w http.ResponseWriter, r *http.Request) {
+	rt.Unguarded("OPTIONS /api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		SetCORS(w, r)
 		w.WriteHeader(http.StatusNoContent)
 	})
