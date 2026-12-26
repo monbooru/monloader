@@ -43,9 +43,8 @@ func (s *Server) firstRun() shell.FirstRun[config.Config] {
 			}
 			return ""
 		},
-		Save:        func(c *config.Config, f shell.SetupForm) { c.Monbooru.APIURL = f.(*setupData).APIURL },
-		Done:        s.setupDone,
-		RefusalPage: true,
+		Save: func(c *config.Config, f shell.SetupForm) { c.Monbooru.APIURL = f.(*setupData).APIURL },
+		Done: s.setupDone,
 	}
 }
 
@@ -91,7 +90,7 @@ func (s *Server) setupDone(r *http.Request, f shell.SetupForm) string {
 	if err := s.ask.Start(r.Context()); err != nil {
 		logx.Warnf("setup: could not ask monbooru to pair: %v", err)
 		return "/settings?kind=err&section=pairing&msg=" +
-			url.QueryEscape("Setup finished, but the pairing request failed: "+err.Error()) + "#pairing"
+			url.QueryEscape("Setup finished, but the pairing request failed: "+capital(err.Error())) + "#pairing"
 	}
 	return ""
 }

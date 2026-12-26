@@ -346,8 +346,8 @@ func TestSetupRefusesARemotePeer(t *testing.T) {
 	r.RemoteAddr = "192.168.1.20:54321"
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	w := record(srv.Handler().ServeHTTP, r)
-	if w.Code != http.StatusNotFound {
-		t.Errorf("status = %d, want 404", w.Code)
+	if w.Code != http.StatusNotFound || w.Body.String() != "404 page not found\n" {
+		t.Errorf("status = %d %q, want a plain 404", w.Code, w.Body.String())
 	}
 	if !srv.SetupPending() {
 		t.Error("a remote submit must not clear the gate")
