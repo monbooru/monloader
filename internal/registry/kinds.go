@@ -835,7 +835,7 @@ func (c *checker) needs(p Plugin) {
 	refuse := func(format string, args ...any) { c.addAt(`"asks"`, CodePluginAsks, "asks: "+format, args...) }
 	a, before := p.Needs, len(c.problems)
 	data, _ := json.Marshal(plugin.Manifest{Contract: p.Format, Grants: a.Grants, Models: a.Models, Events: a.Events})
-	_, r := plugin.ParseJSON(data)
+	_, r := plugin.Monbooru.ParseJSON(data)
 	for _, why := range r.Refused {
 		refuse("%s", why)
 	}
@@ -848,7 +848,7 @@ func (c *checker) needs(p Plugin) {
 		}
 	}
 	for _, e := range a.Events {
-		if !c.reader && !slices.Contains(plugin.Events, e) {
+		if !c.reader && !slices.Contains(plugin.Monbooru.Events, e) {
 			refuse("unknown event %q", e)
 		}
 	}

@@ -179,7 +179,7 @@ func checkName(kind, name string) (code, msg string) {
 		return CodeName, fmt.Sprintf("%q is not a name: lower-case letters, digits and . _ -, starting with a letter or a digit, not ending in a dot, 40 at most", name)
 	case devices.MatchString(strings.SplitN(name, ".", 2)[0]):
 		return CodeNameDevice, fmt.Sprintf("%q is a Windows device name", name)
-	case slices.Contains(reserved[kind], name), kind == KindPlugins && plugin.ReservedName(name):
+	case slices.Contains(reserved[kind], name), kind == KindPlugins && plugin.Monbooru.ReservedName(name):
 		return CodeNameReserved, fmt.Sprintf("%q is reserved", name)
 	}
 	return "", ""

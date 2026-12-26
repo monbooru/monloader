@@ -1203,11 +1203,11 @@ func pluginUp(state install.State) bool {
 func needsNote(p registry.Plugin, runs string) string {
 	var may, hears []string
 	for _, e := range p.Needs.Events {
-		hears = append(hears, cmp.Or(plugin.EventWords[e], e))
+		hears = append(hears, cmp.Or(plugin.Monbooru.EventWords[e], e))
 	}
 	for _, g := range plugin.Grants {
 		if slices.Contains(p.Needs.Grants, g) {
-			may = append(may, plugin.GrantWords[g])
+			may = append(may, plugin.Monbooru.GrantWords[g])
 		}
 	}
 	var models []string

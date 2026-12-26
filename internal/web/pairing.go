@@ -38,7 +38,7 @@ func (s *Server) newAsk() *link.Ask {
 
 		OfferAgain: "click Connect to monbooru under Settings > Pairing to offer again",
 
-		RetryMin: offerRetryMin, RetryMax: offerRetryMax, PollEvery: offerPollEvery, RenewAfter: offerRenewAfter,
+		Retry: offerRetryMin, RetryMax: offerRetryMax, Poll: offerPollEvery, Renew: offerRenewAfter,
 	}
 }
 

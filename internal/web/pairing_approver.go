@@ -34,10 +34,16 @@ func (s *Server) newAnswer() *link.Answer {
 		Pairs:    link.NewStore(),
 		CORS:     func(w http.ResponseWriter, r *http.Request) bool { setPairCORS(w, r); return true },
 		Admit:    s.admitSender,
-		Pairings: link.Tokens[config.Config]{Conf: s.Conf},
-		Unpair:   s.unpairCaller,
+		Pairings: pairings{link.Tokens[config.Config]{Conf: s.Conf}, s},
 	}
 }
+
+type pairings struct {
+	link.Tokens[config.Config]
+	s *Server
+}
+
+func (p pairings) Unpair(r *http.Request) (string, error) { return p.s.unpairCaller(r) }
 
 func (s *Server) removePairingLocal(peer string) error {
 	return s.Conf.Update(func(c *config.Config) error {

@@ -83,7 +83,7 @@ func NewServer(cfg *appconfig.Provider[config.Config], configPath, stateDir, wor
 	funcs := templateFuncs()
 	maps.Copy(funcs, webui.Funcs(assetVersion))
 	maps.Copy(funcs, link.Funcs)
-	tmpl, err := shell.ParseWith(funcs, []fs.FS{link.Templates}, webFS.FS, "templates/*.html", "templates/partials/*.html")
+	tmpl, err := shell.Parse(funcs, shell.Layer{FS: link.Templates, Patterns: []string{"*.html"}}, shell.Layer{FS: webFS.FS, Patterns: []string{"templates/*.html", "templates/partials/*.html"}})
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +243,7 @@ func (s *Server) shellOptions(conf *appconfig.Provider[config.Config], configPat
 	return shell.Options[config.Config]{
 		App: "monloader", Name: "monloader", Title: "Monloader",
 		Frame: shell.Frame{
-			Version: Version, RepoURL: RepoURL, DocURL: DocURL, Build: build,
+			Version: Version, RepoURL: RepoURL, DocURL: DocURL, APIDocs: "/api/v1/docs", Build: build,
 			LogoChord: "g g", SettingsChord: "g s",
 			StartHint: "Retries and nightly lookups only run while monloader is open.",
 			NotFound: shell.NotFoundText{

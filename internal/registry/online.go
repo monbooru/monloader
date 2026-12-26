@@ -159,7 +159,7 @@ func checkManifest(ctx context.Context, client *http.Client, p Plugin) (code, ms
 	case n > maxJSON:
 		return CodePluginSource, fmt.Sprintf("%s: over %d KiB", at, maxJSON>>10)
 	}
-	m, r := plugin.Parse(body.Bytes())
+	m, r := plugin.Monbooru.Parse(body.Bytes())
 	if err := r.Err(); err != nil {
 		return CodePluginSource, at + " is refused: " + err.Error()
 	}
