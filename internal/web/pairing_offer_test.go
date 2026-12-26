@@ -2,13 +2,16 @@ package web
 
 import (
 	"context"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/monbooru/monloader/internal/config"
+	webFS "github.com/monbooru/monloader/web"
 	"github.com/monbooru/monwire"
 )
 
@@ -228,5 +231,21 @@ func TestOfferAtStartStopsWhenAnotherPollerSawADenial(t *testing.T) {
 	}
 	if f.offers.Load() != 1 {
 		t.Errorf("offers = %d, want no new one after the denial", f.offers.Load())
+	}
+}
+
+func TestOfferAgainNamesTheButtonAsTheSettingsSpellIt(t *testing.T) {
+	pair, err := fs.ReadFile(webFS.FS, "templates/partials/monbooru_pair.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := fs.ReadFile(webFS.FS, "templates/settings.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hint := setupServer(t).ask.OfferAgain
+	if !strings.Contains(string(pair), ">Connect to monbooru</button>") || !strings.Contains(string(settings), `"Title" "Pairing"`) ||
+		!strings.Contains(hint, "Connect to monbooru under Settings > Pairing") {
+		t.Errorf("the hint %q no longer names the button and section the settings show", hint)
 	}
 }
