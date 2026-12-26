@@ -9,41 +9,30 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 const maxWaitSeconds = 60
 
-type enqueueRequest struct {
-	URL     string `json:"url"`
-	Options *struct {
-		Gallery    string   `json:"gallery"`
-		Folder     string   `json:"folder"`
-		MaxItems   int      `json:"max_items"`
-		PageURL    string   `json:"page_url"`
-		Tags       []string `json:"tags"`
-		Commentary string   `json:"commentary"`
-		Source     string   `json:"source"`
-		Via        string   `json:"via"`
-	} `json:"options"`
-}
-
 func (h *Handler) monbooruReady(w http.ResponseWriter) bool {
 	m := h.cfg.Current().Monbooru
 	if m.APIURL == "" {
-		contract.WriteError(w, http.StatusConflict, errMonbooruUnconfigured,
+		httpx.WriteError(w, http.StatusConflict, send.CodeMonbooruUnconfigured,
 			"monbooru is not configured - set its connection in monloader's settings")
 		return false
 	}
 	if m.Unconfigured() {
-		contract.WriteError(w, http.StatusConflict, errMonbooruUnconfigured,
+		httpx.WriteError(w, http.StatusConflict, send.CodeMonbooruUnconfigured,
 			"monbooru is not paired - connect it in monloader's settings")
 		return false
 	}
 	if m.Paused {
-		contract.WriteError(w, http.StatusConflict, errMonbooruPaused,
+		httpx.WriteError(w, http.StatusConflict, send.CodeMonbooruPaused,
 			"the monbooru link is paused - resume it from the light in monloader's footer")
 		return false
 	}
@@ -54,22 +43,22 @@ func (h *Handler) enqueue(w http.ResponseWriter, r *http.Request) {
 	if !h.monbooruReady(w) {
 		return
 	}
-	var body enqueueRequest
-	if !contract.DecodeJSON(w, r, &body, maxRequestBody) {
+	var body send.Enqueue
+	if !httpx.DecodeJSON(w, r, &body, maxRequestBody) {
 		return
 	}
 	body.URL = config.NormalizeURL(strings.TrimSpace(body.URL))
 	if body.URL == "" {
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "url is required")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "url is required")
 		return
 	}
 	md5, isHash := strings.CutPrefix(strings.ToLower(body.URL), "md5:")
 	if isHash && !config.IsHexHash(md5, 32) {
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "md5: must carry a 32-hex hash")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "md5: must carry a 32-hex hash")
 		return
 	}
 	if !isHash && !config.IsHTTPURL(body.URL) {
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "url must be an http(s) URL")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "url must be an http(s) URL")
 		return
 	}
 
@@ -77,41 +66,41 @@ func (h *Handler) enqueue(w http.ResponseWriter, r *http.Request) {
 	if body.Options != nil {
 		opts.Gallery = body.Options.Gallery
 		if !config.IsRelativeFolder(body.Options.Folder) {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "folder must be a relative path with no .. segment")
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "folder must be a relative path with no .. segment")
 			return
 		}
 		opts.Folder = body.Options.Folder
 		// Zero is indistinguishable from omitted, so it means no override.
 		if body.Options.MaxItems < 0 {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "max_items must not be negative")
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "max_items must not be negative")
 			return
 		}
 		opts.MaxItems = body.Options.MaxItems
 		if body.Options.PageURL != "" && !config.IsHTTPURL(body.Options.PageURL) {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "page_url must be an http(s) URL")
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "page_url must be an http(s) URL")
 			return
 		}
 		opts.PageURL = body.Options.PageURL
 		if len(body.Options.Tags) > queue.MaxOptionTags {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest,
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest,
 				"at most "+strconv.Itoa(queue.MaxOptionTags)+" tags")
 			return
 		}
 		opts.Tags = body.Options.Tags
-		if utf8.RuneCountInString(body.Options.Commentary) > contract.MaxCommentary {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest,
-				"commentary must be "+strconv.Itoa(contract.MaxCommentary)+" characters or less")
+		if utf8.RuneCountInString(body.Options.Commentary) > loader.MaxCommentary {
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest,
+				"commentary must be "+strconv.Itoa(loader.MaxCommentary)+" characters or less")
 			return
 		}
 		opts.Commentary = body.Options.Commentary
-		if utf8.RuneCountInString(body.Options.Source) > contract.MaxSourceLabel {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest,
-				"source must be "+strconv.Itoa(contract.MaxSourceLabel)+" characters or less")
+		if utf8.RuneCountInString(body.Options.Source) > loader.MaxSourceLabel {
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest,
+				"source must be "+strconv.Itoa(loader.MaxSourceLabel)+" characters or less")
 			return
 		}
 		opts.Source = body.Options.Source
-		if err := contract.ValidateVia(body.Options.Via); err != nil {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, err.Error())
+		if err := loader.ValidateVia(body.Options.Via); err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, err.Error())
 			return
 		}
 		opts.Via = body.Options.Via
@@ -136,84 +125,84 @@ func (h *Handler) enqueue(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Duration(wait)*time.Second)
 		defer cancel()
 		if job, err := h.queue.Wait(ctx, id); err == nil {
-			contract.WriteJSON(w, http.StatusOK, job)
+			httpx.WriteJSON(w, http.StatusOK, job.Wire())
 			return
 		}
 	}
-	contract.WriteJSON(w, http.StatusAccepted, contract.JobAccepted{JobID: id})
+	httpx.WriteJSON(w, http.StatusAccepted, send.JobAccepted{JobID: id})
 }
 
 func enqueueImageJob(enqueue func(imageID int64, gallery, url string) int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var body contract.ImageJobRequest
-		if !contract.DecodeJSON(w, r, &body, maxRequestBody) {
+		var body loader.ImageJobRequest
+		if !httpx.DecodeJSON(w, r, &body, maxRequestBody) {
 			return
 		}
 		if body.ImageID <= 0 {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "image_id is required")
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "image_id is required")
 			return
 		}
 		body.URL = config.NormalizeURL(strings.TrimSpace(body.URL))
 		if !config.IsHTTPURL(body.URL) {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "url must be an http(s) URL")
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "url must be an http(s) URL")
 			return
 		}
-		contract.WriteJSON(w, http.StatusAccepted, contract.JobAccepted{JobID: enqueue(body.ImageID, body.Gallery, body.URL)})
+		httpx.WriteJSON(w, http.StatusAccepted, send.JobAccepted{JobID: enqueue(body.ImageID, body.Gallery, body.URL)})
 	}
 }
 
 func (h *Handler) lookup(w http.ResponseWriter, r *http.Request) {
-	var body contract.LookupRequest
-	if !contract.DecodeJSON(w, r, &body, maxRequestBody) {
+	var body loader.LookupRequest
+	if !httpx.DecodeJSON(w, r, &body, maxRequestBody) {
 		return
 	}
 	if body.ImageID <= 0 {
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "image_id is required")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "image_id is required")
 		return
 	}
 	switch body.Backend {
-	case queue.BackendBooru:
+	case loader.LookupBooru:
 		if !config.IsHexHash(body.MD5, 32) {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "the booru backend needs a 32-hex md5")
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "the booru backend needs a 32-hex md5")
 			return
 		}
-	case queue.BackendPTR:
+	case loader.LookupPTR:
 		if !config.IsHexHash(body.SHA256, 64) {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "the ptr backend needs a 64-hex sha256")
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "the ptr backend needs a 64-hex sha256")
 			return
 		}
 		if !h.ptrReady(w) {
 			return
 		}
-	case queue.BackendAll:
+	case loader.LookupAll:
 		// A disabled PTR is no conflict here: the job runs the booru walk
 		// alone.
 		if !config.IsHexHash(body.MD5, 32) {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "the all backend needs a 32-hex md5")
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "the all backend needs a 32-hex md5")
 			return
 		}
 		if h.ptr.Enabled() && !config.IsHexHash(body.SHA256, 64) {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "the all backend needs a 64-hex sha256 while the ptr is enabled")
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "the all backend needs a 64-hex sha256 while the ptr is enabled")
 			return
 		}
 		if body.SHA256 != "" && !config.IsHexHash(body.SHA256, 64) {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "sha256 must be 64 hex characters")
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "sha256 must be 64 hex characters")
 			return
 		}
 	default:
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "backend must be \"booru\", \"ptr\", or \"all\"")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "backend must be \"booru\", \"ptr\", or \"all\"")
 		return
 	}
 	if body.Budgeted && !h.queue.TakeLookupBudget() {
 		// Authoritative: monbooru keeps no count of its own and stops its
 		// nightly walk on this answer.
-		contract.WriteError(w, http.StatusTooManyRequests, errBudgetExhausted,
+		httpx.WriteError(w, http.StatusTooManyRequests, errBudgetExhausted,
 			"today's scheduled-lookup budget is spent")
 		return
 	}
 	id := h.queue.EnqueueLookup(body.ImageID, body.Gallery, body.Backend,
 		strings.ToLower(body.MD5), strings.ToLower(body.SHA256), body.Background, body.Budgeted)
-	contract.WriteJSON(w, http.StatusAccepted, contract.JobAccepted{JobID: id})
+	httpx.WriteJSON(w, http.StatusAccepted, send.JobAccepted{JobID: id})
 }
 
 func (h *Handler) lookupStatus(w http.ResponseWriter, r *http.Request) {
@@ -225,7 +214,7 @@ func (h *Handler) lookupStatus(w http.ResponseWriter, r *http.Request) {
 			chain = append(chain, src.Name)
 		}
 	}
-	contract.WriteJSON(w, http.StatusOK, map[string]any{
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"daily_budget": limit,
 		"left_today":   left,
 		"resets_at":    resets.Unix(),
@@ -246,10 +235,10 @@ func waitSeconds(r *http.Request) int {
 }
 
 func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request) {
-	page, limit := contract.PageParams(r.URL.Query().Get("page"), r.URL.Query().Get("limit"), 50, 200)
-	status := queue.JobStatus(r.URL.Query().Get("status"))
+	page, limit := httpx.PageParams(r.URL.Query().Get("page"), r.URL.Query().Get("limit"), 50, 200)
+	status := send.JobState(r.URL.Query().Get("status"))
 	if status != "" && !queue.ValidJobStatus(status) {
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "unknown status filter")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "unknown status filter")
 		return
 	}
 	jobs, total := h.queue.List(queue.ListOptions{
@@ -257,33 +246,34 @@ func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request) {
 		Limit:  limit,
 		Page:   page,
 	})
-	contract.WriteJSON(w, http.StatusOK, map[string]any{
-		"page":   page,
-		"limit":  limit,
-		"total":  total,
-		"paused": h.queue.Paused(),
-		"jobs":   jobs,
-	})
+	out := send.Jobs{Page: page, Limit: limit, Total: total, Paused: h.queue.Paused()}
+	if jobs != nil {
+		out.Jobs = make([]send.Job, len(jobs))
+		for i, j := range jobs {
+			out.Jobs[i] = j.Wire()
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 func setPaused(op func(), paused bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		op()
-		contract.WriteJSON(w, http.StatusOK, map[string]any{"paused": paused})
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"paused": paused})
 	}
 }
 
 func (h *Handler) getJob(w http.ResponseWriter, r *http.Request) {
-	id, ok := contract.PathInt64(w, r, "id")
+	id, ok := httpx.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
 	job, err := h.queue.Get(id)
 	if err != nil {
-		contract.WriteError(w, http.StatusNotFound, errNotFound, "job not found")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "job not found")
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, job)
+	httpx.WriteJSON(w, http.StatusOK, job.Wire())
 }
 
 // Every action queues work, so each is held while monbooru is not ready;
@@ -293,20 +283,20 @@ func (h *Handler) jobAction(action func(id int64) (int64, error)) http.HandlerFu
 		if !h.monbooruReady(w) {
 			return
 		}
-		id, ok := contract.PathInt64(w, r, "id")
+		id, ok := httpx.PathInt64(w, r, "id")
 		if !ok {
 			return
 		}
 		jobID, err := action(id)
 		if err != nil {
 			if errors.Is(err, queue.ErrNotFound) {
-				contract.WriteError(w, http.StatusNotFound, errNotFound, "job not found")
+				httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "job not found")
 				return
 			}
-			contract.WriteError(w, http.StatusConflict, errConflict, err.Error())
+			httpx.WriteError(w, http.StatusConflict, monwire.CodeConflict, err.Error())
 			return
 		}
-		contract.WriteJSON(w, http.StatusAccepted, contract.JobAccepted{JobID: jobID})
+		httpx.WriteJSON(w, http.StatusAccepted, send.JobAccepted{JobID: jobID})
 	}
 }
 
@@ -319,12 +309,12 @@ func (h *Handler) retryJob(w http.ResponseWriter, r *http.Request) {
 // The whole continue-series goes, so clearing a collapsed row drops every
 // window.
 func (h *Handler) deleteJob(w http.ResponseWriter, r *http.Request) {
-	id, ok := contract.PathInt64(w, r, "id")
+	id, ok := httpx.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
 	if err := h.queue.CancelSeries(id); err != nil {
-		contract.WriteError(w, http.StatusNotFound, errNotFound, "job not found")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "job not found")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

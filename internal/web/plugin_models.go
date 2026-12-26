@@ -13,13 +13,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/logx"
-	"github.com/monbooru/monloader/internal/shared/manifest"
-	"github.com/monbooru/monloader/internal/shared/webui"
-	"github.com/monbooru/monloader/internal/shared/worker"
+	"github.com/monbooru/monwire/install"
+	wireregistry "github.com/monbooru/monwire/registry"
+	"github.com/monbooru/monwire/worker"
 )
 
 // jobModel is the kind of a job that sends a worker a model a plugin
@@ -72,13 +72,13 @@ func declaredModels(p registry.Plugin) []pluginModel {
 // empty when it can.
 func refusesModel(w monbooru.InstallWorker, size int64) string {
 	switch {
-	case w.State == contract.WorkerOffline:
+	case w.State == install.WorkerOffline:
 		return "is offline"
-	case w.State == contract.WorkerPaused:
+	case w.State == install.WorkerPaused:
 		return "is paused"
 	case oldWorker(w):
 		return "needs monworker v1.1.0"
-	case !w.Writable && w.State != contract.WorkerAsleep:
+	case !w.Writable && w.State != install.WorkerAsleep:
 		return "is read-only"
 	case w.FreeBytes != nil && *w.FreeBytes < size+freeMargin:
 		return "has no space"
@@ -105,8 +105,8 @@ func carries(running worker.CatalogEntry, files map[string][]byte) bool {
 }
 
 func holdsModel(w monbooru.InstallWorker, declared worker.CatalogEntry) bool {
-	return slices.ContainsFunc(w.Models, func(m contract.InstallModel) bool {
-		return m.Name == declared.Name && m.Kind == declared.Kind && m.State == contract.InstallInstalled
+	return slices.ContainsFunc(w.Models, func(m install.Model) bool {
+		return m.Name == declared.Name && worker.Kind(m.Kind) == declared.Kind && m.State == install.Installed
 	})
 }
 
@@ -115,7 +115,7 @@ func holdsModel(w monbooru.InstallWorker, declared worker.CatalogEntry) bool {
 // A changed model, or one on a worker that would have to start, waits for its update.
 func (s *Server) passToHolders(ctx context.Context, plugin registry.Plugin, st monbooru.InstallState, files map[string][]byte) {
 	for _, w := range st.Workers {
-		if w.State != contract.WorkerOnline {
+		if w.State != install.WorkerOnline {
 			continue
 		}
 		for _, m := range declaredModels(plugin) {
@@ -147,7 +147,7 @@ func (s *Server) pluginModels(v registry.View, st monbooru.InstallState, name st
 // the worker, which then refuses the plugin's file whole.
 func taggerNamed(w monbooru.InstallWorker, models []pluginModel) string {
 	for _, m := range models {
-		if slices.ContainsFunc(w.Models, func(x contract.InstallModel) bool { return x.Name == m.Name && x.Kind != m.entry.Kind }) {
+		if slices.ContainsFunc(w.Models, func(x install.Model) bool { return x.Name == m.Name && worker.Kind(x.Kind) != m.entry.Kind }) {
 			return m.Name
 		}
 		if e, ok := catalogEntry(w, m.Name); ok && cmp.Or(e.Kind, worker.KindTagger) != m.entry.Kind {
@@ -169,7 +169,7 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st monbooru.Install
 	act := func(w monbooru.InstallWorker, label, verb string) *appCell {
 		c := &appCell{Action: action, ActionLabel: label, Confirm: verb + " " + m.Name + " on " + w.Name + "?",
 			ConfirmNote: webui.HumanBytes(m.Size) + ", fetched from Hugging Face.", Workers: []monbooru.InstallWorker{w}}
-		if w.State == contract.WorkerAsleep {
+		if w.State == install.WorkerAsleep {
 			c.noteBilled(w.Name)
 		}
 		return c
@@ -178,14 +178,14 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st monbooru.Install
 	for _, w := range st.Workers {
 		row := modelRow{Worker: w.Name}
 		no := refusesModel(w, m.Size)
-		away := w.State == contract.WorkerOffline || w.State == contract.WorkerPaused
-		fixed := away || oldWorker(w) || !w.Writable && w.State != contract.WorkerAsleep
+		away := w.State == install.WorkerOffline || w.State == install.WorkerPaused
+		fixed := away || oldWorker(w) || !w.Writable && w.State != install.WorkerAsleep
 		if tagger := taggers[w.Name]; no == "" && tagger != "" {
 			no = "has a tagger named " + tagger
 		}
 		why := strings.NewReplacer("is paused", "paused in monbooru", "has no space", "no space", "is ", "").Replace(no)
-		i := slices.IndexFunc(w.Models, func(x contract.InstallModel) bool { return x.Name == m.Name && x.Kind == m.entry.Kind })
-		row.held = i >= 0 && w.Models[i].State == contract.InstallInstalled
+		i := slices.IndexFunc(w.Models, func(x install.Model) bool { return x.Name == m.Name && worker.Kind(x.Kind) == m.entry.Kind })
+		row.held = i >= 0 && w.Models[i].State == install.Installed
 		j, _ := s.jobFor(jobModel, m.Name, w.Name)
 		failed := j.State == registry.JobFailed
 		switch {
@@ -227,7 +227,7 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st monbooru.Install
 			if failed {
 				row.State, row.Warn, label = "failed: "+j.Reason, true, "Retry"
 			} else if i >= 0 {
-				row.State, row.Warn, label = strings.TrimSuffix(w.Models[i].State+": "+w.Models[i].Reason, ": "), true, "Retry"
+				row.State, row.Warn, label = strings.TrimSuffix(string(w.Models[i].State)+": "+w.Models[i].Reason, ": "), true, "Retry"
 			}
 			switch {
 			case unsigned != "":
@@ -304,7 +304,7 @@ func (c *appCell) noteBilled(workerName string) {
 // missing, or name it when there is one.
 func (c *appCell) askWorkers(models []pluginModel) {
 	c.Workers = takers(models)
-	if len(c.Workers) == 1 && c.Workers[0].State == contract.WorkerAsleep {
+	if len(c.Workers) == 1 && c.Workers[0].State == install.WorkerAsleep {
 		c.noteBilled(c.Workers[0].Name)
 	}
 }
@@ -383,7 +383,7 @@ func (s *Server) sendPluginModel(ctx context.Context, plugin, name, workerName s
 	w := st.Workers[wi]
 	v := s.reg.View()
 	if v.Manifest.IsWithdrawn(registry.KindPlugins, plugin) {
-		return fmt.Errorf("%s: %w", plugin, manifest.ErrWithdrawn)
+		return fmt.Errorf("%s: %w", plugin, wireregistry.ErrWithdrawn)
 	}
 	models := declaredModels(v.Copy.Plugins[plugin])
 	mi := slices.IndexFunc(models, func(m pluginModel) bool { return m.Name == name })
@@ -404,7 +404,7 @@ func (s *Server) sendPluginModel(ctx context.Context, plugin, name, workerName s
 	if err := s.client.PutManifest(ctx, bundle); err != nil {
 		return err
 	}
-	if w.State == contract.WorkerAsleep {
+	if w.State == install.WorkerAsleep {
 		report("waking "+w.Name, 0)
 	}
 	if (listed || holds) && !carries(running, bundle.Files) {

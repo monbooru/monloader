@@ -20,17 +20,18 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/monbooru/moncore/pairing"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/outcome"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/pairing"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/pair"
+	wiresend "github.com/monbooru/monwire/send"
 )
 
-type PostFields = contract.PostFields
-
 type PushMeta struct {
-	PostFields
+	loader.PostFields
 	// Outside PostFields, whose JSON names are the enrich's: there it is
 	// source_md5.
 	MD5             string
@@ -42,20 +43,14 @@ type PushMeta struct {
 	ClientTags      []string
 }
 
-type NoteBox = contract.NoteBox
-
 type Result struct {
-	Outcome      outcome.Outcome
+	Outcome      wiresend.Outcome
 	MonbooruID   int64
 	SHA256       string
 	TagWarnings  []string
 	RejectedTags []string
 	MergeNote    string
 }
-
-type Gallery = contract.Gallery
-
-type Folder = contract.Folder
 
 // Client reads the API URL and token on every request, so a settings save
 // lands without a restart.
@@ -68,24 +63,16 @@ type Client struct {
 // Monbooru hashes and ingests the whole file before it answers.
 const pushAnswerTimeout = 10 * time.Minute
 
-// A redirect is refused: Go would re-send a POST as a GET, which monbooru
-// answers 200 for a replace, and carry the bearer token to the new host.
-func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
 // http's timeout is only a backstop for a wedged connection. upload has none,
 // since it would run through the body and fail a large file on a slow link on
 // every retry; its transport bounds the dial and monbooru's answer instead.
 func New(cfg *config.Provider) *Client {
-	// A proxy the environment names is for the internet: it would be handed
-	// monbooru's token and the files.
-	direct := http.DefaultTransport.(*http.Transport).Clone()
-	direct.Proxy = nil
-	transport := direct.Clone()
+	transport := pairing.DirectTransport()
 	transport.ResponseHeaderTimeout = pushAnswerTimeout
 	return &Client{
 		cfg:    cfg,
-		http:   &http.Client{Transport: direct, Timeout: 10 * time.Minute, CheckRedirect: refuseRedirect},
-		upload: &http.Client{Transport: transport, CheckRedirect: refuseRedirect},
+		http:   pairing.PeerClient(10 * time.Minute),
+		upload: &http.Client{Transport: transport, CheckRedirect: pairing.NoRedirect},
 	}
 }
 
@@ -139,9 +126,9 @@ func readCappedBody(r io.Reader) ([]byte, error) {
 // A canceled job's aborted call must not read as a connectivity failure.
 func transportError(ctx context.Context, err error) *outcome.CodedError {
 	if ctx.Err() != nil {
-		return &outcome.CodedError{Code: outcome.ErrCodeCanceled, Msg: ctx.Err().Error()}
+		return &outcome.CodedError{Code: wiresend.CodeCanceled, Msg: ctx.Err().Error()}
 	}
-	return &outcome.CodedError{Code: outcome.ErrCodeMonbooruUnreachable, Msg: err.Error()}
+	return &outcome.CodedError{Code: wiresend.CodeMonbooruUnreachable, Msg: err.Error()}
 }
 
 // do() cannot stand in: a build or oversize-body failure codes as
@@ -150,7 +137,7 @@ func transportError(ctx context.Context, err error) *outcome.CodedError {
 func (c *Client) postMultipart(ctx context.Context, endpoint, contentType string, body io.Reader) (*http.Response, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
 	if err != nil {
-		return nil, nil, &outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: err.Error()}
+		return nil, nil, &outcome.CodedError{Code: wiresend.CodeMonbooruRejected, Msg: err.Error()}
 	}
 	req.Header.Set("Content-Type", contentType)
 	if tok := c.token(); tok != "" {
@@ -164,7 +151,7 @@ func (c *Client) postMultipart(ctx context.Context, endpoint, contentType string
 	defer resp.Body.Close()
 	respBody, err := readCappedBody(resp.Body)
 	if err != nil {
-		return nil, nil, &outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: err.Error()}
+		return nil, nil, &outcome.CodedError{Code: wiresend.CodeMonbooruRejected, Msg: err.Error()}
 	}
 	return resp, respBody, nil
 }
@@ -200,7 +187,7 @@ func (c *Client) streamUpload(ctx context.Context, path, endpoint string, meta P
 	// transport and be coded as a monbooru outage.
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: err.Error()}
+		return nil, &outcome.CodedError{Code: wiresend.CodeDownloadFailed, Msg: err.Error()}
 	}
 	pr, pw := io.Pipe()
 	w := multipart.NewWriter(pw)
@@ -249,19 +236,19 @@ func (c *Client) sendReplace(ctx context.Context, endpoint, contentType string, 
 			return nil, notJSON(resp.Status)
 		}
 		_, warnings, rejected := enrichResult(respBody)
-		return &Result{Outcome: outcome.Replaced, MonbooruID: imageID, MergeNote: replaceNote(respBody), TagWarnings: warnings, RejectedTags: rejected}, nil
+		return &Result{Outcome: wiresend.OutcomeReplaced, MonbooruID: imageID, MergeNote: replaceNote(respBody), TagWarnings: warnings, RejectedTags: rejected}, nil
 	case http.StatusConflict:
 		msg, code := apiErr(respBody, resp.Status)
-		if code != outcome.ErrCodeAlreadyExists && code != outcome.ErrCodeWrongType {
-			code = outcome.ErrCodeMonbooruRejected
+		if code != wiresend.CodeAlreadyExists && code != wiresend.CodeWrongType {
+			code = wiresend.CodeMonbooruRejected
 		}
 		return nil, recordedError{&outcome.CodedError{Code: code, Msg: msg}}
 	case http.StatusRequestEntityTooLarge:
-		return nil, recordedError{&outcome.CodedError{Code: outcome.ErrCodeFileTooLarge, Msg: apiErrMessage(respBody, resp.Status)}}
+		return nil, recordedError{&outcome.CodedError{Code: monwire.CodeFileTooLarge, Msg: apiErrMessage(respBody, resp.Status)}}
 	case http.StatusUnsupportedMediaType:
-		return nil, recordedError{&outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: apiErrMessage(respBody, resp.Status)}}
+		return nil, recordedError{&outcome.CodedError{Code: wiresend.CodeMonbooruRejected, Msg: apiErrMessage(respBody, resp.Status)}}
 	default:
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: apiErrMessage(respBody, resp.Status)}
+		return nil, &outcome.CodedError{Code: wiresend.CodeMonbooruRejected, Msg: apiErrMessage(respBody, resp.Status)}
 	}
 }
 
@@ -283,28 +270,26 @@ func replaceNote(data []byte) string {
 	return note
 }
 
-type EnrichPayload = contract.EnrichRequest
-
 // A 409 means the post no longer serves the same file, so nothing changed,
 // unless it is a desktop monbooru's setup_required.
-func (c *Client) EnrichImage(ctx context.Context, imageID int64, gallery string, payload EnrichPayload) (*Result, error) {
+func (c *Client) EnrichImage(ctx context.Context, imageID int64, gallery string, payload loader.EnrichRequest) (*Result, error) {
 	if payload.WithheldCategories == nil {
 		payload.WithheldCategories = mapping.ExpandDrops(c.cfg.Current().Tags.DropCategories)
 	}
-	payload.Source = trimToLen(payload.Source, contract.MaxSourceLabel)
-	payload.PostID = trimToLen(payload.PostID, contract.MaxPostID)
-	payload.URL = trimToLen(payload.URL, contract.MaxURL)
-	payload.Commentary = trimToLen(payload.Commentary, contract.MaxCommentary)
-	payload.CommentaryTranslated = trimToLen(payload.CommentaryTranslated, contract.MaxCommentary)
-	payload.CommentaryDText = trimToLen(payload.CommentaryDText, contract.MaxDText)
-	payload.CommentaryTranslatedDText = trimToLen(payload.CommentaryTranslatedDText, contract.MaxDText)
-	payload.Original = trimToLen(payload.Original, contract.MaxOriginal)
-	payload.ParentURL = trimToLen(payload.ParentURL, contract.MaxURL)
-	payload.PostExt = dropOverLen(payload.PostExt, contract.MaxPostExt)
-	payload.SourceMD5 = dropOverLen(payload.SourceMD5, contract.MaxMD5)
+	payload.Source = trimToLen(payload.Source, loader.MaxSourceLabel)
+	payload.PostID = trimToLen(payload.PostID, loader.MaxPostID)
+	payload.URL = trimToLen(payload.URL, loader.MaxURL)
+	payload.Commentary = trimToLen(payload.Commentary, loader.MaxCommentary)
+	payload.CommentaryTranslated = trimToLen(payload.CommentaryTranslated, loader.MaxCommentary)
+	payload.CommentaryDText = trimToLen(payload.CommentaryDText, loader.MaxDText)
+	payload.CommentaryTranslatedDText = trimToLen(payload.CommentaryTranslatedDText, loader.MaxDText)
+	payload.Original = trimToLen(payload.Original, loader.MaxOriginal)
+	payload.ParentURL = trimToLen(payload.ParentURL, loader.MaxURL)
+	payload.PostExt = dropOverLen(payload.PostExt, loader.MaxPostExt)
+	payload.SourceMD5 = dropOverLen(payload.SourceMD5, loader.MaxMD5)
 	buf, err := json.Marshal(payload)
 	if err != nil {
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: err.Error()}
+		return nil, &outcome.CodedError{Code: wiresend.CodeMappingFailed, Msg: err.Error()}
 	}
 	resp, respBody, err := c.do(ctx, http.MethodPost, c.imageEndpoint(imageID, "enrich", gallery),
 		"application/json", bytes.NewReader(buf), c.token())
@@ -317,15 +302,15 @@ func (c *Client) EnrichImage(ctx context.Context, imageID int64, gallery string,
 			return nil, notJSON(resp.Status)
 		}
 		note, warnings, rejected := enrichResult(respBody)
-		return &Result{Outcome: outcome.Enriched, MonbooruID: imageID, MergeNote: note, TagWarnings: warnings, RejectedTags: rejected}, nil
+		return &Result{Outcome: wiresend.OutcomeEnriched, MonbooruID: imageID, MergeNote: note, TagWarnings: warnings, RejectedTags: rejected}, nil
 	case http.StatusConflict:
 		msg, code := apiErr(respBody, resp.Status)
-		if code == contract.CodeSetupRequired {
-			return nil, &outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: msg}
+		if code == monwire.CodeSetupRequired {
+			return nil, &outcome.CodedError{Code: wiresend.CodeMonbooruRejected, Msg: msg}
 		}
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeHashMismatch, Msg: msg}
+		return nil, &outcome.CodedError{Code: wiresend.CodeHashMismatch, Msg: msg}
 	default:
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: apiErrMessage(respBody, resp.Status)}
+		return nil, &outcome.CodedError{Code: wiresend.CodeMonbooruRejected, Msg: apiErrMessage(respBody, resp.Status)}
 	}
 }
 
@@ -374,14 +359,14 @@ func (c *Client) getOK(ctx context.Context, endpoint string) ([]byte, error) {
 		return nil, transportError(ctx, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: apiErrMessage(body, resp.Status)}
+		return nil, &outcome.CodedError{Code: wiresend.CodeMonbooruRejected, Msg: apiErrMessage(body, resp.Status)}
 	}
 	return body, nil
 }
 
 // TaggerRules are monbooru's tagger mappings as a rule set's tagger rules; none from
 // a monbooru without the route.
-func (c *Client) TaggerRules(ctx context.Context) ([]contract.TaggerRule, error) {
+func (c *Client) TaggerRules(ctx context.Context) ([]loader.TaggerRule, error) {
 	resp, body, err := c.do(ctx, http.MethodGet, c.base()+"/api/v1/tagger/rules", "", nil, c.token())
 	if err != nil {
 		return nil, transportError(ctx, err)
@@ -390,9 +375,9 @@ func (c *Client) TaggerRules(ctx context.Context) ([]contract.TaggerRule, error)
 		return nil, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: apiErrMessage(body, resp.Status)}
+		return nil, &outcome.CodedError{Code: wiresend.CodeMonbooruRejected, Msg: apiErrMessage(body, resp.Status)}
 	}
-	var out contract.TaggerRules
+	var out loader.TaggerRules
 	return out.Rules, json.Unmarshal(body, &out)
 }
 
@@ -441,18 +426,18 @@ func (c *Client) sendPush(ctx context.Context, endpoint, contentType string, bod
 			return nil, noImageID(resp.Status)
 		}
 		if resp.StatusCode == http.StatusCreated {
-			return &Result{Outcome: outcome.Created, MonbooruID: id, SHA256: sha, TagWarnings: warnings, RejectedTags: rejected}, nil
+			return &Result{Outcome: wiresend.OutcomeCreated, MonbooruID: id, SHA256: sha, TagWarnings: warnings, RejectedTags: rejected}, nil
 		}
-		return &Result{Outcome: outcome.Duplicate, MonbooruID: id, SHA256: sha, TagWarnings: warnings, RejectedTags: rejected, MergeNote: merge}, nil
+		return &Result{Outcome: wiresend.OutcomeDuplicate, MonbooruID: id, SHA256: sha, TagWarnings: warnings, RejectedTags: rejected, MergeNote: merge}, nil
 	case http.StatusRequestEntityTooLarge:
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeFileTooLarge, Msg: apiErrMessage(respBody, resp.Status)}
+		return nil, &outcome.CodedError{Code: monwire.CodeFileTooLarge, Msg: apiErrMessage(respBody, resp.Status)}
 	default:
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: apiErrMessage(respBody, resp.Status)}
+		return nil, &outcome.CodedError{Code: wiresend.CodeMonbooruRejected, Msg: apiErrMessage(respBody, resp.Status)}
 	}
 }
 
 func streamFileMultipart(w *multipart.Writer, src io.Reader, meta PushMeta, hash io.Writer) error {
-	fw, err := w.CreateFormFile(contract.FieldFile, cmp.Or(meta.Filename, "upload"))
+	fw, err := w.CreateFormFile(loader.FieldFile, cmp.Or(meta.Filename, "upload"))
 	if err != nil {
 		return err
 	}
@@ -500,28 +485,28 @@ func writeMetaFields(w *multipart.Writer, meta PushMeta) error {
 		if jerr != nil {
 			return jerr
 		}
-		field(contract.FieldTags, string(tagsJSON))
+		field(loader.FieldTags, string(tagsJSON))
 	}
-	field(contract.FieldVia, meta.Via)
-	field(contract.FieldFolder, meta.Folder)
-	field(contract.FieldSource, trimToLen(meta.Source, contract.MaxSourceLabel))
-	field(contract.FieldPostID, trimToLen(meta.PostID, contract.MaxPostID))
-	field(contract.FieldURL, trimToLen(meta.URL, contract.MaxURL))
-	field(contract.FieldCommentary, trimToLen(meta.Commentary, contract.MaxCommentary))
-	field(contract.FieldCommentaryTranslated, trimToLen(meta.CommentaryTranslated, contract.MaxCommentary))
-	field(contract.FieldCommentaryDText, trimToLen(meta.CommentaryDText, contract.MaxDText))
-	field(contract.FieldCommentaryTranslatedDText, trimToLen(meta.CommentaryTranslatedDText, contract.MaxDText))
-	field(contract.FieldOriginal, trimToLen(meta.Original, contract.MaxOriginal))
-	field(contract.FieldParentURL, trimToLen(meta.ParentURL, contract.MaxURL))
+	field(loader.FieldVia, meta.Via)
+	field(loader.FieldFolder, meta.Folder)
+	field(loader.FieldSource, trimToLen(meta.Source, loader.MaxSourceLabel))
+	field(loader.FieldPostID, trimToLen(meta.PostID, loader.MaxPostID))
+	field(loader.FieldURL, trimToLen(meta.URL, loader.MaxURL))
+	field(loader.FieldCommentary, trimToLen(meta.Commentary, loader.MaxCommentary))
+	field(loader.FieldCommentaryTranslated, trimToLen(meta.CommentaryTranslated, loader.MaxCommentary))
+	field(loader.FieldCommentaryDText, trimToLen(meta.CommentaryDText, loader.MaxDText))
+	field(loader.FieldCommentaryTranslatedDText, trimToLen(meta.CommentaryTranslatedDText, loader.MaxDText))
+	field(loader.FieldOriginal, trimToLen(meta.Original, loader.MaxOriginal))
+	field(loader.FieldParentURL, trimToLen(meta.ParentURL, loader.MaxURL))
 	if len(meta.Notes) > 0 {
 		if notesJSON, jerr := json.Marshal(meta.Notes); jerr == nil {
-			field(contract.FieldNotes, string(notesJSON))
+			field(loader.FieldNotes, string(notesJSON))
 		}
 	}
 	for name, values := range map[string][]string{
-		contract.FieldClientTags:         meta.ClientTags,
-		contract.FieldWithheldCategories: meta.WithheldCategories,
-		contract.FieldWithheldTags:       meta.WithheldTags,
+		loader.FieldClientTags:         meta.ClientTags,
+		loader.FieldWithheldCategories: meta.WithheldCategories,
+		loader.FieldWithheldTags:       meta.WithheldTags,
 	} {
 		if len(values) > 0 {
 			withheldJSON, jerr := json.Marshal(values)
@@ -531,32 +516,32 @@ func writeMetaFields(w *multipart.Writer, meta PushMeta) error {
 			field(name, string(withheldJSON))
 		}
 	}
-	field(contract.FieldCollection, trimToLen(meta.Collection, contract.MaxCollection))
+	field(loader.FieldCollection, trimToLen(meta.Collection, loader.MaxCollection))
 	if meta.CollectionOrder > 0 {
-		field(contract.FieldCollectionOrder, strconv.Itoa(meta.CollectionOrder))
+		field(loader.FieldCollectionOrder, strconv.Itoa(meta.CollectionOrder))
 	}
 	if meta.PostWidth > 0 {
-		field(contract.FieldPostWidth, strconv.Itoa(meta.PostWidth))
+		field(loader.FieldPostWidth, strconv.Itoa(meta.PostWidth))
 	}
 	if meta.PostHeight > 0 {
-		field(contract.FieldPostHeight, strconv.Itoa(meta.PostHeight))
+		field(loader.FieldPostHeight, strconv.Itoa(meta.PostHeight))
 	}
 	if meta.PostSize > 0 {
-		field(contract.FieldPostSize, strconv.FormatInt(meta.PostSize, 10))
+		field(loader.FieldPostSize, strconv.FormatInt(meta.PostSize, 10))
 	}
-	field(contract.FieldPostExt, dropOverLen(meta.PostExt, contract.MaxPostExt))
-	field(contract.FieldMD5, dropOverLen(meta.MD5, contract.MaxMD5))
+	field(loader.FieldPostExt, dropOverLen(meta.PostExt, loader.MaxPostExt))
+	field(loader.FieldMD5, dropOverLen(meta.MD5, loader.MaxMD5))
 	return err
 }
 
 // A portal or a proxy answers a push 200 with a page of its own; read as stored,
 // the post would be gone from scratch with nothing reporting the loss.
 func noImageID(status string) *outcome.CodedError {
-	return &outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: "monbooru answered " + status + " with no image id - check the API URL"}
+	return &outcome.CodedError{Code: wiresend.CodeMonbooruRejected, Msg: "monbooru answered " + status + " with no image id - check the API URL"}
 }
 
 func notJSON(status string) *outcome.CodedError {
-	return &outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: "monbooru answered " + status + " with no JSON body - check the API URL"}
+	return &outcome.CodedError{Code: wiresend.CodeMonbooruRejected, Msg: "monbooru answered " + status + " with no JSON body - check the API URL"}
 }
 
 // The body is a bare image object or an envelope keyed by "image".
@@ -611,7 +596,7 @@ func mergeNote(raw json.RawMessage) string {
 }
 
 func apiErr(body []byte, status string) (msg, code string) {
-	var e contract.Error
+	var e monwire.Error
 	if json.Unmarshal(body, &e) != nil {
 		return status, ""
 	}
@@ -623,53 +608,43 @@ func apiErrMessage(body []byte, status string) string {
 	return msg
 }
 
-func (c *Client) ListGalleries(ctx context.Context) ([]Gallery, error) {
+func (c *Client) ListGalleries(ctx context.Context) ([]wiresend.Gallery, error) {
 	body, err := c.getOK(ctx, c.base()+"/api/v1/galleries")
 	if err != nil {
 		return nil, err
 	}
-	var galleries []Gallery
+	var galleries []wiresend.Gallery
 	if err := json.Unmarshal(body, &galleries); err != nil {
 		return nil, fmt.Errorf("decoding galleries: %w", err)
 	}
 	return galleries, nil
 }
 
-// One page of a folder's subfolders, as monbooru pages them.
-type FolderPage struct {
-	Page    int      `json:"page"`
-	Limit   int      `json:"limit"`
-	Total   int      `json:"total"`
-	Results []Folder `json:"results"`
-}
-
 // ErrFolderNotFound: monbooru holds no visible image at or under the path.
 var ErrFolderNotFound = errors.New("folder not found")
 
 // An empty gallery is monbooru's active one, an empty path the top level.
-func (c *Client) ListFolders(ctx context.Context, gallery, path string, page, limit int) (FolderPage, error) {
+func (c *Client) ListFolders(ctx context.Context, gallery, path string, page, limit int) (wiresend.FolderPage, error) {
 	q := url.Values{"path": {path}, "page": {strconv.Itoa(page)}, "limit": {strconv.Itoa(limit)}}
-	var out FolderPage
+	var out wiresend.FolderPage
 	if err := c.getGalleryJSON(ctx, "/api/v1/folders", "list folders", gallery, q, &out); err != nil {
-		return FolderPage{}, err
+		return wiresend.FolderPage{}, err
 	}
 	return out, nil
 }
 
 // Folders whose path holds q, those starting with it first.
-func (c *Client) SearchFolders(ctx context.Context, gallery, q string, limit int) ([]Folder, error) {
-	var out struct {
-		Results []Folder `json:"results"`
-	}
+func (c *Client) SearchFolders(ctx context.Context, gallery, q string, limit int) ([]wiresend.Folder, error) {
+	var out wiresend.FolderSearch
 	if err := c.getGalleryJSON(ctx, "/api/v1/folders/search", "list folders", gallery, url.Values{"q": {q}, "limit": {strconv.Itoa(limit)}}, &out); err != nil {
 		return nil, err
 	}
 	return out.Results, nil
 }
 
-func (c *Client) SuggestTags(ctx context.Context, gallery, q string, limit int) ([]contract.TagSuggestion, error) {
+func (c *Client) SuggestTags(ctx context.Context, gallery, q string, limit int) ([]loader.TagSuggestion, error) {
 	var out struct {
-		Results []contract.TagSuggestion `json:"results"`
+		Results []loader.TagSuggestion `json:"results"`
 	}
 	if err := c.getGalleryJSON(ctx, tagSuggestPath, "suggest tags", gallery, url.Values{"q": {q}, "limit": {strconv.Itoa(limit)}}, &out); err != nil {
 		return nil, err
@@ -692,13 +667,13 @@ func (c *Client) getGalleryJSON(ctx context.Context, route, does, gallery string
 	}
 	switch msg, code := apiErr(body, resp.Status); {
 	case resp.StatusCode == http.StatusOK:
-	case resp.StatusCode == http.StatusNotFound && code == contract.CodeFolderNotFound:
+	case resp.StatusCode == http.StatusNotFound && code == wiresend.CodeFolderNotFound:
 		return ErrFolderNotFound
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed,
-		route == tagSuggestPath && resp.StatusCode == http.StatusBadRequest && code == contract.CodeInvalidRequest:
-		return &outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: "this monbooru does not " + does + " yet; update it"}
+		route == tagSuggestPath && resp.StatusCode == http.StatusBadRequest && code == monwire.CodeInvalidRequest:
+		return &outcome.CodedError{Code: wiresend.CodeMonbooruRejected, Msg: "this monbooru does not " + does + " yet; update it"}
 	default:
-		return &outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: msg}
+		return &outcome.CodedError{Code: wiresend.CodeMonbooruRejected, Msg: msg}
 	}
 	if err := json.Unmarshal(body, out); err != nil {
 		return notJSON(resp.Status)
@@ -773,18 +748,18 @@ const reachTimeout = 10 * time.Second
 func (c *Client) Reachable(ctx context.Context) error {
 	probe, cancel := context.WithTimeout(ctx, reachTimeout)
 	defer cancel()
-	if _, _, err := c.do(probe, http.MethodGet, c.base()+"/health", "", nil, ""); err != nil {
+	if _, _, err := c.do(probe, http.MethodGet, c.base()+monwire.PathHealth, "", nil, ""); err != nil {
 		return transportError(ctx, err)
 	}
 	return nil
 }
 
-func (c *Client) Health(ctx context.Context) contract.Health {
-	resp, body, err := c.do(ctx, http.MethodGet, c.base()+"/health", "", nil, "")
+func (c *Client) Health(ctx context.Context) monwire.Health {
+	resp, body, err := c.do(ctx, http.MethodGet, c.base()+monwire.PathHealth, "", nil, "")
 	if err != nil || resp.StatusCode != http.StatusOK {
-		return contract.Health{}
+		return monwire.Health{}
 	}
-	var h contract.Health
+	var h monwire.Health
 	_ = json.Unmarshal(body, &h)
 	return h
 }
@@ -792,24 +767,21 @@ func (c *Client) Health(ctx context.Context) contract.Health {
 // Unauthenticated: the operator approves the request in monbooru.
 // peerToken is what monbooru will call back with.
 func (c *Client) PairRequest(ctx context.Context, peerToken, selfURL, version string, scopes []string) (string, error) {
-	payload, _ := json.Marshal(pairing.RequestBody{
-		App:             contract.AppMonloader,
+	out, err := c.pairing().Request(ctx, pair.Request{
+		App:             monwire.AppMonloader,
 		URL:             selfURL,
 		RequestedScopes: scopes,
 		PeerToken:       peerToken,
 		Version:         version,
 	})
-	resp, body, err := c.do(ctx, http.MethodPost, c.base()+"/api/v1/pair/request", "application/json", bytes.NewReader(payload), "")
+	if se, ok := errors.AsType[*pairing.StatusError](err); ok {
+		if se.Msg != "" {
+			return "", fmt.Errorf("%s", se.Msg)
+		}
+		return "", fmt.Errorf("monbooru pairing request failed: %s", se.Line)
+	}
 	if err != nil {
 		return "", err
-	}
-	var out pairing.Accepted
-	_ = json.Unmarshal(body, &out)
-	if resp.StatusCode != http.StatusOK {
-		if msg, _ := apiErr(body, ""); msg != "" {
-			return "", fmt.Errorf("%s", msg)
-		}
-		return "", fmt.Errorf("monbooru pairing request failed: %s", resp.Status)
 	}
 	// A 200 from anything but monbooru's pairing endpoint carries no id.
 	if out.RequestID == "" {
@@ -821,29 +793,28 @@ func (c *Client) PairRequest(ctx context.Context, peerToken, selfURL, version st
 // The token arrives once, on approval. A 404 means monbooru dropped the
 // request (a restart or its TTL), so it is status "not_found", not an error.
 func (c *Client) PairStatus(ctx context.Context, requestID string) (status, token string, err error) {
-	resp, body, err := c.do(ctx, http.MethodGet, c.base()+"/api/v1/pair/status?id="+url.QueryEscape(requestID), "", nil, "")
+	out, err := c.pairing().Status(ctx, requestID)
+	if se, ok := errors.AsType[*pairing.StatusError](err); ok {
+		if se.Status == http.StatusNotFound {
+			return "not_found", "", nil
+		}
+		return "", "", fmt.Errorf("monbooru pairing status failed: %s", se.Line)
+	}
 	if err != nil {
 		return "", "", err
-	}
-	if resp.StatusCode == http.StatusNotFound {
-		return "not_found", "", nil
-	}
-	var out pairing.StatusBody
-	_ = json.Unmarshal(body, &out)
-	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("monbooru pairing status failed: %s", resp.Status)
 	}
 	return string(out.Status), out.Token, nil
 }
 
 // The caller passes the issued token, captured before it clears the stored one.
 func (c *Client) PairTeardown(ctx context.Context, token string) error {
-	resp, _, err := c.do(ctx, http.MethodPost, c.base()+"/api/v1/pair/remove", "", nil, token)
-	if err != nil {
-		return err
+	err := c.pairing().Remove(ctx, token)
+	if se, ok := errors.AsType[*pairing.StatusError](err); ok {
+		return fmt.Errorf("monbooru pairing remove failed: %s", se.Line)
 	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("monbooru pairing remove failed: %s", resp.Status)
-	}
-	return nil
+	return err
+}
+
+func (c *Client) pairing() pairing.Client {
+	return pairing.Client{Base: c.base(), HTTP: c.http}
 }

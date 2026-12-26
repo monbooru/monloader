@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 const (
@@ -153,7 +153,7 @@ func (m *Mapper) FindRules(tag, site string) RulesFound {
 			switch {
 			case rule.set != "":
 				r.Site = rule.setSite
-			case rule.list != contract.ListGlobal:
+			case rule.list != loader.ListGlobal:
 				r.Site = rule.list
 			}
 			if site == "" && r.Site != "" {
@@ -206,7 +206,7 @@ func (m *Mapper) skipRules(site string) []blacklistRule {
 	cfg := m.cfg.Current()
 	var rules []blacklistRule
 	if site != config.SitePTR {
-		rules = parseBlacklistRules(contract.ListGlobal, cfg.Tags.Blacklist)
+		rules = parseBlacklistRules(loader.ListGlobal, cfg.Tags.Blacklist)
 	}
 	for _, s := range cfg.Sites {
 		if (site == "" && s.Name != config.SitePTR) || s.Name == site {

@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monbooru/monloader/internal/shared/fsx"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
 )
 
 // A field is one top-level key of a profile: a map or a list is one field,

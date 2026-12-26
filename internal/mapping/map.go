@@ -12,14 +12,12 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/kwdict"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/tagname"
 )
-
-// Via lands in monbooru's images.origin and each pushed tag's tagger_name.
-const Via = contract.Via
 
 // CategoryDirectlink is gallery-dl's pseudo-extractor for a bare media
 // URL with no booru behind it.
@@ -28,7 +26,7 @@ const CategoryDirectlink = "directlink"
 // PushFields carries the rating twice: in Tags, and bare in Rating for the cbz
 // strictest-wins rule. The pipeline fills in URL and PostID.
 type PushFields struct {
-	contract.PostFields
+	loader.PostFields
 	Rating          string
 	Via             string
 	Collection      string
@@ -456,7 +454,7 @@ func (m *Mapper) Map(meta map[string]any) PushFields {
 	category := kwdict.String(meta, "category")
 	profile := m.profileFor(category)
 
-	pf := PushFields{PostFields: contract.PostFields{Source: m.SourceLabel(category)}, Via: Via}
+	pf := PushFields{PostFields: loader.PostFields{Source: m.SourceLabel(category)}, Via: loader.Via}
 	if category == CategoryDirectlink {
 		pf.Source = m.SourceLabel(kwdict.String(meta, "domain"))
 	}
@@ -533,13 +531,13 @@ func (m *Mapper) eachTag(category string, profile Profile, meta map[string]any, 
 		if !keep {
 			if base, ok := baseCategory(suffix); ok {
 				for _, name := range parseTagField(meta["tags_"+suffix]) {
-					dropped("tags_"+suffix, contract.TagForm(base, name))
+					dropped("tags_"+suffix, tagname.Form(base, name))
 				}
 			}
 			continue
 		}
 		for _, name := range parseTagField(meta["tags_"+suffix]) {
-			visit("tags_"+suffix, contract.TagForm(cat, name))
+			visit("tags_"+suffix, tagname.Form(cat, name))
 		}
 	}
 	if flat {
@@ -574,11 +572,11 @@ func (m *Mapper) fileTag(site string, profile Profile, field, key, base, name st
 	to, ok := m.categoryOverride(site, profile, key)
 	switch {
 	case !ok:
-		visit(field, contract.TagForm(base, name))
+		visit(field, tagname.Form(base, name))
 	case to == "":
-		dropped(field, contract.TagForm(base, name))
+		dropped(field, tagname.Form(base, name))
 	default:
-		visit(field, contract.TagForm(to, name))
+		visit(field, tagname.Form(to, name))
 	}
 }
 
@@ -738,7 +736,7 @@ func joinLines(title, desc string) string {
 
 // Note sources share danbooru's field names; only danbooru and e621 send
 // is_active, the others send active notes only.
-func notesFor(profile Profile, meta map[string]any) []contract.NoteBox {
+func notesFor(profile Profile, meta map[string]any) []loader.NoteBox {
 	if profile.Family != FamilyDanbooru && profile.Family != FamilyE621 &&
 		!needsNotesFamily(profile.Family) && !profile.HasNotes {
 		return nil
@@ -747,7 +745,7 @@ func notesFor(profile Profile, meta map[string]any) []contract.NoteBox {
 	if !ok {
 		return nil
 	}
-	var out []contract.NoteBox
+	var out []loader.NoteBox
 	for _, item := range raw {
 		n, ok := item.(map[string]any)
 		if !ok {
@@ -761,7 +759,7 @@ func notesFor(profile Profile, meta map[string]any) []contract.NoteBox {
 		if body == "" {
 			continue
 		}
-		out = append(out, contract.NoteBox{
+		out = append(out, loader.NoteBox{
 			X: kwdict.Int(n, "x"), Y: kwdict.Int(n, "y"),
 			W: kwdict.Int(n, "width"), H: kwdict.Int(n, "height"),
 			Body: body, BodyHTML: markupHTML(raw, body),

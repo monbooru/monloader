@@ -12,8 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monloader/internal/shared/desktop"
-
+	"github.com/monbooru/moncore/desktop"
 	"github.com/monbooru/monloader/internal/config"
 )
 

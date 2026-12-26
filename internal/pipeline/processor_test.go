@@ -29,6 +29,8 @@ import (
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/queue"
 	"github.com/monbooru/monloader/internal/sitestate"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 type fakeRunner struct {
@@ -417,7 +419,7 @@ func TestPipelineMetadataEnriches(t *testing.T) {
 
 	job := waitJob(t, q, q.EnqueueMetadata(42, "art", "https://danbooru.donmai.us/posts/100001"))
 
-	if job.Status != queue.JobSucceeded {
+	if job.Status != send.JobSucceeded {
 		t.Errorf("status = %s, want succeeded", job.Status)
 	}
 	wantOneEnriched(t, job)
@@ -460,18 +462,18 @@ func TestPipelineMetadataHashMismatchFails(t *testing.T) {
 	q := testEnv(t, fake, handler)
 
 	job := waitJob(t, q, q.EnqueueMetadata(7, "art", "https://danbooru.donmai.us/posts/100002"))
-	if len(job.Items) != 1 || job.Items[0].ErrorCode != outcome.ErrCodeHashMismatch {
+	if len(job.Items) != 1 || job.Items[0].ErrorCode != send.CodeHashMismatch {
 		t.Fatalf("items = %+v, want one failed with hash_mismatch", job.Items)
 	}
 }
 
 func TestPipelineMetadataFetchFailureReported(t *testing.T) {
-	fake := &fakeRunner{fetchErr: &outcome.CodedError{Code: outcome.ErrCodeUnsupportedURL, Msg: "no suitable extractor"}}
+	fake := &fakeRunner{fetchErr: &outcome.CodedError{Code: send.CodeUnsupportedURL, Msg: "no suitable extractor"}}
 	got, handler := captureReply(map[string]any{})
 	q := testEnv(t, fake, handler)
 
 	job := waitJob(t, q, q.EnqueueMetadata(42, "art", "https://example.com/x"))
-	if len(job.Items) != 1 || job.Items[0].ErrorCode != outcome.ErrCodeUnsupportedURL {
+	if len(job.Items) != 1 || job.Items[0].ErrorCode != send.CodeUnsupportedURL {
 		t.Fatalf("items = %+v, want one failed with unsupported_url", job.Items)
 	}
 	if got.path != "/api/v1/images/42/fetch-status?gallery=art" {
@@ -506,7 +508,7 @@ func TestPipelineDroppedJobReported(t *testing.T) {
 		t.Fatalf("reported %d paths, want none for a plain download", reported)
 	}
 
-	_ = q.CancelLive(q.EnqueueLookup(42, "art", queue.BackendBooru, testMD5, "", true, true))
+	_ = q.CancelLive(q.EnqueueLookup(42, "art", loader.LookupBooru, testMD5, "", true, true))
 	mu.Lock()
 	defer mu.Unlock()
 	if len(paths) != 1 || paths[0] != "/api/v1/images/42/fetch-status" {
@@ -542,7 +544,7 @@ func TestPipelineMixedOutcomes(t *testing.T) {
 	id := q.Enqueue("http://danbooru/posts", queue.Options{})
 	job := waitJob(t, q, id)
 
-	if job.Status != queue.JobPartial {
+	if job.Status != send.JobPartial {
 		t.Errorf("status = %s, want partial", job.Status)
 	}
 	want := queue.Summary{Created: 1, Duplicate: 1, Skipped: 1, Archived: 1, Failed: 1, Total: 4}
@@ -551,14 +553,14 @@ func TestPipelineMixedOutcomes(t *testing.T) {
 	}
 	check := []struct {
 		idx       int
-		outcome   outcome.Outcome
+		outcome   send.Outcome
 		monbooru  int64
 		errorCode string
 	}{
-		{0, outcome.Created, 11, ""},
-		{1, outcome.Duplicate, 22, ""},
-		{2, outcome.SkippedArchive, 0, ""},
-		{3, outcome.Failed, 0, outcome.ErrCodeMonbooruRejected},
+		{0, send.OutcomeCreated, 11, ""},
+		{1, send.OutcomeDuplicate, 22, ""},
+		{2, send.OutcomeSkippedArchive, 0, ""},
+		{3, send.OutcomeFailed, 0, send.CodeMonbooruRejected},
 	}
 	for _, c := range check {
 		it := job.Items[c.idx]
@@ -590,8 +592,8 @@ func TestUnreadableSidecarFailsRatherThanReadingAsAnArchiveSkip(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts", queue.Options{}))
 	it := job.Items[1]
-	if it.Outcome != outcome.Failed || it.ErrorCode != outcome.ErrCodeMappingFailed {
-		t.Errorf("item 1 = %s / %q, want failed / %s", it.Outcome, it.ErrorCode, outcome.ErrCodeMappingFailed)
+	if it.Outcome != send.OutcomeFailed || it.ErrorCode != send.CodeMappingFailed {
+		t.Errorf("item 1 = %s / %q, want failed / %s", it.Outcome, it.ErrorCode, send.CodeMappingFailed)
 	}
 	if job.Summary.Archived != 0 || job.Summary.Failed != 1 {
 		t.Errorf("summary = %+v, want it counted as a failure, not an archive skip", job.Summary)
@@ -620,17 +622,17 @@ func TestPipelineSkipsUnsupportedMedia(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("https://example.com/wiki/some-article", queue.Options{}))
 
-	if job.Status != queue.JobSucceeded {
+	if job.Status != send.JobSucceeded {
 		t.Errorf("status = %s, want succeeded (an unsupported file is skipped, not failed)", job.Status)
 	}
 	want := queue.Summary{Created: 1, Skipped: 1, Total: 2}
 	if job.Summary != want {
 		t.Errorf("summary = %+v, want %+v", job.Summary, want)
 	}
-	if job.Items[0].Outcome != outcome.Created {
+	if job.Items[0].Outcome != send.OutcomeCreated {
 		t.Errorf("image outcome = %s, want created", job.Items[0].Outcome)
 	}
-	if job.Items[1].Outcome != outcome.SkippedUnsupported {
+	if job.Items[1].Outcome != send.OutcomeSkippedUnsupported {
 		t.Errorf("audio outcome = %s, want skipped_unsupported", job.Items[1].Outcome)
 	}
 	if pushes != 1 {
@@ -663,13 +665,13 @@ func TestPipelinePartialDownloadStream(t *testing.T) {
 		resolved:    []gdl.Item{danbooruPost("1"), danbooruPost("2"), danbooruPost("3")},
 		writeIdx:    []int{0, 1, 2},
 		shortStream: 2,
-		dlErr:       &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed},
+		dlErr:       &outcome.CodedError{Code: send.CodeDownloadFailed},
 	}
 	q := testEnv(t, fake, createdHandler)
 
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=x", queue.Options{}))
 
-	if job.Status != queue.JobPartial {
+	if job.Status != send.JobPartial {
 		t.Errorf("status = %s, want partial", job.Status)
 	}
 	want := queue.Summary{Created: 2, Failed: 1, Total: 3}
@@ -677,11 +679,11 @@ func TestPipelinePartialDownloadStream(t *testing.T) {
 		t.Errorf("summary = %+v, want %+v", job.Summary, want)
 	}
 	for _, i := range []int{0, 1} {
-		if job.Items[i].Outcome != outcome.Created {
+		if job.Items[i].Outcome != send.OutcomeCreated {
 			t.Errorf("item %d outcome = %s, want created", i, job.Items[i].Outcome)
 		}
 	}
-	if job.Items[2].Outcome != outcome.Failed || job.Items[2].ErrorCode != outcome.ErrCodeDownloadFailed {
+	if job.Items[2].Outcome != send.OutcomeFailed || job.Items[2].ErrorCode != send.CodeDownloadFailed {
 		t.Errorf("tail item = %+v, want failed/download_failed", job.Items[2])
 	}
 }
@@ -690,7 +692,7 @@ func TestArchiveSkipsStaySkippedWhenAnotherFileFails(t *testing.T) {
 	fake := &fakeRunner{
 		resolved: []gdl.Item{danbooruPost("1"), danbooruPost("2"), danbooruPost("3")},
 		writeIdx: []int{0},
-		dlErr:    &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: "HttpError: 404"},
+		dlErr:    &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: "HttpError: 404"},
 	}
 	q := testEnv(t, fake, createdHandler)
 
@@ -701,7 +703,7 @@ func TestArchiveSkipsStaySkippedWhenAnotherFileFails(t *testing.T) {
 		t.Errorf("summary = %+v, want %+v", job.Summary, want)
 	}
 	for _, i := range []int{1, 2} {
-		if job.Items[i].Outcome != outcome.SkippedArchive {
+		if job.Items[i].Outcome != send.OutcomeSkippedArchive {
 			t.Errorf("item %d outcome = %s, want skipped_archive", i, job.Items[i].Outcome)
 		}
 	}
@@ -712,7 +714,7 @@ func TestFailedFileKeepsLaterOutcomesOnTheirPosts(t *testing.T) {
 		resolved: []gdl.Item{danbooruPost("5"), danbooruPost("4"), danbooruPost("3"), danbooruPost("2"), danbooruPost("1")},
 		writeIdx: []int{0, 1, 2, 3, 4},
 		failIdx:  []int{2},
-		dlErr:    &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: "Failed to download danbooru_3.png"},
+		dlErr:    &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: "Failed to download danbooru_3.png"},
 	}
 	var pushed []string
 	handler := func(w http.ResponseWriter, r *http.Request) {
@@ -726,7 +728,7 @@ func TestFailedFileKeepsLaterOutcomesOnTheirPosts(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=x", queue.Options{}))
 
-	for i, want := range []outcome.Outcome{outcome.Created, outcome.Created, outcome.Failed, outcome.Created, outcome.Created} {
+	for i, want := range []send.Outcome{send.OutcomeCreated, send.OutcomeCreated, send.OutcomeFailed, send.OutcomeCreated, send.OutcomeCreated} {
 		if job.Items[i].Outcome != want {
 			t.Errorf("item %d (post %s) outcome = %s, want %s", i, job.Items[i].PostID, job.Items[i].Outcome, want)
 		}
@@ -742,13 +744,13 @@ func TestArchiveSkipsPairByPostAroundAFailedFile(t *testing.T) {
 		writeIdx: []int{3},
 		failIdx:  []int{1},
 		skipMeta: true,
-		dlErr:    &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: "Failed to download danbooru_3.png"},
+		dlErr:    &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: "Failed to download danbooru_3.png"},
 	}
 	q := testEnv(t, fake, createdHandler)
 
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=x", queue.Options{}))
 
-	for i, want := range []outcome.Outcome{outcome.SkippedArchive, outcome.Failed, outcome.SkippedArchive, outcome.Created} {
+	for i, want := range []send.Outcome{send.OutcomeSkippedArchive, send.OutcomeFailed, send.OutcomeSkippedArchive, send.OutcomeCreated} {
 		if job.Items[i].Outcome != want {
 			t.Errorf("item %d (post %s) outcome = %s, want %s", i, job.Items[i].PostID, job.Items[i].Outcome, want)
 		}
@@ -766,7 +768,7 @@ func TestDownloadsPastAShortResolveArePushed(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=x", queue.Options{}))
 
-	if len(job.Items) != 3 || job.Items[2].PostID != "1" || job.Items[2].Outcome != outcome.Created {
+	if len(job.Items) != 3 || job.Items[2].PostID != "1" || job.Items[2].Outcome != send.OutcomeCreated {
 		t.Fatalf("items = %+v, want the unlisted post 1 appended and pushed", job.Items)
 	}
 	if pushes != 3 || job.Summary.Total != 3 {
@@ -785,7 +787,7 @@ func TestBundleWithAnUnusableFileFailsWithItsReason(t *testing.T) {
 	job := waitJob(t, q, q.Enqueue("https://nhentai.net/g/654738/", queue.Options{}))
 
 	it := job.Items[0]
-	if it.ErrorCode != outcome.ErrCodeMappingFailed || !strings.Contains(it.Error, "no readable metadata sidecar") {
+	if it.ErrorCode != send.CodeMappingFailed || !strings.Contains(it.Error, "no readable metadata sidecar") {
 		t.Errorf("bundle = %s / %q, want failed with the entry's reason", it.ErrorCode, it.Error)
 	}
 }
@@ -841,7 +843,7 @@ func TestPipelineMultiImagePostKeepsEveryImage(t *testing.T) {
 	q := testEnv(t, fake, handler)
 
 	job := waitJob(t, q, q.Enqueue("https://example.com/artwork/2x3LaB", queue.Options{}))
-	if job.Status != queue.JobSucceeded || job.Summary.Created != 3 {
+	if job.Status != send.JobSucceeded || job.Summary.Created != 3 {
 		t.Fatalf("status=%s created=%d, want succeeded/3 (one per asset)", job.Status, job.Summary.Created)
 	}
 	if pushes != 3 || len(seen) != 3 {
@@ -864,7 +866,7 @@ func TestPipelineGenericSourceUsesSubmittedURL(t *testing.T) {
 
 	submitted := "https://example.com/a/thread/288484266/"
 	job := waitJob(t, q, q.Enqueue(submitted, queue.Options{}))
-	if job.Status != queue.JobSucceeded {
+	if job.Status != send.JobSucceeded {
 		t.Fatalf("status = %s, want succeeded", job.Status)
 	}
 	if gotURL != submitted {
@@ -891,7 +893,7 @@ func TestPipelinePushesClientMetadata(t *testing.T) {
 		Source:     "discord",
 		Via:        "my-sender",
 	}))
-	if job.Status != queue.JobSucceeded {
+	if job.Status != send.JobSucceeded {
 		t.Fatalf("status = %s, want succeeded", job.Status)
 	}
 	if !strings.Contains(gotClientTags, "meta:from_alice") || !strings.Contains(gotClientTags, "photo") {
@@ -1045,15 +1047,15 @@ func TestPipelineAPostWithMoreFilesThanTheWindowIsCapped(t *testing.T) {
 }
 
 func TestPipelineResolveFailure(t *testing.T) {
-	fake := &fakeRunner{resolveErr: &outcome.CodedError{Code: outcome.ErrCodeUnsupportedURL}}
+	fake := &fakeRunner{resolveErr: &outcome.CodedError{Code: send.CodeUnsupportedURL}}
 	q := testEnv(t, fake, func(w http.ResponseWriter, r *http.Request) {})
 
 	job := waitJob(t, q, q.Enqueue("http://unknown.example/x", queue.Options{}))
-	if job.Status != queue.JobFailed {
+	if job.Status != send.JobFailed {
 		t.Errorf("status = %s, want failed", job.Status)
 	}
-	if job.ErrorCode != outcome.ErrCodeUnsupportedURL {
-		t.Errorf("error code = %q, want %q", job.ErrorCode, outcome.ErrCodeUnsupportedURL)
+	if job.ErrorCode != send.CodeUnsupportedURL {
+		t.Errorf("error code = %q, want %q", job.ErrorCode, send.CodeUnsupportedURL)
 	}
 }
 
@@ -1061,7 +1063,7 @@ func TestPipelineEmptyResolveSucceeds(t *testing.T) {
 	fake := &fakeRunner{resolved: nil}
 	q := testEnv(t, fake, func(w http.ResponseWriter, r *http.Request) {})
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=nomatch", queue.Options{}))
-	if job.Status != queue.JobSucceeded || job.Summary.Total != 0 {
+	if job.Status != send.JobSucceeded || job.Summary.Total != 0 {
 		t.Errorf("empty resolve: status=%s total=%d, want succeeded/0", job.Status, job.Summary.Total)
 	}
 }
@@ -1086,7 +1088,7 @@ func TestPipelineForumDispatchLoose(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("https://example.com/main/topic/1132-tennis/", queue.Options{}))
 
-	if job.Status != queue.JobSucceeded || job.Summary.Created != 2 {
+	if job.Status != send.JobSucceeded || job.Summary.Created != 2 {
 		t.Fatalf("status=%s created=%d, want succeeded/2 (the inline images)", job.Status, job.Summary.Created)
 	}
 	if !fake.gotResolveDeep {
@@ -1124,7 +1126,7 @@ func TestPipelineDispatchCapCountsTheWindowsOffset(t *testing.T) {
 	}
 }
 
-var listingAuth401 = &outcome.CodedError{Code: outcome.ErrCodeAuthRequired, Msg: "HttpError: '401 Unauthorized' for 'https://danbooru.donmai.us/posts.json?page=b100'"}
+var listingAuth401 = &outcome.CodedError{Code: send.CodeAuthRequired, Msg: "HttpError: '401 Unauthorized' for 'https://danbooru.donmai.us/posts.json?page=b100'"}
 
 func searchRows(n int) []gdl.Item {
 	rows := make([]gdl.Item, n)
@@ -1138,7 +1140,7 @@ func TestPipelineAListingCutShortIsPartialAndContinuesFromTheCut(t *testing.T) {
 	fake := &fakeRunner{resolved: searchRows(2), writeIdx: []int{0, 1}, listErr: listingAuth401, dlErr: listingAuth401}
 	q := testEnv(t, fake, createdHandler)
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=x", queue.Options{MaxItems: 5}))
-	if job.Status != queue.JobPartial || job.ErrorCode != outcome.ErrCodeAuthRequired || job.Summary.Created != 2 {
+	if job.Status != send.JobPartial || job.ErrorCode != send.CodeAuthRequired || job.Summary.Created != 2 {
 		t.Fatalf("status=%s code=%q summary=%+v", job.Status, job.ErrorCode, job.Summary)
 	}
 	if !job.Capped || job.Cap != 5 {
@@ -1159,7 +1161,7 @@ func TestPipelineAChainStopsAtAListingCutShort(t *testing.T) {
 	fake := &fakeRunner{resolved: searchRows(2), writeIdx: []int{0, 1}, listErr: listingAuth401, dlErr: listingAuth401}
 	q := testEnv(t, fake, createdHandler)
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=x", queue.Options{MaxItems: 5, Auto: true}))
-	if job.Status != queue.JobPartial {
+	if job.Status != send.JobPartial {
 		t.Fatalf("status = %s", job.Status)
 	}
 	all, _ := q.List(queue.ListOptions{})
@@ -1174,7 +1176,7 @@ func TestPipelineACleanDownloadOverrulesTheListingError(t *testing.T) {
 	fake := &fakeRunner{resolved: searchRows(2), writeIdx: []int{0, 1}, listErr: listingAuth401}
 	q := testEnv(t, fake, createdHandler)
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=x", queue.Options{MaxItems: 5}))
-	if job.Status != queue.JobSucceeded || job.Capped || job.ErrorCode != "" {
+	if job.Status != send.JobSucceeded || job.Capped || job.ErrorCode != "" {
 		t.Fatalf("status=%s capped=%v code=%q", job.Status, job.Capped, job.ErrorCode)
 	}
 }
@@ -1183,7 +1185,7 @@ func TestPipelineARunFailureWithEveryRowPairedCutsTheWindow(t *testing.T) {
 	fake := &fakeRunner{resolved: searchRows(2), writeIdx: []int{0, 1}, dlErr: listingAuth401}
 	q := testEnv(t, fake, createdHandler)
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=x", queue.Options{MaxItems: 5}))
-	if job.Status != queue.JobPartial || !job.Capped || job.ErrorCode != outcome.ErrCodeAuthRequired {
+	if job.Status != send.JobPartial || !job.Capped || job.ErrorCode != send.CodeAuthRequired {
 		t.Fatalf("status=%s capped=%v code=%q", job.Status, job.Capped, job.ErrorCode)
 	}
 }
@@ -1192,7 +1194,7 @@ func TestPipelineAFailedRowCarriesTheRunFailure(t *testing.T) {
 	fake := &fakeRunner{resolved: searchRows(2), writeIdx: []int{0, 1}, failIdx: []int{1}, dlErr: listingAuth401}
 	q := testEnv(t, fake, createdHandler)
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=x", queue.Options{MaxItems: 5}))
-	if job.Status != queue.JobPartial || job.Capped || job.ErrorCode != "" || job.Summary.Failed != 1 {
+	if job.Status != send.JobPartial || job.Capped || job.ErrorCode != "" || job.Summary.Failed != 1 {
 		t.Fatalf("status=%s capped=%v code=%q summary=%+v", job.Status, job.Capped, job.ErrorCode, job.Summary)
 	}
 }
@@ -1207,7 +1209,7 @@ func TestPipelineAFailingChildBesideSiblingsReadsPartial(t *testing.T) {
 	}
 	q := testEnv(t, fake, createdHandler)
 	job := waitJob(t, q, q.Enqueue("https://example.com/main/topic/1132-tennis/", queue.Options{MaxItems: 5}))
-	if job.Status != queue.JobPartial || job.Capped || job.ErrorCode != outcome.ErrCodeAuthRequired {
+	if job.Status != send.JobPartial || job.Capped || job.ErrorCode != send.CodeAuthRequired {
 		t.Fatalf("status=%s capped=%v code=%q", job.Status, job.Capped, job.ErrorCode)
 	}
 }
@@ -1220,7 +1222,7 @@ func TestPipelineAHandoffThatYieldsNothingFailsWithTheListingError(t *testing.T)
 	}
 	q := testEnv(t, fake, createdHandler)
 	job := waitJob(t, q, q.Enqueue("https://example.com/main/topic/1132-tennis/", queue.Options{MaxItems: 5}))
-	if job.Status != queue.JobFailed || job.ErrorCode != outcome.ErrCodeAuthRequired {
+	if job.Status != send.JobFailed || job.ErrorCode != send.CodeAuthRequired {
 		t.Fatalf("status=%s code=%q", job.Status, job.ErrorCode)
 	}
 }
@@ -1229,7 +1231,7 @@ func TestPipelineACheckThatReachedKnownPostsIgnoresALaterListingError(t *testing
 	fake := &fakeRunner{resolved: searchRows(5), skipMeta: true, listErr: listingAuth401, dlErr: listingAuth401}
 	q := testEnv(t, fake, createdHandler)
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=x", queue.Options{Watch: 7, MaxItems: 30}))
-	if job.Status != queue.JobSucceeded || job.Capped || job.ErrorCode != "" {
+	if job.Status != send.JobSucceeded || job.Capped || job.ErrorCode != "" {
 		t.Fatalf("status=%s capped=%v code=%q", job.Status, job.Capped, job.ErrorCode)
 	}
 }
@@ -1238,14 +1240,14 @@ func TestPipelineACatchUpStopKeepsItsFailedFile(t *testing.T) {
 
 	fake := &fakeRunner{
 		resolved: searchRows(30), failIdx: []int{0}, skipMeta: true, stopAfter: 21,
-		dlErr: &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: "[download][error] Failed to download 1000.jpg"},
+		dlErr: &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: "[download][error] Failed to download 1000.jpg"},
 	}
 	q := testEnv(t, fake, createdHandler)
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=x", queue.Options{Watch: 7, MaxItems: 30}))
-	if job.Status != queue.JobPartial || job.Capped || job.ErrorCode != "" {
+	if job.Status != send.JobPartial || job.Capped || job.ErrorCode != "" {
 		t.Fatalf("status=%s capped=%v code=%q", job.Status, job.Capped, job.ErrorCode)
 	}
-	if job.Items[0].ErrorCode != outcome.ErrCodeDownloadFailed || job.Summary.Failed != 1 || job.Summary.Archived != 29 {
+	if job.Items[0].ErrorCode != send.CodeDownloadFailed || job.Summary.Failed != 1 || job.Summary.Archived != 29 {
 		t.Errorf("first=%+v summary=%+v, want the failed post failed and the rest archived", job.Items[0], job.Summary)
 	}
 }
@@ -1287,7 +1289,7 @@ func TestPipelineMangaTitleExpandsToChapters(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("https://example.com/title/abc", queue.Options{}))
 
-	if job.Status != queue.JobSucceeded || job.Summary.Created != 2 {
+	if job.Status != send.JobSucceeded || job.Summary.Created != 2 {
 		t.Fatalf("status=%s created=%d, want succeeded/2 (one cbz per chapter)", job.Status, job.Summary.Created)
 	}
 	if len(job.Items) != 2 {
@@ -1317,10 +1319,10 @@ func TestPipelineChapterRefusesANonHTTPLink(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("https://example.com/title/abc", queue.Options{}))
 
-	if len(job.Items) != 2 || job.Items[0].ErrorCode != outcome.ErrCodeUnsupportedURL {
-		t.Fatalf("items = %+v, want the first refused as %s", job.Items, outcome.ErrCodeUnsupportedURL)
+	if len(job.Items) != 2 || job.Items[0].ErrorCode != send.CodeUnsupportedURL {
+		t.Fatalf("items = %+v, want the first refused as %s", job.Items, send.CodeUnsupportedURL)
 	}
-	if job.Items[1].Outcome != outcome.Created {
+	if job.Items[1].Outcome != send.OutcomeCreated {
 		t.Errorf("the http chapter = %+v, want it imported", job.Items[1])
 	}
 }
@@ -1440,7 +1442,7 @@ func TestPipelineWatchCheckRefusesManga(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			q := testEnv(t, tc.fake, createdHandler)
 			job := waitJob(t, q, q.Enqueue("https://manga.example/x", queue.Options{Watch: 1}))
-			if job.Status != queue.JobFailed || job.ErrorCode != outcome.ErrCodeUnsupportedURL {
+			if job.Status != send.JobFailed || job.ErrorCode != send.CodeUnsupportedURL {
 				t.Errorf("watch check of a manga %s = %s %s, want failed unsupported_url", name, job.Status, job.ErrorCode)
 			}
 			if !strings.Contains(job.Error, "only a manga listing can be watched") {
@@ -1483,7 +1485,7 @@ func TestPipelineWatchCheckOfAMangaListingSkipsWhatLanded(t *testing.T) {
 	q, _ := mangaListingEnv(t, fake, createdHandler)
 
 	first := waitJob(t, q, q.Enqueue(mangaSearchURL, queue.Options{Watch: 1, MaxItems: 2}))
-	if first.Status != queue.JobSucceeded || first.Summary.Created != 2 || fake.downloadCalls != 2 {
+	if first.Status != send.JobSucceeded || first.Summary.Created != 2 || fake.downloadCalls != 2 {
 		t.Fatalf("first check = %s created=%d downloads=%d, want both galleries landed", first.Status, first.Summary.Created, fake.downloadCalls)
 	}
 	if first.Site != "exhentai" || first.Subcategory != "search" {
@@ -1491,7 +1493,7 @@ func TestPipelineWatchCheckOfAMangaListingSkipsWhatLanded(t *testing.T) {
 	}
 
 	second := waitJob(t, q, q.Enqueue(mangaSearchURL, queue.Options{Watch: 1, MaxItems: 2}))
-	if second.Status != queue.JobSucceeded || second.Summary.Archived != 2 || second.Summary.Created != 0 {
+	if second.Status != send.JobSucceeded || second.Summary.Archived != 2 || second.Summary.Created != 0 {
 		t.Errorf("second check = %s %+v, want both galleries archive-skipped", second.Status, second.Summary)
 	}
 	if fake.downloadCalls != 2 {
@@ -1510,7 +1512,7 @@ func TestPipelineAListingCutShortMarksItsMangaWindow(t *testing.T) {
 	}
 	q := testEnv(t, fake, createdHandler)
 	job := waitJob(t, q, q.Enqueue("https://mangadex.org/search?q=x", queue.Options{MaxItems: 5}))
-	if job.Status != queue.JobPartial || !job.Capped || job.ErrorCode != outcome.ErrCodeAuthRequired {
+	if job.Status != send.JobPartial || !job.Capped || job.ErrorCode != send.CodeAuthRequired {
 		t.Fatalf("status=%s capped=%v code=%q items=%+v", job.Status, job.Capped, job.ErrorCode, job.Items)
 	}
 }
@@ -1543,7 +1545,7 @@ func TestPipelineABookThatYieldsNoPagesFails(t *testing.T) {
 	fake.chapterPages[fake.queue[0].URL] = nil
 	q, _ := mangaListingEnv(t, fake, createdHandler)
 	job := waitJob(t, q, q.Enqueue(mangaSearchURL, queue.Options{}))
-	if job.Status != queue.JobPartial || job.Items[0].ErrorCode != outcome.ErrCodeDownloadFailed || job.Items[0].Outcome != outcome.Failed {
+	if job.Status != send.JobPartial || job.Items[0].ErrorCode != send.CodeDownloadFailed || job.Items[0].Outcome != send.OutcomeFailed {
 		t.Errorf("status=%s first=%+v, want the empty book failed and never read as archived", job.Status, job.Items[0])
 	}
 }
@@ -1581,7 +1583,7 @@ func TestPipelineFailsAListedTitleRatherThanBundlingIt(t *testing.T) {
 			}
 			q, st := mangaListingEnv(t, fake, createdHandler)
 			job := waitJob(t, q, q.Enqueue("https://allporncomic.com/porncomic-tag/x/", opts))
-			if job.Items[0].ErrorCode != outcome.ErrCodeUnsupportedURL || fake.downloadCalls != 0 {
+			if job.Items[0].ErrorCode != send.CodeUnsupportedURL || fake.downloadCalls != 0 {
 				t.Errorf("item = %+v downloads=%d, want unsupported_url and nothing fetched", job.Items[0], fake.downloadCalls)
 			}
 			if landed, _ := st.BookLanded(child); landed {
@@ -1660,7 +1662,7 @@ func TestProcessRecordsSiteReach(t *testing.T) {
 	q := startQueue(t, fake, cfg, "", tracker)
 
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts/1", queue.Options{}))
-	if job.Status != queue.JobSucceeded {
+	if job.Status != send.JobSucceeded {
 		t.Fatalf("job status = %s, want succeeded", job.Status)
 	}
 	if tracker.LastReached("danbooru").IsZero() {
@@ -1702,10 +1704,10 @@ func TestPipelineMangaGalleryBundlesAllPages(t *testing.T) {
 	id := q.Enqueue("https://example.com/g/654738/", queue.Options{})
 	job := waitJob(t, q, id)
 
-	if job.Status != queue.JobSucceeded {
+	if job.Status != send.JobSucceeded {
 		t.Errorf("status = %s, want succeeded", job.Status)
 	}
-	if len(job.Items) != 1 || job.Items[0].Outcome != outcome.Created || job.Items[0].MonbooruID != 9 {
+	if len(job.Items) != 1 || job.Items[0].Outcome != send.OutcomeCreated || job.Items[0].MonbooruID != 9 {
 		t.Fatalf("manga gallery should push one created cbz, got %+v", job.Items)
 	}
 	if gotEntries != 3 {
@@ -1785,7 +1787,7 @@ func TestPipelineMangaHonorsFolderOverride(t *testing.T) {
 	q := testEnv(t, fake, handler)
 
 	job := waitJob(t, q, q.Enqueue("https://example.com/g/654738/", queue.Options{Folder: "manga"}))
-	if job.Status != queue.JobSucceeded {
+	if job.Status != send.JobSucceeded {
 		t.Fatalf("status = %s, want succeeded", job.Status)
 	}
 	if gotFolder != "manga" {
@@ -1799,7 +1801,7 @@ func TestPipelineDefaultPushLeavesTheFolderToMonbooru(t *testing.T) {
 	q := testEnv(t, fake, capturePush(1, map[string]*string{"folder": &gotFolder}))
 
 	job := waitJob(t, q, q.Enqueue("https://cdn.example/file.png", queue.Options{}))
-	if job.Status != queue.JobSucceeded {
+	if job.Status != send.JobSucceeded {
 		t.Fatalf("status = %s, want succeeded", job.Status)
 	}
 	if gotFolder != "" {
@@ -1825,7 +1827,7 @@ func TestPipelinePushFolderPrecedence(t *testing.T) {
 			q := lookupEnvCfg(t, fake, capturePush(1, map[string]*string{"folder": &gotFolder}), cfg, nil, nil)
 
 			job := waitJob(t, q, q.Enqueue("https://cdn.example/file.png", queue.Options{Folder: tc.picked}))
-			if job.Status != queue.JobSucceeded {
+			if job.Status != send.JobSucceeded {
 				t.Fatalf("status = %s, want succeeded", job.Status)
 			}
 			if gotFolder != tc.want {
@@ -1860,7 +1862,7 @@ func TestPipelineBareFileTakesItsLabelledSiteSettings(t *testing.T) {
 			q := lookupEnvCfg(t, fake, capturePush(1, map[string]*string{"folder": &gotFolder}), cfg, nil, nil)
 
 			job := waitJob(t, q, q.Enqueue(tc.url, queue.Options{Folder: tc.picked, PageURL: tc.page}))
-			if job.Status != queue.JobSucceeded {
+			if job.Status != send.JobSucceeded {
 				t.Fatalf("status = %s, want succeeded", job.Status)
 			}
 			if job.Site != "directlink" {
@@ -1892,7 +1894,7 @@ func TestPipelineMangaExemptFromCap(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("https://example.com/g/654738/", queue.Options{MaxItems: 2}))
 
-	if job.Status != queue.JobSucceeded || job.Capped {
+	if job.Status != send.JobSucceeded || job.Capped {
 		t.Errorf("status=%s capped=%v, want succeeded/false (a book is fetched whole)", job.Status, job.Capped)
 	}
 	if gotEntries != 3 {
@@ -1913,7 +1915,7 @@ func TestPipelineMangaIncompleteFails(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("https://example.com/g/654738/", queue.Options{}))
 
-	if job.Status != queue.JobFailed {
+	if job.Status != send.JobFailed {
 		t.Errorf("status = %s, want failed (incomplete book not pushed)", job.Status)
 	}
 	if pushes != 0 {
@@ -1932,7 +1934,7 @@ func TestPipelineMangaShortReresolveFails(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("https://example.com/g/654738/", queue.Options{MaxItems: 2}))
 
-	if job.Status != queue.JobFailed {
+	if job.Status != send.JobFailed {
 		t.Errorf("status = %s, want failed (a partial book is not bundled)", job.Status)
 	}
 	if job.Capped {
@@ -1964,7 +1966,7 @@ func TestPipelinePool(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("http://danbooru/pools/29906", queue.Options{}))
 
-	if job.Status != queue.JobSucceeded || job.Summary.Created != 3 {
+	if job.Status != send.JobSucceeded || job.Summary.Created != 3 {
 		t.Errorf("pool: status=%s created=%d, want succeeded/3", job.Status, job.Summary.Created)
 	}
 	if len(orders) != 3 {
@@ -1992,7 +1994,7 @@ func TestPipelineMoebooruPool(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("https://example.com/pool/show/12", queue.Options{}))
 
-	if job.Status != queue.JobSucceeded || job.Summary.Created != 3 {
+	if job.Status != send.JobSucceeded || job.Summary.Created != 3 {
 		t.Errorf("status=%s created=%d, want succeeded/3", job.Status, job.Summary.Created)
 	}
 	for _, c := range collections {
@@ -2018,7 +2020,7 @@ func TestPipelinePoolExemptFromCap(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("http://danbooru/pools/29906", queue.Options{MaxItems: 2}))
 
-	if job.Status != queue.JobSucceeded || job.Summary.Created != 3 {
+	if job.Status != send.JobSucceeded || job.Summary.Created != 3 {
 		t.Errorf("status=%s created=%d, want succeeded/3 (the whole pool)", job.Status, job.Summary.Created)
 	}
 	if job.Capped {
@@ -2044,7 +2046,7 @@ func TestPipelinePoolShortReresolveKeepsWindow(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("http://danbooru/pools/29906", queue.Options{MaxItems: 2}))
 
-	if job.Status != queue.JobSucceeded || job.Summary.Created != 2 {
+	if job.Status != send.JobSucceeded || job.Summary.Created != 2 {
 		t.Errorf("status=%s created=%d, want succeeded/2 (the capped window)", job.Status, job.Summary.Created)
 	}
 	if pushes != 2 {
@@ -2104,7 +2106,7 @@ func TestPipelineItemsVisibleDuringDownload(t *testing.T) {
 		t.Fatalf("expected 3 items visible during download, got %d", len(job.Items))
 	}
 	for i, it := range job.Items {
-		if it.Status != queue.ItemPending {
+		if it.Status != send.ItemPending {
 			t.Errorf("item %d status = %s, want pending during download", i, it.Status)
 		}
 	}
@@ -2128,11 +2130,11 @@ func TestPipelineItemsAdvanceDuringDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if job.Items[0].Status != queue.ItemDownloaded {
+	if job.Items[0].Status != send.ItemDownloaded {
 		t.Errorf("item 0 status = %s, want downloaded", job.Items[0].Status)
 	}
 	for _, i := range []int{1, 2} {
-		if job.Items[i].Status != queue.ItemPending {
+		if job.Items[i].Status != send.ItemPending {
 			t.Errorf("item %d status = %s, want pending", i, job.Items[i].Status)
 		}
 	}
@@ -2155,7 +2157,7 @@ func TestPipelineCancelMidJob(t *testing.T) {
 		t.Fatalf("Cancel: %v", err)
 	}
 	job := waitJob(t, q, id)
-	if job.Status != queue.JobCanceled {
+	if job.Status != send.JobCanceled {
 		t.Errorf("status = %s, want canceled", job.Status)
 	}
 	if job.Summary.Canceled != 2 || job.Summary.Failed != 0 {
@@ -2174,7 +2176,7 @@ func TestPipelineCancelMidResolve(t *testing.T) {
 		t.Fatalf("Cancel: %v", err)
 	}
 	job := waitJob(t, q, id)
-	if job.Status != queue.JobCanceled {
+	if job.Status != send.JobCanceled {
 		t.Errorf("status = %s, want canceled", job.Status)
 	}
 }
@@ -2196,7 +2198,7 @@ func TestPipelineCancelMidMetadataFetch(t *testing.T) {
 		t.Fatalf("Cancel: %v", err)
 	}
 	job := waitJob(t, q, id)
-	if job.Status != queue.JobCanceled {
+	if job.Status != send.JobCanceled {
 		t.Errorf("status = %s, want canceled", job.Status)
 	}
 	if job.Summary.Canceled != 1 || job.Summary.Failed != 0 {
@@ -2217,7 +2219,7 @@ func TestADownloadWithMonbooruDownFetchesNothing(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts/100001", queue.Options{}))
 
-	if job.Status != queue.JobFailed || job.ErrorCode != outcome.ErrCodeMonbooruUnreachable {
+	if job.Status != send.JobFailed || job.ErrorCode != send.CodeMonbooruUnreachable {
 		t.Errorf("status=%s code=%s, want failed monbooru_unreachable", job.Status, job.ErrorCode)
 	}
 	if fake.downloadCalls != 0 {
@@ -2229,7 +2231,7 @@ func TestAPostOfferingNoFileFails(t *testing.T) {
 	fake := &fakeRunner{category: "danbooru", extractorSub: "post"}
 	q := testEnv(t, fake, createdHandler)
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts/5008", queue.Options{}))
-	if job.Status != queue.JobFailed || job.ErrorCode != outcome.ErrCodeDownloadFailed || !strings.Contains(job.Error, "no file") {
+	if job.Status != send.JobFailed || job.ErrorCode != send.CodeDownloadFailed || !strings.Contains(job.Error, "no file") {
 		t.Errorf("status=%s code=%s error=%q, want a failure naming the missing file", job.Status, job.ErrorCode, job.Error)
 	}
 }
@@ -2238,7 +2240,7 @@ func TestASearchWithNoPostsStillSucceeds(t *testing.T) {
 	fake := &fakeRunner{category: "danbooru", extractorSub: "tag"}
 	q := testEnv(t, fake, createdHandler)
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=none", queue.Options{}))
-	if job.Status != queue.JobSucceeded {
+	if job.Status != send.JobSucceeded {
 		t.Errorf("status=%s, want an empty search to succeed", job.Status)
 	}
 }
@@ -2266,10 +2268,10 @@ func TestPipelineFailsAPostWithOnlyFlatTags(t *testing.T) {
 
 	job := waitJob(t, q, q.Enqueue("http://safebooru/index.php?tags=x", queue.Options{}))
 
-	if job.Status != queue.JobPartial || job.Items[0].ErrorCode != outcome.ErrCodeMappingFailed {
+	if job.Status != send.JobPartial || job.Items[0].ErrorCode != send.CodeMappingFailed {
 		t.Errorf("status=%s items=%+v, want partial with the flat post failing mapping_failed", job.Status, job.Items)
 	}
-	if job.Items[1].Outcome != outcome.Created {
+	if job.Items[1].Outcome != send.OutcomeCreated {
 		t.Errorf("the post with its categories: %+v, want created", job.Items[1])
 	}
 	if len(pushed) != 1 || !slices.Contains(pushed[0], "artist:an_artist") {
@@ -2312,10 +2314,10 @@ func TestMetadataRefetchFailsAPostWithOnlyFlatTags(t *testing.T) {
 	if enriched {
 		t.Error("a post with only flat tags was sent to monbooru")
 	}
-	if len(job.Items) != 1 || job.Items[0].ErrorCode != outcome.ErrCodeMappingFailed {
+	if len(job.Items) != 1 || job.Items[0].ErrorCode != send.CodeMappingFailed {
 		t.Errorf("items = %+v, want mapping_failed", job.Items)
 	}
-	if !strings.Contains(reported, string(outcome.ErrCodeMappingFailed)) {
+	if !strings.Contains(reported, string(send.CodeMappingFailed)) {
 		t.Errorf("reported %q, want the failure told to monbooru", reported)
 	}
 }
@@ -2344,7 +2346,7 @@ func TestMetadataRefetchOfAListingWithNoMD5Fails(t *testing.T) {
 	if enriched {
 		t.Error("the first post of a listing was merged into the image")
 	}
-	if len(job.Items) != 1 || job.Items[0].ErrorCode != outcome.ErrCodeUnsupportedURL {
+	if len(job.Items) != 1 || job.Items[0].ErrorCode != send.CodeUnsupportedURL {
 		t.Errorf("items = %+v, want unsupported_url", job.Items)
 	}
 	if !strings.Contains(reported, "more than one post") {
@@ -2382,7 +2384,7 @@ func TestMetadataRefetchNeedsThePostsOwnURL(t *testing.T) {
 			if enriched != tc.enriched {
 				t.Errorf("enriched = %v, want %v", enriched, tc.enriched)
 			}
-			if !tc.enriched && (len(job.Items) != 1 || job.Items[0].ErrorCode != outcome.ErrCodeUnsupportedURL) {
+			if !tc.enriched && (len(job.Items) != 1 || job.Items[0].ErrorCode != send.CodeUnsupportedURL) {
 				t.Errorf("items = %+v, want unsupported_url", job.Items)
 			}
 		})
@@ -2466,7 +2468,7 @@ func TestARuleNamingAnUnconfirmedCategoryHoldsTheJob(t *testing.T) {
 	q := startQueue(t, fake, cfg, "", sitestate.New())
 
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts/1", queue.Options{}))
-	if job.Status != queue.JobFailed || job.ErrorCode != outcome.ErrCodeMonbooruUnreachable {
+	if job.Status != send.JobFailed || job.ErrorCode != send.CodeMonbooruUnreachable {
 		t.Errorf("status=%s code=%s, want failed monbooru_unreachable", job.Status, job.ErrorCode)
 	}
 	if pushes != 0 || fake.downloadCalls != 0 {
@@ -2495,10 +2497,10 @@ func TestAnEarlyFetchReportCarriesTheBareMessage(t *testing.T) {
 	q := startQueue(t, &fakeRunner{}, cfg, "", sitestate.New())
 
 	waitJob(t, q, q.EnqueueMetadata(42, "art", "https://danbooru.donmai.us/posts/1"))
-	if reported.State != outcome.ErrCodeMonbooruUnreachable {
+	if reported.State != send.CodeMonbooruUnreachable {
 		t.Errorf("state = %q", reported.State)
 	}
-	if reported.Message == "" || strings.HasPrefix(reported.Message, outcome.ErrCodeMonbooruUnreachable) {
+	if reported.Message == "" || strings.HasPrefix(reported.Message, send.CodeMonbooruUnreachable) {
 		t.Errorf("message = %q, want it without the code the state field carries", reported.Message)
 	}
 }
@@ -2511,7 +2513,7 @@ func TestAPushWarnsOfACategoryMonbooruDoesNotList(t *testing.T) {
 		"post_url_template":"https://danbooru.donmai.us/posts/{id}","category_overrides":{"artist":"gone_cat"}}`, fake, createdHandler)
 
 	job := waitJob(t, q, q.Enqueue("http://danbooru/posts/1", queue.Options{}))
-	if len(job.Items) != 1 || job.Items[0].Outcome != outcome.Created || len(job.Items[0].TagWarnings) != 1 || !strings.Contains(job.Items[0].TagWarnings[0], "gone_cat") {
+	if len(job.Items) != 1 || job.Items[0].Outcome != send.OutcomeCreated || len(job.Items[0].TagWarnings) != 1 || !strings.Contains(job.Items[0].TagWarnings[0], "gone_cat") {
 		t.Errorf("items = %+v, want a created item warning of gone_cat", job.Items)
 	}
 }
@@ -2674,7 +2676,7 @@ func TestPipelineLearnsCustomCategoriesBeforeMapping(t *testing.T) {
 	q := startQueue(t, &fakeRunner{resolved: []gdl.Item{item}, writeIdx: []int{0}}, cfg, dir, sitestate.New())
 
 	job := waitJob(t, q, q.Enqueue("https://danbooru.donmai.us/posts/1", queue.Options{}))
-	if job.Status != queue.JobSucceeded {
+	if job.Status != send.JobSucceeded {
 		t.Fatalf("job = %s %+v", job.Status, job.Items)
 	}
 	if !strings.Contains(strings.Join(pushed, " "), "pipeline_va:soandso") || strings.Contains(strings.Join(pushed, " "), "artist:pipeline_va") {
@@ -2715,13 +2717,13 @@ func TestPipelineFailsWhenAnUnresolvedRuleHasOnlyAPartialCategoryList(t *testing
 		return waitJob(t, q, q.Enqueue("https://danbooru.donmai.us/posts/1", queue.Options{}))
 	}
 	job := run("silent_gallery_cat:x")
-	if job.Status != queue.JobFailed || job.ErrorCode != outcome.ErrCodeMonbooruUnreachable {
+	if job.Status != send.JobFailed || job.ErrorCode != send.CodeMonbooruUnreachable {
 		t.Fatalf("job = %s %s, want it held on the missing list", job.Status, job.ErrorCode)
 	}
 	if pushes.Load() != 0 {
 		t.Errorf("pushes = %d, want none", pushes.Load())
 	}
-	if job := run("partial_cat:x"); job.Status != queue.JobSucceeded {
+	if job := run("partial_cat:x"); job.Status != send.JobSucceeded {
 		t.Errorf("a rule the answering gallery resolves should run: %s %s", job.Status, job.Error)
 	}
 }
@@ -2747,14 +2749,14 @@ func TestPipelineBlacklistSkipsBeforeDownload(t *testing.T) {
 	if want := "1,3,5"; fake.gotDownloadRng != want {
 		t.Errorf("download range = %q, want the kept positions %q", fake.gotDownloadRng, want)
 	}
-	if job.Status != queue.JobSucceeded || *pushes != 3 {
+	if job.Status != send.JobSucceeded || *pushes != 3 {
 		t.Errorf("job = %s, pushes = %d, want succeeded with 3", job.Status, *pushes)
 	}
 	want := queue.Summary{Created: 3, Skipped: 2, Blacklisted: 2, Total: 5}
 	if job.Summary != want {
 		t.Errorf("summary = %+v, want %+v", job.Summary, want)
 	}
-	for i, wantOutcome := range []outcome.Outcome{outcome.Created, outcome.SkippedBlacklist, outcome.Created, outcome.SkippedBlacklist, outcome.Created} {
+	for i, wantOutcome := range []send.Outcome{send.OutcomeCreated, send.OutcomeSkippedBlacklist, send.OutcomeCreated, send.OutcomeSkippedBlacklist, send.OutcomeCreated} {
 		if job.Items[i].Outcome != wantOutcome {
 			t.Errorf("item %d = %s, want %s", i, job.Items[i].Outcome, wantOutcome)
 		}
@@ -2797,7 +2799,7 @@ func TestPipelineAKeptRowTheShiftedRangeMissedFails(t *testing.T) {
 		resolved: []gdl.Item{danbooruPost("1"), danbooruPost("2"), danbooruPost("3")}}
 	q, _ := blacklistEnv(t, fake, "tag_2")
 	job := waitJob(t, q, q.Enqueue("https://danbooru.donmai.us/posts?tags=a", queue.Options{MaxItems: 3}))
-	if got := job.Items[2]; got.ErrorCode != outcome.ErrCodeDownloadFailed || got.Outcome != outcome.Failed {
+	if got := job.Items[2]; got.ErrorCode != send.CodeDownloadFailed || got.Outcome != send.OutcomeFailed {
 		t.Errorf("row = %+v, want it failed and not read as archived", got)
 	}
 	if job.Summary.Archived != 0 {
@@ -2812,7 +2814,7 @@ func TestPipelineBlacklistEverythingRunsNoDownload(t *testing.T) {
 	if fake.downloadCalls != 0 || *pushes != 0 {
 		t.Errorf("downloads = %d, pushes = %d, want none", fake.downloadCalls, *pushes)
 	}
-	if job.Status != queue.JobSucceeded || job.Summary.Blacklisted != 2 || job.Summary.Skipped != 2 || job.Summary.Archived != 0 {
+	if job.Status != send.JobSucceeded || job.Summary.Blacklisted != 2 || job.Summary.Skipped != 2 || job.Summary.Archived != 0 {
 		t.Errorf("job = %s %+v", job.Status, job.Summary)
 	}
 }
@@ -2832,7 +2834,7 @@ func TestPipelineBlacklistRechecksTheSidecar(t *testing.T) {
 	if fake.downloadCalls != 1 || pushes != 0 {
 		t.Errorf("downloads = %d, pushes = %d, want the file fetched and not pushed", fake.downloadCalls, pushes)
 	}
-	if job.Items[0].Outcome != outcome.SkippedBlacklist || job.Items[0].MergeNote != "global rule: artist:paruperu" {
+	if job.Items[0].Outcome != send.OutcomeSkippedBlacklist || job.Items[0].MergeNote != "global rule: artist:paruperu" {
 		t.Errorf("item = %+v", job.Items[0])
 	}
 }
@@ -2842,7 +2844,7 @@ func TestPipelineBlacklistLeavesAFileThatLandedAnywayUnpushed(t *testing.T) {
 	fake := &fakeRunner{resolved: []gdl.Item{danbooruPost("1"), danbooruPost("2")}, writeIdx: []int{0, 1}}
 	q, pushes := blacklistEnv(t, fake, "tag_1")
 	job := waitJob(t, q, q.Enqueue("https://danbooru.donmai.us/posts?tags=a", queue.Options{}))
-	if *pushes != 1 || job.Items[0].Outcome != outcome.SkippedBlacklist || job.Items[1].Outcome != outcome.Created {
+	if *pushes != 1 || job.Items[0].Outcome != send.OutcomeSkippedBlacklist || job.Items[1].Outcome != send.OutcomeCreated {
 		t.Errorf("pushes = %d, items = %+v", *pushes, job.Items)
 	}
 }
@@ -2860,7 +2862,7 @@ func TestPipelineBlacklistDoesNotShiftItemsWithNoID(t *testing.T) {
 	if *pushes != 2 {
 		t.Errorf("pushes = %d, want 2", *pushes)
 	}
-	for i, want := range []outcome.Outcome{outcome.Created, outcome.SkippedBlacklist, outcome.Created} {
+	for i, want := range []send.Outcome{send.OutcomeCreated, send.OutcomeSkippedBlacklist, send.OutcomeCreated} {
 		if job.Items[i].Outcome != want {
 			t.Errorf("item %d = %s, want %s", i, job.Items[i].Outcome, want)
 		}
@@ -2875,7 +2877,7 @@ func TestPipelineBlacklistSkipsAWholeBook(t *testing.T) {
 	if fake.downloadCalls != 0 || *pushes != 0 {
 		t.Errorf("downloads = %d, pushes = %d, want none", fake.downloadCalls, *pushes)
 	}
-	if len(job.Items) != 1 || job.Items[0].Outcome != outcome.SkippedBlacklist {
+	if len(job.Items) != 1 || job.Items[0].Outcome != send.OutcomeSkippedBlacklist {
 		t.Errorf("items = %+v, want the book skipped as one", job.Items)
 	}
 }
@@ -2893,7 +2895,7 @@ func TestPipelineBlacklistSkipsAChapterOnItsOwn(t *testing.T) {
 		chapterPages: map[string][]gdl.Item{good: {page("fine")}, bad: {page("nope")}}}
 	q, pushes := blacklistEnv(t, fake, "nope")
 	job := waitJob(t, q, q.Enqueue("https://mangadex.org/title/x", queue.Options{}))
-	if *pushes != 1 || job.Items[0].Outcome != outcome.Created || job.Items[1].Outcome != outcome.SkippedBlacklist {
+	if *pushes != 1 || job.Items[0].Outcome != send.OutcomeCreated || job.Items[1].Outcome != send.OutcomeSkippedBlacklist {
 		t.Errorf("pushes = %d, items = %+v", *pushes, job.Items)
 	}
 }
@@ -2909,7 +2911,7 @@ func TestPipelineBlacklistRechecksADeepPass(t *testing.T) {
 	if strings.Contains(fake.gotDownloadRng, ",") {
 		t.Errorf("a deep download range = %q must stay a plain chapter window", fake.gotDownloadRng)
 	}
-	if *pushes != 1 || job.Items[1].Outcome != outcome.SkippedBlacklist {
+	if *pushes != 1 || job.Items[1].Outcome != send.OutcomeSkippedBlacklist {
 		t.Errorf("pushes = %d, items = %+v", *pushes, job.Items)
 	}
 }

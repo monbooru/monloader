@@ -3,18 +3,11 @@ package mapping
 import (
 	"strings"
 
-	"github.com/monbooru/monloader/internal/shared/contract"
-)
-
-const (
-	RatingGeneral      = contract.RatingGeneral
-	RatingSensitive    = contract.RatingSensitive
-	RatingQuestionable = contract.RatingQuestionable
-	RatingExplicit     = contract.RatingExplicit
+	"github.com/monbooru/monwire/booru"
 )
 
 func Stricter(a, b string) string {
-	if contract.RatingRank(b) > contract.RatingRank(a) {
+	if booru.RatingRank(b) > booru.RatingRank(a) {
 		return b
 	}
 	return a
@@ -22,15 +15,15 @@ func Stricter(a, b string) string {
 
 // `s` is family dependent, so it stays out of this table.
 var ratingWords = map[string]string{
-	"general":      RatingGeneral,
-	"sensitive":    RatingSensitive,
-	"questionable": RatingQuestionable,
-	"explicit":     RatingExplicit,
-	"safe":         RatingGeneral,
-	"suggestive":   RatingSensitive, // philomena and mangadex term for the sensitive tier
-	"g":            RatingGeneral,
-	"q":            RatingQuestionable,
-	"e":            RatingExplicit,
+	"general":      booru.RatingGeneral,
+	"sensitive":    booru.RatingSensitive,
+	"questionable": booru.RatingQuestionable,
+	"explicit":     booru.RatingExplicit,
+	"safe":         booru.RatingGeneral,
+	"suggestive":   booru.RatingSensitive, // philomena and mangadex term for the sensitive tier
+	"g":            booru.RatingGeneral,
+	"q":            booru.RatingQuestionable,
+	"e":            booru.RatingExplicit,
 }
 
 // An unrecognized value returns "": an unset rating is visible under
@@ -39,9 +32,9 @@ func mapRating(family, raw string) string {
 	v := strings.ToLower(strings.TrimSpace(raw))
 	if v == "s" {
 		if family == FamilyDanbooru {
-			return RatingSensitive
+			return booru.RatingSensitive
 		}
-		return RatingGeneral // e621, moebooru, gelbooru_v02, generic: s = safe
+		return booru.RatingGeneral // e621, moebooru, gelbooru_v02, generic: s = safe
 	}
 	return ratingWords[v]
 }

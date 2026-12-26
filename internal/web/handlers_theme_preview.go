@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/monbooru/monloader/internal/shared/webui"
+	"github.com/monbooru/moncore/theme"
 )
 
 // installedThemesBase is where Settings shows each installed theme, as
@@ -18,7 +18,7 @@ func (s *Server) installedThemePreview(w http.ResponseWriter, r *http.Request) {
 		s.themes.ServeNamed(w, r, name, file)
 		return
 	}
-	t, found := webui.FindTheme(s.themes.List(), name)
+	t, found := theme.Find(s.themes.List(), name)
 	if !found {
 		http.NotFound(w, r)
 		return

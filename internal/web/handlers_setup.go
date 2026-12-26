@@ -7,22 +7,24 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
 	"github.com/monbooru/monloader/internal/api"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/desktop"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monwire"
 )
 
 // A loopback probe: the process answers at once or is not there.
 const monbooruProbeTimeout = 800 * time.Millisecond
 
 type setupData struct {
-	BooruName string
+	AppName   string
 	CSRFToken string
 	// The rest of what webui/head reads.
 	Title        string
-	BooruFavicon string
+	AppFavicon   string
 	Theme        bool
 	ColorScheme  string
 	Mascot       string
@@ -59,7 +61,7 @@ func (s *Server) SetupMiddleware(next http.Handler) http.Handler {
 				return
 			}
 			api.SetCORS(w, r)
-			contract.WriteError(w, http.StatusConflict, api.ErrSetupRequired, "monloader has not been set up yet - finish the first-run setup in its window")
+			httpx.WriteError(w, http.StatusConflict, monwire.CodeSetupRequired, "monloader has not been set up yet - finish the first-run setup in its window")
 			return
 		}
 		if r.Header.Get("HX-Request") == "true" {
@@ -76,7 +78,7 @@ func setupExempt(path string) bool {
 	// /health must always answer (single-instance check, container
 	// healthcheck), /login would bounce against the session gate, and a
 	// refused client needs the API reference.
-	case "/health", "/setup", "/login", "/logout", "/api/v1/openapi.json", "/api/v1/docs", "/theme.css", "/theme.logo", "/theme.favicon":
+	case monwire.PathHealth, "/setup", "/login", "/logout", "/api/v1/openapi.json", "/api/v1/docs", "/theme.css", "/theme.logo", "/theme.favicon":
 		return true
 	}
 	return strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/theme.mascot/")
@@ -91,7 +93,7 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 	s.renderSetup(w, r, setupData{
 		APIURL:    cfg.Monbooru.APIURL,
 		Pair:      true,
-		LAN:       !desktop.IsLoopbackAddr(cfg.Server.BindAddress),
+		LAN:       !session.IsLoopbackAddr(cfg.Server.BindAddress),
 		Menu:      true,
 		Autostart: true,
 	})
@@ -100,23 +102,23 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, d setupData) {
 	_, port, err := net.SplitHostPort(s.cfg.Current().Server.BindAddress)
 	if err != nil {
-		port = contract.PortMonloader
+		port = monwire.PortMonloader
 	}
 	d.Port = port
 	d.BindPinned = config.BindPinned()
-	d.BooruName = s.booruName()
+	d.AppName = s.booruName()
 	d.CSRFToken = s.csrf(r)
-	d.Paired = s.hasPairedToken(contract.AppMonbooru)
+	d.Paired = s.hasPairedToken(monwire.AppMonbooru)
 	d.Integration = s.desktopIntegration()
 	if d.APIURL != "" {
-		if inst, found := desktop.Probe(desktop.LoopbackAddr(hostPort(d.APIURL)), monbooruProbeTimeout); found && inst.App == contract.AppMonbooru {
+		if inst, found := desktop.Probe(desktop.LoopbackAddr(hostPort(d.APIURL)), monbooruProbeTimeout); found && inst.App == monwire.AppMonbooru {
 			d.Found = true
 			d.FoundVersion = inst.Version
 		}
 	}
 	theme := s.themes.Active()
 	d.Title = s.titleName() + " setup"
-	d.BooruFavicon = s.themes.FaviconURL(theme)
+	d.AppFavicon = s.themes.FaviconURL(theme)
 	d.Theme = theme.Path != ""
 	d.ColorScheme = s.themes.Scheme(theme)
 	face := "sleep"
@@ -197,13 +199,13 @@ func (s *Server) setupPost(w http.ResponseWriter, r *http.Request) {
 	// from Settings, beside the control that re-offers it; re-rendering
 	// the wizard would call a finished setup a refusal.
 	done := "/"
-	if form.Pair && form.APIURL != "" && !s.hasPairedToken(contract.AppMonbooru) {
+	if form.Pair && form.APIURL != "" && !s.hasPairedToken(monwire.AppMonbooru) {
 		if err := s.startMonbooruPairing(r.Context()); err != nil {
 			logx.Warnf("setup: could not ask monbooru to pair: %v", err)
 			done = "/settings?kind=err&section=pairing&msg=" +
 				url.QueryEscape("Setup finished, but the pairing request failed: "+err.Error()) + "#pairing"
 		}
 	}
-	logx.Infof("setup: done, reachable from %s", map[bool]string{true: "the network", false: "this computer"}[!desktop.IsLoopbackAddr(bind)])
+	logx.Infof("setup: done, reachable from %s", map[bool]string{true: "the network", false: "this computer"}[!session.IsLoopbackAddr(bind)])
 	http.Redirect(w, r, done, http.StatusSeeOther)
 }

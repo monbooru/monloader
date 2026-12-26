@@ -10,19 +10,19 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/apitoken"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/logx"
-	"github.com/monbooru/monloader/internal/shared/session"
-	"github.com/monbooru/monloader/internal/shared/webui"
+	"github.com/monbooru/monwire"
 	"golang.org/x/crypto/bcrypt"
 )
 
 const sessionCookie = "monloader_session"
 
 func isOpenPath(p string) bool {
-	return p == "/health" ||
+	return p == monwire.PathHealth ||
 		strings.HasPrefix(p, "/static/") || p == "/login" ||
 		p == "/theme.css" || p == "/theme.logo" || p == "/theme.favicon"
 }
@@ -59,15 +59,15 @@ func loginNext(p string) string {
 func (s *Server) loginData(errMsg, next string) map[string]any {
 	theme := s.themes.Active()
 	return map[string]any{
-		"App":          "monloader",
-		"Title":        "Login - " + s.titleName(),
-		"CSRFToken":    s.sessions.CSRFToken(session.Anon),
-		"BooruName":    s.booruName(),
-		"BooruFavicon": s.themes.FaviconURL(theme),
-		"Theme":        theme.Path != "",
-		"ColorScheme":  s.themes.Scheme(theme),
-		"Next":         next,
-		"Error":        errMsg,
+		"App":         "monloader",
+		"Title":       "Login - " + s.titleName(),
+		"CSRFToken":   s.sessions.CSRFToken(session.Anon),
+		"AppName":     s.booruName(),
+		"AppFavicon":  s.themes.FaviconURL(theme),
+		"Theme":       theme.Path != "",
+		"ColorScheme": s.themes.Scheme(theme),
+		"Next":        next,
+		"Error":       errMsg,
 	}
 }
 
@@ -224,7 +224,7 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logx.Infof("settings: API token %s revoked from %s", id, session.ClientIP(r))
-	if peer != contract.AppMonbooru {
+	if peer != monwire.AppMonbooru {
 		writeInlineFlash(w, "ok", "Token revoked.")
 		s.renderAuthTokensOOB(w)
 		return
@@ -260,8 +260,8 @@ func (s *Server) settingsTokenPrivilegesGet(w http.ResponseWriter, r *http.Reque
 	}
 	scopes := slices.Clone(tok.Scopes)
 	descs := map[string]string{
-		config.ScopeRead:  "read - queue and sites",
-		config.ScopeWrite: "write - enqueue and manage jobs",
+		monwire.ScopeRead:  "read - queue and sites",
+		monwire.ScopeWrite: "write - enqueue and manage jobs",
 	}
 	s.render(w, "webui/token_privileges_dialog", map[string]any{
 		"ID":     id,

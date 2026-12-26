@@ -6,6 +6,9 @@ import (
 	"html/template"
 	"net/http"
 	"strings"
+
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/pair"
 )
 
 type endpoint struct {
@@ -96,7 +99,7 @@ func flatten(prefix string, props []prop) []prop {
 func (h *Handler) endpoints() []endpoint {
 	eps := []endpoint{
 		{
-			Method: "GET", Path: "/health",
+			Method: "GET", Path: monwire.PathHealth,
 			Summary: "Liveness and versions", OperationID: "health", NoAuth: true,
 			Responses: []response{
 				{Status: "200", Description: "Service status and versions", Ref: "Health"},
@@ -745,7 +748,7 @@ func (h *Handler) endpoints() []endpoint {
 			Handler: h.testSite,
 		},
 		{
-			Method: "POST", Path: "/api/v1/pair/request",
+			Method: "POST", Path: pair.PathRequest,
 			Summary: "Offer a pairing", OperationID: "pairRequest", NoAuth: true,
 			Description: "Step one of the handshake a client runs before it can call anything else. " +
 				"Nothing is issued here: the operator approves the request in monloader's settings, " +
@@ -770,7 +773,7 @@ func (h *Handler) endpoints() []endpoint {
 			Handler: h.host.Pair.Request,
 		},
 		{
-			Method: "GET", Path: "/api/v1/pair/status",
+			Method: "GET", Path: pair.PathStatus,
 			Summary: "Poll a pairing request", OperationID: "pairStatus", NoAuth: true,
 			Description: "Reports pending / denied / approved. The first poll after approval mints the " +
 				"client's token, returns the secret once and forgets the request, so a later poll gets 404; " +
@@ -789,7 +792,7 @@ func (h *Handler) endpoints() []endpoint {
 			Handler: h.host.Pair.Status,
 		},
 		{
-			Method: "POST", Path: "/api/v1/pair/remove",
+			Method: "POST", Path: pair.PathRemove,
 			Summary: "Drop a pairing from the client side", OperationID: "pairRemove", NoAuth: true,
 			Description: "Authenticates with the paired token itself rather than the bearer gate, so one " +
 				"\"remove pairing\" tears down both ends. monloader removes only locally and never calls back.",

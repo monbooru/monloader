@@ -24,7 +24,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/monbooru/monloader/internal/shared/manifest"
+	wireregistry "github.com/monbooru/monwire/registry"
 )
 
 type tarEntry struct {
@@ -392,9 +392,9 @@ func TestTheStatsAreAskedAgainWhenTheArchiveIsUnchanged(t *testing.T) {
 	}
 }
 
-func signManifest(t *testing.T, priv ed25519.PrivateKey, at time.Time, files map[string][]byte, withdrawn ...manifest.Withdrawn) (body, sig []byte) {
+func signManifest(t *testing.T, priv ed25519.PrivateKey, at time.Time, files map[string][]byte, withdrawn ...wireregistry.Withdrawn) (body, sig []byte) {
 	t.Helper()
-	m := manifest.Manifest{Format: 1, At: at, Files: map[string]string{}, Withdrawn: withdrawn}
+	m := wireregistry.Manifest{Format: 1, At: at, Files: map[string]string{}, Withdrawn: withdrawn}
 	for p, data := range files {
 		sum := sha256.Sum256(data)
 		m.Files[p] = hex.EncodeToString(sum[:])
@@ -523,10 +523,10 @@ func TestABundleNeedsEveryFileOfTheEntryListedAsItIs(t *testing.T) {
 	model := tree["taggers/wd/model.json"].Data
 	dispatch := tree["taggers/wd/dispatch_default.json"].Data
 	plugin := tree["plugins/simple-edit.json"].Data
-	view := func(files map[string][]byte, withdrawn ...manifest.Withdrawn) View {
+	view := func(files map[string][]byte, withdrawn ...wireregistry.Withdrawn) View {
 		body, sig := signManifest(t, priv, time.Now(), files, withdrawn...)
-		signed := manifest.Signed{Manifest: body, Signature: strings.TrimSpace(string(sig))}
-		m, err := manifest.Verify(pub, signed)
+		signed := wireregistry.Signed{Manifest: body, Signature: strings.TrimSpace(string(sig))}
+		m, err := wireregistry.Verify(pub, signed)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -545,7 +545,7 @@ func TestABundleNeedsEveryFileOfTheEntryListedAsItIs(t *testing.T) {
 	if _, ok := view(map[string][]byte{"plugins/simple-edit.json": append([]byte(" "), plugin...)}).Bundle(KindPlugins, "simple-edit"); ok {
 		t.Error("other bytes than the copy's")
 	}
-	if _, ok := view(all, manifest.Withdrawn{Kind: KindPlugins, Name: "simple-edit"}).Bundle(KindPlugins, "simple-edit"); ok {
+	if _, ok := view(all, wireregistry.Withdrawn{Kind: KindPlugins, Name: "simple-edit"}).Bundle(KindPlugins, "simple-edit"); ok {
 		t.Error("a withdrawn plugin")
 	}
 	if _, ok := (View{Copy: cp}).Bundle(KindPlugins, "simple-edit"); ok {
@@ -639,7 +639,7 @@ func TestOnlyANewerManifestKeptIsPassedOn(t *testing.T) {
 	s := OpenStore(t.TempDir(), "v1.16.0", storeOpts(t))
 	s.Sign(func() Signing { return Signing{Base: SignedBase(ss.URL, DefaultHome), Key: pub} })
 	var passed [][]byte
-	s.OnSigned(func(sg manifest.Signed) { passed = append(passed, sg.Manifest) })
+	s.OnSigned(func(sg wireregistry.Signed) { passed = append(passed, sg.Manifest) })
 	now := time.Now().UTC().Truncate(time.Second)
 
 	first := serve(now.Add(-time.Hour))

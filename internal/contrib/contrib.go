@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/monbooru/monloader/internal/mapping"
-	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/ptr"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 type Service interface {
@@ -41,15 +41,15 @@ var sha256HexRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func ValidHash(s string) bool { return sha256HexRe.MatchString(s) }
 
-func Preview(svc Service, hashHex string, tags, implied []string) (contract.ContribPreviewResponse, error) {
+func Preview(svc Service, hashHex string, tags, implied []string) (loader.ContribPreviewResponse, error) {
 	p, err := newPreview(svc, hashHex, tags)
 	if err != nil {
-		return contract.ContribPreviewResponse{}, err
+		return loader.ContribPreviewResponse{}, err
 	}
-	resp := contract.ContribPreviewResponse{
+	resp := loader.ContribPreviewResponse{
 		Provisional: svc.Provisional(),
 		ToAdd:       p.adds(tags),
-		PTROnly:     []contract.ContribPTROnly{},
+		PTROnly:     []loader.ContribPTROnly{},
 	}
 	if err := p.resolveSubmitted(implied); err != nil {
 		return resp, err
@@ -63,16 +63,16 @@ func Preview(svc Service, hashHex string, tags, implied []string) (contract.Cont
 // StageAll stages a batch and names the rows a send should claim. A row left
 // from an earlier request is a genuine resend; the same item twice in one batch
 // is a duplicate.
-func StageAll(svc Service, store *ptr.ContribStore, items []contract.ContribItem, origin string) (results []contract.ContribResult, accepted []int64) {
-	results = make([]contract.ContribResult, 0, len(items))
+func StageAll(svc Service, store *ptr.ContribStore, items []loader.ContribItem, origin string) (results []loader.ContribResult, accepted []int64) {
+	results = make([]loader.ContribResult, 0, len(items))
 	seen := map[int64]bool{}
 	// Read once: it stats the index files behind the engine lock.
 	covered := svc.Status().CoveredThrough
 	for _, item := range items {
 		result, id := stageOne(svc, store, item, origin, covered)
-		if result.Result == contract.ContribStaged && id != 0 {
+		if result.Result == loader.ContribStaged && id != 0 {
 			if seen[id] {
-				result.Result, result.Note = contract.ContribDuplicate, "an identical item is already in this batch"
+				result.Result, result.Note = loader.ContribDuplicate, "an identical item is already in this batch"
 			} else {
 				seen[id] = true
 				accepted = append(accepted, id)
@@ -87,17 +87,17 @@ var ErrUnknownPairKind = errors.New("kind must be sibling or parent")
 
 // PairPreview reads how a pair stands: a parent pair arrives as a=child,
 // b=parent, since monbooru owns the hydrus flip.
-func PairPreview(svc Service, body contract.PairPreviewRequest) (contract.PairPreviewResponse, error) {
+func PairPreview(svc Service, body loader.PairPreviewRequest) (loader.PairPreviewResponse, error) {
 	aMapped, bMapped := mapping.ContribTagFor(body.A), mapping.ContribTagFor(body.B)
-	resp := contract.PairPreviewResponse{Provisional: svc.Provisional()}
+	resp := loader.PairPreviewResponse{Provisional: svc.Provisional()}
 	for _, m := range []mapping.ContribTag{aMapped, bMapped} {
 		if !m.Eligible() {
-			resp.Direction, resp.Note = contract.PairIneligible, m.Note
+			resp.Direction, resp.Note = loader.PairIneligible, m.Note
 			return resp, nil
 		}
 	}
 	if aMapped.PTR == bMapped.PTR {
-		resp.Direction, resp.Note = contract.PairIneligible, selfPairNote
+		resp.Direction, resp.Note = loader.PairIneligible, selfPairNote
 		return resp, nil
 	}
 	resp.APtr, resp.BPtr = aMapped.PTR, bMapped.PTR
@@ -105,11 +105,11 @@ func PairPreview(svc Service, body contract.PairPreviewRequest) (contract.PairPr
 	var currentFn func(a, b string) (bool, error)
 	var suggestKind, petitionKind string
 	switch body.Kind {
-	case ptr.ContribSibling:
-		suggestKind, petitionKind = ptr.ContribSibling, ptr.ContribSiblingPetition
+	case loader.ContribSibling:
+		suggestKind, petitionKind = loader.ContribSibling, loader.ContribSiblingPetition
 		currentFn = svc.SiblingCurrent
-	case ptr.ContribParent:
-		suggestKind, petitionKind = ptr.ContribParent, ptr.ContribParentPetition
+	case loader.ContribParent:
+		suggestKind, petitionKind = loader.ContribParent, loader.ContribParentPetition
 		currentFn = svc.ParentCurrent
 	default:
 		return resp, ErrUnknownPairKind
@@ -128,12 +128,12 @@ func PairPreview(svc Service, body contract.PairPreviewRequest) (contract.PairPr
 			pending, _ = store.PendingLog(petitionKind, ra, rb)
 		}
 		if pending {
-			resp.Direction = contract.PairPending
+			resp.Direction = loader.PairPending
 			return resp, nil
 		}
 	}
 	if current {
-		resp.Direction = contract.PairPetition
+		resp.Direction = loader.PairPetition
 		return resp, nil
 	}
 	_, _, reverse, err := currentPetitionPair(currentFn, body.B, body.A)
@@ -141,7 +141,7 @@ func PairPreview(svc Service, body contract.PairPreviewRequest) (contract.PairPr
 		return resp, err
 	}
 	if reverse {
-		resp.Direction = contract.PairConflict
+		resp.Direction = loader.PairConflict
 		return resp, nil
 	}
 	ia, err := endpointIdeals(svc, body.A)
@@ -153,14 +153,14 @@ func PairPreview(svc Service, body contract.PairPreviewRequest) (contract.PairPr
 		return resp, err
 	}
 	covered := sharesIdeal(ia, ib)
-	if body.Kind == ptr.ContribParent {
+	if body.Kind == loader.ContribParent {
 		if covered, err = parentEdgeCovered(svc, ia, ib); err != nil {
 			return resp, err
 		}
 	}
-	resp.Direction = contract.PairSuggest
+	resp.Direction = loader.PairSuggest
 	if covered {
-		resp.Direction = contract.PairCovered
+		resp.Direction = loader.PairCovered
 	}
 	return resp, nil
 }
@@ -226,38 +226,38 @@ func newPreview(svc Service, hashHex string, tags []string) (*preview, error) {
 }
 
 // adds records each tag's PTR spelling, so it runs before the removal pass.
-func (p *preview) adds(tags []string) []contract.ContribToAdd {
-	out := make([]contract.ContribToAdd, 0, len(tags))
+func (p *preview) adds(tags []string) []loader.ContribToAdd {
+	out := make([]loader.ContribToAdd, 0, len(tags))
 	for _, tag := range tags {
 		p.submitted[tag] = true
-		entry := contract.ContribToAdd{Tag: tag}
+		entry := loader.ContribToAdd{Tag: tag}
 		mapped := mapping.ContribTagFor(tag)
 		if !mapped.Eligible() {
-			entry.Status, entry.Note = contract.PreviewIneligible, mapped.Note
+			entry.Status, entry.Note = loader.PreviewIneligible, mapped.Note
 			out = append(out, entry)
 			continue
 		}
 		entry.PTR = mapped.PTR
 		p.submittedPTR = append(p.submittedPTR, mapped.PTR)
 		if blocked, rule := p.filter.Blocks(mapped.PTR); blocked {
-			entry.Status, entry.Note = contract.PreviewFiltered, "blocked by the PTR tag filter ("+rule+")"
+			entry.Status, entry.Note = loader.PreviewFiltered, "blocked by the PTR tag filter ("+rule+")"
 			out = append(out, entry)
 			continue
 		}
 		if p.store != nil {
-			if waiting, err := p.store.UnsentByKindTag(ptr.ContribMappingAdd, mapped.PTR, p.hashRaw); err == nil && waiting {
-				entry.Status = contract.PreviewUnsent
+			if waiting, err := p.store.UnsentByKindTag(loader.ContribMappingAdd, mapped.PTR, p.hashRaw); err == nil && waiting {
+				entry.Status = loader.PreviewUnsent
 				out = append(out, entry)
 				continue
 			}
 		}
 		known, _ := mappingAddKnown(p.svc, p.displayed[mapped.PTR], mapped.PTR, p.hashRaw, p.covered)
 		if known || p.carried[tag] {
-			entry.Status = contract.PreviewKnown
+			entry.Status = loader.PreviewKnown
 		} else if p.store != nil && notTaken(p.store, mapped.PTR, p.hashRaw) {
-			entry.Status, entry.Note = contract.PreviewIneligible, notTakenNote
+			entry.Status, entry.Note = loader.PreviewIneligible, notTakenNote
 		} else {
-			entry.Status = contract.PreviewNew
+			entry.Status = loader.PreviewNew
 			_, exists, err := p.svc.IdealTag(mapped.PTR)
 			entry.UnknownTag = err == nil && !exists
 		}
@@ -288,7 +288,7 @@ func (p *preview) resolveSubmitted(implied []string) error {
 	return nil
 }
 
-func (p *preview) removals() ([]contract.ContribPTROnly, error) {
+func (p *preview) removals() ([]loader.ContribPTROnly, error) {
 	idealOfRaw := make(map[string]string, len(p.rawTags))
 	idealCarriers := map[string]int{}
 	for _, raw := range p.rawTags {
@@ -307,7 +307,7 @@ func (p *preview) removals() ([]contract.ContribPTROnly, error) {
 		}
 	}
 
-	out := []contract.ContribPTROnly{}
+	out := []loader.ContribPTROnly{}
 	for _, raw := range p.rawTags {
 		mb := mapping.MapPTRTag(raw)
 		if mb == "" || p.submitted[mb] || p.submitted[mapping.LegacyFoldTag(mb)] {
@@ -327,7 +327,7 @@ func (p *preview) removals() ([]contract.ContribPTROnly, error) {
 				petitionable = false
 			}
 		}
-		out = append(out, contract.ContribPTROnly{Tag: mb, PTR: raw, Petitionable: petitionable})
+		out = append(out, loader.ContribPTROnly{Tag: mb, PTR: raw, Petitionable: petitionable})
 	}
 	return out, nil
 }
@@ -375,13 +375,13 @@ const selfPairNote = "both sides are the same tag"
 
 func SendRefusal(ctx context.Context, svc Service) *Refusal {
 	if !svc.Enabled() {
-		return &Refusal{Code: outcome.ErrCodePTRUnavailable, Msg: "the PTR index is not available"}
+		return &Refusal{Code: send.CodePTRUnavailable, Msg: "the PTR index is not available"}
 	}
 	if !svc.HasPersonalKey() {
-		return &Refusal{Code: outcome.ErrCodePTRAccountRequired, Msg: "no personal account key is set"}
+		return &Refusal{Code: send.CodePTRAccountRequired, Msg: "no personal account key is set"}
 	}
 	// Fresh, so a ban the janitors just set refuses the send now; bounded
-	// well inside contract.ContribSendBudget.
+	// well inside loader.ContribSendBudget.
 	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	banned := false
@@ -391,93 +391,93 @@ func SendRefusal(ctx context.Context, svc Service) *Refusal {
 		banned = c.Banned
 	}
 	if banned {
-		return &Refusal{Code: outcome.ErrCodePTRBanned, Msg: "the account is banned"}
+		return &Refusal{Code: send.CodePTRBanned, Msg: "the account is banned"}
 	}
 	if !svc.CaughtUp() {
-		return &Refusal{Code: outcome.ErrCodePTRSyncing, Msg: "the PTR index is not fully synced yet"}
+		return &Refusal{Code: send.CodePTRSyncing, Msg: "the PTR index is not fully synced yet"}
 	}
 	return nil
 }
 
-func stageOne(svc Service, store *ptr.ContribStore, item contract.ContribItem, origin string, covered int64) (contract.ContribResult, int64) {
+func stageOne(svc Service, store *ptr.ContribStore, item loader.ContribItem, origin string, covered int64) (loader.ContribResult, int64) {
 	s := &stager{
 		svc: svc, store: store, item: item, origin: origin,
 		reason: strings.TrimSpace(item.Reason),
-		res:    contract.ContribResult{Kind: item.Kind},
+		res:    loader.ContribResult{Kind: item.Kind},
 	}
-	if item.Kind != ptr.ContribMappingAdd && s.reason == "" {
-		return s.fail(contract.ContribInvalidReason, "a reason is required")
+	if item.Kind != loader.ContribMappingAdd && s.reason == "" {
+		return s.fail(loader.ContribInvalidReason, "a reason is required")
 	}
 	switch item.Kind {
-	case ptr.ContribMappingAdd, ptr.ContribMappingPetition:
+	case loader.ContribMappingAdd, loader.ContribMappingPetition:
 		return s.stageMapping(covered)
-	case ptr.ContribSibling:
+	case loader.ContribSibling:
 		return s.stageRelation(svc.SiblingCurrent, "alias", "bad", "good", item.Bad, item.Good)
-	case ptr.ContribSiblingPetition:
+	case loader.ContribSiblingPetition:
 		return s.stagePetition(svc.SiblingCurrent, "alias", item.Bad, item.Good)
-	case ptr.ContribParent:
+	case loader.ContribParent:
 		return s.stageRelation(svc.ParentCurrent, "implication", "child", "parent", item.Child, item.Parent)
-	case ptr.ContribParentPetition:
+	case loader.ContribParentPetition:
 		return s.stagePetition(svc.ParentCurrent, "implication", item.Child, item.Parent)
 	}
-	return s.fail(contract.ContribIneligible, "unknown kind "+item.Kind)
+	return s.fail(loader.ContribIneligible, "unknown kind "+item.Kind)
 }
 
 type stager struct {
 	svc    Service
 	store  *ptr.ContribStore
-	item   contract.ContribItem
+	item   loader.ContribItem
 	origin string
 	reason string
-	res    contract.ContribResult
+	res    loader.ContribResult
 }
 
-func (s *stager) fail(result, note string) (contract.ContribResult, int64) {
+func (s *stager) fail(result loader.ContribState, note string) (loader.ContribResult, int64) {
 	s.res.Result, s.res.Note = result, note
 	return s.res, 0
 }
 
-func (s *stager) stage(it ptr.ContribItem) (contract.ContribResult, int64) {
+func (s *stager) stage(it ptr.ContribItem) (loader.ContribResult, int64) {
 	it.Origin = s.origin
 	it.Reason = s.reason
 	id, dup, err := s.store.Stage(it)
 	if err != nil {
-		return s.fail(contract.ContribIneligible, "staging failed: "+err.Error())
+		return s.fail(loader.ContribIneligible, "staging failed: "+err.Error())
 	}
 	if dup {
 		// Re-confirming an unsent row resends it rather than reporting a no-op.
 		if existing, ok, _ := s.store.StagedID(it.Kind, it.Tag, it.Tag2, it.Hash); ok {
 			if err := s.store.SetReason(existing, s.reason); err != nil {
-				return s.fail(contract.ContribIneligible, "staging failed: "+err.Error())
+				return s.fail(loader.ContribIneligible, "staging failed: "+err.Error())
 			}
-			s.res.Result = contract.ContribStaged
+			s.res.Result = loader.ContribStaged
 			return s.res, existing
 		}
-		return s.fail(contract.ContribDuplicate, "an identical item already waits unsent")
+		return s.fail(loader.ContribDuplicate, "an identical item already waits unsent")
 	}
-	s.res.Result = contract.ContribStaged
+	s.res.Result = loader.ContribStaged
 	return s.res, id
 }
 
-func (s *stager) stageMapping(covered int64) (contract.ContribResult, int64) {
+func (s *stager) stageMapping(covered int64) (loader.ContribResult, int64) {
 	if !sha256HexRe.MatchString(s.item.SHA256) {
-		return s.fail(contract.ContribIneligible, "sha256 must be 64 lowercase hex characters")
+		return s.fail(loader.ContribIneligible, "sha256 must be 64 lowercase hex characters")
 	}
 	hash := mustHex(s.item.SHA256)
-	if s.item.Kind == ptr.ContribMappingAdd {
+	if s.item.Kind == loader.ContribMappingAdd {
 		mapped := mapping.ContribTagFor(s.item.Tag)
 		if !mapped.Eligible() {
-			return s.fail(contract.ContribIneligible, mapped.Note)
+			return s.fail(loader.ContribIneligible, mapped.Note)
 		}
 		displayed, err := s.svc.HashHasIdeal(s.item.SHA256, mapped.PTR)
 		if err != nil {
-			return s.fail(contract.ContribIneligible, err.Error())
+			return s.fail(loader.ContribIneligible, err.Error())
 		}
 		if known, note := mappingAddKnown(s.svc, displayed, mapped.PTR, hash, covered); known {
-			return s.fail(contract.ContribAlreadyKnown, note)
+			return s.fail(loader.ContribAlreadyKnown, note)
 		}
 		if notTaken(s.store, mapped.PTR, hash) {
-			return s.fail(contract.ContribIneligible, notTakenNote)
+			return s.fail(loader.ContribIneligible, notTakenNote)
 		}
 		return s.stage(ptr.ContribItem{Kind: s.item.Kind, Tag: mapped.PTR, Hash: hash})
 	}
@@ -486,68 +486,68 @@ func (s *stager) stageMapping(covered int64) (contract.ContribResult, int64) {
 	tag := s.item.Tag
 	current, err := s.svc.HashHasRaw(s.item.SHA256, tag)
 	if err != nil {
-		return s.fail(contract.ContribIneligible, err.Error())
+		return s.fail(loader.ContribIneligible, err.Error())
 	}
 	if !current {
 		mapped := mapping.ContribTagFor(s.item.Tag)
 		if !mapped.Eligible() {
-			return s.fail(contract.ContribIneligible, mapped.Note)
+			return s.fail(loader.ContribIneligible, mapped.Note)
 		}
 		tag = mapped.PTR
 		if current, err = s.svc.HashHasRaw(s.item.SHA256, tag); err != nil {
-			return s.fail(contract.ContribIneligible, err.Error())
+			return s.fail(loader.ContribIneligible, err.Error())
 		}
 		if !current {
-			return s.fail(contract.ContribNotOnPTR, "the PTR does not hold this exact mapping")
+			return s.fail(loader.ContribNotOnPTR, "the PTR does not hold this exact mapping")
 		}
 	}
 	if pending, err := s.store.PendingMappingPetition(tag, hash); err == nil && pending {
-		return s.fail(contract.ContribAlreadySuggested, "a removal for this mapping is already staged or awaiting review")
+		return s.fail(loader.ContribAlreadySuggested, "a removal for this mapping is already staged or awaiting review")
 	}
 	return s.stage(ptr.ContribItem{Kind: s.item.Kind, Tag: tag, Hash: hash})
 }
 
-func (s *stager) stagePetition(current func(a, b string) (bool, error), noun, a, b string) (contract.ContribResult, int64) {
+func (s *stager) stagePetition(current func(a, b string) (bool, error), noun, a, b string) (loader.ContribResult, int64) {
 	ra, rb, ok, err := currentPetitionPair(current, a, b)
 	if err != nil {
-		return s.fail(contract.ContribIneligible, err.Error())
+		return s.fail(loader.ContribIneligible, err.Error())
 	}
 	if !ok {
-		return s.fail(contract.ContribNotOnPTR, "the PTR does not hold this "+noun)
+		return s.fail(loader.ContribNotOnPTR, "the PTR does not hold this "+noun)
 	}
 	if pending, err := s.store.PendingLog(s.item.Kind, ra, rb); err == nil && pending {
-		return s.fail(contract.ContribAlreadySuggested, "already sent and awaiting janitor review")
+		return s.fail(loader.ContribAlreadySuggested, "already sent and awaiting janitor review")
 	}
 	return s.stage(ptr.ContribItem{Kind: s.item.Kind, Tag: ra, Tag2: rb})
 }
 
-func (s *stager) stageRelation(current func(a, b string) (bool, error), noun, aLabel, bLabel, a, b string) (contract.ContribResult, int64) {
+func (s *stager) stageRelation(current func(a, b string) (bool, error), noun, aLabel, bLabel, a, b string) (loader.ContribResult, int64) {
 	aMapped, bMapped := mapping.ContribTagFor(a), mapping.ContribTagFor(b)
 	if !aMapped.Eligible() {
-		return s.fail(contract.ContribIneligible, aLabel+": "+aMapped.Note)
+		return s.fail(loader.ContribIneligible, aLabel+": "+aMapped.Note)
 	}
 	if !bMapped.Eligible() {
-		return s.fail(contract.ContribIneligible, bLabel+": "+bMapped.Note)
+		return s.fail(loader.ContribIneligible, bLabel+": "+bMapped.Note)
 	}
 	if aMapped.PTR == bMapped.PTR {
-		return s.fail(contract.ContribIneligible, selfPairNote)
+		return s.fail(loader.ContribIneligible, selfPairNote)
 	}
 	_, _, cur, err := currentPetitionPair(current, a, b)
 	if err != nil {
-		return s.fail(contract.ContribIneligible, err.Error())
+		return s.fail(loader.ContribIneligible, err.Error())
 	}
 	if cur {
-		return s.fail(contract.ContribAlreadyKnown, "the PTR already has this "+noun)
+		return s.fail(loader.ContribAlreadyKnown, "the PTR already has this "+noun)
 	}
 	_, _, reverse, err := currentPetitionPair(current, b, a)
 	if err != nil {
-		return s.fail(contract.ContribIneligible, err.Error())
+		return s.fail(loader.ContribIneligible, err.Error())
 	}
 	if reverse {
-		return s.fail(contract.ContribConflict, "the PTR holds this "+noun+" in the opposite direction")
+		return s.fail(loader.ContribConflict, "the PTR holds this "+noun+" in the opposite direction")
 	}
 	if pending, err := s.store.PendingLog(s.item.Kind, aMapped.PTR, bMapped.PTR); err == nil && pending {
-		return s.fail(contract.ContribAlreadySuggested, "already sent and awaiting janitor review")
+		return s.fail(loader.ContribAlreadySuggested, "already sent and awaiting janitor review")
 	}
 	return s.stage(ptr.ContribItem{Kind: s.item.Kind, Tag: aMapped.PTR, Tag2: bMapped.PTR})
 }
@@ -635,7 +635,7 @@ func RescindCommittedAdd(svc Service, store *ptr.ContribStore, logID int64) (int
 	if row == nil {
 		return 0, &Refusal{Kind: NotFound, Msg: "no ledger row with that id"}
 	}
-	if row.Kind != ptr.ContribMappingAdd {
+	if row.Kind != loader.ContribMappingAdd {
 		return 0, &Refusal{Kind: NotRescindable, Msg: "only a committed mapping add can be rescinded"}
 	}
 	// Not the stamped outcome: after an earlier rescind's petition failed
@@ -645,7 +645,7 @@ func RescindCommittedAdd(svc Service, store *ptr.ContribStore, logID int64) (int
 	}
 	current, err := svc.HashHasRaw(hex.EncodeToString(row.Hash), row.Tag)
 	if err != nil {
-		return 0, &Refusal{Code: outcome.ErrCodePTRUnavailable, Msg: err.Error()}
+		return 0, &Refusal{Code: send.CodePTRUnavailable, Msg: err.Error()}
 	}
 	if !current {
 		// An add committed after the coverage window is live server-side
@@ -656,13 +656,13 @@ func RescindCommittedAdd(svc Service, store *ptr.ContribStore, logID int64) (int
 		}
 	}
 	itemID, dup, err := store.Stage(ptr.ContribItem{
-		Kind: ptr.ContribMappingPetition, Tag: row.Tag, Hash: row.Hash, Reason: fixedRescindReason,
+		Kind: loader.ContribMappingPetition, Tag: row.Tag, Hash: row.Hash, Reason: fixedRescindReason,
 	})
 	if err != nil {
 		return 0, &Refusal{Kind: Internal, Msg: err.Error()}
 	}
 	if dup {
-		if existing, ok, _ := store.StagedID(ptr.ContribMappingPetition, row.Tag, "", row.Hash); ok {
+		if existing, ok, _ := store.StagedID(loader.ContribMappingPetition, row.Tag, "", row.Hash); ok {
 			itemID = existing
 		}
 	}
@@ -682,9 +682,9 @@ type CurrentReader interface {
 func Resolved(sender CurrentReader, store *ptr.ContribStore, it ptr.ContribItem, covered int64) (bool, error) {
 	hashHex := hex.EncodeToString(it.Hash)
 	switch it.Kind {
-	case ptr.ContribMappingAdd:
+	case loader.ContribMappingAdd:
 		return sender.HashHasIdeal(hashHex, it.Tag)
-	case ptr.ContribMappingPetition:
+	case loader.ContribMappingPetition:
 		has, err := sender.HashHasRaw(hashHex, it.Tag)
 		if err != nil || has {
 			return false, err
@@ -693,20 +693,20 @@ func Resolved(sender CurrentReader, store *ptr.ContribStore, it ptr.ContribItem,
 		// server already, so its rescind still has work to do.
 		live, err := store.MappingAddCommittedSince(it.Tag, it.Hash, covered)
 		return !live, err
-	case ptr.ContribSibling:
+	case loader.ContribSibling:
 		if cur, err := sender.SiblingCurrent(it.Tag, it.Tag2); err != nil || cur {
 			return cur, err
 		}
 		return sender.SiblingCurrent(it.Tag2, it.Tag)
-	case ptr.ContribParent:
+	case loader.ContribParent:
 		if cur, err := sender.ParentCurrent(it.Tag, it.Tag2); err != nil || cur {
 			return cur, err
 		}
 		return sender.ParentCurrent(it.Tag2, it.Tag)
-	case ptr.ContribSiblingPetition:
+	case loader.ContribSiblingPetition:
 		cur, err := sender.SiblingCurrent(it.Tag, it.Tag2)
 		return !cur, err
-	case ptr.ContribParentPetition:
+	case loader.ContribParentPetition:
 		cur, err := sender.ParentCurrent(it.Tag, it.Tag2)
 		return !cur, err
 	}

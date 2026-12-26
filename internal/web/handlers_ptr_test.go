@@ -17,6 +17,7 @@ import (
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/ptr"
+	"github.com/monbooru/monwire/loader"
 )
 
 type stubEngine struct {
@@ -706,7 +707,7 @@ func TestPTRContribCardStates(t *testing.T) {
 		t.Errorf("empty card = %q", truncate(body))
 	}
 
-	id, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: "blond hair", Tag2: "blonde hair", Reason: "misspelling", Origin: "tags page"})
+	id, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: "blond hair", Tag2: "blonde hair", Reason: "misspelling", Origin: "tags page"})
 	_ = mustFail(t, store, id, "bandwidth refusal")
 	_, body = get(t, ts, "/internal/ptr-contrib")
 	for _, want := range []string{"1 unsent", "last send failed", "retry", "blond hair -&gt; blonde hair", "tags page", mb + "/tags?q=blond_hair",
@@ -728,8 +729,8 @@ func TestPTRContribCardStates(t *testing.T) {
 		t.Errorf("rescind of a gone row = %q", truncate(body))
 	}
 
-	addID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "blonde hair", Hash: testHash32(0xaa)})
-	sibID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: "a", Tag2: "b", Reason: "r"})
+	addID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "blonde hair", Hash: testHash32(0xaa)})
+	sibID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: "a", Tag2: "b", Reason: "r"})
 	claimed, _ := store.ClaimIDs([]int64{addID, sibID})
 	for _, it := range claimed {
 		_, _ = store.Complete(it)
@@ -753,7 +754,7 @@ func TestPTRContribActivityPanel(t *testing.T) {
 		t.Errorf("empty activity panel missing: %q", truncate(body))
 	}
 
-	id, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: "a", Tag2: "b", Reason: "r"})
+	id, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: "a", Tag2: "b", Reason: "r"})
 	claimed, _ := store.ClaimIDs([]int64{id})
 	if _, err := store.Complete(claimed[0]); err != nil {
 		t.Fatal(err)
@@ -827,7 +828,7 @@ func TestPTRContribHistoryPaginates(t *testing.T) {
 	_, ts := serveEngine(t, eng)
 
 	for i := 0; i < 25; i++ {
-		id, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: fmt.Sprintf("tag%02d", i), Hash: testHash32(byte(i))})
+		id, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: fmt.Sprintf("tag%02d", i), Hash: testHash32(byte(i))})
 		claimed, _ := store.ClaimIDs([]int64{id})
 		_, _ = store.Complete(claimed[0])
 	}
@@ -868,7 +869,7 @@ func testHash32(b byte) []byte {
 
 func TestPTRContribLogRescindWeb(t *testing.T) {
 	store := contribStoreForWeb(t)
-	addID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "a tag", Hash: testHash32(0xaa)})
+	addID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "a tag", Hash: testHash32(0xaa)})
 	claimed, _ := store.ClaimIDs([]int64{addID})
 	logID, _ := store.Complete(claimed[0])
 	eng := &stubEngine{
@@ -886,14 +887,14 @@ func TestPTRContribLogRescindWeb(t *testing.T) {
 		t.Errorf("outcome = %q, want applied until the petition is sent", row.Outcome)
 	}
 	unsent, err := store.Unsent()
-	if err != nil || len(unsent) != 1 || unsent[0].Kind != ptr.ContribMappingPetition {
+	if err != nil || len(unsent) != 1 || unsent[0].Kind != loader.ContribMappingPetition {
 		t.Errorf("unsent = %+v, %v, want the staged petition", unsent, err)
 	}
 }
 
 func TestPTRContribSendGatedOnWeb(t *testing.T) {
 	store := contribStoreForWeb(t)
-	addID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "a tag", Hash: testHash32(0xcc)})
+	addID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "a tag", Hash: testHash32(0xcc)})
 	claimed, _ := store.ClaimIDs([]int64{addID})
 	logID, _ := store.Complete(claimed[0])
 
@@ -928,11 +929,11 @@ func TestPTRContribLogRescindWebRefusals(t *testing.T) {
 	store := contribStoreForWeb(t)
 	hash := testHash32(0xbb)
 
-	sibID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: "bad", Tag2: "good", Reason: "misspelling"})
+	sibID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: "bad", Tag2: "good", Reason: "misspelling"})
 	sibClaimed, _ := store.ClaimIDs([]int64{sibID})
 	sibLog, _ := store.Complete(sibClaimed[0])
 
-	addID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "a tag", Hash: hash})
+	addID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "a tag", Hash: hash})
 	addClaimed, _ := store.ClaimIDs([]int64{addID})
 	addLog, _ := store.Complete(addClaimed[0])
 

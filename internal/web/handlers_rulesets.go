@@ -13,7 +13,7 @@ import (
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monloader/internal/sets"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire"
 )
 
 type setBlock struct {
@@ -309,7 +309,7 @@ func (s *Server) setDialogData(r *http.Request, name string, posted setEditForm)
 	return map[string]any{
 		"Name": name, "On": ref.On, "Rules": rules, "Taggers": taggers, "CSRF": s.csrf(r),
 		"Description": set.Description, "By": set.By, "Problem": s.mapper.SetProblem(name),
-		"Paired": s.hasPairedToken(contract.AppMonbooru),
+		"Paired": s.hasPairedToken(monwire.AppMonbooru),
 	}, true
 }
 

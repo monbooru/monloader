@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/logx"
-	"github.com/monbooru/monloader/internal/shared/webui"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire/loader"
 )
 
 const tagSuggestRoute = "/internal/tags/suggest"
@@ -52,7 +52,7 @@ func (s *Server) tagSuggest(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
-	found, err := s.client.SuggestTags(ctx, q.Get("gallery"), word, contract.TagSuggestLimit)
+	found, err := s.client.SuggestTags(ctx, q.Get("gallery"), word, loader.TagSuggestLimit)
 	switch {
 	case err != nil:
 		// A request dropped by the next keystroke says nothing of monbooru.

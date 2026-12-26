@@ -13,6 +13,7 @@ import (
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/outcome"
+	"github.com/monbooru/monwire/send"
 )
 
 func liveClient(cfg *config.Config) *Client {
@@ -50,7 +51,7 @@ func TestLiveIQDBAnonymousRefused(t *testing.T) {
 	cfg.Sites = nil
 	_, err := liveClient(cfg).Search(context.Background(), "iqdb", ProbeImage())
 	var ce *outcome.CodedError
-	if !errors.As(err, &ce) || ce.Code != outcome.ErrCodeAuthRequired {
+	if !errors.As(err, &ce) || ce.Code != send.CodeAuthRequired {
 		t.Errorf("anonymous iqdb err = %v, want auth_required", err)
 	}
 }
@@ -64,7 +65,7 @@ func TestLiveIQDBCredentialsReachAuth(t *testing.T) {
 	cfg.Sites = []config.Site{{Name: "danbooru", Username: "dummyuser", APIKey: "dummykey"}}
 	_, err := liveClient(cfg).Search(context.Background(), "iqdb", ProbeImage())
 	var ce *outcome.CodedError
-	if !errors.As(err, &ce) || ce.Code != outcome.ErrCodeAuthRequired || !strings.Contains(ce.Msg, "401") {
+	if !errors.As(err, &ce) || ce.Code != send.CodeAuthRequired || !strings.Contains(ce.Msg, "401") {
 		t.Errorf("dummy-credential iqdb err = %v, want auth_required from a 401", err)
 	}
 }

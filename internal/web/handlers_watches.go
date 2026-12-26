@@ -13,6 +13,7 @@ import (
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/queue"
+	"github.com/monbooru/monwire/send"
 )
 
 type watchInterval struct {
@@ -72,11 +73,11 @@ func newWatchRow(wt queue.Watch, held bool) watchRow {
 		row.Result, row.ResultClass = "checking...", "field-hint"
 	case last.JobID == 0:
 		row.Result, row.ResultClass = "-", "field-hint"
-	case last.Status == queue.JobQueued || last.Status == queue.JobRunning:
-		row.Result = string(queue.JobInterrupted)
+	case last.Status == send.JobQueued || last.Status == send.JobRunning:
+		row.Result = string(send.JobInterrupted)
 	case last.ErrorCode != "":
 		row.Result, row.ResultTitle = errorLabel(last.ErrorCode), last.Error
-	case last.Status != queue.JobSucceeded:
+	case last.Status != send.JobSucceeded:
 		row.Result = string(last.Status)
 	case last.Total == 0:
 		row.Result, row.ResultTitle = "no posts matched", "The site may also hide posts that need a login."
@@ -95,7 +96,7 @@ func newWatchRow(wt queue.Watch, held bool) watchRow {
 			row.ResultTitle = strconv.Itoa(last.Duplicate) + " already in monbooru"
 		}
 	}
-	if last.More && !wt.Live && last.Status == queue.JobSucceeded {
+	if last.More && !wt.Live && last.Status == send.JobSucceeded {
 		row.Result += " - more past the limit"
 		row.ResultTitle = cmp.Or(row.ResultTitle, "Raise the limit to reach them.")
 	}
@@ -327,7 +328,7 @@ func (s *Server) watchAction(w http.ResponseWriter, r *http.Request, done string
 // either, and a search that matched nothing resolved with a success. A
 // manga site's listing says what it is outright.
 func (s *Server) watchableJob(j *queue.Job, total int) bool {
-	if j.Status == queue.JobQueued || j.Status == queue.JobRunning {
+	if j.Status == send.JobQueued || j.Status == send.JobRunning {
 		return false
 	}
 	manga := s.mapper.KindOf(j.Site) == mapping.KindManga
@@ -335,7 +336,7 @@ func (s *Server) watchableJob(j *queue.Job, total int) bool {
 		return false
 	}
 	search := manga || (j.Root != 0 && j.Root != j.ID) || j.Capped || total > 1 ||
-		(total == 0 && j.Status == queue.JobSucceeded)
+		(total == 0 && j.Status == send.JobSucceeded)
 	return j.Kind == "" && config.IsHTTPURL(j.URL) && search
 }
 

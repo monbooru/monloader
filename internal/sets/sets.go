@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/monbooru/moncore/fsx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
-	"github.com/monbooru/monloader/internal/shared/fsx"
 )
 
 func Hash(data []byte) string {

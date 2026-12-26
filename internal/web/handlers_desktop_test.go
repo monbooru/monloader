@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monbooru/moncore/desktop"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/desktop"
 )
 
 func isolateDesktopHome(t *testing.T) {

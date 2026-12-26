@@ -14,11 +14,12 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/monbooru/moncore/theme"
 	"github.com/monbooru/monloader/internal/mapping"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/plugin"
-	"github.com/monbooru/monloader/internal/shared/webui"
-	"github.com/monbooru/monloader/internal/shared/worker"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/plugin"
+	wireregistry "github.com/monbooru/monwire/registry"
+	"github.com/monbooru/monwire/worker"
 )
 
 // Options carry what a file is checked against beyond itself.
@@ -449,7 +450,7 @@ func (c *checker) taggerRule(r Rule, o Options) {
 	if strings.ContainsAny(r.Label, "\r\n") || utf8.RuneCountInString(r.Label) > maxLabel {
 		c.addAt(at, CodeRuleTagger, "label %q: one line of at most %d characters", r.Label, maxLabel)
 	}
-	if contract.RatingRank(r.Label) >= 0 {
+	if booru.RatingRank(r.Label) >= 0 {
 		c.addAt(at, CodeRuleRating, "label %q: a set's rule never touches a rating", r.Label)
 	}
 	if r.Category != "" && !builtinCategory(r.Category) {
@@ -504,12 +505,12 @@ func ParseTheme(name string, files map[string][]byte, o Options) (Theme, []Probl
 		case f == "theme.json":
 		case f == "theme.css":
 			t.CSS = string(data)
-			if err := webui.CheckTheme(t.CSS); err != nil {
+			if err := theme.Check(t.CSS, wireregistry.ThemeApps); err != nil {
 				fc.add(CodeThemeCSS, "%v", err)
 			}
 		case f == "LICENSE":
 			t.Rest[f] = data
-		case slices.Contains(webui.ThemeFiles(), f):
+		case slices.Contains(theme.Files(), f):
 			if !bytes.HasPrefix(data, pngMagic) {
 				fc.add(CodeThemeImage, "not a PNG")
 			} else if len(data) > maxImage {

@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/monbooru/monloader/internal/shared/fsx"
+	"github.com/monbooru/moncore/fsx"
 )
 
 type Rule struct {

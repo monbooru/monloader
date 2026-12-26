@@ -13,9 +13,10 @@ import (
 	"time"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 type stubSender struct {
@@ -178,7 +179,7 @@ func stageBulk(t *testing.T, store *ptr.ContribStore, seed byte, n int) []int64 
 	ids := make([]int64, 0, n)
 	for i := 0; i < n; i++ {
 		h := append(hashN(seed)[:30], byte(i), byte(i>>8))
-		id, _, err := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "bulk tag", Hash: h})
+		id, _, err := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "bulk tag", Hash: h})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -198,14 +199,14 @@ func TestContribSendEndToEnd(t *testing.T) {
 
 	var ids []int64
 	for _, it := range []ptr.ContribItem{
-		{Kind: ptr.ContribMappingAdd, Tag: "blonde hair", Hash: hashN(0xaa)},
-		{Kind: ptr.ContribMappingAdd, Tag: "blonde hair", Hash: hashN(0xbb)},
-		{Kind: ptr.ContribMappingAdd, Tag: "creator:someone", Hash: hashN(0xaa)},
-		{Kind: ptr.ContribMappingPetition, Tag: "hat", Hash: hashN(0xaa), Reason: "not in the image"},
-		{Kind: ptr.ContribSibling, Tag: "blond hair", Tag2: "blonde hair", Reason: "misspelling"},
-		{Kind: ptr.ContribParent, Tag: "miko", Tag2: "shrine maiden", Reason: "canonical"},
-		{Kind: ptr.ContribSiblingPetition, Tag: "a", Tag2: "b", Reason: "not equivalent"},
-		{Kind: ptr.ContribParentPetition, Tag: "c", Tag2: "d", Reason: "not implied"},
+		{Kind: loader.ContribMappingAdd, Tag: "blonde hair", Hash: hashN(0xaa)},
+		{Kind: loader.ContribMappingAdd, Tag: "blonde hair", Hash: hashN(0xbb)},
+		{Kind: loader.ContribMappingAdd, Tag: "creator:someone", Hash: hashN(0xaa)},
+		{Kind: loader.ContribMappingPetition, Tag: "hat", Hash: hashN(0xaa), Reason: "not in the image"},
+		{Kind: loader.ContribSibling, Tag: "blond hair", Tag2: "blonde hair", Reason: "misspelling"},
+		{Kind: loader.ContribParent, Tag: "miko", Tag2: "shrine maiden", Reason: "canonical"},
+		{Kind: loader.ContribSiblingPetition, Tag: "a", Tag2: "b", Reason: "not equivalent"},
+		{Kind: loader.ContribParentPetition, Tag: "c", Tag2: "d", Reason: "not implied"},
 	} {
 		id, dup, err := store.Stage(it)
 		if err != nil || dup {
@@ -216,7 +217,7 @@ func TestContribSendEndToEnd(t *testing.T) {
 
 	q := contribQueue(t, sender)
 	snap := waitJob(t, q, q.EnqueueContrib(ids, false))
-	if snap.Status != queue.JobSucceeded {
+	if snap.Status != send.JobSucceeded {
 		t.Fatalf("job = %s (%s / %s)", snap.Status, snap.ErrorCode, snap.Error)
 	}
 	if len(sender.posts) != 1 {
@@ -259,8 +260,8 @@ func TestContribSendItemsLinked(t *testing.T) {
 	sender := newContribSender(store)
 	var ids []int64
 	for _, it := range []ptr.ContribItem{
-		{Kind: ptr.ContribMappingAdd, Tag: "blonde hair", Hash: hashN(0xaa)},
-		{Kind: ptr.ContribSibling, Tag: "blond hair", Tag2: "blonde hair", Reason: "misspelling"},
+		{Kind: loader.ContribMappingAdd, Tag: "blonde hair", Hash: hashN(0xaa)},
+		{Kind: loader.ContribSibling, Tag: "blond hair", Tag2: "blonde hair", Reason: "misspelling"},
 	} {
 		id, _, err := store.Stage(it)
 		if err != nil {
@@ -271,7 +272,7 @@ func TestContribSendItemsLinked(t *testing.T) {
 
 	q := contribQueue(t, sender)
 	snap := waitJob(t, q, q.EnqueueContrib(ids, false))
-	if snap.Status != queue.JobSucceeded {
+	if snap.Status != send.JobSucceeded {
 		t.Fatalf("job = %s (%s)", snap.Status, snap.Error)
 	}
 	if len(snap.Items) != 2 {
@@ -289,7 +290,7 @@ func TestContribSendItemsLinked(t *testing.T) {
 		if snap.Items[i].URL != w.url {
 			t.Errorf("item %d URL = %q, want %q", i, snap.Items[i].URL, w.url)
 		}
-		if snap.Items[i].Outcome != outcome.Created {
+		if snap.Items[i].Outcome != send.OutcomeCreated {
 			t.Errorf("item %d outcome = %q, want created", i, snap.Items[i].Outcome)
 		}
 	}
@@ -306,7 +307,7 @@ func TestContribRescindReadsRescindedOnceThePetitionIsSent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := newContribStore(t)
-			add, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "a tag", Hash: hashN(0xaa)})
+			add, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "a tag", Hash: hashN(0xaa)})
 			claimed, _ := store.ClaimIDs([]int64{add})
 			logID, err := store.Complete(claimed[0])
 			if err != nil {
@@ -317,7 +318,7 @@ func TestContribRescindReadsRescindedOnceThePetitionIsSent(t *testing.T) {
 			if tc.failErr != nil {
 				sender.failFrom, sender.failErr = 0, tc.failErr
 			}
-			petition, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingPetition, Tag: "a tag", Hash: hashN(0xaa), Reason: "r"})
+			petition, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingPetition, Tag: "a tag", Hash: hashN(0xaa), Reason: "r"})
 			q := contribQueue(t, sender)
 
 			waitJob(t, q, q.EnqueueContrib([]int64{petition}, false))
@@ -349,7 +350,7 @@ func TestContribSendLedgerFailureKeepsTheRowRetryable(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	id, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "a tag", Hash: hashN(0xaa)})
+	id, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "a tag", Hash: hashN(0xaa)})
 	q := contribQueue(t, sender)
 
 	waitJob(t, q, q.EnqueueContrib([]int64{id}, false))
@@ -369,14 +370,14 @@ func TestContribSendChunking(t *testing.T) {
 	var ids []int64
 	for i := 0; i < 150; i++ {
 		h := append(hashN(0x01)[:30], byte(i), byte(i>>8))
-		id, dup, err := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "bulk tag", Hash: h})
+		id, dup, err := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "bulk tag", Hash: h})
 		if err != nil || dup {
 			t.Fatalf("stage %d: dup=%v err=%v", i, dup, err)
 		}
 		ids = append(ids, id)
 	}
 	for _, pair := range [][2]string{{"a", "b"}, {"c", "d"}, {"e", "f"}} {
-		id, _, err := store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: pair[0], Tag2: pair[1], Reason: "r"})
+		id, _, err := store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: pair[0], Tag2: pair[1], Reason: "r"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -384,7 +385,7 @@ func TestContribSendChunking(t *testing.T) {
 	}
 	q := contribQueue(t, sender)
 	snap := waitJob(t, q, q.EnqueueContrib(ids, false))
-	if snap.Status != queue.JobSucceeded {
+	if snap.Status != send.JobSucceeded {
 		t.Fatalf("job = %s (%s)", snap.Status, snap.Error)
 	}
 	if len(sender.posts) != 2 {
@@ -401,7 +402,7 @@ func TestContribSendPartialFailure(t *testing.T) {
 
 	q := contribQueue(t, sender)
 	snap := waitJob(t, q, q.EnqueueContrib(ids, false))
-	if snap.Status != queue.JobPartial {
+	if snap.Status != send.JobPartial {
 		t.Fatalf("job = %s, want partial", snap.Status)
 	}
 	logRows, _ := store.LogPage(200, 0)
@@ -423,7 +424,7 @@ func TestContribSendPartialFailure(t *testing.T) {
 
 	sender.failFrom = -1
 	snap = waitJob(t, q, q.EnqueueContrib(nil, true))
-	if snap.Status != queue.JobSucceeded {
+	if snap.Status != send.JobSucceeded {
 		t.Fatalf("retry job = %s (%s)", snap.Status, snap.Error)
 	}
 	if unsent, _, _ := store.Counts(); unsent != 0 {
@@ -442,13 +443,13 @@ func mustUnsent(t *testing.T, store *ptr.ContribStore) []ptr.ContribItem {
 
 func TestContribSendRefusals(t *testing.T) {
 	store := newContribStore(t)
-	id, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "x", Hash: hashN(0xaa)})
+	id, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "x", Hash: hashN(0xaa)})
 
 	noKey := newContribSender(store)
 	noKey.noKey = true
 	q := contribQueue(t, noKey)
 	snap := waitJob(t, q, q.EnqueueContrib([]int64{id}, false))
-	if snap.Status != queue.JobFailed || snap.ErrorCode != outcome.ErrCodePTRAccountRequired {
+	if snap.Status != send.JobFailed || snap.ErrorCode != send.CodePTRAccountRequired {
 		t.Errorf("no key = %s / %s", snap.Status, snap.ErrorCode)
 	}
 	if _, failed, _ := store.Counts(); failed != 1 {
@@ -459,7 +460,7 @@ func TestContribSendRefusals(t *testing.T) {
 	banned.banned, banned.banMsg = true, "junk"
 	q2 := contribQueue(t, banned)
 	snap = waitJob(t, q2, q2.EnqueueContrib(nil, true))
-	if snap.Status != queue.JobFailed || snap.ErrorCode != outcome.ErrCodePTRBanned {
+	if snap.Status != send.JobFailed || snap.ErrorCode != send.CodePTRBanned {
 		t.Errorf("banned = %s / %s", snap.Status, snap.ErrorCode)
 	}
 	if !strings.Contains(snap.Error, "junk") {
@@ -470,14 +471,14 @@ func TestContribSendRefusals(t *testing.T) {
 		err  error
 		code string
 	}{
-		{&ptr.ServerError{Status: 503, Message: "down"}, outcome.ErrCodePTRUnavailable},
-		{&ptr.ServerError{Status: 403, Message: "unknown key"}, outcome.ErrCodePTRAccountRequired},
+		{&ptr.ServerError{Status: 503, Message: "down"}, send.CodePTRUnavailable},
+		{&ptr.ServerError{Status: 403, Message: "unknown key"}, send.CodePTRAccountRequired},
 	} {
 		sender := newContribSender(store)
 		sender.accErr = tc.err
 		q := contribQueue(t, sender)
 		snap = waitJob(t, q, q.EnqueueContrib(nil, true))
-		if snap.Status != queue.JobFailed || snap.ErrorCode != tc.code {
+		if snap.Status != send.JobFailed || snap.ErrorCode != tc.code {
 			t.Errorf("account read %v = %s / %s, want %s", tc.err, snap.Status, snap.ErrorCode, tc.code)
 		}
 	}
@@ -490,13 +491,13 @@ func TestContribSendFailsAKindTheAccountCannotSend(t *testing.T) {
 	store := newContribStore(t)
 	sender := newContribSender(store)
 	sender.perms = map[int]int{1: 0}
-	add, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "denied tag", Hash: hashN(0xaa)})
-	sib, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: "bad", Tag2: "good", Reason: "r"})
+	add, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "denied tag", Hash: hashN(0xaa)})
+	sib, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: "bad", Tag2: "good", Reason: "r"})
 	q := contribQueue(t, sender)
 
 	snap := waitJob(t, q, q.EnqueueContrib([]int64{add, sib}, false))
 
-	if snap.Status != queue.JobPartial {
+	if snap.Status != send.JobPartial {
 		t.Errorf("status = %s, want partial", snap.Status)
 	}
 	if !strings.Contains(snap.Note, "1 failed") {
@@ -515,12 +516,12 @@ func TestContribSendAllDeniedFailsTheJob(t *testing.T) {
 	store := newContribStore(t)
 	sender := newContribSender(store)
 	sender.perms = map[int]int{3: 1}
-	add, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "denied tag", Hash: hashN(0xaa)})
+	add, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "denied tag", Hash: hashN(0xaa)})
 	q := contribQueue(t, sender)
 
 	snap := waitJob(t, q, q.EnqueueContrib([]int64{add}, false))
 
-	if snap.Status != queue.JobFailed || snap.ErrorCode != outcome.ErrCodePTRAccountRequired {
+	if snap.Status != send.JobFailed || snap.ErrorCode != send.CodePTRAccountRequired {
 		t.Errorf("status = %s code = %s, want failed ptr_account_required", snap.Status, snap.ErrorCode)
 	}
 	if len(sender.posts) != 0 {
@@ -533,16 +534,16 @@ func TestContribSendAllDeniedFailsTheJob(t *testing.T) {
 
 func TestContribSendDrops(t *testing.T) {
 	store := newContribStore(t)
-	knownID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "already there", Hash: hashN(0xaa)})
-	filteredID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "booru:junk", Hash: hashN(0xaa)})
-	keptID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "fresh tag", Hash: hashN(0xaa)})
+	knownID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "already there", Hash: hashN(0xaa)})
+	filteredID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "booru:junk", Hash: hashN(0xaa)})
+	keptID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "fresh tag", Hash: hashN(0xaa)})
 	sender := newContribSender(store)
 	sender.ideals = map[string]bool{strings.Repeat("aa", 32) + "|already there": true}
 	sender.filter = ptr.NewTagFilter(map[string]int{"booru:": 1})
 
 	q := contribQueue(t, sender)
 	snap := waitJob(t, q, q.EnqueueContrib([]int64{knownID, filteredID, keptID}, false))
-	if snap.Status != queue.JobSucceeded {
+	if snap.Status != send.JobSucceeded {
 		t.Fatalf("job = %s (%s)", snap.Status, snap.Error)
 	}
 	if !strings.Contains(snap.Note, "dropped 1 (already on the PTR), 1 (server tag filter)") {
@@ -563,13 +564,13 @@ func TestContribRescindOfAddNotYetSyncedIsSent(t *testing.T) {
 	sender.covered = time.Now().Add(-time.Hour).Unix()
 	q := contribQueue(t, sender)
 
-	addID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "wrong tag", Hash: hashN(0xaa)})
-	if snap := waitJob(t, q, q.EnqueueContrib([]int64{addID}, false)); snap.Status != queue.JobSucceeded {
+	addID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "wrong tag", Hash: hashN(0xaa)})
+	if snap := waitJob(t, q, q.EnqueueContrib([]int64{addID}, false)); snap.Status != send.JobSucceeded {
 		t.Fatalf("add job = %s (%s)", snap.Status, snap.Error)
 	}
-	petitionID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingPetition, Tag: "wrong tag", Hash: hashN(0xaa), Reason: "rescinding my own earlier add"})
+	petitionID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingPetition, Tag: "wrong tag", Hash: hashN(0xaa), Reason: "rescinding my own earlier add"})
 	snap := waitJob(t, q, q.EnqueueContrib([]int64{petitionID}, false))
-	if snap.Status != queue.JobSucceeded {
+	if snap.Status != send.JobSucceeded {
 		t.Fatalf("rescind job = %s (%s)", snap.Status, snap.Error)
 	}
 	if !strings.Contains(snap.Note, "committed 0 tag adds, 1 removal petitions") {
@@ -586,7 +587,7 @@ func TestContribCrashResetNoDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: "a", Tag2: "b", Reason: "r"})
+	id, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: "a", Tag2: "b", Reason: "r"})
 	if _, err := store.ClaimIDs([]int64{id}); err != nil {
 		t.Fatal(err)
 	}
@@ -601,7 +602,7 @@ func TestContribCrashResetNoDuplicates(t *testing.T) {
 	sender := newContribSender(reopened)
 	q := contribQueue(t, sender)
 	snap := waitJob(t, q, q.EnqueueContrib(nil, true))
-	if snap.Status != queue.JobSucceeded {
+	if snap.Status != send.JobSucceeded {
 		t.Fatalf("retry after crash = %s (%s)", snap.Status, snap.Error)
 	}
 	logRows, _ := reopened.LogPage(10, 0)
@@ -653,12 +654,12 @@ func TestContribSendCancelledMidSleepFailsRemainder(t *testing.T) {
 
 func TestContribSendRefusedWhileSyncing(t *testing.T) {
 	store := newContribStore(t)
-	id, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "x", Hash: hashN(0xaa)})
+	id, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "x", Hash: hashN(0xaa)})
 	sender := newContribSender(store)
 	sender.notReady = true
 	q := contribQueue(t, sender)
 	snap := waitJob(t, q, q.EnqueueContrib([]int64{id}, false))
-	if snap.Status != queue.JobFailed || snap.ErrorCode != outcome.ErrCodePTRSyncing {
+	if snap.Status != send.JobFailed || snap.ErrorCode != send.CodePTRSyncing {
 		t.Errorf("job = %s / %s, want failed ptr_syncing", snap.Status, snap.ErrorCode)
 	}
 	if len(sender.posts) != 0 {

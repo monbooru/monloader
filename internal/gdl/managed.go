@@ -17,11 +17,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monloader/internal/shared/desktop"
-	"github.com/monbooru/monloader/internal/shared/fsx"
-
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/logx"
 )
 
 // A managed install only shadows the bundled binary, the fallback a revert

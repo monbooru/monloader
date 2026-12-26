@@ -12,7 +12,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/monbooru/monloader/internal/shared/plugin"
+	"github.com/monbooru/monwire/plugin"
 )
 
 const upscale2 = `{

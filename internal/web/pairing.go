@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/apitoken"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/logx"
-	"github.com/monbooru/monloader/internal/shared/pairing"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/pair"
 )
 
 type outboundPair struct {
@@ -50,7 +50,7 @@ func (s *Server) hasPairedToken(peer string) bool {
 
 func (s *Server) monbooruPairData() map[string]any {
 	return map[string]any{
-		"Paired":  s.hasPairedToken(contract.AppMonbooru),
+		"Paired":  s.hasPairedToken(monwire.AppMonbooru),
 		"Waiting": s.getPairAttempt() != nil,
 	}
 }
@@ -79,11 +79,11 @@ func (s *Server) startMonbooruPairing(ctx context.Context) error {
 		return errors.New("set the monbooru API URL first")
 	}
 	peerSecret := apitoken.NewSecret()
-	tok := apitoken.FromSecret(contract.AppMonbooru+" (paired)", peerSecret, config.AllScopes)
-	tok.Paired = contract.AppMonbooru
+	tok := apitoken.FromSecret(monwire.AppMonbooru+" (paired)", peerSecret, config.AllScopes)
+	tok.Paired = monwire.AppMonbooru
 	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	requestID, err := s.client.PairRequest(reqCtx, peerSecret, pairSelfURL(cfg), Version, []string{config.ScopeRead, config.ScopeWrite})
+	requestID, err := s.client.PairRequest(reqCtx, peerSecret, pairSelfURL(cfg), Version, []string{monwire.ScopeRead, monwire.ScopeWrite})
 	if err != nil {
 		return errors.New("Could not reach monbooru: " + err.Error())
 	}
@@ -138,7 +138,7 @@ func (s *Server) claimMonbooruOutcome(ctx context.Context, att *outboundPair) (s
 		return "", pairWaiting
 	}
 	switch status {
-	case string(pairing.Approved):
+	case string(pair.Approved):
 		if token == "" {
 			return "", pairWaiting
 		}
@@ -149,7 +149,7 @@ func (s *Server) claimMonbooruOutcome(ctx context.Context, att *outboundPair) (s
 		if err := s.cfg.Update(func(c *config.Config) error {
 			// Replaces the old pair only now, so a denied or abandoned
 			// attempt leaves the working pairing untouched.
-			c.Auth.Tokens = slices.DeleteFunc(c.Auth.Tokens, func(t apitoken.Token) bool { return t.Paired == contract.AppMonbooru })
+			c.Auth.Tokens = slices.DeleteFunc(c.Auth.Tokens, func(t apitoken.Token) bool { return t.Paired == monwire.AppMonbooru })
 			c.Auth.Tokens = append(c.Auth.Tokens, tok)
 			c.Monbooru.APIToken = token
 			// A hold on the old link would leave the new one refusing
@@ -163,7 +163,7 @@ func (s *Server) claimMonbooruOutcome(ctx context.Context, att *outboundPair) (s
 		s.offerDone.Store(true)
 		logx.Infof("pairing: connected to monbooru")
 		return "", pairCommitted
-	case string(pairing.Denied):
+	case string(pair.Denied):
 		s.takePairAttempt(att)
 		s.offerDone.Store(true)
 		logx.Infof("pairing: monbooru denied the request")
@@ -187,7 +187,7 @@ func (s *Server) monbooruPairCancel(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) monbooruPairRemove(w http.ResponseWriter, r *http.Request) {
 	peerToken := s.cfg.Current().Monbooru.APIToken
-	if err := s.removePairingLocal(contract.AppMonbooru); err != nil {
+	if err := s.removePairingLocal(monwire.AppMonbooru); err != nil {
 		logx.Errorf("pairing: remove failed: %v", err)
 		cornerRefused(w, "Could not save: "+err.Error())
 		return

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monwire/loader"
 )
 
 func contribClient(t *testing.T, f *fakeRepo) *client {
@@ -188,13 +189,13 @@ func TestContribLabelsAndLinks(t *testing.T) {
 		hash            []byte
 		label, queue    string
 	}{
-		{ContribMappingAdd, "blue eyes", "", hash, "blue eyes @ abababab..", "tag blue eyes"},
-		{ContribMappingPetition, "blue eyes", "", hash, "blue eyes @ abababab..", "remove tag blue eyes"},
-		{ContribMappingAdd, "blue eyes", "", nil, "blue eyes", "tag blue eyes"},
-		{ContribSibling, "blue_eyes", "blue eyes", nil, "blue_eyes -> blue eyes", "alias blue_eyes -> blue eyes"},
-		{ContribSiblingPetition, "a", "b", nil, "a -> b", "remove alias a -> b"},
-		{ContribParent, "a", "b", nil, "a => b", "implies a => b"},
-		{ContribParentPetition, "a", "b", nil, "a => b", "remove implies a => b"},
+		{loader.ContribMappingAdd, "blue eyes", "", hash, "blue eyes @ abababab..", "tag blue eyes"},
+		{loader.ContribMappingPetition, "blue eyes", "", hash, "blue eyes @ abababab..", "remove tag blue eyes"},
+		{loader.ContribMappingAdd, "blue eyes", "", nil, "blue eyes", "tag blue eyes"},
+		{loader.ContribSibling, "blue_eyes", "blue eyes", nil, "blue_eyes -> blue eyes", "alias blue_eyes -> blue eyes"},
+		{loader.ContribSiblingPetition, "a", "b", nil, "a -> b", "remove alias a -> b"},
+		{loader.ContribParent, "a", "b", nil, "a => b", "implies a => b"},
+		{loader.ContribParentPetition, "a", "b", nil, "a => b", "remove implies a => b"},
 	} {
 		if got := ContribItemLabel(tc.kind, tc.tag, tc.tag2, tc.hash); got != tc.label {
 			t.Errorf("ContribItemLabel(%s) = %q, want %q", tc.kind, got, tc.label)
@@ -208,19 +209,19 @@ func TestContribLabelsAndLinks(t *testing.T) {
 	}
 
 	base := "http://booru.example"
-	if got := ContribItemLink(base, ContribMappingAdd, "t", hash); got != base+"/i/"+strings.Repeat("ab", 32) {
+	if got := ContribItemLink(base, loader.ContribMappingAdd, "t", hash); got != base+"/i/"+strings.Repeat("ab", 32) {
 		t.Errorf("mapping link = %q", got)
 	}
-	if got := ContribItemLink(base, ContribMappingAdd, "t", nil); got != "" {
+	if got := ContribItemLink(base, loader.ContribMappingAdd, "t", nil); got != "" {
 		t.Errorf("a hashless mapping has no link, got %q", got)
 	}
-	if got := ContribItemLink(base, ContribSibling, "creator:some one", nil); got != base+"/tags?q=some_one" {
+	if got := ContribItemLink(base, loader.ContribSibling, "creator:some one", nil); got != base+"/tags?q=some_one" {
 		t.Errorf("pair link = %q, want the namespace stripped and spaces folded", got)
 	}
-	if got := ContribItemLink(base, ContribSibling, "", nil); got != "" {
+	if got := ContribItemLink(base, loader.ContribSibling, "", nil); got != "" {
 		t.Errorf("an empty tag has no link, got %q", got)
 	}
-	if got := ContribItemLink("", ContribMappingAdd, "t", hash); got != "" {
+	if got := ContribItemLink("", loader.ContribMappingAdd, "t", hash); got != "" {
 		t.Errorf("no monbooru base means no link, got %q", got)
 	}
 }
@@ -232,25 +233,25 @@ func TestContribStoreQueriesAndDrops(t *testing.T) {
 	if n, err := s.LogCount(); err != nil || n != 0 {
 		t.Fatalf("LogCount on a fresh store = %d, %v", n, err)
 	}
-	id, _, err := s.Stage(ContribItem{Kind: ContribMappingAdd, Tag: "blonde hair", Hash: hash})
+	id, _, err := s.Stage(ContribItem{Kind: loader.ContribMappingAdd, Tag: "blonde hair", Hash: hash})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if waiting, err := s.UnsentByKindTag(ContribMappingAdd, "blonde hair", hash); err != nil || !waiting {
+	if waiting, err := s.UnsentByKindTag(loader.ContribMappingAdd, "blonde hair", hash); err != nil || !waiting {
 		t.Errorf("UnsentByKindTag = %v, %v; want the staged row", waiting, err)
 	}
-	if waiting, err := s.UnsentByKindTag(ContribMappingAdd, "blue eyes", hash); err != nil || waiting {
+	if waiting, err := s.UnsentByKindTag(loader.ContribMappingAdd, "blue eyes", hash); err != nil || waiting {
 		t.Errorf("UnsentByKindTag(other tag) = %v, %v; want false", waiting, err)
 	}
 	if err := s.Drop(id); err != nil {
 		t.Fatalf("Drop: %v", err)
 	}
-	if waiting, _ := s.UnsentByKindTag(ContribMappingAdd, "blonde hair", hash); waiting {
+	if waiting, _ := s.UnsentByKindTag(loader.ContribMappingAdd, "blonde hair", hash); waiting {
 		t.Error("a dropped row should stop counting as unsent")
 	}
 
-	a, _, _ := s.Stage(ContribItem{Kind: ContribMappingAdd, Tag: "a", Hash: hash})
-	if _, _, err := s.Stage(ContribItem{Kind: ContribMappingAdd, Tag: "b", Hash: hash}); err != nil {
+	a, _, _ := s.Stage(ContribItem{Kind: loader.ContribMappingAdd, Tag: "a", Hash: hash})
+	if _, _, err := s.Stage(ContribItem{Kind: loader.ContribMappingAdd, Tag: "b", Hash: hash}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.FailItem(a, "boom"); err != nil {

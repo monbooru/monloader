@@ -20,7 +20,7 @@ import (
 	"testing/fstest"
 
 	"github.com/monbooru/monloader/internal/mapping"
-	"github.com/monbooru/monloader/internal/shared/worker"
+	"github.com/monbooru/monwire/worker"
 )
 
 const (

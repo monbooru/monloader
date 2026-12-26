@@ -4,17 +4,19 @@ import (
 	"encoding/hex"
 	"net/url"
 	"strings"
+
+	"github.com/monbooru/monwire/loader"
 )
 
 func ContribItemLabel(kind, tag, tag2 string, hash []byte) string {
 	switch kind {
-	case ContribMappingAdd, ContribMappingPetition:
+	case loader.ContribMappingAdd, loader.ContribMappingPetition:
 		short := ""
 		if len(hash) >= 4 {
 			short = " @ " + hex.EncodeToString(hash[:4]) + ".."
 		}
 		return tag + short
-	case ContribSibling, ContribSiblingPetition:
+	case loader.ContribSibling, loader.ContribSiblingPetition:
 		return tag + " -> " + tag2
 	default:
 		return tag + " => " + tag2
@@ -23,17 +25,17 @@ func ContribItemLabel(kind, tag, tag2 string, hash []byte) string {
 
 func ContribQueueLabel(kind, tag, tag2 string) string {
 	switch kind {
-	case ContribMappingAdd:
+	case loader.ContribMappingAdd:
 		return "tag " + tag
-	case ContribMappingPetition:
+	case loader.ContribMappingPetition:
 		return "remove tag " + tag
-	case ContribSibling:
+	case loader.ContribSibling:
 		return "alias " + tag + " -> " + tag2
-	case ContribSiblingPetition:
+	case loader.ContribSiblingPetition:
 		return "remove alias " + tag + " -> " + tag2
-	case ContribParent:
+	case loader.ContribParent:
 		return "implies " + tag + " => " + tag2
-	case ContribParentPetition:
+	case loader.ContribParentPetition:
 		return "remove implies " + tag + " => " + tag2
 	}
 	return tag
@@ -44,7 +46,7 @@ func ContribItemLink(base, kind, tag string, hash []byte) string {
 		return ""
 	}
 	switch kind {
-	case ContribMappingAdd, ContribMappingPetition:
+	case loader.ContribMappingAdd, loader.ContribMappingPetition:
 		if len(hash) == 0 {
 			return ""
 		}

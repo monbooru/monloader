@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
 )
 
 func Ingestable(path string) bool {
-	return slices.Contains(contract.IngestExtensions, strings.ToLower(filepath.Ext(path)))
+	return slices.Contains(booru.IngestExtensions, strings.ToLower(filepath.Ext(path)))
 }
 
 func ingestableMedia(contentType string) (string, bool) {

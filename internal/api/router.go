@@ -4,15 +4,16 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/contrib"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
-	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/sitestate"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/send"
 )
 
 type PTRService interface {
@@ -31,9 +32,9 @@ type PairHandlers struct {
 // Clients reach monbooru only through monloader, so these lists are passed
 // on as monbooru answers them.
 type MonbooruLister interface {
-	ListGalleries(ctx context.Context) ([]contract.Gallery, error)
-	ListFolders(ctx context.Context, gallery, path string, page, limit int) (monbooru.FolderPage, error)
-	SearchFolders(ctx context.Context, gallery, q string, limit int) ([]contract.Folder, error)
+	ListGalleries(ctx context.Context) ([]send.Gallery, error)
+	ListFolders(ctx context.Context, gallery, path string, page, limit int) (send.FolderPage, error)
+	SearchFolders(ctx context.Context, gallery, q string, limit int) ([]send.Folder, error)
 }
 
 type Host struct {
@@ -76,7 +77,7 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 		if !e.NoAuth {
 			scope := scopeForMethod(e.Method)
 			if e.ReadScope {
-				scope = config.ScopeRead
+				scope = monwire.ScopeRead
 			}
 			fn = h.auth(scope, fn)
 		}
@@ -94,7 +95,7 @@ func (h *Handler) auth(scope string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		SetCORS(w, r)
 		if _, status, code, msg := h.cfg.Current().Auth.Tokens.Authorize(r.Header.Get("Authorization"), scope); status != 0 {
-			contract.WriteError(w, status, code, msg)
+			httpx.WriteError(w, status, code, msg)
 			return
 		}
 		next(w, r)
@@ -103,9 +104,9 @@ func (h *Handler) auth(scope string, next http.HandlerFunc) http.HandlerFunc {
 
 func scopeForMethod(method string) string {
 	if method == http.MethodPost || method == http.MethodDelete {
-		return config.ScopeWrite
+		return monwire.ScopeWrite
 	}
-	return config.ScopeRead
+	return monwire.ScopeRead
 }
 
 // Any Origin is reflected: the bearer token, not CORS, is the gate.

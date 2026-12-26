@@ -12,8 +12,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/gdl"
-	"github.com/monbooru/monloader/internal/outcome"
-	"github.com/monbooru/monloader/internal/queue"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/send"
 )
 
 func fakeBytesMD5(name string) string {
@@ -75,10 +75,10 @@ func TestPipelineReplacePushesFile(t *testing.T) {
 
 	job := waitJob(t, q, q.EnqueueReplace(42, "art", "https://danbooru.donmai.us/posts/500"))
 
-	if job.Status != queue.JobSucceeded {
+	if job.Status != send.JobSucceeded {
 		t.Errorf("status = %s, want succeeded", job.Status)
 	}
-	if len(job.Items) != 1 || job.Items[0].Outcome != outcome.Replaced {
+	if len(job.Items) != 1 || job.Items[0].Outcome != send.OutcomeReplaced {
 		t.Fatalf("items = %+v, want one replaced", job.Items)
 	}
 	if job.Summary.Replaced != 1 || job.Summary.Total != 1 {
@@ -114,8 +114,8 @@ func TestPipelineReplaceHashMismatchPushesNothing(t *testing.T) {
 
 	job := waitJob(t, q, q.EnqueueReplace(7, "", "https://danbooru.donmai.us/posts/501"))
 
-	if len(job.Items) != 1 || job.Items[0].Outcome != outcome.Failed ||
-		job.Items[0].ErrorCode != outcome.ErrCodeHashMismatch {
+	if len(job.Items) != 1 || job.Items[0].Outcome != send.OutcomeFailed ||
+		job.Items[0].ErrorCode != send.CodeHashMismatch {
 		t.Fatalf("items = %+v, want one failed hash_mismatch", job.Items)
 	}
 	for _, p := range cap.paths {
@@ -142,13 +142,13 @@ func TestPipelineReplaceRefusalKeepsMonbooruStory(t *testing.T) {
 		want     string
 		reported bool
 	}{
-		{"already exists", http.StatusConflict, map[string]any{"error": "the original already exists as image 9", "code": "already_exists"}, outcome.ErrCodeAlreadyExists, false},
-		{"wrong type", http.StatusConflict, map[string]any{"error": "target is an archive", "code": "wrong_type"}, outcome.ErrCodeWrongType, false},
-		{"conflict", http.StatusConflict, map[string]any{"error": "the image's file is outside the gallery root", "code": "conflict"}, outcome.ErrCodeMonbooruRejected, false},
-		{"too large", http.StatusRequestEntityTooLarge, map[string]any{"error": "file exceeds max size (1 MB)", "code": "file_too_large"}, outcome.ErrCodeFileTooLarge, false},
-		{"does not decode", http.StatusUnsupportedMediaType, map[string]any{"error": "file does not decode as an image", "code": "unsupported_type"}, outcome.ErrCodeMonbooruRejected, false},
-		{"unrecorded refusal", http.StatusNotFound, map[string]any{"error": "image not found"}, outcome.ErrCodeMonbooruRejected, true},
-		{"unrecorded server error", http.StatusInternalServerError, map[string]any{"error": "failed to stage upload", "code": "internal_error"}, outcome.ErrCodeMonbooruRejected, true},
+		{"already exists", http.StatusConflict, map[string]any{"error": "the original already exists as image 9", "code": "already_exists"}, send.CodeAlreadyExists, false},
+		{"wrong type", http.StatusConflict, map[string]any{"error": "target is an archive", "code": "wrong_type"}, send.CodeWrongType, false},
+		{"conflict", http.StatusConflict, map[string]any{"error": "the image's file is outside the gallery root", "code": "conflict"}, send.CodeMonbooruRejected, false},
+		{"too large", http.StatusRequestEntityTooLarge, map[string]any{"error": "file exceeds max size (1 MB)", "code": "file_too_large"}, monwire.CodeFileTooLarge, false},
+		{"does not decode", http.StatusUnsupportedMediaType, map[string]any{"error": "file does not decode as an image", "code": "unsupported_type"}, send.CodeMonbooruRejected, false},
+		{"unrecorded refusal", http.StatusNotFound, map[string]any{"error": "image not found"}, send.CodeMonbooruRejected, true},
+		{"unrecorded server error", http.StatusInternalServerError, map[string]any{"error": "failed to stage upload", "code": "internal_error"}, send.CodeMonbooruRejected, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			post := danbooruPost("502")
@@ -159,7 +159,7 @@ func TestPipelineReplaceRefusalKeepsMonbooruStory(t *testing.T) {
 
 			job := waitJob(t, q, q.EnqueueReplace(8, "", "https://danbooru.donmai.us/posts/502"))
 
-			if len(job.Items) != 1 || job.Items[0].Outcome != outcome.Failed || job.Items[0].ErrorCode != tc.want {
+			if len(job.Items) != 1 || job.Items[0].Outcome != send.OutcomeFailed || job.Items[0].ErrorCode != tc.want {
 				t.Fatalf("items = %+v, want one failed %s", job.Items, tc.want)
 			}
 			reported := slices.ContainsFunc(cap.paths, func(p string) bool { return strings.Contains(p, "/fetch-status") })
@@ -177,7 +177,7 @@ func TestPipelineReplaceRefusesMultiPostURL(t *testing.T) {
 
 	job := waitJob(t, q, q.EnqueueReplace(9, "", "https://danbooru.donmai.us/posts?tags=cat"))
 
-	if len(job.Items) != 1 || job.Items[0].ErrorCode != outcome.ErrCodeUnsupportedURL {
+	if len(job.Items) != 1 || job.Items[0].ErrorCode != send.CodeUnsupportedURL {
 		t.Fatalf("items = %+v, want one failed unsupported_url", job.Items)
 	}
 	for _, p := range cap.paths {
@@ -194,7 +194,7 @@ func TestPipelineReplaceUnusableFileFailsWithItsReason(t *testing.T) {
 
 	job := waitJob(t, q, q.EnqueueReplace(7, "", "https://danbooru.donmai.us/posts/502"))
 
-	if len(job.Items) != 1 || job.Items[0].ErrorCode != outcome.ErrCodeMappingFailed ||
+	if len(job.Items) != 1 || job.Items[0].ErrorCode != send.CodeMappingFailed ||
 		!strings.Contains(job.Items[0].Error, "no readable metadata sidecar") {
 		t.Fatalf("items = %+v, want one failed with the entry's reason", job.Items)
 	}

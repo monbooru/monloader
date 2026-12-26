@@ -24,13 +24,16 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/apitoken"
 	"github.com/monbooru/monloader/internal/similarity"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 func cornerOf(h http.Header) string {
@@ -419,7 +422,7 @@ func TestTraceTakesOnlyHTTPURLs(t *testing.T) {
 func TestTraceUsesThePushWordsForAPostWithNoFile(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
-	srv.runner = &traceRunner{err: &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: gdl.NoFileMsg}}
+	srv.runner = &traceRunner{err: &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: gdl.NoFileMsg}}
 	body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"https://danbooru.donmai.us/posts/5008"}}))
 	if !strings.Contains(body, "offers no file") {
 		t.Errorf("trace = %q", truncate(body))
@@ -491,11 +494,11 @@ func TestTracePost(t *testing.T) {
 		t.Errorf("a blank URL: %q", truncate(body))
 	}
 
-	runner.err = &outcome.CodedError{Code: outcome.ErrCodeBlocked, Msg: "a wall"}
+	runner.err = &outcome.CodedError{Code: send.CodeBlocked, Msg: "a wall"}
 	if body = trace(url.Values{"q": {"https://example.com/x"}}); !strings.Contains(body, "flash-err") || !strings.Contains(body, "blocked: a wall") {
 		t.Errorf("a blocked fetch: %q", truncate(body))
 	}
-	runner.err = &outcome.CodedError{Code: outcome.ErrCodeAuthRequired, Msg: "401"}
+	runner.err = &outcome.CodedError{Code: send.CodeAuthRequired, Msg: "401"}
 	if body = trace(url.Values{"q": {"https://example.com/x"}}); !strings.Contains(body, "auth rejected: 401") {
 		t.Errorf("a refused login: %q", truncate(body))
 	}
@@ -1287,7 +1290,7 @@ func TestTestSiteAnswersOneSpan(t *testing.T) {
 	answers["blocked"] = readBody(t, postForm(t, ts, srv, "/sites/e926/test", url.Values{}))
 	srv.runner = fakeRunner{}
 	answers["ok"] = readBody(t, postForm(t, ts, srv, "/sites/danbooru/test", url.Values{}))
-	srv.runner = &stubMetaRunner{err: &outcome.CodedError{Code: outcome.ErrCodeAuthRequired, Msg: "401"}}
+	srv.runner = &stubMetaRunner{err: &outcome.CodedError{Code: send.CodeAuthRequired, Msg: "401"}}
 	answers["lookup rejected"] = readBody(t, postForm(t, ts, srv, "/sites/danbooru/test", url.Values{}))
 	srv.sim = &stubSim{res: similarity.Result{DailyRemaining: 94}}
 	answers["service"] = readBody(t, postForm(t, ts, srv, "/sites/saucenao/test", url.Values{}))
@@ -1602,7 +1605,7 @@ func TestAuthTokenPrivileges(t *testing.T) {
 		t.Errorf("save answered %q, want the row's scopes swapped and the notice", saved)
 	}
 	got := srv.cfg.Current().Auth.Tokens[0].Scopes
-	if len(got) != 1 || got[0] != config.ScopeRead {
+	if len(got) != 1 || got[0] != monwire.ScopeRead {
 		t.Fatalf("scopes = %v, want [read]", got)
 	}
 
@@ -1736,7 +1739,7 @@ func TestPairedTokenPrivilegesLocked(t *testing.T) {
 	tok.Paired = "monbooru"
 	addToken(t, srv, tok)
 
-	form := url.Values{"scope": {config.ScopeRead}}
+	form := url.Values{"scope": {monwire.ScopeRead}}
 	req := httptest.NewRequest("POST", "/settings/auth/tokens/"+tok.ID+"/privileges", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetPathValue("id", tok.ID)
@@ -2254,11 +2257,11 @@ func TestLookupTestButton(t *testing.T) {
 	if body := post("iqdb"); !strings.Contains(body, ">ok<") {
 		t.Errorf("iqdb test = %q, want a bare ok", body)
 	}
-	srv.sim = &stubSim{err: &outcome.CodedError{Code: outcome.ErrCodeRateLimited, Msg: "cooling down"}}
+	srv.sim = &stubSim{err: &outcome.CodedError{Code: send.CodeRateLimited, Msg: "cooling down"}}
 	if body := post("iqdb"); !strings.Contains(body, "rate limited") {
 		t.Errorf("limited test = %q", body)
 	}
-	mr := &stubMetaRunner{err: &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: "no post metadata"}}
+	mr := &stubMetaRunner{err: &outcome.CodedError{Code: send.CodeMappingFailed, Msg: "no post metadata"}}
 	srv.runner = mr
 	if body := post("danbooru"); !strings.Contains(body, `title="ok · lookup ok">ok<`) {
 		t.Errorf("danbooru md5 test = %q, want ok on a clean miss", body)
@@ -2267,7 +2270,7 @@ func TestLookupTestButton(t *testing.T) {
 	if len(mr.urls) != 1 || !strings.Contains(mr.urls[0], hex.EncodeToString(sum[:])) {
 		t.Errorf("fetches = %v, want one search for the probe md5", mr.urls)
 	}
-	srv.runner = &stubMetaRunner{err: &outcome.CodedError{Code: outcome.ErrCodeAuthRequired, Msg: "401"}}
+	srv.runner = &stubMetaRunner{err: &outcome.CodedError{Code: send.CodeAuthRequired, Msg: "401"}}
 	if body := post("danbooru"); !strings.Contains(body, "auth rejected") {
 		t.Errorf("danbooru md5 test = %q, want auth rejected", body)
 	}
@@ -2977,8 +2980,8 @@ func (hostileProc) Process(_ context.Context, job *queue.Job) error {
 	})
 	for i := range 2 {
 		job.UpdateItem(i, func(it *queue.Item) {
-			it.Status = queue.ItemFailed
-			it.Outcome = outcome.Failed
+			it.Status = send.ItemFailed
+			it.Outcome = send.OutcomeFailed
 			it.ErrorCode = hostileText
 			it.Error = hostileText
 			it.TagWarnings = []string{hostileText}
@@ -2993,7 +2996,7 @@ func TestHostileDataRendersInert(t *testing.T) {
 	id := queueSrv.queue.Enqueue("javascript:alert(1)//"+hostileText, queue.Options{})
 	waitFor(t, func() bool {
 		snap, err := queueSrv.queue.Get(id)
-		return err == nil && snap.Status == queue.JobFailed
+		return err == nil && snap.Status == send.JobFailed
 	})
 
 	traceSrv, traceTS := serveWeb(t, "")
@@ -3006,12 +3009,12 @@ func TestHostileDataRendersInert(t *testing.T) {
 	store := contribStoreForWeb(t)
 	contribSrv, contribTS := serveEngine(t, &stubEngine{status: ptr.Status{Enabled: true, State: ptr.StateReady}, hasKey: true, contrib: store})
 	contribSrv.cfg.Current().Monbooru.WebURL = "javascript:alert(1)"
-	staged, _, err := store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: hostileText, Tag2: hostileText, Reason: hostileText, Origin: hostileText})
+	staged, _, err := store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: hostileText, Tag2: hostileText, Reason: hostileText, Origin: hostileText})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mustFail(t, store, staged, hostileText)
-	logged, _, err := store.Stage(ptr.ContribItem{Kind: ptr.ContribParent, Tag: hostileText, Tag2: "x", Reason: hostileText})
+	logged, _, err := store.Stage(ptr.ContribItem{Kind: loader.ContribParent, Tag: hostileText, Tag2: "x", Reason: hostileText})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3162,7 +3165,7 @@ func TestTraceLeavesTheGalleryColumnBlankWithoutAnAnswer(t *testing.T) {
 	if !strings.Contains(body, "The gallery column is blank: monbooru v1.24.0 or newer fills the gallery column") {
 		t.Errorf("trace = %q, want the reason in the verdict", truncate(body))
 	}
-	if strings.Contains(body, "refused") || strings.Contains(body, outcome.ErrCodeMonbooruRejected) {
+	if strings.Contains(body, "refused") || strings.Contains(body, send.CodeMonbooruRejected) {
 		t.Errorf("trace = %q, want blank gallery cells and no error code", truncate(body))
 	}
 }

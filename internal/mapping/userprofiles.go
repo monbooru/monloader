@@ -11,9 +11,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/fsx"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monwire/booru"
 )
 
 // The name becomes a profile file name and a managed-config key: a
@@ -31,7 +32,7 @@ var (
 	ProfileFamilies = []string{FamilyGeneric, FamilyDanbooru, FamilyE621, FamilyMoebooru, FamilyGelbooruV02, FamilyPhilomena}
 	ProfileKinds    = []string{KindBooru, KindManga, KindOther}
 	ProfileAuths    = []string{AuthNone, AuthAPIOptional, AuthAPIRequired, AuthUsernamePassword, AuthCookies, AuthOAuth}
-	RatingLevels    = []string{RatingGeneral, RatingSensitive, RatingQuestionable, RatingExplicit}
+	RatingLevels    = []string{booru.RatingGeneral, booru.RatingSensitive, booru.RatingQuestionable, booru.RatingExplicit}
 	TagCategories   = []string{"general", "artist", "character", "copyright", "meta", "species", "person", "medium", "year"}
 )
 

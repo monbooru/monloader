@@ -16,11 +16,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/kwdict"
 	"github.com/monbooru/monloader/internal/outcome"
-	"github.com/monbooru/monloader/internal/shared/desktop"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monwire/send"
 )
 
 type Item struct {
@@ -303,10 +304,10 @@ func downloadArgs(workDir, rng, url string, archive Archive, deep bool) []string
 func (t *Tool) runOut(ctx context.Context, args ...string) ([]byte, error) {
 	res, err := t.run(ctx, args...)
 	if ctx.Err() != nil {
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeCanceled, Msg: ctx.Err().Error()}
+		return nil, &outcome.CodedError{Code: send.CodeCanceled, Msg: ctx.Err().Error()}
 	}
 	if err != nil {
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: err.Error()}
+		return nil, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: err.Error()}
 	}
 	if res.exitCode != 0 {
 		return nil, t.runError(res.exitCode, res.stderr)
@@ -336,7 +337,7 @@ func (t *Tool) resolve(ctx context.Context, url, rng string, deep bool) (Resolve
 	out, err := t.runOut(ctx, args...)
 	if err != nil {
 		var ce *outcome.CodedError
-		if errors.As(err, &ce) && ce.Code == outcome.ErrCodeUnsupportedURL {
+		if errors.As(err, &ce) && ce.Code == send.CodeUnsupportedURL {
 			if items, ok := directlinkResolve(ctx, url); ok {
 				return ResolveResult{Items: items}, nil
 			}
@@ -359,7 +360,7 @@ func (t *Tool) FirstPost(ctx context.Context, url string) (map[string]any, error
 	var ce *outcome.CodedError
 	if errors.As(err, &ce) && ce.Msg == noPostMsg {
 		if _, sub := t.ExtractorInfo(ctx, url); sub == "post" {
-			return nil, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: NoFileMsg}
+			return nil, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: NoFileMsg}
 		}
 	}
 	return meta, err
@@ -388,13 +389,13 @@ func firstPostMeta(data []byte) (map[string]any, error) {
 		if errors.As(err, &ce) {
 			return nil, err
 		}
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: err.Error()}
+		return nil, &outcome.CodedError{Code: send.CodeMappingFailed, Msg: err.Error()}
 	}
 	if len(res.Items) == 0 {
 		if len(res.Queue) > 0 {
-			return nil, &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: "this URL lists galleries or chapters, with no post of its own: paste one of them"}
+			return nil, &outcome.CodedError{Code: send.CodeMappingFailed, Msg: "this URL lists galleries or chapters, with no post of its own: paste one of them"}
 		}
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: noPostMsg}
+		return nil, &outcome.CodedError{Code: send.CodeMappingFailed, Msg: noPostMsg}
 	}
 	return res.Items[0].Meta, nil
 }
@@ -408,7 +409,7 @@ func (t *Tool) Download(ctx context.Context, url, rng, workDir string, archive A
 
 func (t *Tool) download(ctx context.Context, url, rng, workDir string, archive Archive, onFile func(Downloaded), deep bool) ([]Downloaded, error) {
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: err.Error()}
+		return nil, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: err.Error()}
 	}
 	args := append(t.configArgs(), downloadArgs(workDir, rng, url, archive, deep)...)
 	bin := t.binary()
@@ -420,12 +421,12 @@ func (t *Tool) download(ctx context.Context, url, rng, workDir string, archive A
 	desktop.HideConsole(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: err.Error()}
+		return nil, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: err.Error()}
 	}
 	var errBuf bytes.Buffer
 	cmd.Stderr = &errBuf
 	if err := cmd.Start(); err != nil {
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: fmt.Errorf("running %s: %w", bin, err).Error()}
+		return nil, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: fmt.Errorf("running %s: %w", bin, err).Error()}
 	}
 	caughtUp := false
 	onSkips := func(inARow int) {
@@ -440,7 +441,7 @@ func (t *Tool) download(ctx context.Context, url, rng, workDir string, archive A
 	// A canceled job kills the subprocess, which must not read as a
 	// download failure.
 	if ctx.Err() != nil {
-		return results, &outcome.CodedError{Code: outcome.ErrCodeCanceled, Msg: ctx.Err().Error()}
+		return results, &outcome.CodedError{Code: send.CodeCanceled, Msg: ctx.Err().Error()}
 	}
 	if readErr != nil {
 		return results, readErr
@@ -454,11 +455,11 @@ func (t *Tool) download(ctx context.Context, url, rng, workDir string, archive A
 	if runErr != nil {
 		// Results go back with the error: the pipeline pushes what landed
 		// and fails only the rest.
-		return results, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: runErr.Error()}
+		return results, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: runErr.Error()}
 	}
 	if exit != 0 {
 		cerr := t.runError(exit, strings.TrimSpace(errBuf.String()))
-		if cerr.Code == outcome.ErrCodeUnsupportedURL {
+		if cerr.Code == send.CodeUnsupportedURL {
 			if dls, ok, derr := directlinkDownload(ctx, url, workDir, onFile); ok {
 				return dls, derr
 			}
@@ -562,7 +563,7 @@ func reportDownloads(r io.Reader, workDir string, onFile func(Downloaded), onSki
 		// and gallery-dl blocks writing, which Wait would then wait out.
 		_, _ = io.Copy(io.Discard, r)
 		// Not a skip: whatever landed past this line is in the archive unpushed.
-		return out, &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: "gallery-dl printed a line too long to read"}
+		return out, &outcome.CodedError{Code: send.CodeMappingFailed, Msg: "gallery-dl printed a line too long to read"}
 	}
 	return out, nil
 }

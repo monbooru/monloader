@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/desktop"
-	"github.com/monbooru/monloader/internal/shared/logx"
 	internalweb "github.com/monbooru/monloader/internal/web"
+	"github.com/monbooru/monwire"
 )
 
 const appName = "monloader"
@@ -49,9 +49,9 @@ func desktopSeed(l desktop.Layout) func(*config.Config) {
 // Loopback outside a container: a wildcard bind would put a downloader
 // with no password in front of the whole LAN.
 func localSeed(cfg *config.Config) {
-	cfg.Server.BindAddress = "127.0.0.1:" + contract.PortMonloader
-	cfg.Server.BaseURL = "http://localhost:" + contract.PortMonloader
-	cfg.Monbooru.APIURL = "http://127.0.0.1:" + contract.PortMonbooru
+	cfg.Server.BindAddress = "127.0.0.1:" + monwire.PortMonloader
+	cfg.Server.BaseURL = "http://localhost:" + monwire.PortMonloader
+	cfg.Monbooru.APIURL = "http://127.0.0.1:" + monwire.PortMonbooru
 }
 
 // Absolute, so a service unit's working directory cannot move the paths

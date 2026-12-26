@@ -5,11 +5,11 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestMergeExtrasSendsClientTagsApart(t *testing.T) {
-	pf := PushFields{PostFields: contract.PostFields{Tags: []string{"1girl", "rating:general"}}, Via: Via}
+	pf := PushFields{PostFields: loader.PostFields{Tags: []string{"1girl", "rating:general"}}, Via: loader.Via}
 	got := MergeExtras(pf, Extras{Tags: []string{"Meta:From Alice", "photo", "photo", ""}}, false)
 
 	if want := []string{"1girl", "rating:general"}; !slices.Equal(got.Tags, want) {
@@ -21,7 +21,7 @@ func TestMergeExtrasSendsClientTagsApart(t *testing.T) {
 }
 
 func TestMergeExtrasKeepsThePostsRating(t *testing.T) {
-	rated := PushFields{PostFields: contract.PostFields{Tags: []string{"rating:explicit"}}, Rating: "explicit"}
+	rated := PushFields{PostFields: loader.PostFields{Tags: []string{"rating:explicit"}}, Rating: "explicit"}
 	got := MergeExtras(rated, Extras{Tags: []string{"rating:general", "kept"}}, false)
 	assertTags(t, got.ClientTags, "kept")
 	assertNoTags(t, got.ClientTags, "rating:general")
@@ -49,7 +49,7 @@ func TestMergeExtrasSkipsTagRules(t *testing.T) {
 }
 
 func TestMergeExtrasKeepsThePostsOwnValues(t *testing.T) {
-	pf := PushFields{PostFields: contract.PostFields{Source: "danbooru", Commentary: "the artist's own words"}, Via: Via}
+	pf := PushFields{PostFields: loader.PostFields{Source: "danbooru", Commentary: "the artist's own words"}, Via: loader.Via}
 	got := MergeExtras(pf, Extras{Commentary: "shared by alice", Source: "discord", Via: "my-sender"}, true)
 
 	if got.Commentary != "the artist's own words" {
@@ -64,7 +64,7 @@ func TestMergeExtrasKeepsThePostsOwnValues(t *testing.T) {
 }
 
 func TestMergeExtrasFillsWhatThePostLacks(t *testing.T) {
-	pf := PushFields{PostFields: contract.PostFields{Source: "cdn.example"}, Via: Via}
+	pf := PushFields{PostFields: loader.PostFields{Source: "cdn.example"}, Via: loader.Via}
 	got := MergeExtras(pf, Extras{Commentary: "shared by alice", Source: "discord"}, false)
 
 	if got.Commentary != "shared by alice" {

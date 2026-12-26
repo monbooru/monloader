@@ -13,9 +13,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/fsx"
 	"github.com/monbooru/monloader/internal/kwdict"
 	"github.com/monbooru/monloader/internal/outcome"
-	"github.com/monbooru/monloader/internal/shared/fsx"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/send"
 )
 
 // gallery-dl's directlink extractor needs a known media extension in the
@@ -50,7 +52,7 @@ func directFetchFailed(ctx context.Context, msg string) *outcome.CodedError {
 	if errors.Is(context.Cause(ctx), errDirectFetchStalled) {
 		msg = errDirectFetchStalled.Error()
 	}
-	return &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: msg}
+	return &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: msg}
 }
 
 type stallReader struct {
@@ -146,7 +148,7 @@ func directlinkDownload(ctx context.Context, rawURL, workDir string, onFile func
 	path := filepath.Join(workDir, directFileName(meta)+"."+ext)
 	if err := writeFile(path, stallReader{resp.Body, stall}); err != nil {
 		if errors.Is(err, errDirectFetchTooLarge) {
-			return nil, true, &outcome.CodedError{Code: outcome.ErrCodeFileTooLarge, Msg: err.Error()}
+			return nil, true, &outcome.CodedError{Code: monwire.CodeFileTooLarge, Msg: err.Error()}
 		}
 		return nil, true, directFetchFailed(ctx, err.Error())
 	}

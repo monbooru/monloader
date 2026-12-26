@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/moncore/desktop"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/desktop"
+	"github.com/monbooru/monwire"
 )
 
 func TestDesktopSeedReplacesTheContainerPaths(t *testing.T) {
@@ -28,10 +28,10 @@ func TestDesktopSeedReplacesTheContainerPaths(t *testing.T) {
 	cfg := config.Default()
 	desktopSeed(layout)(cfg)
 
-	if cfg.Server.BindAddress != "127.0.0.1:"+contract.PortMonloader {
+	if cfg.Server.BindAddress != "127.0.0.1:"+monwire.PortMonloader {
 		t.Errorf("bind_address = %q", cfg.Server.BindAddress)
 	}
-	if cfg.Monbooru.APIURL != "http://127.0.0.1:"+contract.PortMonbooru {
+	if cfg.Monbooru.APIURL != "http://127.0.0.1:"+monwire.PortMonbooru {
 		t.Errorf("monbooru.api_url = %q", cfg.Monbooru.APIURL)
 	}
 	for name, got := range map[string]string{
@@ -66,7 +66,7 @@ func TestDesktopSeedLeavesThePortableLayoutAlone(t *testing.T) {
 	if cfg.GalleryDL.ConfigPath != before {
 		t.Errorf("config_path = %q, want the config package's own %q", cfg.GalleryDL.ConfigPath, before)
 	}
-	if cfg.Server.BindAddress != "127.0.0.1:"+contract.PortMonloader {
+	if cfg.Server.BindAddress != "127.0.0.1:"+monwire.PortMonloader {
 		t.Errorf("bind_address = %q, want loopback", cfg.Server.BindAddress)
 	}
 	if cfg.Log.Level != "info" {
@@ -89,10 +89,10 @@ func TestHostSeedPutsEverythingBesideTheConfig(t *testing.T) {
 			t.Errorf("%s = %q, want it beside the config in %q", name, got, dir)
 		}
 	}
-	if cfg.Monbooru.APIURL != "http://127.0.0.1:"+contract.PortMonbooru {
+	if cfg.Monbooru.APIURL != "http://127.0.0.1:"+monwire.PortMonbooru {
 		t.Errorf("monbooru.api_url = %q, want this machine", cfg.Monbooru.APIURL)
 	}
-	if cfg.Server.BindAddress != "127.0.0.1:"+contract.PortMonloader {
+	if cfg.Server.BindAddress != "127.0.0.1:"+monwire.PortMonloader {
 		t.Errorf("bind_address = %q, want loopback", cfg.Server.BindAddress)
 	}
 	if _, err := os.Stat(cfg.PTR.DataPath); !os.IsNotExist(err) {

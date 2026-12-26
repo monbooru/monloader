@@ -13,13 +13,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/desktop"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/outcome"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/desktop"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/send"
 )
 
 func (s *Server) settingsScreen(w http.ResponseWriter, r *http.Request) {
@@ -180,7 +181,7 @@ func (s *Server) sitesData(r *http.Request) map[string]any {
 
 // A short budget: the page must render when monbooru is slow or down.
 // ok=false means unavailable; no galleries is an empty success.
-func (s *Server) galleries(r *http.Request) ([]monbooru.Gallery, bool) {
+func (s *Server) galleries(r *http.Request) ([]send.Gallery, bool) {
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
 	galleries, err := s.client.ListGalleries(ctx)
@@ -200,7 +201,7 @@ func (s *Server) fillGalleryFields(r *http.Request, data map[string]any) string 
 	return gallery
 }
 
-func defaultGalleryWarning(name string, galleries []monbooru.Gallery) string {
+func defaultGalleryWarning(name string, galleries []send.Gallery) string {
 	if galleryMissing(name, galleries) {
 		return "Gallery \"" + name + "\" is not in monbooru - images will be refused until it exists."
 	}
@@ -209,17 +210,17 @@ func defaultGalleryWarning(name string, galleries []monbooru.Gallery) string {
 
 // A stored name monbooru lacks must stay a dropdown option, or a later
 // save submits the empty choice and clears it.
-func galleryMissing(name string, galleries []monbooru.Gallery) bool {
+func galleryMissing(name string, galleries []send.Gallery) bool {
 	if name == "" {
 		return false
 	}
-	return !slices.ContainsFunc(galleries, func(g monbooru.Gallery) bool { return g.Name == name })
+	return !slices.ContainsFunc(galleries, func(g send.Gallery) bool { return g.Name == name })
 }
 
 func (s *Server) renderDefaultGalleryOOB(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{
 		"OOB":            true,
-		"Paired":         s.hasPairedToken(contract.AppMonbooru),
+		"Paired":         s.hasPairedToken(monwire.AppMonbooru),
 		"DefaultGallery": s.cfg.Current().Monbooru.DefaultGallery,
 	}
 	s.fillGalleryFields(r, data)
@@ -245,7 +246,7 @@ func (s *Server) gatherStats() statsData {
 	return st
 }
 
-// settingsForm parses a settings form before h runs. session.CheckCSRF has done
+// settingsForm parses a settings form before h runs. the CSRF guard has done
 // so already for a plain form; on the X-CSRF-Token path a garbage body must not
 // go on with blank fields.
 func (s *Server) settingsForm(h http.HandlerFunc) http.HandlerFunc {

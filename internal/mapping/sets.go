@@ -10,7 +10,7 @@ import (
 	"sync"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
 )
 
 // SetRule is one rule of a set's file, for all sites or the one in Site; one with
@@ -181,7 +181,7 @@ func validSetRule(r SetRule) bool {
 		move := r.Category != "" && !r.Drop && slices.Contains(TagCategories, r.Category) &&
 			(r.Rename == "" || CheckTagRules(map[string]string{"label": r.Rename}) == nil)
 		drop := r.Drop && r.Category == "" && r.Rename == ""
-		return r.Label != "" && contract.RatingRank(r.Label) < 0 && r.Tag == "" && r.Skip == "" && r.Site == "" && move != drop
+		return r.Label != "" && booru.RatingRank(r.Label) < 0 && r.Tag == "" && r.Skip == "" && r.Site == "" && move != drop
 	case r.Tag != "":
 		return !strings.HasPrefix(r.Tag, "rating:") && !strings.HasPrefix(r.Rename, "rating:") &&
 			CheckTagRules(map[string]string{r.Tag: r.Rename}) == nil

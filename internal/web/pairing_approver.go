@@ -6,14 +6,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monbooru/monloader/internal/api"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/pairing"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/apitoken"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/logx"
-	"github.com/monbooru/monloader/internal/shared/pairing"
-	"github.com/monbooru/monloader/internal/shared/session"
-	"github.com/monbooru/monloader/internal/shared/webui"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/pair"
 )
 
 // Any origin is allowed, the extension's included: the operator's approval
@@ -30,13 +31,13 @@ func setPairCORS(w http.ResponseWriter, r *http.Request) {
 }
 
 func pairRefuse(w http.ResponseWriter, f *pairing.Refusal) {
-	contract.WriteError(w, f.Status, f.Code, f.Msg)
+	httpx.WriteError(w, f.Status, f.Code, f.Msg)
 }
 
 func (s *Server) removePairingLocal(peer string) error {
 	return s.cfg.Update(func(c *config.Config) error {
 		c.Auth.Tokens = slices.DeleteFunc(c.Auth.Tokens, func(t apitoken.Token) bool { return t.Paired == peer })
-		if peer == contract.AppMonbooru {
+		if peer == monwire.AppMonbooru {
 			c.Monbooru.APIToken, c.Monbooru.Paused = "", false
 		}
 		return nil
@@ -55,7 +56,7 @@ func (s *Server) removeToken(id string) error {
 		}
 		peer := tok.Paired
 		c.Auth.Tokens.Remove(id)
-		if peer == contract.AppMonbooru && c.Auth.Tokens.Paired(peer) == nil {
+		if peer == monwire.AppMonbooru && c.Auth.Tokens.Paired(peer) == nil {
 			c.Monbooru.APIToken, c.Monbooru.Paused = "", false
 		}
 		return nil
@@ -70,45 +71,45 @@ func (s *Server) extPairTeardown(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfg.Current()
 	tok := cfg.Auth.Tokens.ByHash(apitoken.Hash(strings.TrimPrefix(got, prefix)))
 	if !strings.HasPrefix(got, prefix) || tok == nil || tok.Paired == "" {
-		pairRefuse(w, pairing.NoPairingToken())
+		pairRefuse(w, pairing.ErrNoToken)
 		return
 	}
 	if err := s.removeToken(tok.ID); err != nil {
-		contract.WriteError(w, http.StatusInternalServerError, pairing.CodeRemoveFailed, err.Error())
+		httpx.WriteError(w, http.StatusInternalServerError, pair.CodeRemoveFailed, err.Error())
 		return
 	}
 	logx.Infof("pairing: %s removed the pairing remotely", tok.Paired)
-	contract.WriteJSON(w, http.StatusOK, pairing.StatusBody{Status: pairing.Removed})
+	httpx.WriteJSON(w, http.StatusOK, pair.Status{Status: pair.Removed})
 }
 
 func (s *Server) extPairRequest(w http.ResponseWriter, r *http.Request) {
 	setPairCORS(w, r)
-	var body pairing.RequestBody
+	var body pair.Request
 	if f := pairing.DecodeOffer(w, r, &body); f != nil {
 		pairRefuse(w, f)
 		return
 	}
 	if !pairing.ValidApp(body.App) {
-		contract.WriteError(w, http.StatusBadRequest, pairing.CodeInvalidRequest, "app must match [A-Za-z0-9_-]{1,32}")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "app must match [A-Za-z0-9_-]{1,32}")
 		return
 	}
 	// monbooru's pairing has its own flow; an extension approved under
 	// the name would show a phantom connection.
-	if strings.EqualFold(body.App, contract.AppMonbooru) {
-		contract.WriteError(w, http.StatusBadRequest, pairing.CodeInvalidRequest, "app name \"monbooru\" is reserved")
+	if strings.EqualFold(body.App, monwire.AppMonbooru) {
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "app name \"monbooru\" is reserved")
 		return
 	}
 	if s.hasPairedToken(body.App) {
-		contract.WriteError(w, http.StatusConflict, api.ErrAlreadyPaired, "already paired with "+body.App+"; remove the existing pairing first")
+		httpx.WriteError(w, http.StatusConflict, pair.CodeAlreadyPaired, "already paired with "+body.App+"; remove the existing pairing first")
 		return
 	}
-	accepted, f := s.pairs.Offer(pairing.Request{App: body.App, Source: session.ClientIP(r), Scopes: body.RequestedScopes})
+	accepted, f := s.pairs.Take(pairing.Request{App: body.App, Source: session.ClientIP(r), Scopes: body.RequestedScopes})
 	if f != nil {
 		pairRefuse(w, f)
 		return
 	}
 	logx.Infof("pairing: request from %s", body.App)
-	contract.WriteJSON(w, http.StatusOK, accepted)
+	httpx.WriteJSON(w, http.StatusOK, accepted)
 }
 
 func (s *Server) extPairStatus(w http.ResponseWriter, r *http.Request) {
@@ -121,7 +122,7 @@ func (s *Server) extPairStatus(w http.ResponseWriter, r *http.Request) {
 	if body.Token != "" {
 		w.Header().Set("Cache-Control", "no-store")
 	}
-	contract.WriteJSON(w, http.StatusOK, body)
+	httpx.WriteJSON(w, http.StatusOK, body)
 }
 
 func (s *Server) mintExtToken(req pairing.Request) (string, error) {
@@ -182,7 +183,7 @@ func (s *Server) pairNotice() webui.PairNotice {
 func (s *Server) pairedApps() string {
 	var apps []string
 	for _, t := range s.cfg.Current().Auth.Tokens {
-		if t.Paired != "" && t.Paired != contract.AppMonbooru && !slices.Contains(apps, t.Paired) {
+		if t.Paired != "" && t.Paired != monwire.AppMonbooru && !slices.Contains(apps, t.Paired) {
 			apps = append(apps, t.Paired)
 		}
 	}
@@ -203,14 +204,14 @@ func (s *Server) monsenderPairingFragment(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) monsenderPairApprove(w http.ResponseWriter, r *http.Request) {
-	if s.pairs.SetState(r.PathValue("id"), pairing.Approved) {
+	if s.pairs.SetState(r.PathValue("id"), pair.Approved) {
 		logx.Infof("pairing: approved extension request %s", r.PathValue("id"))
 	}
 	s.render(w, "monsender_pairing", s.extPairData(r))
 }
 
 func (s *Server) monsenderPairDeny(w http.ResponseWriter, r *http.Request) {
-	s.pairs.SetState(r.PathValue("id"), pairing.Denied)
+	s.pairs.SetState(r.PathValue("id"), pair.Denied)
 	s.render(w, "monsender_pairing", s.extPairData(r))
 }
 
@@ -218,5 +219,5 @@ func grantedScopes(requested []string) []string {
 	if sc := apitoken.Filter(requested, config.AllScopes); len(sc) > 0 {
 		return sc
 	}
-	return []string{config.ScopeRead}
+	return []string{monwire.ScopeRead}
 }

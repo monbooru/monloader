@@ -9,9 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/pairing"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/apitoken"
-	"github.com/monbooru/monloader/internal/shared/pairing"
+	"github.com/monbooru/monwire"
 )
 
 func offerPair(t *testing.T, h http.Handler, body string) string {
@@ -60,7 +61,7 @@ func TestExtensionPairingHandshake(t *testing.T) {
 		t.Error("the token response must be no-store")
 	}
 	tok := srv.cfg.Current().Auth.Tokens.ByHash(apitoken.Hash(st["token"]))
-	if tok == nil || !tok.HasScope(config.ScopeWrite) || !tok.HasScope(config.ScopeRead) {
+	if tok == nil || !tok.HasScope(monwire.ScopeWrite) || !tok.HasScope(monwire.ScopeRead) {
 		t.Errorf("issued token scopes wrong: %+v", tok)
 	}
 
@@ -104,7 +105,7 @@ func TestExtPairingEmptyScopesMintsReadOnly(t *testing.T) {
 	if tok == nil {
 		t.Fatalf("no token minted: %v", st)
 	}
-	if !tok.HasScope(config.ScopeRead) || tok.HasScope(config.ScopeWrite) {
+	if !tok.HasScope(monwire.ScopeRead) || tok.HasScope(monwire.ScopeWrite) {
 		t.Errorf("empty scopes should mint read-only, got %v", tok.Scopes)
 	}
 }
@@ -421,7 +422,7 @@ func TestTheSettingsPageShowsThePairingsGrantNotItsAsk(t *testing.T) {
 	if strings.Contains(page, "nonsense") {
 		t.Error("the first render shows what was asked, not what the approval grants")
 	}
-	if !strings.Contains(page, `<td data-label="Scopes">`+config.ScopeRead+"</td>") {
+	if !strings.Contains(page, `<td data-label="Scopes">`+monwire.ScopeRead+"</td>") {
 		t.Errorf("the pending row should name the read-only grant, got %q", truncate(page))
 	}
 }

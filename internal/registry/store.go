@@ -22,9 +22,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/monbooru/monloader/internal/shared/fsx"
-	"github.com/monbooru/monloader/internal/shared/logx"
-	"github.com/monbooru/monloader/internal/shared/manifest"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
+	wireregistry "github.com/monbooru/monwire/registry"
 )
 
 const (
@@ -79,8 +79,8 @@ type View struct {
 	Votes      map[string]Vote
 	// Signed is the registry's signed manifest held, Manifest its reading;
 	// both are zero when none is held.
-	Signed   manifest.Signed
-	Manifest manifest.Manifest
+	Signed   wireregistry.Signed
+	Manifest wireregistry.Manifest
 	// Stale is a manifest held more than manifest.MaxAge old: it vouches
 	// for no install.
 	Stale bool
@@ -89,9 +89,9 @@ type View struct {
 // Bundle is what an install of kind/name passes along: the manifest held
 // and the copy's files of the entry, when it lists each of them with these
 // bytes and no other, and does not withdraw it.
-func (v View) Bundle(kind, name string) (manifest.Bundle, bool) {
+func (v View) Bundle(kind, name string) (wireregistry.Bundle, bool) {
 	if v.Stale {
-		return manifest.Bundle{}, false
+		return wireregistry.Bundle{}, false
 	}
 	return v.listed(kind, name)
 }
@@ -102,9 +102,9 @@ func (v View) OutOfDate(kind, name string) bool {
 	return v.Stale && ok
 }
 
-func (v View) listed(kind, name string) (manifest.Bundle, bool) {
+func (v View) listed(kind, name string) (wireregistry.Bundle, bool) {
 	if v.Signed.Manifest == nil || v.Manifest.IsWithdrawn(kind, name) {
-		return manifest.Bundle{}, false
+		return wireregistry.Bundle{}, false
 	}
 	of := func(p string) bool {
 		if kind == KindPlugins {
@@ -119,19 +119,19 @@ func (v View) listed(kind, name string) (manifest.Bundle, bool) {
 		}
 	}
 	if len(files) == 0 {
-		return manifest.Bundle{}, false
+		return wireregistry.Bundle{}, false
 	}
 	for p := range v.Manifest.Files {
 		if of(p) && files[p] == nil {
-			return manifest.Bundle{}, false
+			return wireregistry.Bundle{}, false
 		}
 	}
 	for p, data := range files {
 		if v.Manifest.Check(p, data) != nil {
-			return manifest.Bundle{}, false
+			return wireregistry.Bundle{}, false
 		}
 	}
-	return manifest.Bundle{Signed: v.Signed, Files: files}, true
+	return wireregistry.Bundle{Signed: v.Signed, Files: files}, true
 }
 
 // Signing says where a refresh reads the registry's signed manifest, a
@@ -190,9 +190,9 @@ type Store struct {
 	refreshing bool
 	onNew      []func(Copy)
 	signing    func() Signing
-	onSigned   []func(manifest.Signed)
-	signed     manifest.Signed
-	listed     manifest.Manifest
+	onSigned   []func(wireregistry.Signed)
+	signed     wireregistry.Signed
+	listed     wireregistry.Manifest
 }
 
 // OpenStore reads what is on disk in dir, whichever version fetched it.
@@ -225,7 +225,7 @@ func (s *Store) OnNew(f func(Copy)) {
 
 // OnSigned is called with each manifest a refresh keeps that is newer than
 // the one held, outside the lock.
-func (s *Store) OnSigned(f func(manifest.Signed)) {
+func (s *Store) OnSigned(f func(wireregistry.Signed)) {
 	s.mu.Lock()
 	s.onSigned = append(s.onSigned, f)
 	s.mu.Unlock()
@@ -245,8 +245,8 @@ func (s *Store) Sign(f func() Signing) {
 	if err != nil {
 		return
 	}
-	signed := manifest.Signed{Manifest: data, Signature: strings.TrimSpace(string(sig))}
-	if m, err := manifest.Verify(f().Key, signed); err == nil {
+	signed := wireregistry.Signed{Manifest: data, Signature: strings.TrimSpace(string(sig))}
+	if m, err := wireregistry.Verify(f().Key, signed); err == nil {
 		s.signed, s.listed = signed, m
 	}
 }
@@ -401,7 +401,7 @@ func (s *Store) refreshManifest(ctx context.Context, signing Signing) {
 	switch {
 	case stale:
 		logx.Warnf("registry: the signed manifest held, from %s, is more than 7 days old: no install rests on it", held.At.Format(time.DateOnly))
-	case errors.Is(dropped, manifest.ErrStale):
+	case errors.Is(dropped, wireregistry.ErrStale):
 		logx.Warnf("registry: dropped the signed manifest: %v", dropped)
 	}
 	if newer {
@@ -517,8 +517,8 @@ func (s *Store) fetchManifest(ctx context.Context, sg Signing) (newer bool, err 
 	s.mu.Lock()
 	held := s.listed.At
 	s.mu.Unlock()
-	signed := manifest.Signed{Manifest: data, Signature: strings.TrimSpace(string(sig))}
-	m, err := manifest.Verify(sg.Key, signed)
+	signed := wireregistry.Signed{Manifest: data, Signature: strings.TrimSpace(string(sig))}
+	m, err := wireregistry.Verify(sg.Key, signed)
 	if err == nil {
 		err = m.Fresh(s.now())
 	}
@@ -532,7 +532,7 @@ func (s *Store) fetchManifest(ctx context.Context, sg Signing) (newer bool, err 
 		err = fsx.WriteFile(filepath.Join(s.dir, "manifest.sig"), sig)
 	}
 	if err != nil {
-		if !errors.Is(err, manifest.ErrStale) {
+		if !errors.Is(err, wireregistry.ErrStale) {
 			logx.Warnf("registry: dropped the signed manifest: %v", err)
 		}
 		return false, err

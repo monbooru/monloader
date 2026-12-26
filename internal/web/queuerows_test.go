@@ -12,14 +12,14 @@ import (
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/monbooru"
-	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
 	"github.com/monbooru/monloader/internal/similarity"
 	"github.com/monbooru/monloader/internal/sitestate"
+	"github.com/monbooru/monwire/send"
 )
 
-func leadJob(id int64, status queue.JobStatus, url string) *queue.Job {
+func leadJob(id int64, status send.JobState, url string) *queue.Job {
 	j := &queue.Job{}
 	j.ID = id
 	j.Status = status
@@ -31,7 +31,7 @@ func row(g jobGroup) jobGroup {
 	g.Worst = g.Lead
 	g.Count = len(g.Items)
 	for _, it := range g.Items {
-		if it.Outcome == outcome.SkippedArchive {
+		if it.Outcome == send.OutcomeSkippedArchive {
 			g.Summary.Archived++
 		}
 	}
@@ -48,31 +48,31 @@ func (itemsProc) Process(_ context.Context, job *queue.Job) error {
 		{PostID: "c", Num: 3},
 		{URL: "https://danbooru.donmai.us/posts/7"},
 	})
-	job.UpdateItem(0, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
-	job.UpdateItem(0, func(it *queue.Item) { it.Status = queue.ItemUploaded })
+	job.UpdateItem(0, func(it *queue.Item) { it.Status = send.ItemDownloaded })
+	job.UpdateItem(0, func(it *queue.Item) { it.Status = send.ItemUploaded })
 	job.UpdateItem(0, func(it *queue.Item) {
-		it.Status = queue.ItemDone
-		it.Outcome = outcome.Created
+		it.Status = send.ItemDone
+		it.Outcome = send.OutcomeCreated
 		it.MonbooruID = 5
 		it.SHA256 = "abc123"
 	})
 	job.UpdateItem(1, func(it *queue.Item) {
-		it.Status = queue.ItemFailed
-		it.Outcome = outcome.Failed
-		it.ErrorCode = outcome.ErrCodeMonbooruRejected
+		it.Status = send.ItemFailed
+		it.Outcome = send.OutcomeFailed
+		it.ErrorCode = send.CodeMonbooruRejected
 	})
-	job.UpdateItem(2, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
-	job.UpdateItem(2, func(it *queue.Item) { it.Status = queue.ItemUploaded })
+	job.UpdateItem(2, func(it *queue.Item) { it.Status = send.ItemDownloaded })
+	job.UpdateItem(2, func(it *queue.Item) { it.Status = send.ItemUploaded })
 	job.UpdateItem(2, func(it *queue.Item) {
-		it.Status = queue.ItemDone
-		it.Outcome = outcome.Enriched
+		it.Status = send.ItemDone
+		it.Outcome = send.OutcomeEnriched
 		it.MonbooruID = 9
 	})
-	job.UpdateItem(3, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
-	job.UpdateItem(3, func(it *queue.Item) { it.Status = queue.ItemUploaded })
+	job.UpdateItem(3, func(it *queue.Item) { it.Status = send.ItemDownloaded })
+	job.UpdateItem(3, func(it *queue.Item) { it.Status = send.ItemUploaded })
 	job.UpdateItem(3, func(it *queue.Item) {
-		it.Status = queue.ItemDone
-		it.Outcome = outcome.Enriched
+		it.Status = send.ItemDone
+		it.Outcome = send.OutcomeEnriched
 		it.MonbooruID = 9
 	})
 	return nil
@@ -117,18 +117,18 @@ func renderRows(srv *Server, groups ...jobGroup) string {
 func TestAnEmptySearchNamesWhatASiteCanLeaveOut(t *testing.T) {
 	srv := stubbedServer(t, "")
 	lead := &queue.Job{}
-	lead.ID, lead.Status = 1, queue.JobSucceeded
+	lead.ID, lead.Status = 1, send.JobSucceeded
 	body := renderRows(srv, jobGroup{Root: 1, Lead: lead, Worst: lead})
 	if !strings.Contains(body, "need a login") || !strings.Contains(body, "no posts matched") {
 		t.Errorf("rows = %s", body)
 	}
 }
 
-func finishItem(job *queue.Job, i int, o outcome.Outcome) {
-	job.UpdateItem(i, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
-	job.UpdateItem(i, func(it *queue.Item) { it.Status = queue.ItemUploaded })
+func finishItem(job *queue.Job, i int, o send.Outcome) {
+	job.UpdateItem(i, func(it *queue.Item) { it.Status = send.ItemDownloaded })
+	job.UpdateItem(i, func(it *queue.Item) { it.Status = send.ItemUploaded })
 	job.UpdateItem(i, func(it *queue.Item) {
-		it.Status = queue.ItemDone
+		it.Status = send.ItemDone
 		it.Outcome = o
 	})
 }
@@ -137,7 +137,7 @@ type cappedProc struct{}
 
 func (cappedProc) Process(_ context.Context, job *queue.Job) error {
 	job.SetItems([]queue.Item{{PostID: "1"}})
-	finishItem(job, 0, outcome.Created)
+	finishItem(job, 0, send.OutcomeCreated)
 	job.SetCapped(8)
 	return nil
 }
@@ -148,8 +148,8 @@ func (skipProc) Process(_ context.Context, job *queue.Job) error {
 	job.SetItems([]queue.Item{{PostID: "1"}, {PostID: "2"}})
 	for i := 0; i < 2; i++ {
 		job.UpdateItem(i, func(it *queue.Item) {
-			it.Status = queue.ItemSkipped
-			it.Outcome = outcome.SkippedArchive
+			it.Status = send.ItemSkipped
+			it.Outcome = send.OutcomeSkippedArchive
 		})
 	}
 	return nil
@@ -159,7 +159,7 @@ type replaceProc struct{}
 
 func (replaceProc) Process(_ context.Context, job *queue.Job) error {
 	job.SetItems([]queue.Item{{PostID: "1"}})
-	finishItem(job, 0, outcome.Replaced)
+	finishItem(job, 0, send.OutcomeReplaced)
 	return nil
 }
 
@@ -177,7 +177,7 @@ type matchProc struct{}
 
 func (matchProc) Process(_ context.Context, job *queue.Job) error {
 	job.SetItems([]queue.Item{{PostID: "1"}})
-	finishItem(job, 0, outcome.Matched)
+	finishItem(job, 0, send.OutcomeMatched)
 	return nil
 }
 
@@ -195,7 +195,7 @@ type cappedOnceProc struct{}
 func (cappedOnceProc) Process(_ context.Context, job *queue.Job) error {
 	s := job.Snapshot()
 	job.SetItems([]queue.Item{{PostID: "1"}})
-	finishItem(job, 0, outcome.Created)
+	finishItem(job, 0, send.OutcomeCreated)
 	if s.Offset == 0 {
 		job.SetCapped(8)
 	}
@@ -432,11 +432,11 @@ func TestQueueItemsLinkThroughLoopbackAPIURL(t *testing.T) {
 
 func TestQueueRowsShowWhyAJobFailed(t *testing.T) {
 	srv := serverWith(t, noopProc{})
-	failed := leadJob(1, queue.JobFailed, "u1")
-	failed.ErrorCode, failed.Error = outcome.ErrCodeDownloadFailed, "NotFoundError: Requested post could not be found"
-	running := leadJob(2, queue.JobRunning, "u2")
-	coded := leadJob(3, queue.JobFailed, "u3")
-	coded.ErrorCode, coded.Error = outcome.ErrCodeRateLimited, outcome.ErrCodeRateLimited+": HttpError: 429 Too Many Requests"
+	failed := leadJob(1, send.JobFailed, "u1")
+	failed.ErrorCode, failed.Error = send.CodeDownloadFailed, "NotFoundError: Requested post could not be found"
+	running := leadJob(2, send.JobRunning, "u2")
+	coded := leadJob(3, send.JobFailed, "u3")
+	coded.ErrorCode, coded.Error = send.CodeRateLimited, send.CodeRateLimited+": HttpError: 429 Too Many Requests"
 	groups := []jobGroup{
 		row(jobGroup{Root: 1, Lead: failed}),
 		row(jobGroup{Root: 2, Lead: running, Items: []queue.Item{{PostID: "a", TagWarnings: []string{"dropped an over-long tag", "second"}, TagsSent: 24, Held: []string{"lowres (held by your rules)", "watermark (rejected by the gallery)"}}}}),
@@ -458,8 +458,8 @@ func TestQueueRowsShowWhyAJobFailed(t *testing.T) {
 func TestQueueRowDefaultOpenState(t *testing.T) {
 	srv := serverWith(t, noopProc{})
 	groups := []jobGroup{
-		row(jobGroup{Root: 1, Lead: leadJob(1, queue.JobRunning, "u1"), Items: []queue.Item{{PostID: "a"}}}),
-		row(jobGroup{Root: 2, Lead: leadJob(2, queue.JobSucceeded, "u2"), Items: []queue.Item{{PostID: "b"}}}),
+		row(jobGroup{Root: 1, Lead: leadJob(1, send.JobRunning, "u1"), Items: []queue.Item{{PostID: "a"}}}),
+		row(jobGroup{Root: 2, Lead: leadJob(2, send.JobSucceeded, "u2"), Items: []queue.Item{{PostID: "b"}}}),
 	}
 	body := renderRows(srv, groups...)
 	if !strings.Contains(body, `data-job="1" open`) {
@@ -510,9 +510,9 @@ func TestRowPrintsATotalOnlyWhenOutcomesAddUp(t *testing.T) {
 func TestQueueRowPhase(t *testing.T) {
 	srv := serverWith(t, noopProc{})
 	groups := []jobGroup{
-		row(jobGroup{Root: 1, Lead: leadJob(1, queue.JobRunning, "u1"), Items: []queue.Item{{PostID: "a", Status: queue.ItemPending}}}),
-		row(jobGroup{Root: 2, Lead: leadJob(2, queue.JobRunning, "u2"), Items: []queue.Item{{PostID: "b", Status: queue.ItemDownloaded}}}),
-		row(jobGroup{Root: 3, Lead: leadJob(3, queue.JobSucceeded, "u3"), Items: []queue.Item{{PostID: "c", Status: queue.ItemDone}}}),
+		row(jobGroup{Root: 1, Lead: leadJob(1, send.JobRunning, "u1"), Items: []queue.Item{{PostID: "a", Status: send.ItemPending}}}),
+		row(jobGroup{Root: 2, Lead: leadJob(2, send.JobRunning, "u2"), Items: []queue.Item{{PostID: "b", Status: send.ItemDownloaded}}}),
+		row(jobGroup{Root: 3, Lead: leadJob(3, send.JobSucceeded, "u3"), Items: []queue.Item{{PostID: "c", Status: send.ItemDone}}}),
 	}
 	body := renderRows(srv, groups...)
 	for _, want := range []string{"downloading...", "sending..."} {
@@ -527,7 +527,7 @@ func TestQueueRowPhase(t *testing.T) {
 
 func TestInterruptedRowSaysContentsUnknown(t *testing.T) {
 	srv := serverWith(t, noopProc{})
-	body := renderRows(srv, row(jobGroup{Root: 1, Lead: leadJob(1, queue.JobInterrupted, "u")}))
+	body := renderRows(srv, row(jobGroup{Root: 1, Lead: leadJob(1, send.JobInterrupted, "u")}))
 	if !strings.Contains(body, "contents unknown") || strings.Contains(body, "0 total") {
 		t.Errorf("interrupted row should not report empty counts, got %q", body)
 	}
@@ -535,7 +535,7 @@ func TestInterruptedRowSaysContentsUnknown(t *testing.T) {
 
 func TestReplaceRowReadsAsMonboorusUpgrade(t *testing.T) {
 	srv := serverWith(t, noopProc{})
-	lead := leadJob(1, queue.JobSucceeded, "u")
+	lead := leadJob(1, send.JobSucceeded, "u")
 	lead.Kind = queue.KindReplace
 	if body := renderRows(srv, row(jobGroup{Root: 1, Lead: lead})); !strings.Contains(body, `job-kind">upgrade</span>`) {
 		t.Errorf("a replace job should read upgrade in its badge and tooltip, got %q", body)
@@ -544,7 +544,7 @@ func TestReplaceRowReadsAsMonboorusUpgrade(t *testing.T) {
 
 func TestMetadataRowReadsAsMonboorusRefresh(t *testing.T) {
 	srv := serverWith(t, noopProc{})
-	lead := leadJob(1, queue.JobSucceeded, "u")
+	lead := leadJob(1, send.JobSucceeded, "u")
 	lead.Kind = queue.KindMetadata
 	if body := renderRows(srv, row(jobGroup{Root: 1, Lead: lead})); !strings.Contains(body, `job-kind">refresh</span>`) {
 		t.Errorf("a metadata job should read refresh in its badge and tooltip, got %q", body)
@@ -557,7 +557,7 @@ func TestQueueRowActionGating(t *testing.T) {
 	hasForce := func(s string) bool { return strings.Contains(s, "force=1") }
 	hasRemove := func(s string) bool { return strings.Contains(s, `hx-delete="/queue/`) }
 
-	ok := renderRows(srv, row(jobGroup{Root: 1, Lead: leadJob(1, queue.JobSucceeded, "u"), Summary: queue.Summary{Created: 1, Total: 1}}))
+	ok := renderRows(srv, row(jobGroup{Root: 1, Lead: leadJob(1, send.JobSucceeded, "u"), Summary: queue.Summary{Created: 1, Total: 1}}))
 	if hasRetry(ok) || hasForce(ok) {
 		t.Errorf("a clean success should offer neither retry nor force download, got %q", ok)
 	}
@@ -565,8 +565,8 @@ func TestQueueRowActionGating(t *testing.T) {
 		t.Error("remove should always be offered")
 	}
 
-	skip := renderRows(srv, row(jobGroup{Root: 2, Lead: leadJob(2, queue.JobSucceeded, "u"), Summary: queue.Summary{Skipped: 2, Total: 2},
-		Items: []queue.Item{{Outcome: outcome.SkippedArchive}, {Outcome: outcome.SkippedArchive}}}))
+	skip := renderRows(srv, row(jobGroup{Root: 2, Lead: leadJob(2, send.JobSucceeded, "u"), Summary: queue.Summary{Skipped: 2, Total: 2},
+		Items: []queue.Item{{Outcome: send.OutcomeSkippedArchive}, {Outcome: send.OutcomeSkippedArchive}}}))
 	if !hasForce(skip) {
 		t.Errorf("a job with archive-skipped items should offer force download, got %q", skip)
 	}
@@ -574,13 +574,13 @@ func TestQueueRowActionGating(t *testing.T) {
 		t.Errorf("a succeeded job should not offer retry, got %q", skip)
 	}
 
-	unsupported := renderRows(srv, row(jobGroup{Root: 5, Lead: leadJob(5, queue.JobSucceeded, "u"), Summary: queue.Summary{Skipped: 1, Created: 1, Total: 2},
-		Items: []queue.Item{{Outcome: outcome.Created}, {Outcome: outcome.SkippedUnsupported}}}))
+	unsupported := renderRows(srv, row(jobGroup{Root: 5, Lead: leadJob(5, send.JobSucceeded, "u"), Summary: queue.Summary{Skipped: 1, Created: 1, Total: 2},
+		Items: []queue.Item{{Outcome: send.OutcomeCreated}, {Outcome: send.OutcomeSkippedUnsupported}}}))
 	if hasForce(unsupported) {
 		t.Errorf("an unsupported-type skip should not offer force download, got %q", unsupported)
 	}
 
-	partial := renderRows(srv, row(jobGroup{Root: 3, Lead: leadJob(3, queue.JobPartial, "u"), Summary: queue.Summary{Created: 1, Failed: 1, Total: 2}}))
+	partial := renderRows(srv, row(jobGroup{Root: 3, Lead: leadJob(3, send.JobPartial, "u"), Summary: queue.Summary{Created: 1, Failed: 1, Total: 2}}))
 	if !hasRetry(partial) {
 		t.Errorf("a partial job should offer retry, got %q", partial)
 	}
@@ -588,7 +588,7 @@ func TestQueueRowActionGating(t *testing.T) {
 		t.Errorf("a job with no skips should not offer force download, got %q", partial)
 	}
 
-	canceled := renderRows(srv, row(jobGroup{Root: 4, Lead: leadJob(4, queue.JobCanceled, "u"), Summary: queue.Summary{Canceled: 1, Total: 1}}))
+	canceled := renderRows(srv, row(jobGroup{Root: 4, Lead: leadJob(4, send.JobCanceled, "u"), Summary: queue.Summary{Canceled: 1, Total: 1}}))
 	if !hasRetry(canceled) {
 		t.Errorf("a canceled job should offer retry, got %q", canceled)
 	}
@@ -599,8 +599,8 @@ func TestARowSaysWhatItsArchiveSkipsAndRemovalMean(t *testing.T) {
 	const fetched = "Fetched by an earlier run"
 	const reAdd = "it may need Force download"
 
-	skip := renderRows(srv, row(jobGroup{Root: 1, Lead: leadJob(1, queue.JobSucceeded, "u"), Summary: queue.Summary{Skipped: 2, Total: 2},
-		Items: []queue.Item{{Outcome: outcome.SkippedArchive}, {Outcome: outcome.SkippedArchive}}}))
+	skip := renderRows(srv, row(jobGroup{Root: 1, Lead: leadJob(1, send.JobSucceeded, "u"), Summary: queue.Summary{Skipped: 2, Total: 2},
+		Items: []queue.Item{{Outcome: send.OutcomeSkippedArchive}, {Outcome: send.OutcomeSkippedArchive}}}))
 	if !strings.Contains(skip, fetched) {
 		t.Errorf("an archive skip should say an earlier run fetched it, got %q", skip)
 	}
@@ -608,13 +608,13 @@ func TestARowSaysWhatItsArchiveSkipsAndRemovalMean(t *testing.T) {
 		t.Errorf("removing a clean row loses nothing, got %q", skip)
 	}
 
-	unsupported := renderRows(srv, row(jobGroup{Root: 2, Lead: leadJob(2, queue.JobSucceeded, "u"), Summary: queue.Summary{Skipped: 1, Total: 1},
-		Items: []queue.Item{{Outcome: outcome.SkippedUnsupported}}}))
+	unsupported := renderRows(srv, row(jobGroup{Root: 2, Lead: leadJob(2, send.JobSucceeded, "u"), Summary: queue.Summary{Skipped: 1, Total: 1},
+		Items: []queue.Item{{Outcome: send.OutcomeSkippedUnsupported}}}))
 	if strings.Contains(unsupported, fetched) {
 		t.Errorf("an unsupported-type skip was never fetched, got %q", unsupported)
 	}
 
-	failed := renderRows(srv, row(jobGroup{Root: 3, Lead: leadJob(3, queue.JobFailed, "u"), Summary: queue.Summary{Failed: 1, Total: 1}}))
+	failed := renderRows(srv, row(jobGroup{Root: 3, Lead: leadJob(3, send.JobFailed, "u"), Summary: queue.Summary{Failed: 1, Total: 1}}))
 	if !strings.Contains(failed, reAdd) {
 		t.Errorf("removing a failed row should warn about a re-add, got %q", failed)
 	}
@@ -691,7 +691,7 @@ func TestLiveRowPollSendsOnlyTheCapUntilMoreIsOpen(t *testing.T) {
 func TestQueueItemFailedLookupLinksImage(t *testing.T) {
 	srv := serverWith(t, noopProc{})
 	rec := httptest.NewRecorder()
-	items := []queue.Item{{Status: queue.ItemFailed, Outcome: outcome.Failed, ErrorCode: outcome.ErrCodeHashNotFound}}
+	items := []queue.Item{{Status: send.ItemFailed, Outcome: send.OutcomeFailed, ErrorCode: send.CodeHashNotFound}}
 	srv.render(rec, "queue_items", map[string]any{"Items": items, "MonbooruURL": "http://mb", "ImageID": int64(42), "Kind": queue.KindLookup})
 	body := rec.Body.String()
 	if !strings.Contains(body, `href="http://mb/images/42"`) || !strings.Contains(body, ">monbooru</a>") {
@@ -708,7 +708,7 @@ func TestQueueItemFailedLookupLinksImage(t *testing.T) {
 func TestAFoldedPTRLookupRowReloadsItsItemList(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	matched := func(id int64) []queue.Item {
-		return []queue.Item{{MonbooruID: id, Status: queue.ItemDone, Outcome: outcome.Matched}}
+		return []queue.Item{{MonbooruID: id, Status: send.ItemDone, Outcome: send.OutcomeMatched}}
 	}
 	srv.queue.RecordPTRLookup("", false, 1, matched(1))
 	_, first := get(t, ts, "/internal/queue-rows")
@@ -722,16 +722,16 @@ func TestAFoldedPTRLookupRowReloadsItsItemList(t *testing.T) {
 
 func TestMoreSummary(t *testing.T) {
 	items := []queue.Item{
-		{Status: queue.ItemPending},
-		{Outcome: outcome.Created},
-		{Outcome: outcome.Created},
-		{Outcome: outcome.Duplicate},
-		{Outcome: outcome.Enriched},
-		{Outcome: outcome.Matched},
-		{Outcome: outcome.Replaced},
-		{Outcome: outcome.SkippedBlacklist},
-		{Outcome: outcome.Failed},
-		{Outcome: outcome.Failed, ErrorCode: outcome.ErrCodeCanceled},
+		{Status: send.ItemPending},
+		{Outcome: send.OutcomeCreated},
+		{Outcome: send.OutcomeCreated},
+		{Outcome: send.OutcomeDuplicate},
+		{Outcome: send.OutcomeEnriched},
+		{Outcome: send.OutcomeMatched},
+		{Outcome: send.OutcomeReplaced},
+		{Outcome: send.OutcomeSkippedBlacklist},
+		{Outcome: send.OutcomeFailed},
+		{Outcome: send.OutcomeFailed, ErrorCode: send.CodeCanceled},
 	}
 	want := "1 downloading, 2 created, 1 duplicate, 1 enriched, 1 matched, 1 replaced, 1 blacklisted, 1 failed, 1 canceled"
 	if got := moreSummary(items); got != want {
@@ -766,7 +766,7 @@ func TestCancelPendingJobsSettlesTheFIFO(t *testing.T) {
 		t.Errorf("the canceled row should keep its url in the swap, got %q", body)
 	}
 	snap, err := srv.queue.Get(waiting)
-	if err != nil || snap.Status != queue.JobCanceled {
+	if err != nil || snap.Status != send.JobCanceled {
 		t.Errorf("a pending job = %v (err %v), want a canceled row", snap.Status, err)
 	}
 	if _, err := srv.queue.Get(done); err != nil {

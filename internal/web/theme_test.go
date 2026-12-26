@@ -7,8 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monloader/internal/shared/webui"
+	"github.com/monbooru/moncore/theme"
+	"github.com/monbooru/moncore/webui"
 	webFS "github.com/monbooru/monloader/web"
+	"github.com/monbooru/monwire/registry"
 )
 
 func TestMainCSSDefinesTheSharedTokens(t *testing.T) {
@@ -66,14 +68,14 @@ func TestTheShippedThemeAndStylesheetPassTheThemeCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := webui.CheckTheme(string(css)); err != nil {
+	if err := theme.Check(string(css), registry.ThemeApps); err != nil {
 		t.Errorf("the shipped light theme: %v", err)
 	}
 	main, err := fs.ReadFile(webFS.FS, "static/main.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lines := webui.ThemeVarsAsURL(string(main)); len(lines) != 0 {
+	if lines := theme.VarsAsURL(string(main)); len(lines) != 0 {
 		t.Errorf("main.css reads a theme variable where a browser fetches or prints it, lines %v", lines)
 	}
 }

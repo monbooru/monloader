@@ -21,6 +21,7 @@ import (
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/outcome"
+	"github.com/monbooru/monwire/send"
 )
 
 func mustResolve(t *testing.T, j string) ResolveResult {
@@ -57,8 +58,8 @@ func TestParseResolveKeepsAnErrorThatEndedTheListing(t *testing.T) {
 		t.Fatalf("items = %d, want the row before the error", len(res.Items))
 	}
 	var ce *outcome.CodedError
-	if !errors.As(res.Err, &ce) || ce.Code != outcome.ErrCodeAuthRequired {
-		t.Errorf("Err = %v, want %s", res.Err, outcome.ErrCodeAuthRequired)
+	if !errors.As(res.Err, &ce) || ce.Code != send.CodeAuthRequired {
+		t.Errorf("Err = %v, want %s", res.Err, send.CodeAuthRequired)
 	}
 }
 
@@ -100,8 +101,8 @@ func TestParseResolveSurfacesDataJobError(t *testing.T) {
 	if e, ok := err.(*outcome.CodedError); ok {
 		ge = e
 	}
-	if ge == nil || ge.Code != outcome.ErrCodeAuthRequired {
-		t.Errorf("error = %v, want code %s", err, outcome.ErrCodeAuthRequired)
+	if ge == nil || ge.Code != send.CodeAuthRequired {
+		t.Errorf("error = %v, want code %s", err, send.CodeAuthRequired)
 	}
 }
 
@@ -120,8 +121,8 @@ func TestFirstPostMeta(t *testing.T) {
 	if e, ok := err.(*outcome.CodedError); ok {
 		ce = e
 	}
-	if ce == nil || ce.Code != outcome.ErrCodeMappingFailed {
-		t.Errorf("empty document error = %v, want code %s", err, outcome.ErrCodeMappingFailed)
+	if ce == nil || ce.Code != send.CodeMappingFailed {
+		t.Errorf("empty document error = %v, want code %s", err, send.CodeMappingFailed)
 	}
 
 	const listing = `[[6,"https://mangadex.org/chapter/x",{"category":"mangadex","chapter":1}]]`
@@ -130,7 +131,7 @@ func TestFirstPostMeta(t *testing.T) {
 	if e, ok := err.(*outcome.CodedError); ok {
 		ce = e
 	}
-	if ce == nil || ce.Code != outcome.ErrCodeMappingFailed || !strings.Contains(ce.Msg, "lists galleries or chapters") {
+	if ce == nil || ce.Code != send.CodeMappingFailed || !strings.Contains(ce.Msg, "lists galleries or chapters") {
 		t.Errorf("listing error = %v, want it to say the URL lists galleries", err)
 	}
 
@@ -140,8 +141,8 @@ func TestFirstPostMeta(t *testing.T) {
 	if e, ok := err.(*outcome.CodedError); ok {
 		ce = e
 	}
-	if ce == nil || ce.Code != outcome.ErrCodeAuthRequired {
-		t.Errorf("extraction error = %v, want code %s", err, outcome.ErrCodeAuthRequired)
+	if ce == nil || ce.Code != send.CodeAuthRequired {
+		t.Errorf("extraction error = %v, want code %s", err, send.CodeAuthRequired)
 	}
 }
 
@@ -220,10 +221,10 @@ func TestProbeFromError(t *testing.T) {
 		code string
 		want ProbeStatus
 	}{
-		{outcome.ErrCodeAuthRequired, ProbeAuthRequired},
-		{outcome.ErrCodeBlocked, ProbeBlocked},
-		{outcome.ErrCodeRateLimited, ProbeRateLimited},
-		{outcome.ErrCodeDownloadFailed, ProbeFailed},
+		{send.CodeAuthRequired, ProbeAuthRequired},
+		{send.CodeBlocked, ProbeBlocked},
+		{send.CodeRateLimited, ProbeRateLimited},
+		{send.CodeDownloadFailed, ProbeFailed},
 	}
 	for _, tc := range cases {
 		got := ProbeFromError(&outcome.CodedError{Code: tc.code, Msg: "detail"})
@@ -614,8 +615,8 @@ func TestCatchUpReportsAFileThatFailedBeforeTheStop(t *testing.T) {
 	}
 	dls, err := tool.Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), ArchiveCatchUp, nil, false)
 	var ce *outcome.CodedError
-	if !errors.As(err, &ce) || ce.Code != outcome.ErrCodeDownloadFailed {
-		t.Fatalf("err = %v, want the failed file's %s", err, outcome.ErrCodeDownloadFailed)
+	if !errors.As(err, &ce) || ce.Code != send.CodeDownloadFailed {
+		t.Fatalf("err = %v, want the failed file's %s", err, send.CodeDownloadFailed)
 	}
 	if !CaughtUp(dls) || len(dls) >= known {
 		t.Errorf("reported %d posts, want the run stopped after its skips", len(dls))
@@ -679,7 +680,7 @@ func TestReportDownloadsFailsOnALineTooLongToRead(t *testing.T) {
 		t.Errorf("entries = %d, want the one before the long line", len(out))
 	}
 	var ce *outcome.CodedError
-	if !errors.As(err, &ce) || ce.Code != outcome.ErrCodeMappingFailed {
+	if !errors.As(err, &ce) || ce.Code != send.CodeMappingFailed {
 		t.Errorf("err = %v, want mapping_failed", err)
 	}
 }
@@ -790,24 +791,24 @@ func TestClassifyError(t *testing.T) {
 		stderr string
 		want   string
 	}{
-		{"No suitable extractor found", outcome.ErrCodeUnsupportedURL},
-		{"unsupported URL", outcome.ErrCodeUnsupportedURL},
-		{"HTTP 401: missing authentication", outcome.ErrCodeAuthRequired},
-		{"403 Forbidden", outcome.ErrCodeDownloadFailed},
-		{"403 Forbidden: Login Required", outcome.ErrCodeAuthRequired},
-		{"ChallengeError: Cloudflare challenge (403 Forbidden)", outcome.ErrCodeBlocked},
-		{"HTTP 429: too many requests", outcome.ErrCodeRateLimited},
-		{"rate limit exceeded", outcome.ErrCodeRateLimited},
-		{"NameResolutionError: Failed to resolve 'cdnc.example.com' ([Errno -3] Temporary failure in name resolution)", outcome.ErrCodeNetworkUnreachable},
-		{"ConnectionError: [Errno 101] Network is unreachable", outcome.ErrCodeNetworkUnreachable},
-		{"connection refused", outcome.ErrCodeDownloadFailed},
-		{"", outcome.ErrCodeDownloadFailed},
-		{"[danbooru][warning] tag named captcha_girl\n[download][error] Failed to download x.png", outcome.ErrCodeDownloadFailed},
-		{"[danbooru][warning] rate limit near\n[danbooru][error] HttpError: '404 Not Found'", outcome.ErrCodeDownloadFailed},
-		{"[downloader.http][warning] Cloudflare challenge\n[download][error] Failed to download x.png", outcome.ErrCodeBlocked},
-		{"[gallery-dl][error] Unsupported URL 'http://x'", outcome.ErrCodeUnsupportedURL},
-		{"[danbooru][error] HttpError: '404 Not Found' for 'https://x/authentication/captcha.png'", outcome.ErrCodeDownloadFailed},
-		{"[downloader.http][warning] '429 Too Many Requests' for 'https://x/a.png' (1/3)\n[download][error] Failed to download a.png", outcome.ErrCodeRateLimited},
+		{"No suitable extractor found", send.CodeUnsupportedURL},
+		{"unsupported URL", send.CodeUnsupportedURL},
+		{"HTTP 401: missing authentication", send.CodeAuthRequired},
+		{"403 Forbidden", send.CodeDownloadFailed},
+		{"403 Forbidden: Login Required", send.CodeAuthRequired},
+		{"ChallengeError: Cloudflare challenge (403 Forbidden)", send.CodeBlocked},
+		{"HTTP 429: too many requests", send.CodeRateLimited},
+		{"rate limit exceeded", send.CodeRateLimited},
+		{"NameResolutionError: Failed to resolve 'cdnc.example.com' ([Errno -3] Temporary failure in name resolution)", send.CodeNetworkUnreachable},
+		{"ConnectionError: [Errno 101] Network is unreachable", send.CodeNetworkUnreachable},
+		{"connection refused", send.CodeDownloadFailed},
+		{"", send.CodeDownloadFailed},
+		{"[danbooru][warning] tag named captcha_girl\n[download][error] Failed to download x.png", send.CodeDownloadFailed},
+		{"[danbooru][warning] rate limit near\n[danbooru][error] HttpError: '404 Not Found'", send.CodeDownloadFailed},
+		{"[downloader.http][warning] Cloudflare challenge\n[download][error] Failed to download x.png", send.CodeBlocked},
+		{"[gallery-dl][error] Unsupported URL 'http://x'", send.CodeUnsupportedURL},
+		{"[danbooru][error] HttpError: '404 Not Found' for 'https://x/authentication/captcha.png'", send.CodeDownloadFailed},
+		{"[downloader.http][warning] '429 Too Many Requests' for 'https://x/a.png' (1/3)\n[download][error] Failed to download a.png", send.CodeRateLimited},
 	}
 	for _, tc := range cases {
 		got := classifyError(1, tc.stderr)
@@ -1096,8 +1097,8 @@ func TestDownloadCanceledMidRunReportsCanceled(t *testing.T) {
 	}()
 	_, err := tool.Download(ctx, "https://example.com/x", "", filepath.Join(dir, "work"), ArchiveRead, nil, false)
 	var ce *outcome.CodedError
-	if !errors.As(err, &ce) || ce.Code != outcome.ErrCodeCanceled {
-		t.Fatalf("canceled download error = %v, want code %s", err, outcome.ErrCodeCanceled)
+	if !errors.As(err, &ce) || ce.Code != send.CodeCanceled {
+		t.Fatalf("canceled download error = %v, want code %s", err, send.CodeCanceled)
 	}
 }
 
@@ -1125,8 +1126,8 @@ func TestDownloadErrorIsTheLastErrorLineClipped(t *testing.T) {
 	if !errors.As(err, &ce) {
 		t.Fatalf("Download error = %v, want a coded error", err)
 	}
-	if ce.Code != outcome.ErrCodeNetworkUnreachable {
-		t.Errorf("code = %s, want %s from the whole stderr", ce.Code, outcome.ErrCodeNetworkUnreachable)
+	if ce.Code != send.CodeNetworkUnreachable {
+		t.Errorf("code = %s, want %s from the whole stderr", ce.Code, send.CodeNetworkUnreachable)
 	}
 	if !strings.HasPrefix(ce.Msg, "[download][error] Failed to download p2.jpg") || len(ce.Msg) != 303 {
 		t.Errorf("msg = %q (%d bytes), want the last error line clipped to 300", ce.Msg, len(ce.Msg))

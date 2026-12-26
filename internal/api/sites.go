@@ -11,26 +11,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/send"
 )
 
-type SiteEntry struct {
-	Category      string   `json:"category"`
-	Subcategory   string   `json:"subcategory"`
-	Name          string   `json:"name,omitempty"`
-	Example       string   `json:"example"`
-	Hosts         []string `json:"hosts,omitempty"`
-	Kind          string   `json:"kind"`
-	Curated       bool     `json:"curated"`
-	Configured    bool     `json:"configured"`
-	CustomProfile bool     `json:"custom_profile"`
-	Auth          string   `json:"auth,omitempty"`
-}
-
-func (h *Handler) fill(e *SiteEntry) {
+func (h *Handler) fill(e *send.Site) {
 	e.Name = h.catalog.Supported()[e.Category].Name
 	v := h.siteView(e.Category)
 	e.Auth, e.Hosts, e.Kind = v.Auth, v.Hosts, v.Kind
@@ -44,7 +33,7 @@ func (h *Handler) siteView(category string) mapping.SiteView {
 func (h *Handler) listSites(w http.ResponseWriter, r *http.Request) {
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 	extractors, supported := h.catalog.Extractors(), h.catalog.Supported()
-	out := make([]SiteEntry, 0, len(extractors))
+	out := make([]send.Site, 0, len(extractors))
 	named := make(map[string]bool)
 	for _, ex := range extractors {
 		if ex.Category == "" {
@@ -54,7 +43,7 @@ func (h *Handler) listSites(w http.ResponseWriter, r *http.Request) {
 		if q != "" && !mapping.MatchesQuery(q, ex.Category, ex.Subcategory, supported[ex.Category].Name) {
 			continue
 		}
-		e := SiteEntry{Category: ex.Category, Subcategory: ex.Subcategory, Example: ex.Example}
+		e := send.Site{Category: ex.Category, Subcategory: ex.Subcategory, Example: ex.Example}
 		h.fill(&e)
 		out = append(out, e)
 	}
@@ -69,18 +58,18 @@ func (h *Handler) listSites(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if p, ok := h.mapper.Lookup(cat); ok {
-			e := SiteEntry{Category: cat, Example: p.Example}
+			e := send.Site{Category: cat, Example: p.Example}
 			h.fill(&e)
 			out = append(out, e)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b SiteEntry) int {
+	slices.SortStableFunc(out, func(a, b send.Site) int {
 		return cmp.Or(
 			cmp.Compare(boolRank(b.Curated), boolRank(a.Curated)),
 			cmp.Compare(a.Category, b.Category),
 			cmp.Compare(a.Subcategory, b.Subcategory))
 	})
-	contract.WriteJSON(w, http.StatusOK, map[string]any{"total": len(out), "sites": out})
+	httpx.WriteJSON(w, http.StatusOK, send.Sites{Sites: out, Total: len(out)})
 }
 
 func boolRank(b bool) int {
@@ -105,7 +94,7 @@ func (h *Handler) testSite(w http.ResponseWriter, r *http.Request) {
 		}
 		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody)).Decode(&body)
 		if err != nil && !errors.Is(err, io.EOF) {
-			contract.RefuseJSONBody(w, err, maxRequestBody)
+			httpx.RefuseJSONBody(w, err, maxRequestBody)
 			return
 		}
 		probeURL = strings.TrimSpace(body.URL)
@@ -114,7 +103,7 @@ func (h *Handler) testSite(w http.ResponseWriter, r *http.Request) {
 	if probeURL != "" && !config.IsHTTPURL(probeURL) {
 		// It becomes a gallery-dl argument, where a leading dash would
 		// read as an option.
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "url must be an http(s) URL")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "url must be an http(s) URL")
 		return
 	}
 	example := h.mapper.ExampleURL(name, h.catalog.ExampleFor(name))
@@ -122,7 +111,7 @@ func (h *Handler) testSite(w http.ResponseWriter, r *http.Request) {
 		probeURL = example
 	}
 	if probeURL == "" {
-		contract.WriteError(w, http.StatusNotFound, errNotFound, "no example URL for site "+name+"; supply a url")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "no example URL for site "+name+"; supply a url")
 		return
 	}
 
@@ -130,7 +119,7 @@ func (h *Handler) testSite(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	res, err := h.runner.Probe(ctx, probeURL)
 	if err != nil {
-		contract.WriteError(w, http.StatusInternalServerError, errInternal, err.Error())
+		httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, err.Error())
 		return
 	}
 	out := siteProbe{ProbeResult: res}
@@ -141,5 +130,5 @@ func (h *Handler) testSite(w http.ResponseWriter, r *http.Request) {
 	} else if v := h.siteView(name); v.NeedsCredential {
 		out.MissingCredential = v.Login
 	}
-	contract.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }

@@ -8,9 +8,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/desktop"
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/monwire"
 )
 
 func runHealthcheck(argv []string) {
@@ -19,7 +18,7 @@ func runHealthcheck(argv []string) {
 	timeout := fs.Duration("timeout", 3*time.Second, "probe timeout")
 	_ = fs.Parse(argv)
 
-	url := "http://" + resolveHealthAddr(*configPath) + "/health"
+	url := "http://" + resolveHealthAddr(*configPath) + monwire.PathHealth
 	resp, err := (&http.Client{Timeout: *timeout, Transport: &http.Transport{}}).Get(url)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "healthcheck: %v\n", err)
@@ -46,7 +45,7 @@ func resolveHealthAddr(configPath string) string {
 		}
 	}
 	if addr == "" {
-		addr = "127.0.0.1:" + contract.PortMonloader
+		addr = "127.0.0.1:" + monwire.PortMonloader
 	}
 	return desktop.LoopbackAddr(addr)
 }

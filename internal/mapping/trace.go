@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/monbooru/monloader/internal/kwdict"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 type TraceRead struct {
@@ -81,7 +81,7 @@ func (m *Mapper) Trace(meta map[string]any) PostTrace {
 		after, _, list, set := tagRules.matchSet(source)
 		mapped := splitPostTag(source)
 		r := TraceRow{Field: field, Listed: mapped.name, Category: mapped.category, Mapped: source, Ruled: after, RuleDropped: after == "" && source != "", RuleSet: set}
-		if list == contract.ListSite {
+		if list == loader.ListSite {
 			r.RuleSite = category
 		}
 		if after != "" {

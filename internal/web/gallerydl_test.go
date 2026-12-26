@@ -15,6 +15,7 @@ import (
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/queue"
+	"github.com/monbooru/monwire/send"
 )
 
 const fakeGDLVersion = "1.32.1"
@@ -394,7 +395,7 @@ func TestTheTopbarCannotUndoTheSwitchesHold(t *testing.T) {
 	}
 	id := srv.queue.Enqueue("http://x/1", queue.Options{})
 	time.Sleep(50 * time.Millisecond)
-	if j, _ := srv.queue.Get(id); j.Status != queue.JobQueued {
+	if j, _ := srv.queue.Get(id); j.Status != send.JobQueued {
 		t.Errorf("a job started mid-switch: %s", j.Status)
 	}
 

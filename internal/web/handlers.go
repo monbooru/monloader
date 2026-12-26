@@ -15,13 +15,13 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monloader/internal/api"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/logx"
-	"github.com/monbooru/monloader/internal/shared/webui"
+	"github.com/monbooru/monwire"
 )
 
 func (s *Server) addScreen(w http.ResponseWriter, r *http.Request) {
@@ -398,11 +398,11 @@ func (s *Server) renderConnLight(w http.ResponseWriter, status, version string) 
 
 func (s *Server) monbooruLight(conn, version string) webui.PeerLight {
 	return webui.PeerLight{
-		Peer: contract.AppMonbooru, Href: s.monbooruWebBase(), Conn: conn, Version: version,
+		Peer: monwire.AppMonbooru, Href: s.monbooruWebBase(), Conn: conn, Version: version,
 		Mismatch: s.monbooruAPIMismatch(), OffReason: monbooruOffReason(conn),
 		StatusURL: "/internal/monbooru-status",
 		PauseURL:  "/internal/monbooru/pause", ResumeURL: "/internal/monbooru/resume",
-		CheckNow: conn == connChecking, Paired: s.hasPairedToken(contract.AppMonbooru),
+		CheckNow: conn == connChecking, Paired: s.hasPairedToken(monwire.AppMonbooru),
 		Seen: s.pairNotice().Key(),
 	}
 }

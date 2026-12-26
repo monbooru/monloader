@@ -9,7 +9,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/tagname"
 )
 
 func newMapper(t *testing.T, cfg *config.Config) *Mapper {
@@ -61,7 +62,7 @@ func TestMapDanbooruPost(t *testing.T) {
 	if !reflect.DeepEqual(pf.Tags, wantTags) {
 		t.Errorf("tags =\n %v\nwant\n %v", pf.Tags, wantTags)
 	}
-	if pf.Rating != RatingGeneral {
+	if pf.Rating != booru.RatingGeneral {
 		t.Errorf("rating = %q, want general (danbooru g)", pf.Rating)
 	}
 	if pf.Source != "danbooru" {
@@ -398,7 +399,7 @@ func TestMapE621SafeOverloadAndSuffixes(t *testing.T) {
 		"tags_contributor": []any{"uploader_name"},
 		"tags_invalid":     []any{"conditional_dnp"},
 	})
-	if pf.Rating != RatingGeneral {
+	if pf.Rating != booru.RatingGeneral {
 		t.Errorf("e621 rating s = %q, want general", pf.Rating)
 	}
 	must := []string{
@@ -434,7 +435,7 @@ func TestMapMoebooruStringTags(t *testing.T) {
 		"tags_copyright": "original",
 	}
 	pf := m.Map(meta)
-	if pf.Rating != RatingQuestionable {
+	if pf.Rating != booru.RatingQuestionable {
 		t.Errorf("konachan rating q = %q, want questionable", pf.Rating)
 	}
 	assertTags(t, pf.Tags, "landscape", "scenery", "artist:scenicartist", "copyright:original")
@@ -454,7 +455,7 @@ func TestMapGelbooruMetadataSuffix(t *testing.T) {
 	if !slices.Contains(pf.Tags, "meta:highres") {
 		t.Errorf("gelbooru metadata suffix should map to meta:, got %v", pf.Tags)
 	}
-	if pf.Rating != RatingGeneral {
+	if pf.Rating != booru.RatingGeneral {
 		t.Errorf("safebooru rating general = %q, want general", pf.Rating)
 	}
 	if !slices.Contains(pf.Tags, "copyright:original") {
@@ -465,12 +466,12 @@ func TestMapGelbooruMetadataSuffix(t *testing.T) {
 func TestSafebooruStaleQRatingIsGeneral(t *testing.T) {
 
 	pf := newMapper(t, nil).Map(map[string]any{"category": "safebooru", "id": float64(1), "rating": "q", "tags_general": []any{"x"}})
-	if pf.Rating != RatingGeneral {
+	if pf.Rating != booru.RatingGeneral {
 		t.Errorf("safebooru q = %q, want general", pf.Rating)
 	}
 
 	rule := newMapper(t, nil).Map(map[string]any{"category": "rule34us", "id": float64(1), "rating": "q", "tags_general": []any{"x"}})
-	if rule.Rating != RatingQuestionable {
+	if rule.Rating != booru.RatingQuestionable {
 		t.Errorf("rule34us q = %q, want questionable (no override)", rule.Rating)
 	}
 }
@@ -487,7 +488,7 @@ func TestMapPoolOrderingAndStrictestRating(t *testing.T) {
 	}
 	m := newMapper(t, nil)
 	strictest := ""
-	wantRatings := []string{RatingSensitive, RatingQuestionable, RatingExplicit}
+	wantRatings := []string{booru.RatingSensitive, booru.RatingQuestionable, booru.RatingExplicit}
 	for i, meta := range metas {
 		pf := m.Map(meta)
 		if pf.Collection != "A Quiet Afternoon" {
@@ -501,7 +502,7 @@ func TestMapPoolOrderingAndStrictestRating(t *testing.T) {
 		}
 		strictest = Stricter(strictest, pf.Rating)
 	}
-	if strictest != RatingExplicit {
+	if strictest != booru.RatingExplicit {
 		t.Errorf("strictest pool rating = %q, want explicit", strictest)
 	}
 }
@@ -541,7 +542,7 @@ func TestMapNhentaiGallery(t *testing.T) {
 		"rating:explicit",
 	}
 	assertTags(t, pf.Tags, want...)
-	if pf.Rating != RatingExplicit {
+	if pf.Rating != booru.RatingExplicit {
 		t.Errorf("nhentai rating = %q, want explicit (adult default)", pf.Rating)
 	}
 	if pf.Source != "nhentai" {
@@ -557,10 +558,10 @@ func TestMapMangadexRatingVocabulary(t *testing.T) {
 	m := newMapper(t, nil)
 
 	for _, tc := range []struct{ raw, want string }{
-		{"safe", RatingGeneral},
-		{"suggestive", RatingSensitive},
-		{"erotica", RatingQuestionable},
-		{"pornographic", RatingExplicit},
+		{"safe", booru.RatingGeneral},
+		{"suggestive", booru.RatingSensitive},
+		{"erotica", booru.RatingQuestionable},
+		{"pornographic", booru.RatingExplicit},
 	} {
 		pf := m.Map(map[string]any{"category": "mangadex", "rating": tc.raw, "tags": []any{"x"}})
 		if pf.Rating != tc.want {
@@ -578,7 +579,7 @@ func TestMapMangadexGallery(t *testing.T) {
 		"group":    []any{"Scan Group"},
 		"tags":     []any{"Romance", "Slice of Life"},
 	})
-	if pf.Rating != RatingQuestionable {
+	if pf.Rating != booru.RatingQuestionable {
 		t.Errorf("mangadex erotica = %q, want questionable", pf.Rating)
 	}
 	want := []string{
@@ -598,7 +599,7 @@ func TestDefaultRatingOnlyForAdultSites(t *testing.T) {
 		t.Errorf("mangadex rating = %q, want unset", pf.Rating)
 	}
 
-	if pf := m.Map(map[string]any{"category": "nhentai", "rating": "s"}); pf.Rating != RatingGeneral {
+	if pf := m.Map(map[string]any{"category": "nhentai", "rating": "s"}); pf.Rating != booru.RatingGeneral {
 		t.Errorf("source rating should win over the adult default, got %q", pf.Rating)
 	}
 }
@@ -644,7 +645,7 @@ func TestAnOverrideOnAnExtraSuffixKeepsTheWorksOwnTags(t *testing.T) {
 
 func TestCivitaiRESTRatingWords(t *testing.T) {
 	m := newMapper(t, nil)
-	for word, want := range map[string]string{"None": RatingGeneral, "Soft": RatingSensitive, "Mature": RatingQuestionable, "X": RatingExplicit} {
+	for word, want := range map[string]string{"None": booru.RatingGeneral, "Soft": booru.RatingSensitive, "Mature": booru.RatingQuestionable, "X": booru.RatingExplicit} {
 		pf := m.Map(map[string]any{"category": "civitai", "id": float64(1), "file": map[string]any{"nsfwLevel": word}})
 		if pf.Rating != want {
 			t.Errorf("nsfwLevel %q rating = %q, want %q", word, pf.Rating, want)
@@ -660,7 +661,7 @@ func TestOverrideTargetsThatNameNothingAreSkipped(t *testing.T) {
 		"category": "danbooru", "id": float64(1), "rating": "e",
 		"tags_artist": []any{"someone"},
 	})
-	if pf.Rating != RatingExplicit {
+	if pf.Rating != booru.RatingExplicit {
 		t.Errorf("rating = %q, want the typo skipped for the family's own mapping", pf.Rating)
 	}
 	assertTags(t, pf.Tags, "artist:someone")
@@ -670,8 +671,8 @@ func TestOverrideTargetsThatNameNothingAreSkipped(t *testing.T) {
 func TestAdultBoorusWithoutARatingMapToExplicit(t *testing.T) {
 	m := newMapper(t, nil)
 	for _, site := range []string{"paheal", "rule34us"} {
-		if pf := m.Map(map[string]any{"category": site, "id": float64(1), "tags": []any{"x"}}); pf.Rating != RatingExplicit {
-			t.Errorf("%s rating = %q, want %q", site, pf.Rating, RatingExplicit)
+		if pf := m.Map(map[string]any{"category": site, "id": float64(1), "tags": []any{"x"}}); pf.Rating != booru.RatingExplicit {
+			t.Errorf("%s rating = %q, want %q", site, pf.Rating, booru.RatingExplicit)
 		}
 	}
 }
@@ -839,12 +840,12 @@ func TestMapCivitaiRatingFromNsfwLevel(t *testing.T) {
 		level any
 		want  string
 	}{
-		{float64(1), RatingGeneral},
-		{float64(2), RatingSensitive},
-		{float64(4), RatingQuestionable},
-		{float64(8), RatingExplicit},
-		{float64(16), RatingExplicit},
-		{float64(32), RatingExplicit},
+		{float64(1), booru.RatingGeneral},
+		{float64(2), booru.RatingSensitive},
+		{float64(4), booru.RatingQuestionable},
+		{float64(8), booru.RatingExplicit},
+		{float64(16), booru.RatingExplicit},
+		{float64(32), booru.RatingExplicit},
 		{float64(0), ""},
 		{nil, ""},
 	} {
@@ -862,21 +863,21 @@ func TestMapCivitaiRatingFromNsfwLevel(t *testing.T) {
 func TestMapProfileRatingWords(t *testing.T) {
 	m := newMapper(t, nil)
 	for _, tc := range []struct{ site, raw, want string }{
-		{"pixiv", "General", RatingGeneral},
-		{"pixiv", "R-18", RatingExplicit},
-		{"pixiv", "R-18G", RatingExplicit},
+		{"pixiv", "General", booru.RatingGeneral},
+		{"pixiv", "R-18", booru.RatingExplicit},
+		{"pixiv", "R-18G", booru.RatingExplicit},
 
-		{"newgrounds", "e", RatingGeneral},
-		{"newgrounds", "t", RatingSensitive},
-		{"newgrounds", "m", RatingQuestionable},
-		{"newgrounds", "a", RatingExplicit},
-		{"furaffinity", "General", RatingGeneral},
-		{"furaffinity", "Mature", RatingQuestionable},
-		{"furaffinity", "Adult", RatingExplicit},
-		{"fantia", "general", RatingGeneral},
-		{"fantia", "adult", RatingExplicit},
+		{"newgrounds", "e", booru.RatingGeneral},
+		{"newgrounds", "t", booru.RatingSensitive},
+		{"newgrounds", "m", booru.RatingQuestionable},
+		{"newgrounds", "a", booru.RatingExplicit},
+		{"furaffinity", "General", booru.RatingGeneral},
+		{"furaffinity", "Mature", booru.RatingQuestionable},
+		{"furaffinity", "Adult", booru.RatingExplicit},
+		{"fantia", "general", booru.RatingGeneral},
+		{"fantia", "adult", booru.RatingExplicit},
 
-		{"booruvar", "s", RatingSensitive},
+		{"booruvar", "s", booru.RatingSensitive},
 	} {
 		if pf := m.Map(map[string]any{"category": tc.site, "id": float64(1), "rating": tc.raw}); pf.Rating != tc.want {
 			t.Errorf("%s rating %q = %q, want %q", tc.site, tc.raw, pf.Rating, tc.want)
@@ -901,7 +902,7 @@ func TestMapExhentaiNormalizesSpacedTags(t *testing.T) {
 		"rating:explicit",
 	}
 	assertTags(t, pf.Tags, want...)
-	if pf.Rating != RatingExplicit {
+	if pf.Rating != booru.RatingExplicit {
 		t.Errorf("rating = %q, want explicit", pf.Rating)
 	}
 }
@@ -939,7 +940,7 @@ func TestMapPhilomenaRatingFromTag(t *testing.T) {
 		"tags":     []any{"safe", "solo", "pony", "spread wings", "gradient background", "artist:some_artist"},
 	}
 	pf := m.Map(meta)
-	if pf.Rating != RatingGeneral {
+	if pf.Rating != booru.RatingGeneral {
 		t.Errorf("twibooru rating = %q, want general (the safe tag)", pf.Rating)
 	}
 	if !slices.Contains(pf.Tags, "rating:general") {
@@ -957,10 +958,10 @@ func TestMapPhilomenaRatingFromTag(t *testing.T) {
 func TestPhilomenaRatingTagLevels(t *testing.T) {
 	m := newMapper(t, nil)
 	for _, tc := range []struct{ tag, want string }{
-		{"safe", RatingGeneral},
-		{"suggestive", RatingSensitive},
-		{"questionable", RatingQuestionable},
-		{"explicit", RatingExplicit},
+		{"safe", booru.RatingGeneral},
+		{"suggestive", booru.RatingSensitive},
+		{"questionable", booru.RatingQuestionable},
+		{"explicit", booru.RatingExplicit},
 	} {
 		pf := m.Map(map[string]any{"category": "derpibooru", "id": float64(1), "tags": []any{tc.tag, "solo"}})
 		if pf.Rating != tc.want {
@@ -976,10 +977,10 @@ func TestSOverloadDanbooruVsE621(t *testing.T) {
 	m := newMapper(t, nil)
 	dan := m.Map(map[string]any{"category": "danbooru", "id": float64(1), "rating": "s", "tags_general": []any{"x"}})
 	e6 := m.Map(map[string]any{"category": "e621", "id": float64(1), "rating": "s", "tags_general": []any{"x"}})
-	if dan.Rating != RatingSensitive {
+	if dan.Rating != booru.RatingSensitive {
 		t.Errorf("danbooru s = %q, want sensitive", dan.Rating)
 	}
-	if e6.Rating != RatingGeneral {
+	if e6.Rating != booru.RatingGeneral {
 		t.Errorf("e621 s = %q, want general", e6.Rating)
 	}
 }
@@ -1001,7 +1002,7 @@ func TestGenericFallback(t *testing.T) {
 	if u := m.PostURL(meta); u != "" {
 		t.Errorf("generic profile has no URL template, got %q", u)
 	}
-	if pf.Rating != RatingGeneral {
+	if pf.Rating != booru.RatingGeneral {
 		t.Errorf("generic s = %q, want general", pf.Rating)
 	}
 	assertTags(t, pf.Tags, "foo", "artist:bar", "baz", "rating:general")
@@ -1051,7 +1052,7 @@ func TestUserOverridesWin(t *testing.T) {
 		t.Errorf("tag override should route species to copyright, got %v", e6.Tags)
 	}
 	dan := m.Map(map[string]any{"category": "danbooru", "id": float64(1), "rating": "s"})
-	if dan.Rating != RatingQuestionable {
+	if dan.Rating != booru.RatingQuestionable {
 		t.Errorf("rating override should make danbooru s = questionable, got %q", dan.Rating)
 	}
 }
@@ -1223,20 +1224,20 @@ func TestMapRatingTable(t *testing.T) {
 	cases := []struct {
 		family, raw, want string
 	}{
-		{FamilyDanbooru, "g", RatingGeneral},
-		{FamilyDanbooru, "s", RatingSensitive},
-		{FamilyDanbooru, "q", RatingQuestionable},
-		{FamilyDanbooru, "e", RatingExplicit},
-		{FamilyDanbooru, "sensitive", RatingSensitive},
-		{FamilyDanbooru, "EXPLICIT", RatingExplicit},
+		{FamilyDanbooru, "g", booru.RatingGeneral},
+		{FamilyDanbooru, "s", booru.RatingSensitive},
+		{FamilyDanbooru, "q", booru.RatingQuestionable},
+		{FamilyDanbooru, "e", booru.RatingExplicit},
+		{FamilyDanbooru, "sensitive", booru.RatingSensitive},
+		{FamilyDanbooru, "EXPLICIT", booru.RatingExplicit},
 		{FamilyDanbooru, "bogus", ""},
 		{FamilyDanbooru, "", ""},
-		{FamilyE621, "s", RatingGeneral},
-		{FamilyMoebooru, "q", RatingQuestionable},
-		{FamilyGelbooruV02, "safe", RatingGeneral},
-		{FamilyGelbooruV02, "e", RatingExplicit},
-		{FamilyGeneric, "g", RatingGeneral},
-		{FamilyGeneric, "s", RatingGeneral},
+		{FamilyE621, "s", booru.RatingGeneral},
+		{FamilyMoebooru, "q", booru.RatingQuestionable},
+		{FamilyGelbooruV02, "safe", booru.RatingGeneral},
+		{FamilyGelbooruV02, "e", booru.RatingExplicit},
+		{FamilyGeneric, "g", booru.RatingGeneral},
+		{FamilyGeneric, "s", booru.RatingGeneral},
 	}
 	for _, tc := range cases {
 		if got := mapRating(tc.family, tc.raw); got != tc.want {
@@ -1328,13 +1329,13 @@ func TestSuspectFlattenedTags(t *testing.T) {
 }
 
 func TestFormatTag(t *testing.T) {
-	if contract.TagForm("general", "x") != "x" {
+	if tagname.Form("general", "x") != "x" {
 		t.Error("general tags should be bare")
 	}
-	if contract.TagForm("artist", "y") != "artist:y" {
+	if tagname.Form("artist", "y") != "artist:y" {
 		t.Error("non-general tags should be prefixed")
 	}
-	if contract.TagForm("", "z") != "" || contract.TagForm("artist", "") != "" {
+	if tagname.Form("", "z") != "" || tagname.Form("artist", "") != "" {
 		t.Error("empty category or name should produce no tag")
 	}
 }
@@ -1376,30 +1377,30 @@ func TestMapHandlesMissingFields(t *testing.T) {
 
 func TestProfileRatingOverride(t *testing.T) {
 	m := newMapper(t, config.Default())
-	m.view().profiles["custombooru"] = Profile{Family: FamilyGeneric, RatingOverrides: map[string]string{"x": RatingExplicit}}
+	m.view().profiles["custombooru"] = Profile{Family: FamilyGeneric, RatingOverrides: map[string]string{"x": booru.RatingExplicit}}
 	pf := m.Map(map[string]any{"category": "custombooru", "id": float64(1), "rating": "x"})
-	if pf.Rating != RatingExplicit {
+	if pf.Rating != booru.RatingExplicit {
 		t.Errorf("profile rating override should apply, got %q", pf.Rating)
 	}
-	m.view().profiles["custombooru"] = Profile{Family: FamilyGeneric, RatingOverrides: map[string]string{"R-18": RatingExplicit}}
+	m.view().profiles["custombooru"] = Profile{Family: FamilyGeneric, RatingOverrides: map[string]string{"R-18": booru.RatingExplicit}}
 	for _, raw := range []string{"R-18", "r-18", " r-18 "} {
-		if pf := m.Map(map[string]any{"category": "custombooru", "id": float64(1), "rating": raw}); pf.Rating != RatingExplicit {
+		if pf := m.Map(map[string]any{"category": "custombooru", "id": float64(1), "rating": raw}); pf.Rating != booru.RatingExplicit {
 			t.Errorf("rating %q should match the uppercase key, got %q", raw, pf.Rating)
 		}
 	}
 }
 
 func TestRatingRankAndStricter(t *testing.T) {
-	if contract.RatingRank("") != -1 {
+	if booru.RatingRank("") != -1 {
 		t.Error("unset rating should rank -1")
 	}
-	if contract.RatingRank(RatingGeneral) >= contract.RatingRank(RatingExplicit) {
+	if booru.RatingRank(booru.RatingGeneral) >= booru.RatingRank(booru.RatingExplicit) {
 		t.Error("general should rank below explicit")
 	}
-	if Stricter(RatingGeneral, "") != RatingGeneral {
+	if Stricter(booru.RatingGeneral, "") != booru.RatingGeneral {
 		t.Error("a set level should beat unset")
 	}
-	if Stricter(RatingSensitive, RatingExplicit) != RatingExplicit {
+	if Stricter(booru.RatingSensitive, booru.RatingExplicit) != booru.RatingExplicit {
 		t.Error("explicit should win over sensitive")
 	}
 }

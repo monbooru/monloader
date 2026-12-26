@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/groups"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/registry"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monwire"
 )
 
 // maxPrefill keeps a new-file address GitHub opens with its content under
@@ -301,7 +301,7 @@ func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 	if groupName != "" {
 		rules, note = s.groupShareRules(r.Context(), groupName)
 	}
-	fromMonbooru := set == "" && groupName == "" && r.URL.Query().Get("from") == contract.AppMonbooru
+	fromMonbooru := set == "" && groupName == "" && r.URL.Query().Get("from") == monwire.AppMonbooru
 	if fromMonbooru {
 		mappings := 0
 		for i := range rules {

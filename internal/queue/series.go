@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/monbooru/monwire/send"
 )
 
 // A series is a search's windows: every indexed job under one root. Its
@@ -88,7 +90,7 @@ func (s series) clearCapped() []*Job {
 // has not finished at all.
 func (s series) unimported(live func(int64) bool) (reach int, unimported bool) {
 	for _, j := range s {
-		if !live(j.ID) && j.status() != JobSucceeded {
+		if !live(j.ID) && j.status() != send.JobSucceeded {
 			unimported = true
 			reach = max(reach, j.windowEnd())
 		}

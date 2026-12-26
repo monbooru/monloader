@@ -8,15 +8,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monloader/internal/shared/manifest"
+	"github.com/monbooru/monwire/registry"
 )
 
 func TestPutManifestSendsTheBundleAndReadsAnOlderMonbooru(t *testing.T) {
-	b := manifest.Bundle{
-		Signed: manifest.Signed{Manifest: []byte(`{"format":1}`), Signature: "c2ln"},
+	b := registry.Bundle{
+		Signed: registry.Signed{Manifest: []byte(`{"format":1}`), Signature: "c2ln"},
 		Files:  map[string][]byte{"plugins/x.json": []byte("{}\n")},
 	}
-	var got manifest.Bundle
+	var got registry.Bundle
 	var method, path, auth, ctype string
 	status, answer := http.StatusNoContent, ""
 	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

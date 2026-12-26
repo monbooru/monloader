@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestLiveHydrusSmoke(t *testing.T) {
@@ -28,8 +29,8 @@ func TestLiveHydrusSmoke(t *testing.T) {
 		t.Fatal("no account state after creation")
 	}
 	t.Logf("account type %q, can create mappings=%v petition=%v",
-		acc.Type.Title, acc.Type.CanCreateMappings(), acc.Type.CanSend(ContribSibling))
-	if !acc.Type.CanCreateMappings() || !acc.Type.CanSend(ContribSibling) {
+		acc.Type.Title, acc.Type.CanCreateMappings(), acc.Type.CanSend(loader.ContribSibling))
+	if !acc.Type.CanCreateMappings() || !acc.Type.CanSend(loader.ContribSibling) {
 		t.Errorf("account permissions = %v, want mappings create + petition", acc.Type.Permissions)
 	}
 

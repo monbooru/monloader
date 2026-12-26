@@ -14,13 +14,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
-	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
-	"github.com/monbooru/monloader/internal/shared/fsx"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monwire/send"
 )
 
 const searchLimit = 12
@@ -271,7 +271,7 @@ func (s *Server) markDefaultAgent(dialog map[string]any) {
 // Read off the dialog, not the config: a refused save hands back the
 // target it was sent.
 func markMissingGallery(dialog map[string]any) {
-	galleries, _ := dialog["Galleries"].([]monbooru.Gallery)
+	galleries, _ := dialog["Galleries"].([]send.Gallery)
 	name, _ := dialog["Gallery"].(string)
 	dialog["GalleryMissing"] = galleries != nil && galleryMissing(name, galleries)
 }

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monloader/internal/outcome"
+	"github.com/monbooru/monwire/send"
 )
 
 type procFunc func(ctx context.Context, j *Job) error
@@ -29,11 +29,11 @@ func waitFor(t *testing.T, q *Queue, id int64) *Job {
 
 func createOne(j *Job, monbooruID int64) {
 	j.SetItems([]Item{{PostID: "1"}})
-	j.UpdateItem(0, func(it *Item) { it.Status = ItemDownloaded })
-	j.UpdateItem(0, func(it *Item) { it.Status = ItemUploaded })
+	j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDownloaded })
+	j.UpdateItem(0, func(it *Item) { it.Status = send.ItemUploaded })
 	j.UpdateItem(0, func(it *Item) {
-		it.Status = ItemDone
-		it.Outcome = outcome.Created
+		it.Status = send.ItemDone
+		it.Outcome = send.OutcomeCreated
 		it.MonbooruID = monbooruID
 		it.SHA256 = "abc"
 	})
@@ -43,17 +43,17 @@ func TestProcessProducesOutcomes(t *testing.T) {
 	proc := procFunc(func(ctx context.Context, j *Job) error {
 		j.SetSite("danbooru")
 		j.SetItems([]Item{{PostID: "a"}, {PostID: "b"}, {PostID: "c"}, {PostID: "d"}})
-		j.UpdateItem(0, func(it *Item) { it.Status = ItemDownloaded })
-		j.UpdateItem(0, func(it *Item) { it.Status = ItemUploaded })
-		j.UpdateItem(0, func(it *Item) { it.Status = ItemDone; it.Outcome = outcome.Created; it.MonbooruID = 7 })
-		j.UpdateItem(1, func(it *Item) { it.Status = ItemDownloaded })
-		j.UpdateItem(1, func(it *Item) { it.Status = ItemUploaded })
-		j.UpdateItem(1, func(it *Item) { it.Status = ItemSkipped; it.Outcome = outcome.Duplicate })
-		j.UpdateItem(2, func(it *Item) { it.Status = ItemSkipped; it.Outcome = outcome.SkippedArchive })
+		j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDownloaded })
+		j.UpdateItem(0, func(it *Item) { it.Status = send.ItemUploaded })
+		j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDone; it.Outcome = send.OutcomeCreated; it.MonbooruID = 7 })
+		j.UpdateItem(1, func(it *Item) { it.Status = send.ItemDownloaded })
+		j.UpdateItem(1, func(it *Item) { it.Status = send.ItemUploaded })
+		j.UpdateItem(1, func(it *Item) { it.Status = send.ItemSkipped; it.Outcome = send.OutcomeDuplicate })
+		j.UpdateItem(2, func(it *Item) { it.Status = send.ItemSkipped; it.Outcome = send.OutcomeSkippedArchive })
 		j.UpdateItem(3, func(it *Item) {
-			it.Status = ItemFailed
-			it.Outcome = outcome.Failed
-			it.ErrorCode = outcome.ErrCodeDownloadFailed
+			it.Status = send.ItemFailed
+			it.Outcome = send.OutcomeFailed
+			it.ErrorCode = send.CodeDownloadFailed
 			it.Error = "boom"
 		})
 		return nil
@@ -63,7 +63,7 @@ func TestProcessProducesOutcomes(t *testing.T) {
 	id := q.Enqueue("http://danbooru/pool", Options{})
 	job := waitFor(t, q, id)
 
-	if job.Status != JobPartial {
+	if job.Status != send.JobPartial {
 		t.Errorf("status = %s, want partial", job.Status)
 	}
 	want := Summary{Created: 1, Duplicate: 1, Skipped: 1, Archived: 1, Failed: 1, Total: 4}
@@ -99,7 +99,7 @@ func TestProcessSucceededAndStartedAt(t *testing.T) {
 	}), 1, 100)
 
 	job := waitFor(t, q, q.Enqueue("http://x", Options{}))
-	if job.Status != JobSucceeded {
+	if job.Status != send.JobSucceeded {
 		t.Errorf("status = %s, want succeeded", job.Status)
 	}
 	if job.StartedAt.IsZero() || job.FinishedAt.IsZero() {
@@ -109,16 +109,16 @@ func TestProcessSucceededAndStartedAt(t *testing.T) {
 
 func TestProcessorErrorFailsJob(t *testing.T) {
 	q := startQueue(t, procFunc(func(ctx context.Context, j *Job) error {
-		j.Fail(outcome.ErrCodeUnsupportedURL, "no extractor", time.Now())
+		j.Fail(send.CodeUnsupportedURL, "no extractor", time.Now())
 		return context.Canceled
 	}), 1, 100)
 
 	job := waitFor(t, q, q.Enqueue("http://unknown", Options{}))
-	if job.Status != JobFailed {
+	if job.Status != send.JobFailed {
 		t.Errorf("status = %s, want failed", job.Status)
 	}
-	if job.ErrorCode != outcome.ErrCodeUnsupportedURL {
-		t.Errorf("error_code = %q, want %q", job.ErrorCode, outcome.ErrCodeUnsupportedURL)
+	if job.ErrorCode != send.CodeUnsupportedURL {
+		t.Errorf("error_code = %q, want %q", job.ErrorCode, send.CodeUnsupportedURL)
 	}
 }
 
@@ -128,7 +128,7 @@ func TestProcessorPanicContained(t *testing.T) {
 	}), 1, 100)
 
 	job := waitFor(t, q, q.Enqueue("http://x", Options{}))
-	if job.Status != JobFailed {
+	if job.Status != send.JobFailed {
 		t.Errorf("a panicking job should end failed, got %s", job.Status)
 	}
 	id2 := q.Enqueue("http://y", Options{})
@@ -150,23 +150,23 @@ func TestRetryRerunsJob(t *testing.T) {
 		j.SetItems([]Item{{PostID: "1"}})
 		if n == 1 {
 			j.UpdateItem(0, func(it *Item) {
-				it.Status = ItemFailed
-				it.Outcome = outcome.Failed
-				it.ErrorCode = outcome.ErrCodeDownloadFailed
+				it.Status = send.ItemFailed
+				it.Outcome = send.OutcomeFailed
+				it.ErrorCode = send.CodeDownloadFailed
 			})
 		} else {
-			j.UpdateItem(0, func(it *Item) { it.Status = ItemSkipped; it.Outcome = outcome.Duplicate })
+			j.UpdateItem(0, func(it *Item) { it.Status = send.ItemSkipped; it.Outcome = send.OutcomeDuplicate })
 		}
 		return nil
 	}), 1, 100)
 
 	id := q.Enqueue("http://x", Options{})
-	if job := waitFor(t, q, id); job.Status != JobFailed {
+	if job := waitFor(t, q, id); job.Status != send.JobFailed {
 		t.Fatalf("first run status = %s, want failed", job.Status)
 	}
 	mustRetry(t, q, id)
 	job := waitFor(t, q, id)
-	if job.Status != JobSucceeded {
+	if job.Status != send.JobSucceeded {
 		t.Errorf("after retry status = %s, want succeeded", job.Status)
 	}
 	if job.Summary.Duplicate != 1 {
@@ -185,7 +185,7 @@ func TestRetryForcePropagates(t *testing.T) {
 		seen = append(seen, j.Snapshot().Force)
 		mu.Unlock()
 		j.SetItems([]Item{{PostID: "1"}})
-		j.UpdateItem(0, func(it *Item) { it.Status = ItemSkipped; it.Outcome = outcome.SkippedArchive })
+		j.UpdateItem(0, func(it *Item) { it.Status = send.ItemSkipped; it.Outcome = send.OutcomeSkippedArchive })
 		return nil
 	}), 1, 100)
 
@@ -241,9 +241,9 @@ func failOnceProc(mu *sync.Mutex, seen *[]bool, monbooruID int64) procFunc {
 		j.SetItems([]Item{{PostID: "1"}})
 		if atomic.AddInt32(&calls, 1) == 1 {
 			j.UpdateItem(0, func(it *Item) {
-				it.Status = ItemFailed
-				it.Outcome = outcome.Failed
-				it.ErrorCode = outcome.ErrCodeMonbooruRejected
+				it.Status = send.ItemFailed
+				it.Outcome = send.OutcomeFailed
+				it.ErrorCode = send.CodeMonbooruRejected
 			})
 			return nil
 		}
@@ -258,12 +258,12 @@ func TestRetryFailedJobForcesArchiveBypass(t *testing.T) {
 	q := startQueue(t, failOnceProc(&mu, &seen, 5), 1, 100)
 
 	id := q.Enqueue("http://x", Options{})
-	if job := waitFor(t, q, id); job.Status != JobFailed {
+	if job := waitFor(t, q, id); job.Status != send.JobFailed {
 		t.Fatalf("first run status = %s, want failed", job.Status)
 	}
 
 	mustRetry(t, q, id)
-	if job := waitFor(t, q, id); job.Status != JobSucceeded || !job.Force {
+	if job := waitFor(t, q, id); job.Status != send.JobSucceeded || !job.Force {
 		t.Errorf("retry of failed job: status=%s force=%v, want succeeded/true", job.Status, job.Force)
 	}
 
@@ -298,10 +298,10 @@ func TestReaddOfFailedURLForcesArchiveBypass(t *testing.T) {
 	var seen []bool
 	q := startQueue(t, failOnceProc(&mu, &seen, 9), 1, 100)
 
-	if job := waitFor(t, q, q.Enqueue("http://x", Options{})); job.Status != JobFailed {
+	if job := waitFor(t, q, q.Enqueue("http://x", Options{})); job.Status != send.JobFailed {
 		t.Fatalf("first run status = %s, want failed", job.Status)
 	}
-	if job := waitFor(t, q, q.Enqueue("http://x", Options{})); job.Status != JobSucceeded || !job.Force {
+	if job := waitFor(t, q, q.Enqueue("http://x", Options{})); job.Status != send.JobSucceeded || !job.Force {
 		t.Errorf("re-add of failed url: status=%s force=%v, want succeeded/true", job.Status, job.Force)
 	}
 	if job := waitFor(t, q, q.Enqueue("http://x", Options{})); job.Force {
@@ -315,7 +315,7 @@ func TestReaddOfFailedURLForcesArchiveBypass(t *testing.T) {
 }
 
 func TestReaddBypassReachesAsFarAsTheFailedSeries(t *testing.T) {
-	proc := &outageWindows{total: 6, codes: []string{"", outcome.ErrCodeMonbooruUnreachable}}
+	proc := &outageWindows{total: 6, codes: []string{"", send.CodeMonbooruUnreachable}}
 	q, _ := watchQueue(t, proc)
 	url := "https://x/posts?tags=a"
 	first := q.Enqueue(url, Options{MaxItems: 2, Auto: true})
@@ -334,11 +334,11 @@ func TestReaddJudgesTheLastRunAcrossItsSeries(t *testing.T) {
 	q := New(noopProcessor{}, 1, 100)
 	url := "https://x/posts?tags=a"
 	parkFinished(q, 10, time.Now(), func(j *Job) {
-		j.URL, j.Root, j.Offset, j.Status = url, 10, 0, JobPartial
+		j.URL, j.Root, j.Offset, j.Status = url, 10, 0, send.JobPartial
 		j.Items = make([]Item, 2)
 	})
 	parkFinished(q, 11, time.Now(), func(j *Job) {
-		j.URL, j.Root, j.Offset, j.Status = url, 10, 2, JobSucceeded
+		j.URL, j.Root, j.Offset, j.Status = url, 10, 2, send.JobSucceeded
 		j.Items = make([]Item, 2)
 	})
 	q.mu.Lock()
@@ -353,11 +353,11 @@ func TestReaddCountsOnlyTheFinishedWindowsOfItsSeries(t *testing.T) {
 	q := New(noopProcessor{}, 1, 100)
 	url := "https://x/posts?tags=a"
 	parkFinished(q, 10, time.Now(), func(j *Job) {
-		j.URL, j.Root, j.Offset, j.Status = url, 10, 0, JobPartial
+		j.URL, j.Root, j.Offset, j.Status = url, 10, 0, send.JobPartial
 		j.Items = make([]Item, 2)
 	})
 	parkFinished(q, 20, time.Now(), func(j *Job) {
-		j.URL, j.Root, j.Offset, j.Status = "https://x/posts?tags=b", 20, 0, JobSucceeded
+		j.URL, j.Root, j.Offset, j.Status = "https://x/posts?tags=b", 20, 0, send.JobSucceeded
 		j.Items = make([]Item, 2)
 	})
 	for _, w := range []struct{ id, root int64 }{{11, 10}, {21, 20}} {
@@ -388,7 +388,7 @@ func TestRetryCanceledJobForcesArchiveBypass(t *testing.T) {
 		mu.Unlock()
 		j.SetItems([]Item{{PostID: "1"}})
 		if atomic.AddInt32(&runs, 1) == 1 {
-			j.UpdateItem(0, func(it *Item) { it.Status = ItemDownloaded })
+			j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDownloaded })
 			started <- struct{}{}
 			<-ctx.Done()
 			return ctx.Err()
@@ -402,12 +402,12 @@ func TestRetryCanceledJobForcesArchiveBypass(t *testing.T) {
 	if err := q.CancelSeries(id); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
-	if job := waitFor(t, q, id); job.Status != JobCanceled {
+	if job := waitFor(t, q, id); job.Status != send.JobCanceled {
 		t.Fatalf("first run status = %s, want canceled", job.Status)
 	}
 
 	mustRetry(t, q, id)
-	if job := waitFor(t, q, id); job.Status != JobSucceeded || !job.Force {
+	if job := waitFor(t, q, id); job.Status != send.JobSucceeded || !job.Force {
 		t.Errorf("retry of canceled job: status=%s force=%v, want succeeded/true", job.Status, job.Force)
 	}
 
@@ -418,7 +418,7 @@ func TestCancelStopsRunningJob(t *testing.T) {
 	started := make(chan struct{})
 	q := startQueue(t, procFunc(func(ctx context.Context, j *Job) error {
 		j.SetItems([]Item{{PostID: "1"}})
-		j.UpdateItem(0, func(it *Item) { it.Status = ItemDownloaded })
+		j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDownloaded })
 		close(started)
 		<-ctx.Done()
 		return ctx.Err()
@@ -430,10 +430,10 @@ func TestCancelStopsRunningJob(t *testing.T) {
 		t.Fatalf("Cancel: %v", err)
 	}
 	job := waitFor(t, q, id)
-	if job.Status != JobCanceled {
+	if job.Status != send.JobCanceled {
 		t.Errorf("status = %s, want canceled", job.Status)
 	}
-	if job.Items[0].Outcome != outcome.Failed || job.Items[0].ErrorCode != outcome.ErrCodeCanceled {
+	if job.Items[0].Outcome != send.OutcomeFailed || job.Items[0].ErrorCode != send.CodeCanceled {
 		t.Errorf("in-flight item = %+v, want failed/canceled", job.Items[0])
 	}
 }
@@ -493,7 +493,7 @@ func TestPauseHoldsPendingJobs(t *testing.T) {
 		t.Fatalf("job %d ran while paused", got)
 	case <-time.After(200 * time.Millisecond):
 	}
-	if j, _ := q.Get(id); j.Status != JobQueued {
+	if j, _ := q.Get(id); j.Status != send.JobQueued {
 		t.Errorf("status = %s while paused, want queued", j.Status)
 	}
 
@@ -509,7 +509,7 @@ func TestPauseHoldsPendingJobs(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("job did not run after resume")
 	}
-	if j := waitFor(t, q, id); j.Status != JobSucceeded {
+	if j := waitFor(t, q, id); j.Status != send.JobSucceeded {
 		t.Errorf("status = %s, want succeeded", j.Status)
 	}
 }
@@ -518,7 +518,7 @@ func TestCloseInterruptsTheRunningJob(t *testing.T) {
 	started := make(chan struct{})
 	proc := procFunc(func(ctx context.Context, j *Job) error {
 		j.SetItems([]Item{{PostID: "a"}, {PostID: "b"}})
-		j.UpdateItem(0, func(it *Item) { it.Status = ItemDownloaded })
+		j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDownloaded })
 		close(started)
 		<-ctx.Done()
 		return ctx.Err()
@@ -533,7 +533,7 @@ func TestCloseInterruptsTheRunningJob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("getting the drained job: %v", err)
 	}
-	if j.Status != JobInterrupted {
+	if j.Status != send.JobInterrupted {
 		t.Errorf("status = %s, want interrupted", j.Status)
 	}
 	if j.ErrorCode != "" {
@@ -590,11 +590,11 @@ func TestStopFreesAWaiterWhileTheRunningJobFinishes(t *testing.T) {
 	q.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if j, err := q.Wait(ctx, queued); err != nil || j.Status != JobCanceled {
+	if j, err := q.Wait(ctx, queued); err != nil || j.Status != send.JobCanceled {
 		t.Fatalf("waiter on the queued job = %+v, %v; want it freed as canceled", j, err)
 	}
 	close(release)
-	if j := waitFor(t, q, running); j.Status != JobSucceeded {
+	if j := waitFor(t, q, running); j.Status != send.JobSucceeded {
 		t.Errorf("running job = %s, want it left to finish until Close", j.Status)
 	}
 	q.Close()
@@ -610,7 +610,7 @@ func TestAJobAcceptedAfterStopFreesItsWaiterAndWaitsForTheNextBoot(t *testing.T)
 	id := q.Enqueue("http://x/posts/1", Options{})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if j, err := q.Wait(ctx, id); !errors.Is(err, errStopping) || j.Status != JobQueued {
+	if j, err := q.Wait(ctx, id); !errors.Is(err, errStopping) || j.Status != send.JobQueued {
 		t.Fatalf("waiter after stop = %+v, %v; want it freed with the job still queued", j, err)
 	}
 	q.Close()
@@ -644,7 +644,7 @@ func TestAWaiterOnARunningJobOutlastsStop(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 	close(release)
-	if j := <-freed; j.Status != JobSucceeded {
+	if j := <-freed; j.Status != send.JobSucceeded {
 		t.Errorf("status = %s, want succeeded", j.Status)
 	}
 }

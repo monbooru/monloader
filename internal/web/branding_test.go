@@ -10,7 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monloader/internal/shared/webui"
+	"github.com/monbooru/moncore/theme"
+	"github.com/monbooru/moncore/webui"
 )
 
 func installTheme(t *testing.T, srv *Server, files map[string]string) {
@@ -116,7 +117,7 @@ func TestListThemesLogsARepeatedNoteOnce(t *testing.T) {
 func TestBuiltinLightThemeIsSeededAndServed(t *testing.T) {
 	srv, ts := serveProc(t, noopProc{})
 	seeded := filepath.Join(srv.themesDir(), "light")
-	for _, file := range []string{"theme.css", webui.SeedFile} {
+	for _, file := range []string{"theme.css", theme.SeedFile} {
 		if _, err := os.Stat(filepath.Join(seeded, file)); err != nil {
 			t.Errorf("seeded light copy: %v", err)
 		}

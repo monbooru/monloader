@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monwire/loader"
 )
 
 func contribEngine(t *testing.T, f *fakeRepo) *Engine {
@@ -247,15 +248,15 @@ func TestTrackContribOutcomes(t *testing.T) {
 	idx := seedDiffIndex(t)
 	contrib, _ := openTestContribStore(t)
 
-	approvedSib := commitItem(t, contrib, ContribItem{Kind: ContribSibling, Tag: "blond hair", Tag2: "blonde hair", Reason: "r"})
-	approvedPar := commitItem(t, contrib, ContribItem{Kind: ContribParent, Tag: "miko", Tag2: "shrine maiden", Reason: "r"})
-	pendingSib := commitItem(t, contrib, ContribItem{Kind: ContribSibling, Tag: "unrelated", Tag2: "pair", Reason: "r"})
-	removedPet := commitItem(t, contrib, ContribItem{Kind: ContribMappingPetition, Tag: "gone tag", Hash: mustHash(t, h32("dd")), Reason: "r"})
-	stillPet := commitItem(t, contrib, ContribItem{Kind: ContribMappingPetition, Tag: "hat", Hash: mustHash(t, h32("aa")), Reason: "r"})
+	approvedSib := commitItem(t, contrib, ContribItem{Kind: loader.ContribSibling, Tag: "blond hair", Tag2: "blonde hair", Reason: "r"})
+	approvedPar := commitItem(t, contrib, ContribItem{Kind: loader.ContribParent, Tag: "miko", Tag2: "shrine maiden", Reason: "r"})
+	pendingSib := commitItem(t, contrib, ContribItem{Kind: loader.ContribSibling, Tag: "unrelated", Tag2: "pair", Reason: "r"})
+	removedPet := commitItem(t, contrib, ContribItem{Kind: loader.ContribMappingPetition, Tag: "gone tag", Hash: mustHash(t, h32("dd")), Reason: "r"})
+	stillPet := commitItem(t, contrib, ContribItem{Kind: loader.ContribMappingPetition, Tag: "hat", Hash: mustHash(t, h32("aa")), Reason: "r"})
 
 	rescindedAdd := mustHash(t, h32("ee"))
-	commitItem(t, contrib, ContribItem{Kind: ContribMappingAdd, Tag: "just added", Hash: rescindedAdd})
-	addPet := commitItem(t, contrib, ContribItem{Kind: ContribMappingPetition, Tag: "just added", Hash: rescindedAdd, Reason: "r"})
+	commitItem(t, contrib, ContribItem{Kind: loader.ContribMappingAdd, Tag: "just added", Hash: rescindedAdd})
+	addPet := commitItem(t, contrib, ContribItem{Kind: loader.ContribMappingPetition, Tag: "just added", Hash: rescindedAdd, Reason: "r"})
 
 	e := &Engine{store: idx, contrib: contrib}
 	e.trackContribOutcomes()
@@ -293,7 +294,7 @@ func TestTrackContribOutcomesSettlesAnAddTheIndexLacks(t *testing.T) {
 	contrib, _ := openTestContribStore(t)
 	commit := func(tag, hashHex string) int64 {
 		t.Helper()
-		return commitItem(t, contrib, ContribItem{Kind: ContribMappingAdd, Tag: tag, Hash: mustHash(t, hashHex)})
+		return commitItem(t, contrib, ContribItem{Kind: loader.ContribMappingAdd, Tag: tag, Hash: mustHash(t, hashHex)})
 	}
 	dropped := commit("dropped tag", h32("aa"))
 	held := commit("hat", h32("aa"))

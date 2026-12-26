@@ -24,3 +24,6 @@ coverage.out
 
 # IDE / editor
 .vscode/
+
+/go.work
+/go.work.sum

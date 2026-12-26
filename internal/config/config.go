@@ -15,12 +15,12 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-
-	"github.com/monbooru/monloader/internal/shared/apitoken"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/desktop"
-	"github.com/monbooru/monloader/internal/shared/fsx"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
 )
 
 type Config struct {
@@ -107,7 +107,7 @@ func (cfg *Config) MonbooruWebBase() string {
 	if cfg.Monbooru.WebURL != "" {
 		return strings.TrimRight(cfg.Monbooru.WebURL, "/")
 	}
-	if !loopbackURL(cfg.Monbooru.APIURL) || !desktop.IsLoopbackAddr(cfg.Server.BindAddress) {
+	if !loopbackURL(cfg.Monbooru.APIURL) || !session.IsLoopbackAddr(cfg.Server.BindAddress) {
 		return ""
 	}
 	if cfg.Server.BaseURL != "" && !loopbackURL(cfg.Server.BaseURL) {
@@ -118,7 +118,7 @@ func (cfg *Config) MonbooruWebBase() string {
 
 func loopbackURL(raw string) bool {
 	u, err := url.Parse(raw)
-	return err == nil && u.Host != "" && desktop.IsLoopbackAddr(u.Host)
+	return err == nil && u.Host != "" && session.IsLoopbackAddr(u.Host)
 }
 
 type DownloaderConfig struct {
@@ -170,12 +170,7 @@ type AuthConfig struct {
 	Tokens              apitoken.List `toml:"tokens,omitempty"`
 }
 
-const (
-	ScopeRead  = contract.ScopeRead
-	ScopeWrite = contract.ScopeWrite
-)
-
-var AllScopes = []string{ScopeRead, ScopeWrite}
+var AllScopes = []string{monwire.ScopeRead, monwire.ScopeWrite}
 
 func IsHexHash(s string, n int) bool {
 	_, err := hex.DecodeString(s)
@@ -259,13 +254,13 @@ type LookupService struct {
 }
 
 // A new service also needs its LookupConfig field and a Service case.
-var LookupServices = []string{contract.TrailIQDB, contract.TrailSauceNAO}
+var LookupServices = []string{loader.TrailIQDB, loader.TrailSauceNAO}
 
 func (l *LookupConfig) Service(name string) *LookupService {
 	switch name {
-	case contract.TrailIQDB:
+	case loader.TrailIQDB:
 		return &l.Iqdb
-	case contract.TrailSauceNAO:
+	case loader.TrailSauceNAO:
 		return &l.Saucenao
 	}
 	return nil
@@ -348,11 +343,11 @@ type HostLabel struct {
 func Default() *Config {
 	return &Config{
 		Server: ServerConfig{
-			BindAddress: "0.0.0.0:" + contract.PortMonloader,
-			BaseURL:     "http://localhost:" + contract.PortMonloader,
+			BindAddress: "0.0.0.0:" + monwire.PortMonloader,
+			BaseURL:     "http://localhost:" + monwire.PortMonloader,
 		},
 		Monbooru: MonbooruConfig{
-			APIURL: "http://monbooru:" + contract.PortMonbooru,
+			APIURL: "http://monbooru:" + monwire.PortMonbooru,
 		},
 		Downloader: DownloaderConfig{
 			Concurrency:          1,

@@ -15,6 +15,8 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
@@ -22,8 +24,6 @@ import (
 	"github.com/monbooru/monloader/internal/pipeline"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/desktop"
-	"github.com/monbooru/monloader/internal/shared/logx"
 	"github.com/monbooru/monloader/internal/similarity"
 	"github.com/monbooru/monloader/internal/sitestate"
 	internalweb "github.com/monbooru/monloader/internal/web"

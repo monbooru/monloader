@@ -10,10 +10,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/apitoken"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/webui"
+	"github.com/monbooru/monwire"
 )
 
 func TestMonbooruPairConnectFlow(t *testing.T) {
@@ -153,7 +153,7 @@ func TestMonbooruPairingForgetsAPausedLink(t *testing.T) {
 	}
 
 	pause()
-	if err := srv.removePairingLocal(contract.AppMonbooru); err != nil {
+	if err := srv.removePairingLocal(monwire.AppMonbooru); err != nil {
 		t.Fatal(err)
 	}
 	if srv.cfg.Current().Monbooru.Paused {

@@ -14,12 +14,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/apitoken"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
 )
 
 func disabledPTR() *stubPTR {
@@ -446,7 +447,7 @@ func TestPTRLookupBatchNamesWhatItHeldBack(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	h.ptrLookup(w, httptest.NewRequest("POST", "/api/v1/ptr/lookup", strings.NewReader(`{"images":[{"image_id":7,"sha256":"`+hit+`"}]}`)))
-	var out contract.PTRLookupResponse
+	var out loader.PTRLookupResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
@@ -599,10 +600,10 @@ func TestPTRContribPreview(t *testing.T) {
 	h := h64("aa")
 	store := contribStore(t)
 
-	if _, _, err := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "waiting tag", Hash: rawHash("aa")}); err != nil {
+	if _, _, err := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "waiting tag", Hash: rawHash("aa")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingPetition, Tag: "hat", Hash: rawHash("aa"), Reason: "wrong"}); err != nil {
+	if _, _, err := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingPetition, Tag: "hat", Hash: rawHash("aa"), Reason: "wrong"}); err != nil {
 		t.Fatal(err)
 	}
 	srv := newPTRServer(t, "", &stubPTR{
@@ -854,7 +855,7 @@ func rawHash(seed string) []byte {
 func TestPTRContribPreviewReadScope(t *testing.T) {
 	cfg := config.Default()
 	cfg.Server.BaseURL = "http://localhost:8081"
-	cfg.Auth.Tokens = []apitoken.Token{{ID: "ro", Name: "ro", TokenHash: apitoken.Hash("ro-token"), Scopes: []string{config.ScopeRead}}}
+	cfg.Auth.Tokens = []apitoken.Token{{ID: "ro", Name: "ro", TokenHash: apitoken.Hash("ro-token"), Scopes: []string{monwire.ScopeRead}}}
 	srv, _ := serveCfgTracked(t, cfg, &stubPTR{enabled: true})
 	resp, _ := doJSON(t, "POST", srv.URL+"/api/v1/ptr/contrib/preview", "ro-token", `{"sha256":"`+h64("aa")+`","tags":["x"]}`)
 	if resp.StatusCode != http.StatusOK {
@@ -865,7 +866,7 @@ func TestPTRContribPreviewReadScope(t *testing.T) {
 func TestPTRContribStageResults(t *testing.T) {
 	store := contribStore(t)
 
-	sibID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: "blond hair", Tag2: "blonde hair", Reason: "misspelling"})
+	sibID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: "blond hair", Tag2: "blonde hair", Reason: "misspelling"})
 	claimed, _ := store.ClaimIDs([]int64{sibID})
 	_, _ = store.Complete(claimed[0])
 
@@ -961,7 +962,7 @@ func TestContribStageStagesNothingForACancelledRequest(t *testing.T) {
 func TestPTRContribCommittedAddDedup(t *testing.T) {
 	store := contribStore(t)
 
-	id, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "fresh tag", Hash: rawHash("aa")})
+	id, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "fresh tag", Hash: rawHash("aa")})
 	claimed, _ := store.ClaimIDs([]int64{id})
 	_, _ = store.Complete(claimed[0])
 
@@ -991,7 +992,7 @@ func TestPTRContribCommittedAddDedup(t *testing.T) {
 
 func TestPTRContribRefusesAnAddTheRepositoryDidNotTake(t *testing.T) {
 	store := contribStore(t)
-	id, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "dropped tag", Hash: rawHash("aa")})
+	id, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "dropped tag", Hash: rawHash("aa")})
 	claimed, _ := store.ClaimIDs([]int64{id})
 	logID, _ := store.Complete(claimed[0])
 	if err := store.SetOutcome(logID, ptr.OutcomeNotTaken); err != nil {
@@ -1113,8 +1114,8 @@ func TestPTRContribSuggestKnownRawForms(t *testing.T) {
 
 func TestPTRContribLedgerAndRescind(t *testing.T) {
 	store := contribStore(t)
-	id1, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "a tag", Hash: rawHash("aa"), Origin: "image 42"})
-	_, _, _ = store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: "x", Tag2: "y", Reason: "r"})
+	id1, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "a tag", Hash: rawHash("aa"), Origin: "image 42"})
+	_, _, _ = store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: "x", Tag2: "y", Reason: "r"})
 	srv := newPTRServer(t, "", &stubPTR{enabled: true, hasKey: true, contrib: store,
 		status: ptr.Status{Enabled: true, Contrib: &ptr.ContribStatus{Account: true}}})
 
@@ -1132,8 +1133,8 @@ func TestPTRContribLedgerAndRescind(t *testing.T) {
 
 func TestPTRContribLogRescind(t *testing.T) {
 	store := contribStore(t)
-	addID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "a tag", Hash: rawHash("aa")})
-	sibID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: "x", Tag2: "y", Reason: "r"})
+	addID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "a tag", Hash: rawHash("aa")})
+	sibID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: "x", Tag2: "y", Reason: "r"})
 	claimed, _ := store.ClaimIDs([]int64{addID, sibID})
 	addLogID, _ := store.Complete(claimed[0])
 	sibLogID, _ := store.Complete(claimed[1])
@@ -1151,7 +1152,7 @@ func TestPTRContribLogRescind(t *testing.T) {
 	unsent, _ := store.Unsent()
 	found := false
 	for _, it := range unsent {
-		if it.Kind == ptr.ContribMappingPetition && it.Reason == "rescinding my own earlier add" {
+		if it.Kind == loader.ContribMappingPetition && it.Reason == "rescinding my own earlier add" {
 			found = true
 		}
 	}
@@ -1165,7 +1166,7 @@ func TestPTRContribLogRescind(t *testing.T) {
 
 func TestPTRContribReconfirmFailedResends(t *testing.T) {
 	store := contribStore(t)
-	id, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "waiting tag", Hash: rawHash("aa")})
+	id, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "waiting tag", Hash: rawHash("aa")})
 	claimed, _ := store.ClaimIDs([]int64{id})
 	if err := store.FailItem(claimed[0].ID, "boom"); err != nil {
 		t.Fatal(err)
@@ -1185,7 +1186,7 @@ func TestPTRContribReconfirmFailedResends(t *testing.T) {
 
 func TestPTRContribReconfirmTakesTheNewReason(t *testing.T) {
 	store := contribStore(t)
-	id, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: "bad tag", Tag2: "good tag", Reason: "old"})
+	id, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: "bad tag", Tag2: "good tag", Reason: "old"})
 	claimed, _ := store.ClaimIDs([]int64{id})
 	if err := store.FailItem(claimed[0].ID, "boom"); err != nil {
 		t.Fatal(err)
@@ -1204,7 +1205,7 @@ func TestPTRContribReconfirmTakesTheNewReason(t *testing.T) {
 
 func TestPTRContribLogRescindRetriableAfterClear(t *testing.T) {
 	store := contribStore(t)
-	addID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "a tag", Hash: rawHash("aa")})
+	addID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "a tag", Hash: rawHash("aa")})
 	claimed, _ := store.ClaimIDs([]int64{addID})
 	addLogID, _ := store.Complete(claimed[0])
 
@@ -1226,7 +1227,7 @@ func TestPTRContribLogRescindRetriableAfterClear(t *testing.T) {
 	}
 
 	for _, it := range mustUnsentItems(t, store) {
-		if it.Kind == ptr.ContribMappingPetition {
+		if it.Kind == loader.ContribMappingPetition {
 			_, _ = store.Rescind(it.ID)
 		}
 	}
@@ -1246,7 +1247,7 @@ func mustUnsentItems(t *testing.T, store *ptr.ContribStore) []ptr.ContribItem {
 
 func TestPTRContribLogRescindBeforeSync(t *testing.T) {
 	store := contribStore(t)
-	addID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribMappingAdd, Tag: "a tag", Hash: rawHash("aa")})
+	addID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribMappingAdd, Tag: "a tag", Hash: rawHash("aa")})
 	claimed, _ := store.ClaimIDs([]int64{addID})
 	addLogID, _ := store.Complete(claimed[0])
 
@@ -1254,14 +1255,14 @@ func TestPTRContribLogRescindBeforeSync(t *testing.T) {
 		status: ptr.Status{Enabled: true, State: ptr.StateReady, Contrib: &ptr.ContribStatus{Account: true}}})
 
 	wantJSON(t, "POST", srv.URL+"/api/v1/ptr/contrib/log/"+strconv.FormatInt(addLogID, 10)+"/rescind", "", http.StatusAccepted)
-	if unsent := mustUnsentItems(t, store); len(unsent) != 1 || unsent[0].Kind != ptr.ContribMappingPetition {
+	if unsent := mustUnsentItems(t, store); len(unsent) != 1 || unsent[0].Kind != loader.ContribMappingPetition {
 		t.Errorf("unsent = %+v, want the petition staged", unsent)
 	}
 }
 
 func TestPTRContribCommitAlreadyRunning(t *testing.T) {
 	store := contribStore(t)
-	_, _, _ = store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: "x", Tag2: "y", Reason: "r"})
+	_, _, _ = store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: "x", Tag2: "y", Reason: "r"})
 	srv := newPTRServer(t, "", &stubPTR{enabled: true, hasKey: true, contrib: store,
 		status: ptr.Status{Enabled: true, State: ptr.StateReady, Contrib: &ptr.ContribStatus{Account: true}}})
 
@@ -1275,7 +1276,7 @@ func TestPTRContribCommitAlreadyRunning(t *testing.T) {
 func TestPTRContribPairPreview(t *testing.T) {
 	store := contribStore(t)
 
-	sibID, _, _ := store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: "pend a", Tag2: "pend b", Reason: "r"})
+	sibID, _, _ := store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: "pend a", Tag2: "pend b", Reason: "r"})
 	claimed, _ := store.ClaimIDs([]int64{sibID})
 	_, _ = store.Complete(claimed[0])
 
@@ -1338,7 +1339,7 @@ func TestPTRContribPairPreview(t *testing.T) {
 
 func TestPTRContribCommitRefusedWhileSyncing(t *testing.T) {
 	store := contribStore(t)
-	_, _, _ = store.Stage(ptr.ContribItem{Kind: ptr.ContribSibling, Tag: "x", Tag2: "y", Reason: "r"})
+	_, _, _ = store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: "x", Tag2: "y", Reason: "r"})
 	srv := newPTRServer(t, "", &stubPTR{enabled: true, hasKey: true, syncing: true, contrib: store,
 		status: ptr.Status{Enabled: true, State: ptr.StateSyncing, Contrib: &ptr.ContribStatus{Account: true}}})
 

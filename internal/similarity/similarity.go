@@ -23,6 +23,7 @@ import (
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/outcome"
+	"github.com/monbooru/monwire/send"
 )
 
 type Candidate struct {
@@ -128,7 +129,7 @@ func (c *Client) limit(service string, d time.Duration) {
 
 func (c *Client) Search(ctx context.Context, service string, img []byte) (Result, error) {
 	if until := c.LimitedUntil(service); time.Now().Before(until) {
-		return Result{}, &outcome.CodedError{Code: outcome.ErrCodeRateLimited, Msg: "cooling down until " + until.In(time.Local).Format("15:04:05")}
+		return Result{}, &outcome.CodedError{Code: send.CodeRateLimited, Msg: "cooling down until " + until.In(time.Local).Format("15:04:05")}
 	}
 	switch service {
 	case "iqdb":
@@ -136,7 +137,7 @@ func (c *Client) Search(ctx context.Context, service string, img []byte) (Result
 	case "saucenao":
 		return c.searchSauceNAO(ctx, img)
 	}
-	return Result{}, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: "unknown similarity service " + service}
+	return Result{}, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: "unknown similarity service " + service}
 }
 
 // The credentials ride the query string: danbooru's CSRF check runs
@@ -160,7 +161,7 @@ func (c *Client) searchIQDB(ctx context.Context, img []byte) (Result, error) {
 		// With credentials, a 403 refuses the privilege, not the key (a
 		// bad key is a 401): the upload is a create action, denied to
 		// unverified accounts and restricted keys.
-		if cerr.Code == outcome.ErrCodeAuthRequired && status == http.StatusForbidden && params.Has("login") {
+		if cerr.Code == send.CodeAuthRequired && status == http.StatusForbidden && params.Has("login") {
 			cerr.Msg += " - the key was accepted but the query refused: the danbooru account must be email-verified and the api key unrestricted"
 		}
 		return Result{}, cerr
@@ -170,7 +171,7 @@ func (c *Client) searchIQDB(ctx context.Context, img []byte) (Result, error) {
 		Score  float64 `json:"score"`
 	}
 	if err := json.Unmarshal(body, &entries); err != nil {
-		return Result{}, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: "unexpected iqdb response: " + err.Error()}
+		return Result{}, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: "unexpected iqdb response: " + err.Error()}
 	}
 	res := Result{DailyRemaining: -1}
 	for _, e := range entries {
@@ -228,7 +229,7 @@ func (c *Client) searchSauceNAO(ctx context.Context, img []byte) (Result, error)
 	// bad or missing key.
 	if parsed && answer.Header.Status < 0 {
 		msg := cmp.Or(answer.Header.Message, fmt.Sprintf("saucenao refused the query (status %d)", answer.Header.Status))
-		return Result{}, &outcome.CodedError{Code: outcome.ErrCodeAuthRequired, Msg: msg}
+		return Result{}, &outcome.CodedError{Code: send.CodeAuthRequired, Msg: msg}
 	}
 	// A positive status with results is a partial answer (an index was
 	// down); without results the window is closed.
@@ -238,13 +239,13 @@ func (c *Client) searchSauceNAO(ctx context.Context, img []byte) (Result, error)
 			msg, d = "daily query quota exhausted", saucenaoDailyCooldown
 		}
 		c.limit("saucenao", d)
-		return Result{}, &outcome.CodedError{Code: outcome.ErrCodeRateLimited, Msg: msg}
+		return Result{}, &outcome.CodedError{Code: send.CodeRateLimited, Msg: msg}
 	}
 	if cerr := c.classify("saucenao", status, body, saucenaoShortCooldown); cerr != nil {
 		return Result{}, cerr
 	}
 	if !parsed {
-		return Result{}, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: "unexpected saucenao response"}
+		return Result{}, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: "unexpected saucenao response"}
 	}
 	res := Result{DailyRemaining: -1}
 	if answer.Header.LongRemaining != nil {
@@ -290,11 +291,11 @@ func (c *Client) post(ctx context.Context, service, endpoint string, img []byte,
 		err = w.Close()
 	}
 	if err != nil {
-		return 0, nil, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: err.Error()}
+		return 0, nil, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: err.Error()}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &buf)
 	if err != nil {
-		return 0, nil, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: err.Error()}
+		return 0, nil, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: err.Error()}
 	}
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	if userAgent != "" {
@@ -303,9 +304,9 @@ func (c *Client) post(ctx context.Context, service, endpoint string, img []byte,
 	resp, err := c.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return 0, nil, &outcome.CodedError{Code: outcome.ErrCodeCanceled, Msg: ctx.Err().Error()}
+			return 0, nil, &outcome.CodedError{Code: send.CodeCanceled, Msg: ctx.Err().Error()}
 		}
-		return 0, nil, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: service + " unreachable"}
+		return 0, nil, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: service + " unreachable"}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -322,19 +323,19 @@ func (c *Client) classify(service string, status int, body []byte, cooldown time
 	low := strings.ToLower(string(body))
 	switch {
 	case strings.Contains(low, "cloudflare") || strings.Contains(low, "just a moment") || strings.Contains(low, "captcha"):
-		return &outcome.CodedError{Code: outcome.ErrCodeBlocked, Msg: fmt.Sprintf("%s answered a challenge page (HTTP %d)", service, status)}
+		return &outcome.CodedError{Code: send.CodeBlocked, Msg: fmt.Sprintf("%s answered a challenge page (HTTP %d)", service, status)}
 	case status == http.StatusTooManyRequests:
 		c.limit(service, cooldown)
-		return &outcome.CodedError{Code: outcome.ErrCodeRateLimited, Msg: fmt.Sprintf("%s rate limited (HTTP %d)", service, status)}
+		return &outcome.CodedError{Code: send.CodeRateLimited, Msg: fmt.Sprintf("%s rate limited (HTTP %d)", service, status)}
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		msg := cmp.Or(serviceMessage(body), fmt.Sprintf("%s refused the credentials", service))
-		return &outcome.CodedError{Code: outcome.ErrCodeAuthRequired, Msg: fmt.Sprintf("%s (HTTP %d)", msg, status)}
+		return &outcome.CodedError{Code: send.CodeAuthRequired, Msg: fmt.Sprintf("%s (HTTP %d)", msg, status)}
 	default:
 		msg := ""
 		if m := serviceMessage(body); m != "" {
 			msg = ": " + m
 		}
-		return &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: fmt.Sprintf("%s answered HTTP %d%s", service, status, msg)}
+		return &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: fmt.Sprintf("%s answered HTTP %d%s", service, status, msg)}
 	}
 }
 

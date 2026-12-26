@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monloader/internal/outcome"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 type noopProcessor struct{}
@@ -39,21 +40,21 @@ func (p *reportingProcessor) reported() []int64 {
 
 func TestOnlyAQueuedJobStartsAndOnlyAFinishedOneRetries(t *testing.T) {
 	now := time.Now()
-	for _, status := range []JobStatus{JobRunning, JobSucceeded, JobPartial, JobFailed, JobCanceled, JobInterrupted} {
+	for _, status := range []send.JobState{send.JobRunning, send.JobSucceeded, send.JobPartial, send.JobFailed, send.JobCanceled, send.JobInterrupted} {
 		j := newJob(1, "http://x", Options{}, now)
 		j.Status = status
 		if err := j.start(now); err == nil {
 			t.Errorf("a %s job started", status)
 		}
 	}
-	for _, status := range []JobStatus{JobQueued, JobRunning} {
+	for _, status := range []send.JobState{send.JobQueued, send.JobRunning} {
 		j := newJob(1, "http://x", Options{}, now)
 		j.Status = status
 		if err := j.reset(false, now); err == nil {
 			t.Errorf("a %s job retried", status)
 		}
 	}
-	for _, status := range []JobStatus{JobSucceeded, JobPartial, JobFailed, JobCanceled, JobInterrupted} {
+	for _, status := range []send.JobState{send.JobSucceeded, send.JobPartial, send.JobFailed, send.JobCanceled, send.JobInterrupted} {
 		j := newJob(1, "http://x", Options{}, now)
 		j.Status = status
 		if err := j.reset(false, now); err != nil {
@@ -63,11 +64,11 @@ func TestOnlyAQueuedJobStartsAndOnlyAFinishedOneRetries(t *testing.T) {
 }
 
 func TestItemTransitions(t *testing.T) {
-	all := []ItemStatus{ItemPending, ItemDownloaded, ItemUploaded, ItemDone, ItemSkipped, ItemFailed}
-	legal := map[ItemStatus]map[ItemStatus]bool{
-		ItemPending:    {ItemDownloaded: true, ItemSkipped: true, ItemFailed: true},
-		ItemDownloaded: {ItemUploaded: true, ItemSkipped: true, ItemFailed: true},
-		ItemUploaded:   {ItemDone: true, ItemSkipped: true, ItemFailed: true},
+	all := []send.ItemStatus{send.ItemPending, send.ItemDownloaded, send.ItemUploaded, send.ItemDone, send.ItemSkipped, send.ItemFailed}
+	legal := map[send.ItemStatus]map[send.ItemStatus]bool{
+		send.ItemPending:    {send.ItemDownloaded: true, send.ItemSkipped: true, send.ItemFailed: true},
+		send.ItemDownloaded: {send.ItemUploaded: true, send.ItemSkipped: true, send.ItemFailed: true},
+		send.ItemUploaded:   {send.ItemDone: true, send.ItemSkipped: true, send.ItemFailed: true},
 	}
 	for _, from := range all {
 		for _, to := range all {
@@ -92,50 +93,50 @@ func TestSummarizeAndDeriveStatus(t *testing.T) {
 		name    string
 		items   []Item
 		summary Summary
-		status  JobStatus
+		status  send.JobState
 	}{
-		{"empty", nil, Summary{}, JobSucceeded},
+		{"empty", nil, Summary{}, send.JobSucceeded},
 		{
 			"all created",
-			[]Item{{Outcome: outcome.Created}, {Outcome: outcome.Created}},
+			[]Item{{Outcome: send.OutcomeCreated}, {Outcome: send.OutcomeCreated}},
 			Summary{Created: 2, Total: 2},
-			JobSucceeded,
+			send.JobSucceeded,
 		},
 		{
 			"mixed is partial",
-			[]Item{{Outcome: outcome.Created}, {Outcome: outcome.Duplicate}, {Outcome: outcome.SkippedArchive}, {Outcome: outcome.Failed}},
+			[]Item{{Outcome: send.OutcomeCreated}, {Outcome: send.OutcomeDuplicate}, {Outcome: send.OutcomeSkippedArchive}, {Outcome: send.OutcomeFailed}},
 			Summary{Created: 1, Duplicate: 1, Skipped: 1, Archived: 1, Failed: 1, Total: 4},
-			JobPartial,
+			send.JobPartial,
 		},
 		{
 			"all failed",
-			[]Item{{Outcome: outcome.Failed}, {Outcome: outcome.Failed}},
+			[]Item{{Outcome: send.OutcomeFailed}, {Outcome: send.OutcomeFailed}},
 			Summary{Failed: 2, Total: 2},
-			JobFailed,
+			send.JobFailed,
 		},
 		{
 			"duplicates and skips only succeed",
-			[]Item{{Outcome: outcome.Duplicate}, {Outcome: outcome.SkippedArchive}},
+			[]Item{{Outcome: send.OutcomeDuplicate}, {Outcome: send.OutcomeSkippedArchive}},
 			Summary{Duplicate: 1, Skipped: 1, Archived: 1, Total: 2},
-			JobSucceeded,
+			send.JobSucceeded,
 		},
 		{
 			"unsupported media skips, not fails",
-			[]Item{{Outcome: outcome.Created}, {Outcome: outcome.SkippedUnsupported}},
+			[]Item{{Outcome: send.OutcomeCreated}, {Outcome: send.OutcomeSkippedUnsupported}},
 			Summary{Created: 1, Skipped: 1, Total: 2},
-			JobSucceeded,
+			send.JobSucceeded,
 		},
 		{
 			"a blacklist skip counts under skipped, apart from the archive",
-			[]Item{{Outcome: outcome.Created}, {Outcome: outcome.SkippedBlacklist}, {Outcome: outcome.SkippedArchive}},
+			[]Item{{Outcome: send.OutcomeCreated}, {Outcome: send.OutcomeSkippedBlacklist}, {Outcome: send.OutcomeSkippedArchive}},
 			Summary{Created: 1, Skipped: 2, Archived: 1, Blacklisted: 1, Total: 3},
-			JobSucceeded,
+			send.JobSucceeded,
 		},
 		{
 			"enriched counts on its own, succeeds",
-			[]Item{{Outcome: outcome.Enriched}},
+			[]Item{{Outcome: send.OutcomeEnriched}},
 			Summary{Enriched: 1, Total: 1},
-			JobSucceeded,
+			send.JobSucceeded,
 		},
 	}
 	for _, tc := range cases {
@@ -162,10 +163,10 @@ func TestSummaryAddSumsEveryField(t *testing.T) {
 func TestUpdateItemRejectsIllegalTransition(t *testing.T) {
 	j := newJob(1, "u", Options{}, time.Now())
 	j.SetItems([]Item{{PostID: "1"}})
-	if j.UpdateItem(0, func(it *Item) { it.Status = ItemDone }) {
+	if j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDone }) {
 		t.Error("UpdateItem should report an illegal pending->done transition")
 	}
-	if !j.UpdateItem(0, func(it *Item) { it.Status = ItemDownloaded }) {
+	if !j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDownloaded }) {
 		t.Error("UpdateItem should accept pending->downloaded")
 	}
 	if j.UpdateItem(9, func(it *Item) {}) {
@@ -176,11 +177,11 @@ func TestUpdateItemRejectsIllegalTransition(t *testing.T) {
 func TestRetryKeepsBackLinkOnArchiveSkip(t *testing.T) {
 	j := newJob(1, "http://danbooru/posts/489", Options{}, time.Now())
 	j.SetItems([]Item{{PostID: "489"}})
-	j.UpdateItem(0, func(it *Item) { it.Status = ItemDownloaded })
-	j.UpdateItem(0, func(it *Item) { it.Status = ItemUploaded })
+	j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDownloaded })
+	j.UpdateItem(0, func(it *Item) { it.Status = send.ItemUploaded })
 	j.UpdateItem(0, func(it *Item) {
-		it.Status = ItemDone
-		it.Outcome = outcome.Created
+		it.Status = send.ItemDone
+		it.Outcome = send.OutcomeCreated
 		it.MonbooruID = 77
 		it.SHA256 = "abc"
 	})
@@ -191,13 +192,13 @@ func TestRetryKeepsBackLinkOnArchiveSkip(t *testing.T) {
 	}
 	j.SetItems([]Item{{PostID: "489"}})
 	j.UpdateItem(0, func(it *Item) {
-		it.Status = ItemSkipped
-		it.Outcome = outcome.SkippedArchive
+		it.Status = send.ItemSkipped
+		it.Outcome = send.OutcomeSkippedArchive
 	})
 	j.Finalize(time.Now())
 
 	got := j.Items[0]
-	if got.Outcome != outcome.SkippedArchive {
+	if got.Outcome != send.OutcomeSkippedArchive {
 		t.Errorf("outcome = %s, want skipped_archive", got.Outcome)
 	}
 	if got.MonbooruID != 77 || got.SHA256 != "abc" {
@@ -230,11 +231,11 @@ func TestEnqueueGetListAndIDs(t *testing.T) {
 	if all[0].ID != 5 || all[4].ID != 1 {
 		t.Errorf("List order = %d..%d, want 5..1", all[0].ID, all[4].ID)
 	}
-	queued, n := q.List(ListOptions{Status: JobQueued})
+	queued, n := q.List(ListOptions{Status: send.JobQueued})
 	if n != 5 || len(queued) != 5 {
 		t.Errorf("List queued: n=%d len=%d, want 5/5", n, len(queued))
 	}
-	if _, n := q.List(ListOptions{Status: JobSucceeded}); n != 0 {
+	if _, n := q.List(ListOptions{Status: send.JobSucceeded}); n != 0 {
 		t.Errorf("List succeeded n=%d, want 0", n)
 	}
 
@@ -279,7 +280,7 @@ func TestListOmitItems(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	q := startQueue(t, procFunc(func(ctx context.Context, j *Job) error {
 		j.SetItems([]Item{{PostID: "1"}, {PostID: "2"}})
-		j.UpdateItem(0, func(it *Item) { it.Status = ItemSkipped; it.Outcome = outcome.Duplicate })
+		j.UpdateItem(0, func(it *Item) { it.Status = send.ItemSkipped; it.Outcome = send.OutcomeDuplicate })
 		if j.ID == 2 {
 			close(started)
 			<-release
@@ -382,7 +383,7 @@ func TestFullHistoryDropsRowsWithNothingToActOnFirst(t *testing.T) {
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 	q.now = func() time.Time { return now }
 	succeed := func(j *Job) { j.Finalize(now) }
-	fail := func(j *Job) { j.Fail(outcome.ErrCodeUnsupportedURL, "no extractor", now) }
+	fail := func(j *Job) { j.Fail(send.CodeUnsupportedURL, "no extractor", now) }
 	push := func(id int64, shape func(*Job)) []int64 {
 		j := newJob(id, "u", Options{}, now)
 		shape(j)
@@ -427,7 +428,7 @@ func TestFullHistoryJudgesASeriesWhole(t *testing.T) {
 		return q.pushFinishedLocked(j)
 	}
 	window(1, 1, func(j *Job) { j.Finalize(now) })
-	window(2, 1, func(j *Job) { j.Fail(outcome.ErrCodeDownloadFailed, "boom", now) })
+	window(2, 1, func(j *Job) { j.Fail(send.CodeDownloadFailed, "boom", now) })
 	window(3, 3, func(j *Job) { j.Finalize(now) })
 	if got := window(4, 4, func(j *Job) { j.Finalize(now) }); !slices.Equal(got, []int64{3}) {
 		t.Errorf("evicted %v, want [3]: job 1 is clean but its series failed a window", got)
@@ -442,13 +443,13 @@ func TestListSweepsSucceededPastSuccessRetention(t *testing.T) {
 
 	old := now.Add(-5 * 24 * time.Hour)
 	parkFinished(q, 1, old, func(j *Job) { j.Finalize(old) })
-	parkFinished(q, 2, old, func(j *Job) { j.Fail(outcome.ErrCodeDownloadFailed, "boom", old) })
+	parkFinished(q, 2, old, func(j *Job) { j.Fail(send.CodeDownloadFailed, "boom", old) })
 	parkFinished(q, 3, old, func(j *Job) {
 		j.SetItems([]Item{{PostID: "a"}, {PostID: "b"}})
-		j.UpdateItem(0, func(it *Item) { it.Status = ItemDownloaded })
-		j.UpdateItem(0, func(it *Item) { it.Status = ItemUploaded })
-		j.UpdateItem(0, func(it *Item) { it.Status = ItemDone; it.Outcome = outcome.Created })
-		j.UpdateItem(1, func(it *Item) { it.Status = ItemFailed; it.Outcome = outcome.Failed })
+		j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDownloaded })
+		j.UpdateItem(0, func(it *Item) { it.Status = send.ItemUploaded })
+		j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDone; it.Outcome = send.OutcomeCreated })
+		j.UpdateItem(1, func(it *Item) { it.Status = send.ItemFailed; it.Outcome = send.OutcomeFailed })
 		j.Finalize(old)
 	})
 	parkFinished(q, 4, old, func(j *Job) { j.cancel(old) })
@@ -474,7 +475,7 @@ func TestClearSucceeded(t *testing.T) {
 	q.now = func() time.Time { return now }
 
 	parkFinished(q, 1, now, func(j *Job) { j.Finalize(now) })
-	parkFinished(q, 2, now, func(j *Job) { j.Fail(outcome.ErrCodeDownloadFailed, "boom", now) })
+	parkFinished(q, 2, now, func(j *Job) { j.Fail(send.CodeDownloadFailed, "boom", now) })
 	parkFinished(q, 3, now, func(j *Job) { j.SetCapped(50); j.Finalize(now) })
 
 	if got := q.ClearableSucceeded(); got != 1 {
@@ -500,7 +501,7 @@ func TestSuccessSweepJudgesASeriesWhole(t *testing.T) {
 	old := now.Add(-5 * 24 * time.Hour)
 
 	parkFinished(q, 1, old, func(j *Job) { j.Root = 1; j.Finalize(old) })
-	parkFinished(q, 2, old, func(j *Job) { j.Root = 1; j.Fail(outcome.ErrCodeDownloadFailed, "boom", old) })
+	parkFinished(q, 2, old, func(j *Job) { j.Root = 1; j.Fail(send.CodeDownloadFailed, "boom", old) })
 
 	parkFinished(q, 3, old, func(j *Job) { j.Root = 3; j.Finalize(old) })
 	parkFinished(q, 4, now.Add(-time.Hour), func(j *Job) { j.Root = 3; j.Finalize(now.Add(-time.Hour)) })
@@ -638,7 +639,7 @@ func TestContinueEnqueuesNextWindow(t *testing.T) {
 func TestRetryKeepsThePreLabelledSite(t *testing.T) {
 	q := New(noopProcessor{}, 1, 100)
 	id := q.Enqueue("http://x/search", Options{Site: "danbooru", Gallery: "art"})
-	q.index[id].Fail(outcome.ErrCodeDownloadFailed, "boom", q.now())
+	q.index[id].Fail(send.CodeDownloadFailed, "boom", q.now())
 
 	mustRetry(t, q, id)
 	j, _ := q.Get(id)
@@ -688,10 +689,10 @@ func TestRenameGalleryMovesWaitingAndFinishedJobs(t *testing.T) {
 func TestAFailedJobsSummaryCountsItsPublishedItems(t *testing.T) {
 	j := newJob(1, "http://x", Options{}, time.Now())
 	j.SetItems(make([]Item, 2))
-	j.UpdateItem(0, func(it *Item) { it.Status = ItemDownloaded })
-	j.UpdateItem(0, func(it *Item) { it.Status = ItemUploaded })
-	j.UpdateItem(0, func(it *Item) { it.Status = ItemDone; it.Outcome = outcome.Created })
-	j.Fail(outcome.ErrCodeDownloadFailed, "panic", time.Now())
+	j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDownloaded })
+	j.UpdateItem(0, func(it *Item) { it.Status = send.ItemUploaded })
+	j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDone; it.Outcome = send.OutcomeCreated })
+	j.Fail(send.CodeDownloadFailed, "panic", time.Now())
 	if s := j.Snapshot().Summary; s.Created != 1 || s.Failed != 1 || s.Total != 2 {
 		t.Errorf("summary = %+v, want 1 created, 1 failed, 2 total", s)
 	}
@@ -725,8 +726,8 @@ func TestReportDroppedStopsAtItsDeadline(t *testing.T) {
 
 func TestRetryKeepsTheLookupLane(t *testing.T) {
 	q := New(noopProcessor{}, 1, 100)
-	id := q.EnqueueLookup(4, "art", BackendPTR, "", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", true, true)
-	q.index[id].Fail(outcome.ErrCodePTRSyncing, "boom", q.now())
+	id := q.EnqueueLookup(4, "art", loader.LookupPTR, "", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", true, true)
+	q.index[id].Fail(send.CodePTRSyncing, "boom", q.now())
 
 	mustRetry(t, q, id)
 	if got := q.index[id].LookupClass(); got != "scheduled" {
@@ -817,9 +818,9 @@ func TestConcurrentContinuesTakeDistinctWindows(t *testing.T) {
 func TestSnapshotLiveSummaryWhileRunning(t *testing.T) {
 	j := newJob(1, "http://x", Options{}, time.Now())
 	j.SetItems([]Item{{PostID: "a"}, {PostID: "b"}, {PostID: "c"}})
-	j.UpdateItem(0, func(it *Item) { it.Status = ItemDownloaded })
-	j.UpdateItem(0, func(it *Item) { it.Status = ItemUploaded })
-	j.UpdateItem(0, func(it *Item) { it.Status = ItemDone; it.Outcome = outcome.Created })
+	j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDownloaded })
+	j.UpdateItem(0, func(it *Item) { it.Status = send.ItemUploaded })
+	j.UpdateItem(0, func(it *Item) { it.Status = send.ItemDone; it.Outcome = send.OutcomeCreated })
 
 	if s := j.Snapshot(); s.Summary.Created != 1 || s.Summary.Total != 3 {
 		t.Errorf("running snapshot summary = %+v, want 1 created / 3 total", s.Summary)
@@ -926,11 +927,11 @@ func TestRetrySeriesRequeuesEveryWindow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("get window %d: %v", jid, err)
 		}
-		if j.Status != JobQueued || !j.Force {
+		if j.Status != send.JobQueued || !j.Force {
 			t.Errorf("window %d = %s force=%v, want a forced re-queue", jid, j.Status, j.Force)
 		}
 	}
-	if j, _ := q.Get(other); j.Status == JobQueued {
+	if j, _ := q.Get(other); j.Status == send.JobQueued {
 		t.Error("an unrelated series should not be re-queued")
 	}
 	if err := q.RetrySeries(404, true); err != ErrNotFound {
@@ -947,9 +948,9 @@ func (p haltProc) Process(ctx context.Context, job *Job) error {
 	s := job.Snapshot()
 	job.SetItems([]Item{{PostID: "p"}})
 	if s.Offset == 0 {
-		job.UpdateItem(0, func(it *Item) { it.Status = ItemDownloaded })
-		job.UpdateItem(0, func(it *Item) { it.Status = ItemUploaded })
-		job.UpdateItem(0, func(it *Item) { it.Status = ItemDone; it.Outcome = outcome.Created })
+		job.UpdateItem(0, func(it *Item) { it.Status = send.ItemDownloaded })
+		job.UpdateItem(0, func(it *Item) { it.Status = send.ItemUploaded })
+		job.UpdateItem(0, func(it *Item) { it.Status = send.ItemDone; it.Outcome = send.OutcomeCreated })
 		job.SetCapped(50)
 		return nil
 	}
@@ -979,7 +980,7 @@ func TestCancelSeriesKeepsFinishedWindows(t *testing.T) {
 		t.Errorf("finished window lost its imported item: summary=%+v", first.Summary)
 	}
 	waitFor(t, q, nid)
-	if cw, _ := q.Get(nid); cw.Status != JobCanceled {
+	if cw, _ := q.Get(nid); cw.Status != send.JobCanceled {
 		t.Errorf("the in-flight window should be canceled, got %s", cw.Status)
 	}
 }
@@ -1037,7 +1038,7 @@ func TestAutoContinueStopsOnCancelOrFailure(t *testing.T) {
 
 	failed := q.Enqueue("http://x/search", Options{MaxItems: 50, Auto: true})
 	q.index[failed].SetCapped(50)
-	q.index[failed].Fail(outcome.ErrCodeDownloadFailed, "boom", time.Now())
+	q.index[failed].Fail(send.CodeDownloadFailed, "boom", time.Now())
 	n = count()
 	q.autoContinue(q.index[failed])
 	if count() != n {
@@ -1071,7 +1072,7 @@ func TestFetchAllRunsChainToExhaustion(t *testing.T) {
 			return false
 		}
 		for _, j := range jobs {
-			if j.Status == JobQueued || j.Status == JobRunning {
+			if j.Status == send.JobQueued || j.Status == send.JobRunning {
 				return false
 			}
 		}
@@ -1172,7 +1173,7 @@ func TestCancelLiveKeepsARowForAPendingJob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a canceled pending job should keep its row, Get = %v", err)
 	}
-	if j.Status != JobCanceled {
+	if j.Status != send.JobCanceled {
 		t.Errorf("status = %s, want canceled", j.Status)
 	}
 	if len(q.pending) != 0 {
@@ -1194,10 +1195,10 @@ func TestCancelLiveOnAFinishedWindowStopsItsSeries(t *testing.T) {
 	if err := q.CancelLive(done.ID); err != nil {
 		t.Fatalf("CancelLive: %v", err)
 	}
-	if j, _ := q.Get(next.ID); j.Status != JobCanceled {
+	if j, _ := q.Get(next.ID); j.Status != send.JobCanceled {
 		t.Errorf("next window = %s, want canceled", j.Status)
 	}
-	if j, err := q.Get(done.ID); err != nil || j.Status != JobSucceeded {
+	if j, err := q.Get(done.ID); err != nil || j.Status != send.JobSucceeded {
 		t.Errorf("finished window = %+v, %v; want its row kept", j, err)
 	}
 	if err := q.CancelLive(done.ID); !errors.Is(err, ErrNotRunning) {
@@ -1267,7 +1268,7 @@ func TestCancelWakesPendingWaiter(t *testing.T) {
 				if got.err != nil {
 					t.Fatalf("Wait = %v, want the dropped job's snapshot", got.err)
 				}
-				if got.job.Status != JobCanceled {
+				if got.job.Status != send.JobCanceled {
 					t.Errorf("status = %s, want canceled", got.job.Status)
 				}
 			case <-ctx.Done():
@@ -1292,12 +1293,12 @@ func TestWaitTimesOutOnPendingJob(t *testing.T) {
 
 func TestEnqueueLookupCarriesHashFields(t *testing.T) {
 	q := New(noopProcessor{}, 1, 100)
-	id := q.EnqueueLookup(42, "art", BackendBooru, "0123456789abcdef0123456789abcdef", "", false, false)
+	id := q.EnqueueLookup(42, "art", loader.LookupBooru, "0123456789abcdef0123456789abcdef", "", false, false)
 	j, err := q.Get(id)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if j.Kind != KindLookup || j.Backend != BackendBooru || j.ImageID != 42 || j.Gallery != "art" {
+	if j.Kind != KindLookup || j.Backend != loader.LookupBooru || j.ImageID != 42 || j.Gallery != "art" {
 		t.Errorf("lookup job fields wrong: %+v", j.jobState)
 	}
 	if j.URL != "" || j.Subject() != "md5:0123456789abcdef0123456789abcdef" {
@@ -1308,9 +1309,9 @@ func TestEnqueueLookupCarriesHashFields(t *testing.T) {
 func TestEnqueueLookupLaneAndBudgetAreIndependent(t *testing.T) {
 	q := New(noopProcessor{}, 1, 100)
 	const md5 = "0123456789abcdef0123456789abcdef"
-	watched := q.EnqueueLookup(1, "", BackendBooru, md5, "", false, false)
-	bulk := q.EnqueueLookup(2, "", BackendBooru, md5, "", true, false)
-	scheduled := q.EnqueueLookup(3, "", BackendBooru, md5, "", true, true)
+	watched := q.EnqueueLookup(1, "", loader.LookupBooru, md5, "", false, false)
+	bulk := q.EnqueueLookup(2, "", loader.LookupBooru, md5, "", true, false)
+	scheduled := q.EnqueueLookup(3, "", loader.LookupBooru, md5, "", true, true)
 
 	for _, tc := range []struct {
 		id       int64
@@ -1359,7 +1360,7 @@ func TestDroppedJobsAreReportedOnce(t *testing.T) {
 			proc := &reportingProcessor{}
 			q := New(proc, 1, 100)
 			download := q.Enqueue("http://x/bulk", Options{})
-			lookup := q.EnqueueLookup(7, "art", BackendBooru, md5, "", true, true)
+			lookup := q.EnqueueLookup(7, "art", loader.LookupBooru, md5, "", true, true)
 
 			tc.drop(q, lookup)
 			if got := proc.reported(); len(got) != 1 || got[0] != lookup {
@@ -1374,7 +1375,7 @@ func TestRemovingAFinishedJobReportsNothing(t *testing.T) {
 	proc := &reportingProcessor{}
 	q := startQueue(t, proc, 1, 100)
 
-	id := q.EnqueueLookup(7, "art", BackendBooru, "0123456789abcdef0123456789abcdef", "", false, false)
+	id := q.EnqueueLookup(7, "art", loader.LookupBooru, "0123456789abcdef0123456789abcdef", "", false, false)
 	waitFor(t, q, id)
 	if err := q.CancelSeries(id); err != nil {
 		t.Fatalf("Cancel: %v", err)
@@ -1402,7 +1403,7 @@ func TestSubjectPrefersURLThenHashes(t *testing.T) {
 func TestHashImportRetryClearsDerivedURL(t *testing.T) {
 	j := newJob(1, "", Options{Kind: KindHashImport, MD5: "aa"}, time.Now())
 	j.SetURL("http://booru/posts/9")
-	j.Fail(outcome.ErrCodeDownloadFailed, "boom", time.Now())
+	j.Fail(send.CodeDownloadFailed, "boom", time.Now())
 	if err := j.reset(false, time.Now()); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
@@ -1412,12 +1413,12 @@ func TestHashImportRetryClearsDerivedURL(t *testing.T) {
 }
 
 func TestLookupRetryKeepsKindAndHash(t *testing.T) {
-	j := newJob(1, "", Options{Kind: KindLookup, Backend: BackendPTR, SHA256: "cc", ImageID: 7}, time.Now())
-	j.Fail(outcome.ErrCodeHashNotFound, "nobody has it", time.Now())
+	j := newJob(1, "", Options{Kind: KindLookup, Backend: loader.LookupPTR, SHA256: "cc", ImageID: 7}, time.Now())
+	j.Fail(send.CodeHashNotFound, "nobody has it", time.Now())
 	if err := j.reset(false, time.Now()); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
-	if j.Kind != KindLookup || j.Backend != BackendPTR || j.SHA256 != "cc" || j.ImageID != 7 {
+	if j.Kind != KindLookup || j.Backend != loader.LookupPTR || j.SHA256 != "cc" || j.ImageID != 7 {
 		t.Errorf("retry dropped lookup identity: %+v", j.jobState)
 	}
 }
@@ -1429,7 +1430,7 @@ func TestRetryRefusesABatchLookupRow(t *testing.T) {
 	if err := q.Retry(jobs[0].ID, false); err == nil {
 		t.Error("Retry on a ptr_lookup row should refuse")
 	}
-	if _, total := q.List(ListOptions{Status: JobQueued}); total != 0 {
+	if _, total := q.List(ListOptions{Status: send.JobQueued}); total != 0 {
 		t.Error("the refused retry must leave nothing in the FIFO")
 	}
 }
@@ -1446,7 +1447,7 @@ func TestRecordPTRLookupFoldsASweep(t *testing.T) {
 		t.Fatalf("history holds %d jobs, want the sweep folded into one", total)
 	}
 	j := jobs[0]
-	if j.Kind != KindPTRLookup || j.Status != JobSucceeded || j.Gallery != "default" {
+	if j.Kind != KindPTRLookup || j.Status != send.JobSucceeded || j.Gallery != "default" {
 		t.Errorf("job = %+v, want a succeeded ptr_lookup on the default gallery", j.jobState)
 	}
 	if j.Summary.Total != 200 || j.Summary.Matched != 52 {
@@ -1528,7 +1529,7 @@ func TestRecordPTRLookupFoldsItemsPerImageAndCountsPerAsk(t *testing.T) {
 func ptrMatches(first, n int) []Item {
 	items := make([]Item, n)
 	for i := range items {
-		items[i] = Item{Status: ItemDone, Outcome: outcome.Enriched, MonbooruID: int64(first + i)}
+		items[i] = Item{Status: send.ItemDone, Outcome: send.OutcomeEnriched, MonbooruID: int64(first + i)}
 	}
 	return items
 }
@@ -1559,7 +1560,7 @@ func (capProc) Process(_ context.Context, j *Job) error {
 	}
 	j.SetItems(items)
 	for i := range items {
-		j.UpdateItem(i, func(it *Item) { it.Status = ItemSkipped; it.Outcome = outcome.SkippedArchive })
+		j.UpdateItem(i, func(it *Item) { it.Status = send.ItemSkipped; it.Outcome = send.OutcomeSkippedArchive })
 	}
 	j.SetCapped(n)
 	return nil
@@ -1586,7 +1587,7 @@ func TestTargetChainsWindowsUpToIt(t *testing.T) {
 					continue
 				}
 				got = append(got, len(j.Items))
-				done = done && j.Status == JobSucceeded
+				done = done && j.Status == send.JobSucceeded
 			}
 			if done && slices.Equal(got, tc.windows) {
 				break
@@ -1619,7 +1620,7 @@ func TestContinueAfterATargetTakesTheWidestWindow(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && last == 0 {
 		for _, j := range q.listSeries(root) {
-			if j.Status == JobSucceeded && len(j.Items) == 2 {
+			if j.Status == send.JobSucceeded && len(j.Items) == 2 {
 				last = j.ID
 			}
 		}
@@ -1681,7 +1682,7 @@ func TestListPastTheLastPageIsEmpty(t *testing.T) {
 func TestCancelKeepingRowLeavesAFinishedJobAlone(t *testing.T) {
 	proc := &reportingProcessor{}
 	q := startQueue(t, proc, 1, 100)
-	id := q.EnqueueLookup(7, "art", BackendBooru, "0123456789abcdef0123456789abcdef", "", false, false)
+	id := q.EnqueueLookup(7, "art", loader.LookupBooru, "0123456789abcdef0123456789abcdef", "", false, false)
 	waitFor(t, q, id)
 
 	if err := q.cancelKeepingRow(id); err != ErrNotRunning {
@@ -1694,7 +1695,7 @@ func TestCancelKeepingRowLeavesAFinishedJobAlone(t *testing.T) {
 	if rows != 1 {
 		t.Errorf("history holds the job %d times, want once", rows)
 	}
-	if j, err := q.Get(id); err != nil || j.Status != JobSucceeded {
+	if j, err := q.Get(id); err != nil || j.Status != send.JobSucceeded {
 		t.Errorf("the finished job should stay as it was, got %v %v", j, err)
 	}
 	if got := proc.reported(); len(got) != 0 {
@@ -1705,7 +1706,7 @@ func TestCancelKeepingRowLeavesAFinishedJobAlone(t *testing.T) {
 type settledThenHeldProc struct{ settled, release chan struct{} }
 
 func (p settledThenHeldProc) Process(_ context.Context, job *Job) error {
-	job.Fail(outcome.ErrCodeDownloadFailed, "boom", time.Now())
+	job.Fail(send.CodeDownloadFailed, "boom", time.Now())
 	close(p.settled)
 	<-p.release
 	return nil

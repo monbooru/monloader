@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monwire/booru"
 )
 
 func TestMapPTRTags(t *testing.T) {
@@ -283,7 +284,7 @@ func TestMapPTRWithNoSettingsMatchesTheNamespaceTable(t *testing.T) {
 
 func TestMapPTRRunsThePTRMappings(t *testing.T) {
 	m := ptrMapper(t, config.Default(), Profile{
-		RatingOverrides:   map[string]string{"questionable": RatingSensitive},
+		RatingOverrides:   map[string]string{"questionable": booru.RatingSensitive},
 		CategoryOverrides: map[string]string{"studio": "artist", "title": "meta", "character": "", "general": "meta"},
 		TagRules:          map[string]string{"copyright:touhou": "copyright:gensokyo", "meta:blue_sky": ""},
 	})
@@ -335,10 +336,10 @@ func TestMapPTRDropsUncheckedCategoriesButNeverTheRating(t *testing.T) {
 func TestMapPTRTomlOverridesWinOverThePTRProfile(t *testing.T) {
 	cfg := config.Default()
 	cfg.TagOverrides = []config.TagOverride{{Site: config.SitePTR, From: "studio", To: "meta"}}
-	cfg.RatingOverrides = []config.RatingOverride{{Site: config.SitePTR, From: "safe", To: RatingSensitive}}
+	cfg.RatingOverrides = []config.RatingOverride{{Site: config.SitePTR, From: "safe", To: booru.RatingSensitive}}
 	m := ptrMapper(t, cfg, Profile{
 		CategoryOverrides: map[string]string{"studio": "artist"},
-		RatingOverrides:   map[string]string{"safe": RatingExplicit},
+		RatingOverrides:   map[string]string{"safe": booru.RatingExplicit},
 	})
 	got := m.MapPTR([]string{"studio:s", "rating:safe"})
 	if want := []string{"meta:s", "rating:sensitive"}; !slices.Equal(got, want) {

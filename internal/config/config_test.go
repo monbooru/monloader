@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-
-	"github.com/monbooru/monloader/internal/shared/apitoken"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
 )
 
 func fullConfig() *Config {
@@ -48,7 +48,7 @@ func fullConfig() *Config {
 			EnablePassword:      false,
 			SessionLifetimeDays: 14,
 			Tokens: apitoken.List{
-				{ID: "tok1", Name: "default", TokenHash: "abc123", Scopes: []string{ScopeRead, ScopeWrite}, CreatedAt: "2026-06-29T00:00:00Z"},
+				{ID: "tok1", Name: "default", TokenHash: "abc123", Scopes: []string{monwire.ScopeRead, monwire.ScopeWrite}, CreatedAt: "2026-06-29T00:00:00Z"},
 			},
 		},
 		Log: LogConfig{Level: "debug"},
@@ -562,7 +562,7 @@ func TestProviderAndClone(t *testing.T) {
 	cfg := Default()
 	cfg.Sites = []Site{{Name: "gelbooru", APIKey: "k"}}
 	cfg.TagOverrides = []TagOverride{{Site: "x", From: "a", To: "b"}}
-	cfg.Auth.Tokens = apitoken.List{{ID: "1", Name: "a", Scopes: []string{ScopeRead}}}
+	cfg.Auth.Tokens = apitoken.List{{ID: "1", Name: "a", Scopes: []string{monwire.ScopeRead}}}
 	cfg.Tags.Rules = map[string]string{"a": "b"}
 
 	p := NewProvider(cfg)
@@ -575,11 +575,11 @@ func TestProviderAndClone(t *testing.T) {
 	clone.TagOverrides = append(clone.TagOverrides, TagOverride{Site: "y"})
 	clone.Monbooru.APIToken = "tok"
 	clone.Auth.Tokens[0].Name = "changed"
-	clone.Auth.Tokens[0].Scopes[0] = ScopeWrite
+	clone.Auth.Tokens[0].Scopes[0] = monwire.ScopeWrite
 	if cfg.Sites[0].APIKey != "k" || len(cfg.TagOverrides) != 1 || cfg.Monbooru.APIToken != "" || cfg.Auth.Tokens[0].Name != "a" {
 		t.Error("Clone aliased the original")
 	}
-	if cfg.Auth.Tokens[0].Scopes[0] != ScopeRead {
+	if cfg.Auth.Tokens[0].Scopes[0] != monwire.ScopeRead {
 		t.Error("Clone shared the token's scopes slice with the original")
 	}
 	if clone.Tags.Rules["a"] = "c"; cfg.Tags.Rules["a"] != "b" {

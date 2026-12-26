@@ -6,24 +6,25 @@ import (
 	"strings"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/tagname"
 )
 
 // TagRules answers for the sites named, in that order. The PTR's own
 // blacklist is the only one that reads its answers.
-func (m *Mapper) TagRules(category, name string, sites []string) contract.TagRules {
-	tag := normalizeTag(contract.TagForm(category, name))
+func (m *Mapper) TagRules(category, name string, sites []string) loader.TagRules {
+	tag := normalizeTag(tagname.Form(category, name))
 	drop := m.cfg.Current().Tags.DropCategories
 	if sets, _ := m.setDrops(""); len(sets) > 0 {
 		drop = slices.Concat(drop, sets)
 	}
-	out := contract.TagRules{Tag: name, Category: category, CategoryKept: !categoryDropped(drop, tag), Sites: []contract.TagRule{}}
+	out := loader.TagRules{Tag: name, Category: category, CategoryKept: !categoryDropped(drop, tag), Sites: []loader.TagRule{}}
 	if tag == "" {
 		return out
 	}
 	for _, site := range sites {
 		profile := m.profileFor(site)
-		r := contract.TagRule{Site: site, Rule: contract.RuleNone}
+		r := loader.TagRule{Site: site, Rule: loader.RuleNone}
 		rules := m.rulesFor(site, profile)
 		after, key, list, set := rules.matchSet(tag)
 		if after != tag {
@@ -31,12 +32,12 @@ func (m *Mapper) TagRules(category, name string, sites []string) contract.TagRul
 		}
 		switch {
 		case after == "":
-			r.Rule = contract.RuleDrop
+			r.Rule = loader.RuleDrop
 		case after != tag:
 			r.Target = after
-			r.Rule = contract.RuleRename
+			r.Rule = loader.RuleRename
 			if splitPostTag(after).category != splitPostTag(tag).category {
-				r.Rule = contract.RuleMove
+				r.Rule = loader.RuleMove
 			}
 		}
 		siteDrops := m.DropCategoriesFor(site)
@@ -46,7 +47,7 @@ func (m *Mapper) TagRules(category, name string, sites []string) contract.TagRul
 			r.CategorySet = from[cat].set
 		}
 		for _, rule := range m.blacklistRules(site) {
-			if site == config.SitePTR && rule.list == contract.ListGlobal {
+			if site == config.SitePTR && rule.list == loader.ListGlobal {
 				continue
 			}
 			cond, named := rule.condition(splitPostTag(tag))
@@ -54,9 +55,9 @@ func (m *Mapper) TagRules(category, name string, sites []string) contract.TagRul
 				cond, named = rule.condition(splitPostTag(after))
 			}
 			if named {
-				r.Blacklist = contract.ListSite
-				if rule.list == contract.ListGlobal || (rule.set != "" && rule.setSite == "") {
-					r.Blacklist = contract.ListGlobal
+				r.Blacklist = loader.ListSite
+				if rule.list == loader.ListGlobal || (rule.set != "" && rule.setSite == "") {
+					r.Blacklist = loader.ListGlobal
 				}
 				r.BlacklistSet = rule.set
 				r.BlacklistLine = rule.text
@@ -79,12 +80,12 @@ func (m *Mapper) TagRules(category, name string, sites []string) contract.TagRul
 					return c
 				}
 			}
-			r.RenamedFrom = append(r.RenamedFrom, renamedInto(l.site, via(contract.ListSite), category, tag)...)
-			r.RenamedFromGlobal = append(r.RenamedFromGlobal, renamedInto(l.global, via(contract.ListGlobal), category, tag)...)
+			r.RenamedFrom = append(r.RenamedFrom, renamedInto(l.site, via(loader.ListSite), category, tag)...)
+			r.RenamedFromGlobal = append(r.RenamedFromGlobal, renamedInto(l.global, via(loader.ListGlobal), category, tag)...)
 		}
 		r.RenamedFrom, r.RenamedFromGlobal = uniq(r.RenamedFrom), uniq(r.RenamedFromGlobal)
 		if r.RuleList == "" && r.Kept != m.keptForAllSites(tag) {
-			r.RuleList = contract.ListSite
+			r.RuleList = loader.ListSite
 			r.RenamedFrom, r.RenamedFromGlobal = uniq(slices.Concat(r.RenamedFrom, r.RenamedFromGlobal)), nil
 		}
 		out.Sites = append(out.Sites, r)
@@ -108,7 +109,7 @@ func renamedInto(rules map[string]string, apply func(string) string, category, t
 		}
 		candidates := []string{key}
 		if prefix, _, found := strings.Cut(key, ":"); !found || !isTagCategory(prefix) {
-			candidates = []string{contract.TagForm(category, key), key}
+			candidates = []string{tagname.Form(category, key), key}
 		}
 		for _, c := range candidates {
 			if c = normalizeTag(c); c != tag && apply(c) == tag {
@@ -128,7 +129,7 @@ func patternSource(apply func(string) string, key, to, category, tag string) str
 	keyCategory, keyName := splitRuleKey(key)
 	made := to
 	if cat, rest, found := strings.Cut(to, ":"); !found || !isTagCategory(cat) || rest == "" {
-		made = contract.TagForm(cmp.Or(keyCategory, category), to)
+		made = tagname.Form(cmp.Or(keyCategory, category), to)
 	} else if cat == "general" {
 		made = rest
 	}
@@ -144,9 +145,9 @@ func patternSource(apply func(string) string, key, to, category, tag string) str
 		return ""
 	}
 	src := strings.ReplaceAll(keyName, "*", text)
-	for _, c := range []string{contract.TagForm(cmp.Or(keyCategory, category), src), src} {
+	for _, c := range []string{tagname.Form(cmp.Or(keyCategory, category), src), src} {
 		if c != tag && apply(c) == tag {
-			return contract.TagForm(cmp.Or(keyCategory, "general"), src)
+			return tagname.Form(cmp.Or(keyCategory, "general"), src)
 		}
 	}
 	return ""

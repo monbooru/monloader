@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestTagRulesNameWhatEachSiteDoesWithATag(t *testing.T) {
@@ -153,7 +153,7 @@ func TestTagRulesNameWhatABlacklistLineAlsoNeeds(t *testing.T) {
 		{"general", "smile", "danbooru", "solo"},
 	} {
 		rules := m.TagRules(c.category, c.name, sites)
-		var r *contract.TagRule
+		var r *loader.TagRule
 		for i := range rules.Sites {
 			if rules.Sites[i].Site == c.site {
 				r = &rules.Sites[i]

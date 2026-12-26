@@ -10,10 +10,11 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/logx"
-	"github.com/monbooru/monloader/internal/shared/manifest"
-	"github.com/monbooru/monloader/internal/shared/worker"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/registry"
+	"github.com/monbooru/monwire/worker"
 )
 
 // ErrNoInstall is a monbooru released before installs: its answer to
@@ -43,13 +44,13 @@ func (e *InstallError) Error() string {
 }
 
 type InstallWorker struct {
-	Name      string                  `json:"name"`
-	State     string                  `json:"state"`
-	Version   string                  `json:"version"`
-	FreeBytes *int64                  `json:"free_bytes"`
-	Writable  bool                    `json:"writable"`
-	Catalog   []worker.CatalogEntry   `json:"catalog"`
-	Models    []contract.InstallModel `json:"models"`
+	Name      string                `json:"name"`
+	State     install.WorkerState   `json:"state"`
+	Version   string                `json:"version"`
+	FreeBytes *int64                `json:"free_bytes"`
+	Writable  bool                  `json:"writable"`
+	Catalog   []worker.CatalogEntry `json:"catalog"`
+	Models    []install.Model       `json:"models"`
 }
 
 // InstallState is monbooru's GET /api/v1/install.
@@ -57,19 +58,19 @@ type InstallState struct {
 	Allowed bool `json:"allowed"`
 	// Signed is a monbooru that installs what the registry's signed
 	// manifest lists.
-	Signed   bool                     `json:"signed"`
-	Version  string                   `json:"version"`
-	Platform string                   `json:"platform"`
-	Themes   []contract.InstallTheme  `json:"themes"`
-	Plugins  []contract.InstallPlugin `json:"plugins"`
-	Workers  []InstallWorker          `json:"workers"`
+	Signed   bool             `json:"signed"`
+	Version  string           `json:"version"`
+	Platform string           `json:"platform"`
+	Themes   []install.Theme  `json:"themes"`
+	Plugins  []install.Plugin `json:"plugins"`
+	Workers  []InstallWorker  `json:"workers"`
 }
 
 func installError(resp *http.Response, body []byte) error {
 	if resp.StatusCode/100 == 2 {
 		return nil
 	}
-	var e contract.Error
+	var e monwire.Error
 	_ = json.Unmarshal(body, &e)
 	return &InstallError{Status: resp.StatusCode, Code: e.Code, Msg: e.Error}
 }
@@ -128,7 +129,7 @@ func (c *Client) installCall(ctx context.Context, method, contentType string, bo
 
 // PutManifest passes the signed manifest and the registry files of the
 // entry about to be installed.
-func (c *Client) PutManifest(ctx context.Context, b manifest.Bundle) error {
+func (c *Client) PutManifest(ctx context.Context, b registry.Bundle) error {
 	data, err := json.Marshal(b)
 	if err != nil {
 		return err
@@ -169,7 +170,7 @@ func (c *Client) CheckModel(ctx context.Context, workerName, model string) (ok b
 	if err != nil {
 		return false, "", err
 	}
-	var ans contract.InstallCheck
+	var ans install.Result
 	if err := json.Unmarshal(data, &ans); err != nil {
 		return false, "", err
 	}

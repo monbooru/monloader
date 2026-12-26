@@ -7,8 +7,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monwire/loader"
 )
 
 var ErrAccountExists = errors.New("a personal account key is already set")
@@ -267,11 +268,11 @@ func (e *Engine) trackContribOutcomes() {
 	for _, row := range rows {
 		var cur bool
 		switch row.Kind {
-		case ContribSibling, ContribSiblingPetition:
+		case loader.ContribSibling, loader.ContribSiblingPetition:
 			cur, err = store.SiblingCurrent(row.Tag, row.Tag2)
-		case ContribParent, ContribParentPetition:
+		case loader.ContribParent, loader.ContribParentPetition:
 			cur, err = store.ParentCurrent(row.Tag, row.Tag2)
-		case ContribMappingPetition:
+		case loader.ContribMappingPetition:
 			cur, err = store.HashHasRaw(hex.EncodeToString(row.Hash), row.Tag)
 			if err == nil && !cur {
 				// An add committed past coverage is live on the server, whatever the index says.
@@ -280,7 +281,7 @@ func (e *Engine) trackContribOutcomes() {
 		default:
 			continue
 		}
-		suggestion := row.Kind == ContribSibling || row.Kind == ContribParent
+		suggestion := row.Kind == loader.ContribSibling || row.Kind == loader.ContribParent
 		if err != nil || cur != suggestion {
 			continue
 		}

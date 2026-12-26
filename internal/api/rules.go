@@ -8,9 +8,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
 )
 
 // maxRulesNames bounds one batched call: a tag page asks for its name and
@@ -20,43 +22,43 @@ const maxRulesNames = 50
 func (h *Handler) tagRules(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.URL.Query().Get("tag"))
 	if name == "" {
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "tag is required")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "tag is required")
 		return
 	}
 	sites, builtin := h.rulesSites()
-	contract.WriteJSON(w, http.StatusOK, h.rulesFor(sites, builtin, r.URL.Query().Get("category"), name))
+	httpx.WriteJSON(w, http.StatusOK, h.rulesFor(sites, builtin, r.URL.Query().Get("category"), name))
 }
 
 func (h *Handler) tagRulesBatch(w http.ResponseWriter, r *http.Request) {
-	var body contract.TagRulesRequest
-	if !contract.DecodeJSON(w, r, &body, maxRequestBody) {
+	var body loader.TagRulesRequest
+	if !httpx.DecodeJSON(w, r, &body, maxRequestBody) {
 		return
 	}
 	if len(body.Names) == 0 || len(body.Names) > maxRulesNames {
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, fmt.Sprintf("names must hold 1 to %d tags", maxRulesNames))
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, fmt.Sprintf("names must hold 1 to %d tags", maxRulesNames))
 		return
 	}
 	sites, builtin := h.rulesSites()
-	results := make([]contract.TagRules, 0, len(body.Names))
+	results := make([]loader.TagRules, 0, len(body.Names))
 	for _, n := range body.Names {
 		name := strings.TrimSpace(n.Tag)
 		if name == "" {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "every name needs a tag")
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "every name needs a tag")
 			return
 		}
 		results = append(results, h.rulesFor(sites, builtin, n.Category, name))
 	}
-	contract.WriteJSON(w, http.StatusOK, contract.TagRulesBatch{Results: results})
+	httpx.WriteJSON(w, http.StatusOK, loader.TagRulesBatch{Results: results})
 }
 
 // taggerRules are the tagger rules of the rule sets that are on, for
 // monbooru to lay between a tagger's stock rules and your mappings.
 func (h *Handler) taggerRules(w http.ResponseWriter, r *http.Request) {
-	out := contract.TaggerRules{Rules: []contract.TaggerRule{}}
+	out := loader.TaggerRules{Rules: []loader.TaggerRule{}}
 	for _, t := range h.mapper.SetTaggerRules() {
-		out.Rules = append(out.Rules, contract.TaggerRule{Set: t.Set, Tagger: t.Tagger, Label: t.Label, Category: t.Category, Name: t.Rename})
+		out.Rules = append(out.Rules, loader.TaggerRule{Set: t.Set, Tagger: t.Tagger, Label: t.Label, Category: t.Category, Name: t.Rename})
 	}
-	contract.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 // The sites listed are the ones the settings tables show and the ones the
@@ -96,11 +98,11 @@ func (h *Handler) rulesSites() ([]string, map[string]bool) {
 	return append(sites, config.SitePTR), builtin
 }
 
-func (h *Handler) rulesFor(sites []string, builtin map[string]bool, category, name string) contract.TagRules {
+func (h *Handler) rulesFor(sites []string, builtin map[string]bool, category, name string) loader.TagRules {
 	category = cmp.Or(strings.TrimSpace(category), "general")
 	rules := h.mapper.TagRules(category, name, sites)
 	for i, s := range rules.Sites {
-		rules.Sites[i].Kind = contract.KindLookup
+		rules.Sites[i].Kind = loader.KindLookup
 		if s.Site != config.SitePTR {
 			rules.Sites[i].Kind = h.siteView(s.Site).Kind
 		}

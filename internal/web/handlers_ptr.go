@@ -11,11 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/api"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/contrib"
 	"github.com/monbooru/monloader/internal/ptr"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monwire/loader"
 )
 
 type ptrEngine interface {
@@ -246,7 +247,7 @@ func permissionWords(acc *ptr.Account) string {
 	if acc.Type.CanCreateMappings() {
 		parts = append(parts, "add tags")
 	}
-	if acc.Type.CanSend(ptr.ContribSibling) || acc.Type.CanSend(ptr.ContribParent) {
+	if acc.Type.CanSend(loader.ContribSibling) || acc.Type.CanSend(loader.ContribParent) {
 		parts = append(parts, "suggest / petition aliases and implications")
 	}
 	if len(parts) == 0 {
@@ -399,12 +400,12 @@ func ptrActivity(daily map[string]int, now time.Time) ptrActivityView {
 }
 
 var contribKindLabels = map[string]string{
-	ptr.ContribMappingAdd:      "add",
-	ptr.ContribMappingPetition: "tag removal",
-	ptr.ContribSibling:         "alias",
-	ptr.ContribParent:          "implication",
-	ptr.ContribSiblingPetition: "alias removal",
-	ptr.ContribParentPetition:  "implication removal",
+	loader.ContribMappingAdd:      "add",
+	loader.ContribMappingPetition: "tag removal",
+	loader.ContribSibling:         "alias",
+	loader.ContribParent:          "implication",
+	loader.ContribSiblingPetition: "alias removal",
+	loader.ContribParentPetition:  "implication removal",
 }
 
 func contribKindLabel(kind string) string {
@@ -470,7 +471,7 @@ func (s *Server) ptrContribData(r *http.Request) ptrContribView {
 			h := contribItemView(mbBase, row.ID, row.Kind, row.Tag, row.Tag2, row.Hash)
 			h.Sent = time.Unix(row.CommittedAt, 0).In(time.Local).Format("01-02 15:04")
 			h.Outcome = contribOutcomeLabel(row.Outcome, row.CommittedAt)
-			h.Rescindable = row.Kind == ptr.ContribMappingAdd && row.Outcome == ptr.OutcomeApplied
+			h.Rescindable = row.Kind == loader.ContribMappingAdd && row.Outcome == ptr.OutcomeApplied
 			v.History = append(v.History, h)
 		}
 	}

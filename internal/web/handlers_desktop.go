@@ -10,11 +10,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/desktop"
-	"github.com/monbooru/monloader/internal/shared/logx"
-	"github.com/monbooru/monloader/internal/shared/webui"
+	"github.com/monbooru/monwire"
 )
 
 // Every route that reaches the filesystem or the process goes through
@@ -34,7 +35,7 @@ func (s *Server) localOnly(h http.HandlerFunc) http.HandlerFunc {
 // is deliberately no condition: gating on it would take Restart away just
 // when the wizard's network choice needs one.
 func (s *Server) desktopLocal(r *http.Request) bool {
-	return s.desktop && desktop.LocalRequest(r)
+	return s.desktop && session.LocalRequest(r)
 }
 
 // Past this a listing is unreadable anyway; the operator types the path.
@@ -163,7 +164,7 @@ func (s *Server) stopWithPage(w http.ResponseWriter, r *http.Request, verb strin
 		}
 	}
 	theme := s.themes.Active()
-	page["Title"], page["BooruFavicon"], page["Theme"] = page["Heading"], s.themes.FaviconURL(theme), theme.Path != ""
+	page["Title"], page["AppFavicon"], page["Theme"] = page["Heading"], s.themes.FaviconURL(theme), theme.Path != ""
 	page["ColorScheme"] = s.themes.Scheme(theme)
 	s.render(w, "webui/message_page", page)
 	if f, ok := w.(http.Flusher); ok {
@@ -218,7 +219,7 @@ func (s *Server) desktopPowerFragment(w http.ResponseWriter, r *http.Request) {
 // over loopback.
 func (s *Server) monbooruAPIHint() string {
 	if s.desktop {
-		return "http://127.0.0.1:" + contract.PortMonbooru
+		return "http://127.0.0.1:" + monwire.PortMonbooru
 	}
 	return config.Default().Monbooru.APIURL
 }

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire"
 )
 
 type fakeMonbooru struct {
@@ -90,7 +90,7 @@ func TestOfferAtStartPairsWithNoClickOnEitherSide(t *testing.T) {
 	if f.offers.Load() != 1 {
 		t.Errorf("offers = %d, want one per start", f.offers.Load())
 	}
-	if !srv.hasPairedToken(contract.AppMonbooru) || srv.cfg.Current().Monbooru.APIToken != "mb-issued" {
+	if !srv.hasPairedToken(monwire.AppMonbooru) || srv.cfg.Current().Monbooru.APIToken != "mb-issued" {
 		t.Errorf("not paired: token=%q", srv.cfg.Current().Monbooru.APIToken)
 	}
 }
@@ -113,7 +113,7 @@ func TestOfferAtStartWaitsInTodaysStateAndRenewsTheOffer(t *testing.T) {
 	runOffer(t, srv, func() bool {
 		return f.offers.Load() >= 3 && srv.getPairAttempt() != nil
 	})
-	if srv.hasPairedToken(contract.AppMonbooru) {
+	if srv.hasPairedToken(monwire.AppMonbooru) {
 		t.Error("paired while monbooru never approved")
 	}
 }
@@ -130,7 +130,7 @@ func TestOfferAtStartStopsOnADenial(t *testing.T) {
 	f, mb := newFakeMonbooru(t, 0, `{"status":"denied"}`)
 	srv := unpairedServer(t, mb.URL)
 	runOffer(t, srv, nil)
-	if f.offers.Load() != 1 || srv.getPairAttempt() != nil || srv.hasPairedToken(contract.AppMonbooru) {
+	if f.offers.Load() != 1 || srv.getPairAttempt() != nil || srv.hasPairedToken(monwire.AppMonbooru) {
 		t.Errorf("offers = %d, attempt = %v; want one offer and nothing left after the denial", f.offers.Load(), srv.getPairAttempt())
 	}
 }

@@ -13,7 +13,8 @@ import (
 	"github.com/monbooru/monloader/internal/groups"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/registry"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
 )
 
 type ruleRow struct {
@@ -682,7 +683,7 @@ func (s *Server) testRules(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, "rules_found", map[string]any{
 		"Found":   s.mapper.FindRules(q, site),
-		"Taggers": taggers, "Paired": s.hasPairedToken(contract.AppMonbooru),
+		"Taggers": taggers, "Paired": s.hasPairedToken(monwire.AppMonbooru),
 	})
 }
 
@@ -693,7 +694,7 @@ type taggerRow struct {
 // skipRule is a skip note as the Rules page words it: the global list is
 // the rules for all sites.
 func skipRule(note string) string {
-	if text, ok := strings.CutPrefix(note, contract.ListGlobal+" rule: "); ok {
+	if text, ok := strings.CutPrefix(note, loader.ListGlobal+" rule: "); ok {
 		return "rule for all sites: " + text
 	}
 	return note

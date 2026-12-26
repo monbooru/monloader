@@ -18,6 +18,7 @@ import (
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/similarity"
+	"github.com/monbooru/monwire/send"
 )
 
 const (
@@ -330,7 +331,7 @@ func (s *Server) lookupSiteTest(ctx context.Context, site string) stateLine {
 	sum := md5.Sum(similarity.ProbeImage())
 	if _, err := s.runner.FetchMeta(ctx, s.mapper.LookupURL(site, hex.EncodeToString(sum[:]))); err != nil {
 		var ce *outcome.CodedError
-		if !errors.As(err, &ce) || ce.Code != outcome.ErrCodeMappingFailed {
+		if !errors.As(err, &ce) || ce.Code != send.CodeMappingFailed {
 			return failureLine(err)
 		}
 	}
@@ -344,11 +345,11 @@ func failureLine(err error) stateLine {
 		return stateLine{"err", "failed", err.Error()}
 	}
 	switch ce.Code {
-	case outcome.ErrCodeRateLimited:
+	case send.CodeRateLimited:
 		return stateLine{"warn", "rate limited", ce.Msg}
-	case outcome.ErrCodeAuthRequired:
+	case send.CodeAuthRequired:
 		return stateLine{"warn", "auth rejected", ce.Msg}
-	case outcome.ErrCodeBlocked:
+	case send.CodeBlocked:
 		return stateLine{"err", "blocked", ce.Msg}
 	}
 	return stateLine{"err", "failed", ce.Msg}

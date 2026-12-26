@@ -2,21 +2,16 @@ package mapping
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monwire/tagname"
 )
 
 func TestTagNameVectors(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("..", "shared", "contract", "testdata", "tagnames.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var v struct{ Names, Forms []struct{ In, Out string } }
-	if err := json.Unmarshal(b, &v); err != nil {
+	if err := json.Unmarshal(tagname.Vectors, &v); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range append(v.Names, v.Forms...) {

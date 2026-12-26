@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monwire/loader"
 )
 
 func specTestUpdate(t *testing.T) *C2SUpdate {
@@ -116,7 +117,7 @@ func TestParseAccountTypes(t *testing.T) {
 	if !strings.HasPrefix(at.Key, "074fc5d2") {
 		t.Errorf("key = %q", at.Key)
 	}
-	if !at.CanCreateMappings() || !at.CanSend(ContribSibling) {
+	if !at.CanCreateMappings() || !at.CanSend(loader.ContribSibling) {
 		t.Errorf("permissions = %v, want mappings create + petition-capable", at.Permissions)
 	}
 	if at.VelocityNum != 9999 {
@@ -132,15 +133,15 @@ func TestAccountTypeCanSendChecksEachKind(t *testing.T) {
 		no    []string
 	}{
 		{"a normal account", map[int]int{0: 1, 1: 0, 2: 0},
-			[]string{ContribMappingAdd, ContribMappingPetition, ContribSibling, ContribSiblingPetition, ContribParent, ContribParentPetition}, nil},
+			[]string{loader.ContribMappingAdd, loader.ContribMappingPetition, loader.ContribSibling, loader.ContribSiblingPetition, loader.ContribParent, loader.ContribParentPetition}, nil},
 		{"petition only on mappings", map[int]int{0: 0},
-			[]string{ContribMappingPetition},
-			[]string{ContribMappingAdd, ContribSibling, ContribParent}},
+			[]string{loader.ContribMappingPetition},
+			[]string{loader.ContribMappingAdd, loader.ContribSibling, loader.ContribParent}},
 		{"a moderator", map[int]int{0: 2, 1: 2, 2: 2},
-			[]string{ContribMappingAdd, ContribSibling, ContribParentPetition}, nil},
+			[]string{loader.ContribMappingAdd, loader.ContribSibling, loader.ContribParentPetition}, nil},
 		{"files only", map[int]int{3: 1},
 			nil,
-			[]string{ContribMappingAdd, ContribMappingPetition, ContribSibling, ContribSiblingPetition, ContribParent, ContribParentPetition}},
+			[]string{loader.ContribMappingAdd, loader.ContribMappingPetition, loader.ContribSibling, loader.ContribSiblingPetition, loader.ContribParent, loader.ContribParentPetition}},
 	}
 	for _, c := range cases {
 		at := AccountType{Permissions: c.perms}

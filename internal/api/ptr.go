@@ -8,29 +8,25 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/contrib"
 	"github.com/monbooru/monloader/internal/mapping"
-	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 // Per range, and it caps the rows answered, not the walk: a substring query
 // still scans its namespace.
 const tagSearchScanCap = 200
 
-func plural(n int) string {
-	if n == 1 {
-		return ""
-	}
-	return "s"
-}
-
 // No ptrReady gate: monbooru's capability check needs an answer in every state.
 func (h *Handler) ptrStatus(w http.ResponseWriter, r *http.Request) {
-	contract.WriteJSON(w, http.StatusOK, h.ptr.Status())
+	httpx.WriteJSON(w, http.StatusOK, h.ptr.Status())
 }
 
 // Not caught up is refused too: a half-built index would hand over a
@@ -40,7 +36,7 @@ func (h *Handler) ptrReady(w http.ResponseWriter) bool {
 		return false
 	}
 	if !h.ptr.CaughtUp() {
-		contract.WriteError(w, http.StatusConflict, errPTRSyncing, "the ptr index is not fully synced yet")
+		httpx.WriteError(w, http.StatusConflict, send.CodePTRSyncing, "the ptr index is not fully synced yet")
 		return false
 	}
 	return true
@@ -50,16 +46,16 @@ func (h *Handler) ptrTags(w http.ResponseWriter, r *http.Request) {
 	if !h.ptrReady(w) {
 		return
 	}
-	var body contract.PTRTagsRequest
-	if !contract.DecodeJSON(w, r, &body, maxRequestBody) {
+	var body loader.PTRTagsRequest
+	if !httpx.DecodeJSON(w, r, &body, maxRequestBody) {
 		return
 	}
 	if len(body.Tags) == 0 {
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "tags must not be empty")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "tags must not be empty")
 		return
 	}
-	if len(body.Tags) > contract.MaxPTRTags {
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "too many tags in one request")
+	if len(body.Tags) > loader.MaxPTRTags {
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "too many tags in one request")
 		return
 	}
 
@@ -75,15 +71,15 @@ func (h *Handler) ptrTags(w http.ResponseWriter, r *http.Request) {
 		if r.Context().Err() != nil {
 			return
 		}
-		contract.WriteError(w, http.StatusInternalServerError, errInternal, err.Error())
+		httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, err.Error())
 		return
 	}
 
-	results := make(map[string]contract.PTRTagInfo, len(body.Tags))
+	results := make(map[string]loader.PTRTagInfo, len(body.Tags))
 	for _, t := range body.Tags {
 		results[t] = resolveTagInfo(t, candidates[t], graph)
 	}
-	contract.WriteJSON(w, http.StatusOK, contract.PTRTagsResponse{Results: results})
+	httpx.WriteJSON(w, http.StatusOK, loader.PTRTagsResponse{Results: results})
 }
 
 func (h *Handler) ptrTagSearch(w http.ResponseWriter, r *http.Request) {
@@ -92,26 +88,26 @@ func (h *Handler) ptrTagSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q == "" {
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "q must not be empty")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "q must not be empty")
 		return
 	}
-	limit := contract.PTRSearchLimit
+	limit := loader.PTRSearchLimit
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
-		if err != nil || n < 1 || n > contract.MaxPTRSearchLimit {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "limit must be 1.."+strconv.Itoa(contract.MaxPTRSearchLimit))
+		if err != nil || n < 1 || n > loader.MaxPTRSearchLimit {
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "limit must be 1.."+strconv.Itoa(loader.MaxPTRSearchLimit))
 			return
 		}
 		limit = n
 	}
 	mode := r.URL.Query().Get("mode")
-	if mode != "" && mode != "prefix" && mode != contract.SearchContains {
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "mode must be prefix or contains")
+	if mode != "" && mode != "prefix" && mode != loader.SearchContains {
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "mode must be prefix or contains")
 		return
 	}
-	ranges, ok := tagSearchRanges(q, mode == contract.SearchContains)
+	ranges, ok := tagSearchRanges(q, mode == loader.SearchContains)
 	if !ok {
-		contract.WriteError(w, http.StatusBadRequest, errNamespaceReq,
+		httpx.WriteError(w, http.StatusBadRequest, loader.CodeNamespaceRequired,
 			"matching anywhere in the name needs a category: prefix to bound the scan")
 		return
 	}
@@ -121,11 +117,11 @@ func (h *Handler) ptrTagSearch(w http.ResponseWriter, r *http.Request) {
 		if r.Context().Err() != nil {
 			return
 		}
-		contract.WriteError(w, http.StatusInternalServerError, errInternal, err.Error())
+		httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, err.Error())
 		return
 	}
 	clusters, more := renderTagClusters(q, matches, limit)
-	contract.WriteJSON(w, http.StatusOK, contract.PTRSearchResponse{Clusters: clusters, Truncated: truncated || more})
+	httpx.WriteJSON(w, http.StatusOK, loader.PTRSearchResponse{Clusters: clusters, Truncated: truncated || more})
 }
 
 // A substring query with no namespace is refused: the whole tag table is
@@ -158,8 +154,8 @@ func tagSearchRanges(q string, contains bool) ([]ptr.TagRange, bool) {
 
 // Clusters that carry relations rank first: that floats the real cluster
 // above near-misses sharing its stem.
-func renderTagClusters(queried string, matches []ptr.TagMatch, limit int) (rows []contract.PTRCluster, more bool) {
-	out := make([]contract.PTRCluster, 0, len(matches))
+func renderTagClusters(queried string, matches []ptr.TagMatch, limit int) (rows []loader.PTRCluster, more bool) {
+	out := make([]loader.PTRCluster, 0, len(matches))
 	at := map[string]int{}
 	for _, m := range matches {
 		c, ok := renderTagCluster(m)
@@ -176,7 +172,7 @@ func renderTagClusters(queried string, matches []ptr.TagMatch, limit int) (rows 
 		at[c.Ideal] = len(out)
 		out = append(out, c)
 	}
-	slices.SortStableFunc(out, func(a, b contract.PTRCluster) int {
+	slices.SortStableFunc(out, func(a, b loader.PTRCluster) int {
 		return cmp.Or(
 			cmp.Compare(boolRank(b.Ideal == queried), boolRank(a.Ideal == queried)),
 			cmp.Compare(boolRank(relations(b) > 0), boolRank(relations(a) > 0)),
@@ -189,11 +185,11 @@ func renderTagClusters(queried string, matches []ptr.TagMatch, limit int) (rows 
 	return out, false
 }
 
-func relations(c contract.PTRCluster) int {
+func relations(c loader.PTRCluster) int {
 	return c.Aliases + c.Implications + c.ImpliedBy
 }
 
-func mergeTagCluster(into, from contract.PTRCluster) contract.PTRCluster {
+func mergeTagCluster(into, from loader.PTRCluster) loader.PTRCluster {
 	for _, n := range from.Matched {
 		if !slices.Contains(into.Matched, n) {
 			into.Matched = append(into.Matched, n)
@@ -205,12 +201,12 @@ func mergeTagCluster(into, from contract.PTRCluster) contract.PTRCluster {
 	return into
 }
 
-func renderTagCluster(m ptr.TagMatch) (contract.PTRCluster, bool) {
+func renderTagCluster(m ptr.TagMatch) (loader.PTRCluster, bool) {
 	ideal := mapping.MapPTRTag(m.Ideal)
 	if ideal == "" {
-		return contract.PTRCluster{}, false
+		return loader.PTRCluster{}, false
 	}
-	c := contract.PTRCluster{Ideal: ideal, Matched: []string{}, Aliases: m.Aliases, Implications: m.Implications, ImpliedBy: m.ImpliedBy}
+	c := loader.PTRCluster{Ideal: ideal, Matched: []string{}, Aliases: m.Aliases, Implications: m.Implications, ImpliedBy: m.ImpliedBy}
 	for _, raw := range m.Matched {
 		if name := mapping.MapPTRTag(raw); name != "" && !slices.Contains(c.Matched, name) {
 			c.Matched = append(c.Matched, name)
@@ -223,16 +219,16 @@ func (h *Handler) ptrLookup(w http.ResponseWriter, r *http.Request) {
 	if !h.ptrReady(w) {
 		return
 	}
-	var body contract.PTRLookupRequest
-	if !contract.DecodeJSON(w, r, &body, maxRequestBody) {
+	var body loader.PTRLookupRequest
+	if !httpx.DecodeJSON(w, r, &body, maxRequestBody) {
 		return
 	}
 	if len(body.Images) == 0 {
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "images must not be empty")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "images must not be empty")
 		return
 	}
-	if len(body.Images) > contract.MaxPTRHashes {
-		contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "too many images in one request")
+	if len(body.Images) > loader.MaxPTRHashes {
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "too many images in one request")
 		return
 	}
 
@@ -243,16 +239,16 @@ func (h *Handler) ptrLookup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if img.ImageID <= 0 {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "each image_id is required")
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "each image_id is required")
 			return
 		}
 		if !config.IsHexHash(img.SHA256, 64) {
-			contract.WriteError(w, http.StatusBadRequest, errInvalidRequest, "each sha256 must be 64 hex characters")
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "each sha256 must be 64 hex characters")
 			return
 		}
 		raw, ok, err := h.ptr.TagsForHash(strings.ToLower(img.SHA256))
 		if err != nil {
-			contract.WriteError(w, http.StatusInternalServerError, errInternal, err.Error())
+			httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, err.Error())
 			return
 		}
 		if !ok {
@@ -270,14 +266,14 @@ func (h *Handler) ptrLookup(w http.ResponseWriter, r *http.Request) {
 			withheld[img.SHA256] = held
 		}
 		matched = append(matched, queue.Item{
-			PostID:     fmt.Sprintf("%d tag%s", len(tags), plural(len(tags))),
-			Status:     queue.ItemDone,
-			Outcome:    outcome.Matched,
+			PostID:     fmt.Sprintf("%d tag%s", len(tags), webui.Plural(len(tags), "", "s")),
+			Status:     send.ItemDone,
+			Outcome:    send.OutcomeMatched,
 			MonbooruID: img.ImageID,
 		})
 	}
 	h.queue.RecordPTRLookup(body.Gallery, body.Scheduled, len(body.Images), matched)
-	contract.WriteJSON(w, http.StatusOK, contract.PTRLookupResponse{
+	httpx.WriteJSON(w, http.StatusOK, loader.PTRLookupResponse{
 		Index:              h.ptr.Status().Progress.UpdateIndex,
 		Results:            results,
 		WithheldTags:       withheld,
@@ -288,8 +284,8 @@ func (h *Handler) ptrLookup(w http.ResponseWriter, r *http.Request) {
 // A verbatim spelling can sit in the index as an orphan while the
 // space-joined form carries the cluster, so a connected candidate beats
 // an earlier bare hit.
-func resolveTagInfo(queried string, candidates []string, graph map[string]ptr.TagInfo) contract.PTRTagInfo {
-	var fallback *contract.PTRTagInfo
+func resolveTagInfo(queried string, candidates []string, graph map[string]ptr.TagInfo) loader.PTRTagInfo {
+	var fallback *loader.PTRTagInfo
 	for _, c := range candidates {
 		info, ok := graph[c]
 		if !ok || !info.Known {
@@ -309,17 +305,17 @@ func resolveTagInfo(queried string, candidates []string, graph map[string]ptr.Ta
 	if fallback != nil {
 		return *fallback
 	}
-	return contract.PTRTagInfo{Known: false}
+	return loader.PTRTagInfo{Known: false}
 }
 
 // An answer that projects to nothing counts as unknown: known would
 // promise a graph the caller then finds empty.
-func tagInfoEmpty(t contract.PTRTagInfo) bool {
+func tagInfoEmpty(t loader.PTRTagInfo) bool {
 	return t.Ideal == "" && len(t.Aliases)+len(t.Implications)+len(t.ImpliedBy) == 0
 }
 
-func renderTagInfo(queried string, info ptr.TagInfo) contract.PTRTagInfo {
-	return contract.PTRTagInfo{
+func renderTagInfo(queried string, info ptr.TagInfo) loader.PTRTagInfo {
+	return loader.PTRTagInfo{
 		Known:        true,
 		Ideal:        mapping.MapPTRTag(info.Ideal),
 		Aliases:      dropTag(mapping.MapPTRTags(info.Aliases), queried),
@@ -336,11 +332,11 @@ func dropTag(tags []string, queried string) []string {
 // malformed request.
 func (h *Handler) ptrAccountCreate(w http.ResponseWriter, r *http.Request) {
 	if !h.ptr.Enabled() {
-		contract.WriteError(w, http.StatusConflict, errPTRUnavailable, "the ptr backend is not enabled")
+		httpx.WriteError(w, http.StatusConflict, send.CodePTRUnavailable, "the ptr backend is not enabled")
 		return
 	}
 	if h.ptr.HasPersonalKey() {
-		contract.WriteError(w, http.StatusConflict, errAccountExists, "a personal account key is already set")
+		httpx.WriteError(w, http.StatusConflict, errAccountExists, "a personal account key is already set")
 		return
 	}
 	failure := contrib.CreateAccount(r.Context(), h.ptr, func(key string) error {
@@ -352,15 +348,15 @@ func (h *Handler) ptrAccountCreate(w http.ResponseWriter, r *http.Request) {
 	if failure != nil {
 		switch failure.Kind {
 		case contrib.AccountVelocity:
-			contract.WriteError(w, http.StatusServiceUnavailable, errPTRVelocity, failure.Msg)
+			httpx.WriteError(w, http.StatusServiceUnavailable, errPTRVelocity, failure.Msg)
 		case contrib.AccountExists:
-			contract.WriteError(w, http.StatusConflict, errAccountExists, failure.Msg)
+			httpx.WriteError(w, http.StatusConflict, errAccountExists, failure.Msg)
 		case contrib.AccountNotSaved:
-			contract.WriteError(w, http.StatusInternalServerError, errSaveFailed, failure.Msg)
+			httpx.WriteError(w, http.StatusInternalServerError, errSaveFailed, failure.Msg)
 		default:
-			contract.WriteError(w, http.StatusBadGateway, errPTRError, failure.Msg)
+			httpx.WriteError(w, http.StatusBadGateway, errPTRError, failure.Msg)
 		}
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, map[string]any{"created": true})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"created": true})
 }

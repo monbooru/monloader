@@ -11,7 +11,7 @@
 <div id="setup-page"{{if .Mascot}} class="setup-drawn"{{end}}>
   {{with .Mascot}}<img src="{{.}}" alt="" class="mascot">{{end}}
   <div>
-  <div class="setup-head"><h1>{{wordmark .BooruName}}</h1><span class="setup-tag">setup</span></div>
+  <div class="setup-head"><h1>{{wordmark .AppName}}</h1><span class="setup-tag">setup</span></div>
   {{if .Err}}<div class="flash flash-err">{{.Err}}</div>{{end}}
 
   <form method="POST" action="/setup">
@@ -34,7 +34,7 @@
     </div>
     {{end}}
 
-    <h2>Who can open {{.BooruName}}?</h2>
+    <h2>Who can open {{.AppName}}?</h2>
     <div class="field">
       <label><input type="radio" name="reach" value="local" {{if not .LAN}}checked{{end}}{{if .BindPinned}} disabled{{end}}> Only this computer</label>
       <p class="field-hint">Open it at http://localhost:{{.Port}}.</p>
@@ -45,10 +45,10 @@
 
     {{$dk := .Integration}}
     {{if $dk.Supported}}
-    <h2>Launching {{.BooruName}}</h2>
+    <h2>Launching {{.AppName}}</h2>
     <div class="field">
       {{if $dk.MenuSupported}}
-      <label><input type="checkbox" name="menu_entry" {{if .Menu}}checked{{end}}> Add {{.BooruName}} to the applications menu</label>
+      <label><input type="checkbox" name="menu_entry" {{if .Menu}}checked{{end}}> Add {{.AppName}} to the applications menu</label>
       {{end}}
       {{if $dk.AutostartSupported}}
       <label><input type="checkbox" name="start_at_login" {{if .Autostart}}checked{{end}}> Start at login</label>
@@ -56,7 +56,7 @@
     </div>
     {{end}}
 
-    <div class="setup-actions"><button type="submit">Open {{.BooruName}}</button></div>
+    <div class="setup-actions"><button type="submit">Open {{.AppName}}</button></div>
   </form>
   </div>
 </div>

@@ -15,6 +15,8 @@ import (
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/kwdict"
 	"github.com/monbooru/monloader/internal/outcome"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/send"
 )
 
 func liveDownloadOne(t *testing.T, url string) (*Mapper, map[string]any) {
@@ -44,7 +46,7 @@ func liveDownloadOne(t *testing.T, url string) (*Mapper, map[string]any) {
 
 		var ce *outcome.CodedError
 		if errors.As(err, &ce) &&
-			(ce.Code == outcome.ErrCodeRateLimited || ce.Code == outcome.ErrCodeNetworkUnreachable) {
+			(ce.Code == send.CodeRateLimited || ce.Code == send.CodeNetworkUnreachable) {
 			t.Skipf("live source unavailable (%s): %v", ce.Code, err)
 		}
 		t.Fatalf("real Download: %v", err)
@@ -92,26 +94,26 @@ func TestLiveMappingFamilies(t *testing.T) {
 		{
 			name: "danbooru", url: "https://danbooru.donmai.us/posts?tags=landscape+rating:general",
 			source: "danbooru", urlPrefix: "https://danbooru.donmai.us/posts/",
-			rating: RatingGeneral, ratingWhy: "the search filtered rating:general",
+			rating: booru.RatingGeneral, ratingWhy: "the search filtered rating:general",
 		},
 
 		{
 			name: "safebooru", url: "https://safebooru.org/index.php?page=post&s=list&tags=1girl",
 			source: "safebooru", urlPrefix: "https://safebooru.org/index.php?page=post&s=view&id=",
-			rating: RatingGeneral, ratingWhy: "s and stale q both map to general",
+			rating: booru.RatingGeneral, ratingWhy: "s and stale q both map to general",
 		},
 
 		{
 			name: "e621", url: "https://e621.net/posts?tags=wolf+rating:s",
 			source: "e621", urlPrefix: "https://e621.net/posts/",
-			rating: RatingGeneral, ratingWhy: "e621 s = safe",
+			rating: booru.RatingGeneral, ratingWhy: "e621 s = safe",
 			wantTag: "species:wolf", wantTagWhy: "the search pinned the wolf species tag",
 		},
 
 		{
 			name: "konachan", url: "https://konachan.com/post?tags=landscape+rating:s",
 			source: "konachan", urlPrefix: "https://konachan.com/post/show/",
-			rating: RatingGeneral, ratingWhy: "moebooru s = safe",
+			rating: booru.RatingGeneral, ratingWhy: "moebooru s = safe",
 		},
 	}
 	for _, tc := range cases {
@@ -248,7 +250,7 @@ func TestLiveMappingPhilomena(t *testing.T) {
 	if len(pf.Tags) == 0 {
 		t.Error("mapped post produced no tags")
 	}
-	if pf.Rating != RatingGeneral {
+	if pf.Rating != booru.RatingGeneral {
 		t.Errorf("rating = %q, want general (lifted from the safe tag)", pf.Rating)
 	}
 	if slices.Contains(pf.Tags, "safe") {

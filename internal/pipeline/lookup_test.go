@@ -20,6 +20,8 @@ import (
 	"github.com/monbooru/monloader/internal/queue"
 	"github.com/monbooru/monloader/internal/similarity"
 	"github.com/monbooru/monloader/internal/sitestate"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 const (
@@ -135,14 +137,14 @@ func captureReply(resp any) (*captured, http.HandlerFunc) {
 
 func wantOneEnriched(t *testing.T, job *queue.Job) {
 	t.Helper()
-	if job.Status != queue.JobSucceeded || len(job.Items) != 1 || job.Items[0].Outcome != outcome.Enriched {
+	if job.Status != send.JobSucceeded || len(job.Items) != 1 || job.Items[0].Outcome != send.OutcomeEnriched {
 		t.Fatalf("job = %s %+v, want one enriched item", job.Status, job.Items)
 	}
 }
 
 func wantHashNotFound(t *testing.T, job *queue.Job) {
 	t.Helper()
-	if job.Items[0].ErrorCode != outcome.ErrCodeHashNotFound {
+	if job.Items[0].ErrorCode != send.CodeHashNotFound {
 		t.Fatalf("item = %+v, want hash_not_found", job.Items[0])
 	}
 }
@@ -181,7 +183,7 @@ func (s *stubSim) Search(_ context.Context, service string, _ []byte) (similarit
 	return s.results[service], nil
 }
 
-var noMatch = fetchResp{err: &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: "no post metadata in gallery-dl output"}}
+var noMatch = fetchResp{err: &outcome.CodedError{Code: send.CodeMappingFailed, Msg: "no post metadata in gallery-dl output"}}
 
 func gelbooruLookupPost(id string) map[string]any {
 	return map[string]any{
@@ -202,7 +204,7 @@ func TestLookupWalksInOrderAndEnrichesFirstHit(t *testing.T) {
 		{Name: "danbooru", LookupOrder: 1},
 	})
 
-	job := waitJob(t, q, q.EnqueueLookup(42, "art", queue.BackendBooru, testMD5, "", false, false))
+	job := waitJob(t, q, q.EnqueueLookup(42, "art", loader.LookupBooru, testMD5, "", false, false))
 
 	if !reflect.DeepEqual(fake.gotFetchURLs, []string{danURL, gelURL}) {
 		t.Errorf("walk = %v, want danbooru then gelbooru", fake.gotFetchURLs)
@@ -235,7 +237,7 @@ func TestLookupItemCarriesSHA256(t *testing.T) {
 	handler := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }
 	q := lookupEnv(t, fake, handler, []config.Site{{Name: "danbooru", LookupOrder: 1}})
 
-	job := waitJob(t, q, q.EnqueueLookup(6431, "test_gallery", queue.BackendBooru, testMD5, sha, false, false))
+	job := waitJob(t, q, q.EnqueueLookup(6431, "test_gallery", loader.LookupBooru, testMD5, sha, false, false))
 	if len(job.Items) != 1 {
 		t.Fatalf("items = %+v, want one", job.Items)
 	}
@@ -255,7 +257,7 @@ func TestLookupSkipsSiteMissingCredential(t *testing.T) {
 		{Name: "danbooru", LookupOrder: 3},
 	})
 
-	job := waitJob(t, q, q.EnqueueLookup(1, "", queue.BackendBooru, testMD5, "", false, false))
+	job := waitJob(t, q, q.EnqueueLookup(1, "", loader.LookupBooru, testMD5, "", false, false))
 
 	if !reflect.DeepEqual(fake.gotFetchURLs, []string{danURL}) {
 		t.Errorf("walk = %v, want only danbooru (others skipped for credentials)", fake.gotFetchURLs)
@@ -266,7 +268,7 @@ func TestLookupSkipsSiteMissingCredential(t *testing.T) {
 func TestLookupContinuesPastSiteError(t *testing.T) {
 	konURL := "https://konachan.com/post?tags=md5:" + testMD5
 	fake := &fakeRunner{fetchByURL: map[string]fetchResp{
-		danURL: {err: &outcome.CodedError{Code: outcome.ErrCodeRateLimited, Msg: "429"}},
+		danURL: {err: &outcome.CodedError{Code: send.CodeRateLimited, Msg: "429"}},
 		konURL: {meta: map[string]any{"category": "konachan", "id": "77", "rating": "s", "tags_general": []any{"scenery"}}},
 	}}
 	q := lookupEnv(t, fake, enrichedHandler, []config.Site{
@@ -274,8 +276,8 @@ func TestLookupContinuesPastSiteError(t *testing.T) {
 		{Name: "konachan", LookupOrder: 2},
 	})
 
-	job := waitJob(t, q, q.EnqueueLookup(1, "", queue.BackendBooru, testMD5, "", false, false))
-	if len(job.Items) != 1 || job.Items[0].Outcome != outcome.Enriched || job.Site != "konachan" {
+	job := waitJob(t, q, q.EnqueueLookup(1, "", loader.LookupBooru, testMD5, "", false, false))
+	if len(job.Items) != 1 || job.Items[0].Outcome != send.OutcomeEnriched || job.Site != "konachan" {
 		t.Fatalf("job = %+v, want konachan enrich despite the danbooru error", job.Items)
 	}
 }
@@ -296,9 +298,9 @@ func TestLookupFullMissFailsWithTrail(t *testing.T) {
 		{Name: "yandere", LookupOrder: 2},
 	})
 
-	job := waitJob(t, q, q.EnqueueLookup(9, "", queue.BackendBooru, testMD5, "", false, false))
+	job := waitJob(t, q, q.EnqueueLookup(9, "", loader.LookupBooru, testMD5, "", false, false))
 	it := job.Items[0]
-	if it.Outcome != outcome.Failed || it.ErrorCode != outcome.ErrCodeHashNotFound {
+	if it.Outcome != send.OutcomeFailed || it.ErrorCode != send.CodeHashNotFound {
 		t.Fatalf("item = %+v, want failed hash_not_found", it)
 	}
 	if !strings.Contains(it.Error, "danbooru: no match") || !strings.Contains(it.Error, "yandere: no match") {
@@ -317,8 +319,8 @@ func TestLookupPTRBackendUnavailable(t *testing.T) {
 	fake := &fakeRunner{}
 	q := lookupEnvPTR(t, fake, enrichedHandler, nil, &stubPTR{enabled: false})
 
-	job := waitJob(t, q, q.EnqueueLookup(1, "", queue.BackendPTR, "", strings.Repeat("a", 64), false, false))
-	if len(job.Items) != 1 || job.Items[0].ErrorCode != outcome.ErrCodePTRUnavailable {
+	job := waitJob(t, q, q.EnqueueLookup(1, "", loader.LookupPTR, "", strings.Repeat("a", 64), false, false))
+	if len(job.Items) != 1 || job.Items[0].ErrorCode != send.CodePTRUnavailable {
 		t.Fatalf("items = %+v, want failed ptr_unavailable", job.Items)
 	}
 	if len(fake.gotFetchURLs) != 0 {
@@ -331,8 +333,8 @@ func TestLookupPTRBackendSyncing(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, syncing: true, found: true, tags: []string{"blue_sky"}}
 	q := lookupEnvPTR(t, fake, enrichedHandler, nil, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(1, "", queue.BackendPTR, "", strings.Repeat("a", 64), false, false))
-	if len(job.Items) != 1 || job.Items[0].ErrorCode != outcome.ErrCodePTRSyncing {
+	job := waitJob(t, q, q.EnqueueLookup(1, "", loader.LookupPTR, "", strings.Repeat("a", 64), false, false))
+	if len(job.Items) != 1 || job.Items[0].ErrorCode != send.CodePTRSyncing {
 		t.Fatalf("items = %+v, want failed ptr_syncing", job.Items)
 	}
 }
@@ -344,7 +346,7 @@ func TestLookupPTRHitEnriches(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, found: true, tags: []string{"blue_sky", "character:reimu"}}
 	q := lookupEnvPTR(t, fake, handler, nil, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(88, "art", queue.BackendPTR, "", sha, false, false))
+	job := waitJob(t, q, q.EnqueueLookup(88, "art", loader.LookupPTR, "", sha, false, false))
 	wantOneEnriched(t, job)
 	if !strings.Contains(got.body, `"source":"ptr"`) || !strings.Contains(got.body, `"verify":false`) ||
 		!strings.Contains(got.body, "character:reimu") || strings.Contains(got.body, `"url":"http`) {
@@ -359,7 +361,7 @@ func TestLookupPTRDropsCategoriesTheOperatorDoesNotSend(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, found: true, tags: []string{"blue_sky", "character:reimu"}}
 	q := lookupEnvCfg(t, &fakeRunner{}, handler, cfg, ptrSvc, nil)
 
-	job := waitJob(t, q, q.EnqueueLookup(88, "art", queue.BackendPTR, "", strings.Repeat("cd", 32), false, false))
+	job := waitJob(t, q, q.EnqueueLookup(88, "art", loader.LookupPTR, "", strings.Repeat("cd", 32), false, false))
 	wantOneEnriched(t, job)
 	if !strings.Contains(got.body, "character:reimu") || strings.Contains(got.body, "blue_sky") {
 		t.Errorf("enrich body = %s, want the general tag dropped", got.body)
@@ -367,7 +369,7 @@ func TestLookupPTRDropsCategoriesTheOperatorDoesNotSend(t *testing.T) {
 }
 
 func TestLookupPTRWithholdsWhatItsRowDrops(t *testing.T) {
-	for _, backend := range []string{queue.BackendPTR, queue.BackendAll} {
+	for _, backend := range []string{loader.LookupPTR, loader.LookupAll} {
 		var enrich string
 		handler := captureHandler("/enrich", func(b string) { enrich = b })
 		cfg := config.Default()
@@ -401,7 +403,7 @@ func TestLookupPTRBlacklistedAppliesNothing(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, found: true, tags: []string{"blue_sky", "bad"}}
 	q := lookupEnvPTR(t, &fakeRunner{}, handler, []config.Site{{Name: config.SitePTR, Blacklist: []string{"bad"}}}, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(9, "", queue.BackendPTR, "", strings.Repeat("ef", 32), false, false))
+	job := waitJob(t, q, q.EnqueueLookup(9, "", loader.LookupPTR, "", strings.Repeat("ef", 32), false, false))
 	wantHashNotFound(t, job)
 	if enriches != 0 {
 		t.Errorf("enriches = %d, want a blacklisted answer to apply nothing", enriches)
@@ -427,7 +429,7 @@ func TestLookupAllBlacklistedPTRStillRunsTheChain(t *testing.T) {
 		{Name: config.SitePTR, Blacklist: []string{"bad"}},
 	}, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(7, "", queue.BackendAll, testMD5, strings.Repeat("ab", 32), false, false))
+	job := waitJob(t, q, q.EnqueueLookup(7, "", loader.LookupAll, testMD5, strings.Repeat("ab", 32), false, false))
 	wantOneEnriched(t, job)
 	if len(enriches) != 1 || strings.Contains(enriches[0], "ptr_only_tag") {
 		t.Errorf("enriches = %v, want the online one alone", enriches)
@@ -451,8 +453,8 @@ func TestLookupPTRRefusesAForeignHash(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, found: true, tags: []string{"blue_sky"}}
 	q := lookupEnvPTR(t, fake, handler, nil, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(6, "art", queue.BackendPTR, "", strings.Repeat("cd", 32), false, false))
-	if len(job.Items) != 1 || job.Items[0].ErrorCode != outcome.ErrCodeHashMismatch {
+	job := waitJob(t, q, q.EnqueueLookup(6, "art", loader.LookupPTR, "", strings.Repeat("cd", 32), false, false))
+	if len(job.Items) != 1 || job.Items[0].ErrorCode != send.CodeHashMismatch {
 		t.Fatalf("item = %+v, want a hash_mismatch failure", job.Items)
 	}
 	if enriches != 0 {
@@ -468,7 +470,7 @@ func TestLookupPTRMissFails(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, found: false}
 	q := lookupEnvPTR(t, fake, handler, nil, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(9, "", queue.BackendPTR, "", sha, false, false))
+	job := waitJob(t, q, q.EnqueueLookup(9, "", loader.LookupPTR, "", sha, false, false))
 	wantHashNotFound(t, job)
 	if !strings.Contains(reportBody, `"state":"hash_not_found"`) ||
 		!strings.Contains(reportBody, `"message":"Public Tag Repository: no match"`) {
@@ -477,7 +479,7 @@ func TestLookupPTRMissFails(t *testing.T) {
 }
 
 func TestLookupPTRWithNoUsableTagsIsAMiss(t *testing.T) {
-	for _, backend := range []string{queue.BackendPTR, queue.BackendAll} {
+	for _, backend := range []string{loader.LookupPTR, loader.LookupAll} {
 		enriches := 0
 		var reportBody string
 		report := captureHandler("fetch-status", func(b string) { reportBody = b })
@@ -520,7 +522,7 @@ func TestLookupAllEnrichesBothBackends(t *testing.T) {
 		{Name: "gelbooru", LookupOrder: 2, APIKey: "k", UserID: "u"},
 	}, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(7, "", queue.BackendAll, testMD5, sha, false, false))
+	job := waitJob(t, q, q.EnqueueLookup(7, "", loader.LookupAll, testMD5, sha, false, false))
 	wantOneEnriched(t, job)
 	if !reflect.DeepEqual(fake.gotFetchURLs, []string{danURL}) {
 		t.Errorf("walk = %v, want the danbooru hit alone (later sites skipped)", fake.gotFetchURLs)
@@ -553,8 +555,8 @@ func TestLookupAllDoubleHitComposesNote(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, found: true, tags: []string{"blue_sky"}}
 	q := lookupEnvPTR(t, fake, handler, []config.Site{{Name: "danbooru", LookupOrder: 1}}, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(7, "", queue.BackendAll, testMD5, strings.Repeat("ab", 32), false, false))
-	if job.Items[0].Outcome != outcome.Enriched {
+	job := waitJob(t, q, q.EnqueueLookup(7, "", loader.LookupAll, testMD5, strings.Repeat("ab", 32), false, false))
+	if job.Items[0].Outcome != send.OutcomeEnriched {
 		t.Fatalf("item = %+v, want enriched", job.Items[0])
 	}
 	note := job.Items[0].MergeNote
@@ -564,7 +566,7 @@ func TestLookupAllDoubleHitComposesNote(t *testing.T) {
 }
 
 func TestALookupRefusedForFlatTagsReportsToMonbooru(t *testing.T) {
-	for _, backend := range []string{queue.BackendBooru, queue.BackendAll} {
+	for _, backend := range []string{loader.LookupBooru, loader.LookupAll} {
 		t.Run(backend, func(t *testing.T) {
 			fake := &fakeRunner{fetchByURL: map[string]fetchResp{
 				danURL: {meta: map[string]any{"category": "safebooru", "id": "199", "tags": "an_artist"}},
@@ -582,13 +584,13 @@ func TestALookupRefusedForFlatTagsReportsToMonbooru(t *testing.T) {
 			}, []config.Site{{Name: "danbooru", LookupOrder: 1}}, nil)
 
 			job := waitJob(t, q, q.EnqueueLookup(7, "", backend, testMD5, strings.Repeat("ab", 32), false, false))
-			if job.Items[0].ErrorCode != outcome.ErrCodeMappingFailed {
+			if job.Items[0].ErrorCode != send.CodeMappingFailed {
 				t.Errorf("item = %+v, want mapping_failed", job.Items[0])
 			}
 			if enriched {
 				t.Error("a post with only flat tags was sent to monbooru")
 			}
-			if !strings.Contains(reported, outcome.ErrCodeMappingFailed) {
+			if !strings.Contains(reported, send.CodeMappingFailed) {
 				t.Errorf("reported %q, want the refusal told to monbooru", reported)
 			}
 		})
@@ -602,8 +604,8 @@ func TestLookupAllBooruHitNamesASkippedPTR(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, syncing: true, found: true, tags: []string{"blue_sky"}}
 	q := lookupEnvPTR(t, fake, enrichedHandler, []config.Site{{Name: "danbooru", LookupOrder: 1}}, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(7, "", queue.BackendAll, testMD5, strings.Repeat("ab", 32), false, false))
-	if job.Items[0].Outcome != outcome.Enriched {
+	job := waitJob(t, q, q.EnqueueLookup(7, "", loader.LookupAll, testMD5, strings.Repeat("ab", 32), false, false))
+	if job.Items[0].Outcome != send.OutcomeEnriched {
 		t.Fatalf("item = %+v, want enriched", job.Items[0])
 	}
 	if note := job.Items[0].MergeNote; !strings.Contains(note, "ptr skipped, still syncing") {
@@ -618,7 +620,7 @@ func TestLookupAllBooruHitNamesAPTRMiss(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, found: false}
 	q := lookupEnvPTR(t, fake, enrichedHandler, []config.Site{{Name: "danbooru", LookupOrder: 1}}, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(7, "", queue.BackendAll, testMD5, strings.Repeat("ab", 32), false, false))
+	job := waitJob(t, q, q.EnqueueLookup(7, "", loader.LookupAll, testMD5, strings.Repeat("ab", 32), false, false))
 	if note := job.Items[0].MergeNote; !strings.Contains(note, "ptr no match") {
 		t.Errorf("merge note = %q, want the ptr's own answer named", note)
 	}
@@ -649,8 +651,8 @@ func TestLookupAllBooruFailAfterPTRStaysEnriched(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, found: true, tags: []string{"blue_sky"}}
 	q := lookupEnvPTR(t, fake, handler, []config.Site{{Name: "danbooru", LookupOrder: 1}}, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(7, "", queue.BackendAll, testMD5, strings.Repeat("ab", 32), false, false))
-	if job.Status != queue.JobSucceeded || job.Items[0].Outcome != outcome.Enriched {
+	job := waitJob(t, q, q.EnqueueLookup(7, "", loader.LookupAll, testMD5, strings.Repeat("ab", 32), false, false))
+	if job.Status != send.JobSucceeded || job.Items[0].Outcome != send.OutcomeEnriched {
 		t.Fatalf("job = %s %+v, want the item enriched from the PTR tags", job.Status, job.Items)
 	}
 	if !strings.Contains(reportBody, "Public Tag Repository: match, tags applied") {
@@ -666,7 +668,7 @@ func TestLookupAllFullMissMergesTrail(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, found: false}
 	q := lookupEnvPTR(t, fake, handler, []config.Site{{Name: "danbooru", LookupOrder: 1}}, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(9, "", queue.BackendAll, testMD5, sha, false, false))
+	job := waitJob(t, q, q.EnqueueLookup(9, "", loader.LookupAll, testMD5, sha, false, false))
 	wantHashNotFound(t, job)
 	if !strings.Contains(reportBody, `"message":"Public Tag Repository: no match; danbooru: no match; iqdb: skipped, needs a key; saucenao: skipped, needs a key"`) {
 		t.Errorf("fetch-status report = %q, want the merged trail", reportBody)
@@ -691,7 +693,7 @@ func TestLookupAllPTROnlyHitReportsOnlineTrail(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, found: true, tags: []string{"blue_sky"}}
 	q := lookupEnvPTR(t, fake, handler, []config.Site{{Name: "danbooru", LookupOrder: 1}}, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(9, "", queue.BackendAll, testMD5, strings.Repeat("cd", 32), false, false))
+	job := waitJob(t, q, q.EnqueueLookup(9, "", loader.LookupAll, testMD5, strings.Repeat("cd", 32), false, false))
 	wantOneEnriched(t, job)
 	if len(enriches) != 1 || !strings.Contains(enriches[0], `"source":"ptr"`) {
 		t.Fatalf("enriches = %v, want the ptr one alone", enriches)
@@ -709,7 +711,7 @@ func TestLookupAllWithPTRDisabledWalksBooruOnly(t *testing.T) {
 	q := lookupEnvPTR(t, fake, handler, []config.Site{{Name: "danbooru", LookupOrder: 1}},
 		&stubPTR{enabled: false})
 
-	job := waitJob(t, q, q.EnqueueLookup(9, "", queue.BackendAll, testMD5, strings.Repeat("ef", 32), false, false))
+	job := waitJob(t, q, q.EnqueueLookup(9, "", loader.LookupAll, testMD5, strings.Repeat("ef", 32), false, false))
 	wantHashNotFound(t, job)
 	if !strings.Contains(reportBody, `"message":"danbooru: no match; iqdb: skipped, needs a key; saucenao: skipped, needs a key"`) ||
 		strings.Contains(reportBody, "Public Tag Repository") {
@@ -724,7 +726,7 @@ func TestLookupAllWithPTRSyncingSkipsIt(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, syncing: true, found: true, tags: []string{"blue_sky"}}
 	q := lookupEnvPTR(t, fake, handler, []config.Site{{Name: "danbooru", LookupOrder: 1}}, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(9, "", queue.BackendAll, testMD5, strings.Repeat("ef", 32), false, false))
+	job := waitJob(t, q, q.EnqueueLookup(9, "", loader.LookupAll, testMD5, strings.Repeat("ef", 32), false, false))
 	wantHashNotFound(t, job)
 	if !strings.Contains(reportBody, `"message":"Public Tag Repository: skipped, still syncing; danbooru: no match; iqdb: skipped, needs a key; saucenao: skipped, needs a key"`) {
 		t.Errorf("fetch-status report = %q, want the skipped ptr leading the booru trail", reportBody)
@@ -808,7 +810,7 @@ func TestLookupItemCarriesTheImageDigest(t *testing.T) {
 			}
 			q := lookupEnvCfg(t, fake, handler, simChainCfg(), nil, &stubSim{})
 
-			job := waitJob(t, q, q.EnqueueLookup(4, "art", queue.BackendBooru, testMD5, "", false, false))
+			job := waitJob(t, q, q.EnqueueLookup(4, "art", loader.LookupBooru, testMD5, "", false, false))
 			wantOneEnriched(t, job)
 			if job.Items[0].SHA256 != tc.wantSHA {
 				t.Errorf("item sha256 = %q, want %q", job.Items[0].SHA256, tc.wantSHA)
@@ -825,7 +827,7 @@ func TestLookupChainExactHitFetchesNothing(t *testing.T) {
 	sim := &stubSim{}
 	q := lookupEnvCfg(t, fake, okHandler(&thumbHits), simChainCfg(), nil, sim)
 
-	job := waitJob(t, q, q.EnqueueLookup(1, "", queue.BackendBooru, testMD5, "", false, false))
+	job := waitJob(t, q, q.EnqueueLookup(1, "", loader.LookupBooru, testMD5, "", false, false))
 	wantOneEnriched(t, job)
 	if thumbHits != 0 || len(sim.calls) != 0 {
 		t.Errorf("thumbnail fetches = %d, similarity calls = %v; want none", thumbHits, sim.calls)
@@ -854,7 +856,7 @@ func TestLookupChainSimilarityHitShortCircuits(t *testing.T) {
 	}}
 	q := lookupEnvCfg(t, fake, handler, simChainCfg(), nil, sim)
 
-	job := waitJob(t, q, q.EnqueueLookup(1, "", queue.BackendBooru, testMD5, "", false, false))
+	job := waitJob(t, q, q.EnqueueLookup(1, "", loader.LookupBooru, testMD5, "", false, false))
 	wantOneEnriched(t, job)
 	if job.Items[0].PostID != "danbooru 96%" {
 		t.Errorf("item label = %q, want the site and score", job.Items[0].PostID)
@@ -896,8 +898,8 @@ func TestLookupChainCandidatePreference(t *testing.T) {
 	}}
 	q := lookupEnvCfg(t, fake, okHandler(&thumbHits), cfg, nil, sim)
 
-	job := waitJob(t, q, q.EnqueueLookup(1, "", queue.BackendBooru, testMD5, "", false, false))
-	if len(job.Items) != 1 || job.Items[0].Outcome != outcome.Enriched || job.Site != "gelbooru" {
+	job := waitJob(t, q, q.EnqueueLookup(1, "", loader.LookupBooru, testMD5, "", false, false))
+	if len(job.Items) != 1 || job.Items[0].Outcome != send.OutcomeEnriched || job.Site != "gelbooru" {
 		t.Fatalf("job = %+v site=%q, want the ranked gelbooru candidate enriched", job.Items, job.Site)
 	}
 	if job.Items[0].PostID != "gelbooru 91%" {
@@ -925,8 +927,8 @@ func TestLookupChainUnrankedCandidatesFallBackToScore(t *testing.T) {
 	}}
 	q := lookupEnvCfg(t, fake, okHandler(&thumbHits), cfg, nil, sim)
 
-	job := waitJob(t, q, q.EnqueueLookup(1, "", queue.BackendBooru, testMD5, "", false, false))
-	if len(job.Items) != 1 || job.Items[0].Outcome != outcome.Enriched || job.Site != "yandere" {
+	job := waitJob(t, q, q.EnqueueLookup(1, "", loader.LookupBooru, testMD5, "", false, false))
+	if len(job.Items) != 1 || job.Items[0].Outcome != send.OutcomeEnriched || job.Site != "yandere" {
 		t.Fatalf("job = %+v site=%q, want the most confident candidate enriched", job.Items, job.Site)
 	}
 	if job.Items[0].PostID != "yandere 96%" {
@@ -953,9 +955,9 @@ func TestLookupChainClosestCandidatesOnTrail(t *testing.T) {
 	cfg.Lookup.Saucenao.Order = 0
 	q := lookupEnvCfg(t, fake, okHandler(&thumbHits), cfg, nil, sim)
 
-	job := waitJob(t, q, q.EnqueueLookup(1, "", queue.BackendBooru, testMD5, "", false, false))
+	job := waitJob(t, q, q.EnqueueLookup(1, "", loader.LookupBooru, testMD5, "", false, false))
 	it := job.Items[0]
-	if it.Outcome != outcome.Failed || it.ErrorCode != outcome.ErrCodeHashNotFound {
+	if it.Outcome != send.OutcomeFailed || it.ErrorCode != send.CodeHashNotFound {
 		t.Fatalf("item = %+v, want failed hash_not_found", it)
 	}
 	want := "iqdb: no match, closest candidates: https://anidb.net/anime/9 (71%), " +
@@ -981,7 +983,7 @@ func TestLookupChainRecordsStrongExtraAsSource(t *testing.T) {
 	cfg.Lookup.Saucenao.Order = 0
 	q := lookupEnvCfg(t, fake, handler, cfg, nil, sim)
 
-	job := waitJob(t, q, q.EnqueueLookup(6, "", queue.BackendBooru, testMD5, "", false, false))
+	job := waitJob(t, q, q.EnqueueLookup(6, "", loader.LookupBooru, testMD5, "", false, false))
 	wantOneEnriched(t, job)
 	if job.Items[0].PostID != "artsite.example 96%, source only" || job.Site != "artsite.example" {
 		t.Errorf("label = %q site = %q, want the best extra recorded", job.Items[0].PostID, job.Site)
@@ -999,7 +1001,7 @@ func TestLookupChainRecordsSourceWhenNoCandidateFetchable(t *testing.T) {
 	cfg := simChainCfg()
 	cfg.Lookup.Iqdb.Order = 0
 	fake := &fakeRunner{fetchErr: noMatch.err, fetchByURL: map[string]fetchResp{
-		gelPost: {err: &outcome.CodedError{Code: outcome.ErrCodeRateLimited, Msg: "429"}},
+		gelPost: {err: &outcome.CodedError{Code: send.CodeRateLimited, Msg: "429"}},
 	}}
 	var enrichBody string
 	handler := captureHandler("/enrich", func(b string) { enrichBody = b })
@@ -1014,7 +1016,7 @@ func TestLookupChainRecordsSourceWhenNoCandidateFetchable(t *testing.T) {
 	}}
 	q := lookupEnvCfg(t, fake, handler, cfg, nil, sim)
 
-	job := waitJob(t, q, q.EnqueueLookup(5, "", queue.BackendBooru, testMD5, "", false, false))
+	job := waitJob(t, q, q.EnqueueLookup(5, "", loader.LookupBooru, testMD5, "", false, false))
 	wantOneEnriched(t, job)
 	if job.Items[0].PostID != "gelbooru 91%, source only" || job.Site != "gelbooru" {
 		t.Errorf("label = %q site = %q, want the preferred candidate recorded", job.Items[0].PostID, job.Site)
@@ -1040,7 +1042,7 @@ func TestLookupAllPTRHitStillRecordsSimilaritySource(t *testing.T) {
 	cfg := simChainCfg()
 	cfg.Lookup.Iqdb.Order = 0
 	fake := &fakeRunner{fetchErr: noMatch.err, fetchByURL: map[string]fetchResp{
-		postURL: {err: &outcome.CodedError{Code: outcome.ErrCodeBlocked, Msg: "challenge"}},
+		postURL: {err: &outcome.CodedError{Code: send.CodeBlocked, Msg: "challenge"}},
 	}}
 	var enriches []string
 	handler := captureHandler("/enrich", func(b string) { enriches = append(enriches, b) })
@@ -1050,7 +1052,7 @@ func TestLookupAllPTRHitStillRecordsSimilaritySource(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, found: true, tags: []string{"blue_sky"}}
 	q := lookupEnvCfg(t, fake, handler, cfg, ptrSvc, sim)
 
-	job := waitJob(t, q, q.EnqueueLookup(7, "", queue.BackendAll, testMD5, strings.Repeat("ab", 32), false, false))
+	job := waitJob(t, q, q.EnqueueLookup(7, "", loader.LookupAll, testMD5, strings.Repeat("ab", 32), false, false))
 	wantOneEnriched(t, job)
 	if job.Items[0].PostID != "danbooru 88%, source only" {
 		t.Errorf("label = %q", job.Items[0].PostID)
@@ -1072,11 +1074,11 @@ func TestLookupChainFallsBackToWalkAndMergesTrail(t *testing.T) {
 	handler := captureHandler("fetch-status", func(b string) { reportBody = b })
 	sim := &stubSim{
 		missing: map[string]string{"iqdb": "danbooru api key"},
-		errs:    map[string]error{"saucenao": &outcome.CodedError{Code: outcome.ErrCodeRateLimited, Msg: "cooling down"}},
+		errs:    map[string]error{"saucenao": &outcome.CodedError{Code: send.CodeRateLimited, Msg: "cooling down"}},
 	}
 	q := lookupEnvCfg(t, fake, handler, simChainCfg(), nil, sim)
 
-	job := waitJob(t, q, q.EnqueueLookup(9, "", queue.BackendBooru, testMD5, "", false, false))
+	job := waitJob(t, q, q.EnqueueLookup(9, "", loader.LookupBooru, testMD5, "", false, false))
 	wantHashNotFound(t, job)
 	want := `"message":"danbooru: no match; iqdb: skipped, needs danbooru api key; saucenao: rate_limited; gelbooru: no match"`
 	if !strings.Contains(reportBody, want) {
@@ -1101,7 +1103,7 @@ func TestLookupChainThumbnailUnavailableSkipsSimilarity(t *testing.T) {
 	sim := &stubSim{results: map[string]similarity.Result{}}
 	q := lookupEnvCfg(t, fake, handler, simChainCfg(), nil, sim)
 
-	job := waitJob(t, q, q.EnqueueLookup(9, "", queue.BackendBooru, testMD5, "", false, false))
+	job := waitJob(t, q, q.EnqueueLookup(9, "", loader.LookupBooru, testMD5, "", false, false))
 	wantHashNotFound(t, job)
 	if len(sim.calls) != 0 {
 		t.Errorf("similarity calls = %v, want none without a thumbnail", sim.calls)
@@ -1121,7 +1123,7 @@ func TestHashImportDownloadsMatchedPost(t *testing.T) {
 	q := lookupEnv(t, fake, createdHandler, []config.Site{{Name: "danbooru", LookupOrder: 1}})
 
 	job := waitJob(t, q, q.EnqueueHashImport(testMD5, queue.Options{}))
-	if job.Status != queue.JobSucceeded || job.Summary.Created != 1 {
+	if job.Status != send.JobSucceeded || job.Summary.Created != 1 {
 		t.Fatalf("job = %s %+v, want one created", job.Status, job.Summary)
 	}
 	if job.URL != "https://danbooru.donmai.us/posts/100777" {
@@ -1137,7 +1139,7 @@ func TestHashImportFullMissFailsJob(t *testing.T) {
 	q := lookupEnv(t, fake, enrichedHandler, []config.Site{{Name: "danbooru", LookupOrder: 1}})
 
 	job := waitJob(t, q, q.EnqueueHashImport(testMD5, queue.Options{}))
-	if job.Status != queue.JobFailed || job.ErrorCode != outcome.ErrCodeHashNotFound {
+	if job.Status != send.JobFailed || job.ErrorCode != send.CodeHashNotFound {
 		t.Fatalf("job = %s code=%q, want failed hash_not_found", job.Status, job.ErrorCode)
 	}
 	if job.Subject() != "md5:"+testMD5 {
@@ -1150,7 +1152,7 @@ func TestLookupRecordsWhatWasSentAndHeld(t *testing.T) {
 	_, handler := captureReply(map[string]any{"merge": map[string]any{"tags_added": 1, "rejected_tags": []string{"tag_999"}}})
 	q := lookupEnv(t, fake, handler, []config.Site{{Name: "danbooru", LookupOrder: 1}})
 
-	job := waitJob(t, q, q.EnqueueLookup(42, "art", queue.BackendBooru, testMD5, "", false, false))
+	job := waitJob(t, q, q.EnqueueLookup(42, "art", loader.LookupBooru, testMD5, "", false, false))
 	wantOneEnriched(t, job)
 	it := job.Items[0]
 	if it.TagsSent == 0 || !reflect.DeepEqual(it.Held, []string{"tag_999 (rejected by the gallery)"}) {
@@ -1171,7 +1173,7 @@ func TestLookupAllRecordsBothBackendsSent(t *testing.T) {
 	ptrSvc := &stubPTR{enabled: true, found: true, tags: []string{"blue_sky"}}
 	q := lookupEnvPTR(t, fake, handler, []config.Site{{Name: "danbooru", LookupOrder: 1}}, ptrSvc)
 
-	job := waitJob(t, q, q.EnqueueLookup(7, "", queue.BackendAll, testMD5, strings.Repeat("ab", 32), false, false))
+	job := waitJob(t, q, q.EnqueueLookup(7, "", loader.LookupAll, testMD5, strings.Repeat("ab", 32), false, false))
 	wantOneEnriched(t, job)
 	it := job.Items[0]
 	want := []string{"blue_sky (rejected by the gallery)", "tag_321 (rejected by the gallery)"}

@@ -12,14 +12,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monloader/internal/sets"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/logx"
-	"github.com/monbooru/monloader/internal/shared/manifest"
+	"github.com/monbooru/monwire/install"
+	wireregistry "github.com/monbooru/monwire/registry"
 )
 
 const pageRegistry = "registry"
@@ -44,7 +44,7 @@ func (s *Server) installsInto(kind string) bool {
 // it signs; both are strings so a build can name others.
 var (
 	signedHost  = "https://raw.githubusercontent.com"
-	registryKey = manifest.RegistryKey
+	registryKey = wireregistry.PublicKey
 )
 
 func (s *Server) registryArchive() string {
@@ -71,7 +71,7 @@ func (s *Server) openRegistry() {
 	s.reg = registry.OpenStore(filepath.Join(s.stateDir, "registry"), Version, s.registryOptions)
 	s.reg.OnNew(s.registryArrived)
 	s.reg.OnSigned(s.passManifest)
-	key, err := manifest.ParseKey(registryKey)
+	key, err := wireregistry.ParseKey(registryKey)
 	if err != nil {
 		logx.Warnf("registry: the signing key: %v", err)
 	}
@@ -632,7 +632,7 @@ func (s *Server) endedJobs(ctx context.Context) []flashLine {
 			continue
 		}
 		st, banner := s.installState(ctx, registry.KindPlugins)
-		if i := slices.IndexFunc(st.Plugins, func(p contract.InstallPlugin) bool { return p.Name == j.Name }); j.Update && banner == "" && i >= 0 && pluginUp(st.Plugins[i].State) {
+		if i := slices.IndexFunc(st.Plugins, func(p install.Plugin) bool { return p.Name == j.Name }); j.Update && banner == "" && i >= 0 && pluginUp(st.Plugins[i].State) {
 			ended = append(ended, flashLine{Kind: "ok", Msg: "Updated " + j.Name + "; monbooru started it again."})
 			continue
 		}

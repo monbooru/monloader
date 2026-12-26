@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 // ContribStore's staged rows are operator intent, not a rebuildable
@@ -20,17 +20,6 @@ type ContribStore struct {
 }
 
 const contribFile = "contrib.sqlite"
-
-// Tag is the mapping tag, the sibling's bad or the parent's child; Tag2
-// the sibling's good or the parent's parent.
-const (
-	ContribMappingAdd      = contract.ContribMappingAdd
-	ContribMappingPetition = contract.ContribMappingPetition
-	ContribSibling         = contract.ContribSibling
-	ContribParent          = contract.ContribParent
-	ContribSiblingPetition = contract.ContribSiblingPetition
-	ContribParentPetition  = contract.ContribParentPetition
-)
 
 // Ledger outcomes; the empty string means pending.
 const (
@@ -74,6 +63,8 @@ CREATE INDEX IF NOT EXISTS contrib_log_kind_tag_hash ON contrib_log (kind, tag, 
 CREATE INDEX IF NOT EXISTS contrib_log_committed_at ON contrib_log (committed_at);
 `
 
+// Tag is the mapping tag, the sibling's bad or the parent's child; Tag2
+// the sibling's good or the parent's parent.
 type ContribItem struct {
 	ID        int64
 	Kind      string
@@ -202,7 +193,7 @@ func (s *ContribStore) Complete(it ContribItem) (logID int64, err error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	outcome, outcomeAt := "", sql.Null[int64]{}
-	if it.Kind == ContribMappingAdd {
+	if it.Kind == loader.ContribMappingAdd {
 		// The server answers before it filters; the outcome pass settles a dropped add.
 		outcome = OutcomeApplied
 		outcomeAt = sql.Null[int64]{V: time.Now().Unix(), Valid: true}
@@ -215,10 +206,10 @@ func (s *ContribStore) Complete(it ContribItem) (logID int64, err error) {
 	if err != nil {
 		return 0, err
 	}
-	if it.Kind == ContribMappingPetition {
+	if it.Kind == loader.ContribMappingPetition {
 		if _, err := tx.Exec(
 			`UPDATE contrib_log SET outcome = ?, outcome_at = ? WHERE kind = ? AND tag = ? AND hash = ? AND outcome = ?`,
-			OutcomeRescinded, time.Now().Unix(), ContribMappingAdd, it.Tag, it.Hash, OutcomeApplied,
+			OutcomeRescinded, time.Now().Unix(), loader.ContribMappingAdd, it.Tag, it.Hash, OutcomeApplied,
 		); err != nil {
 			return 0, err
 		}
@@ -352,7 +343,7 @@ func (s *ContribStore) PendingMappingPetition(tag string, hash []byte) (bool, er
 	return countPositive(s.db,
 		`SELECT (SELECT COUNT(*) FROM contrib_items WHERE kind = ? AND tag = ? AND hash = ?)
 		      + (SELECT COUNT(*) FROM contrib_log   WHERE kind = ? AND tag = ? AND hash = ? AND outcome = '')`,
-		ContribMappingPetition, tag, hash, ContribMappingPetition, tag, hash)
+		loader.ContribMappingPetition, tag, hash, loader.ContribMappingPetition, tag, hash)
 }
 
 // MappingAddCommittedSince covers a committed add until coverage passes
@@ -360,7 +351,7 @@ func (s *ContribStore) PendingMappingPetition(tag string, hash []byte) (bool, er
 func (s *ContribStore) MappingAddCommittedSince(tag string, hash []byte, since int64) (bool, error) {
 	return countPositive(s.db,
 		`SELECT COUNT(*) FROM contrib_log WHERE kind = ? AND tag = ? AND hash = ? AND committed_at > ?`,
-		ContribMappingAdd, tag, hash, since)
+		loader.ContribMappingAdd, tag, hash, since)
 }
 
 // MappingAddNotTaken says the index passed a committed add without taking it:
@@ -368,7 +359,7 @@ func (s *ContribStore) MappingAddCommittedSince(tag string, hash []byte, since i
 func (s *ContribStore) MappingAddNotTaken(tag string, hash []byte) (bool, error) {
 	return countPositive(s.db,
 		`SELECT COUNT(*) FROM contrib_log WHERE kind = ? AND tag = ? AND hash = ? AND outcome = ?`,
-		ContribMappingAdd, tag, hash, OutcomeNotTaken)
+		loader.ContribMappingAdd, tag, hash, OutcomeNotTaken)
 }
 
 func (s *ContribStore) UnsentByKindTag(kind, tag string, hash []byte) (bool, error) {
@@ -427,7 +418,7 @@ func (s *ContribStore) StagedID(kind, tag, tag2 string, hash []byte) (int64, boo
 func (s *ContribStore) CoveredAddRows(covered int64) ([]ContribLogRow, error) {
 	return queryAll(context.Background(), s.db, (*ContribLogRow).fields,
 		`SELECT `+contribLogCols+` FROM contrib_log WHERE kind = ? AND outcome IN (?, ?) AND committed_at <= ? ORDER BY id`,
-		ContribMappingAdd, OutcomeApplied, OutcomeNotTaken, covered)
+		loader.ContribMappingAdd, OutcomeApplied, OutcomeNotTaken, covered)
 }
 
 // SetReason leaves a row mid-send alone: its reason already left with the post.
@@ -438,5 +429,5 @@ func (s *ContribStore) SetReason(id int64, reason string) error {
 
 func (s *ContribStore) PendingOutcomeRows() ([]ContribLogRow, error) {
 	return queryAll(context.Background(), s.db, (*ContribLogRow).fields,
-		`SELECT `+contribLogCols+` FROM contrib_log WHERE outcome = '' AND kind != ? ORDER BY id`, ContribMappingAdd)
+		`SELECT `+contribLogCols+` FROM contrib_log WHERE outcome = '' AND kind != ? ORDER BY id`, loader.ContribMappingAdd)
 }

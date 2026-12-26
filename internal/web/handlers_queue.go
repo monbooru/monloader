@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/monbooru/monloader/internal/queue"
+	"github.com/monbooru/monwire/send"
 )
 
 func onQueueScreen(r *http.Request) bool {
@@ -50,9 +51,9 @@ func (s *Server) queueCounts() queueStats {
 	// agree on a continued search.
 	for _, g := range groupJobs(jobs) {
 		switch g.Worst.Status {
-		case queue.JobQueued:
+		case send.JobQueued:
 			st.Queued++
-		case queue.JobRunning:
+		case send.JobRunning:
 			st.Running++
 		default:
 			st.Finished++
@@ -115,9 +116,9 @@ type jobGroup struct {
 	Watched    bool
 }
 
-var rowStatusOrder = []queue.JobStatus{queue.JobRunning, queue.JobQueued, queue.JobFailed, queue.JobPartial, queue.JobInterrupted, queue.JobCanceled}
+var rowStatusOrder = []send.JobState{send.JobRunning, send.JobQueued, send.JobFailed, send.JobPartial, send.JobInterrupted, send.JobCanceled}
 
-func rowStatusRank(s queue.JobStatus) int {
+func rowStatusRank(s send.JobState) int {
 	if i := slices.Index(rowStatusOrder, s); i >= 0 {
 		return i
 	}
@@ -125,7 +126,7 @@ func rowStatusRank(s queue.JobStatus) int {
 }
 
 func continuable(j *queue.Job) bool {
-	return j.Capped && j.Status != queue.JobCanceled && j.Status != queue.JobFailed
+	return j.Capped && j.Status != send.JobCanceled && j.Status != send.JobFailed
 }
 
 var (
@@ -134,7 +135,7 @@ var (
 )
 
 func (g jobGroup) Live() bool {
-	return g.Worst.Status == queue.JobQueued || g.Worst.Status == queue.JobRunning
+	return g.Worst.Status == send.JobQueued || g.Worst.Status == send.JobRunning
 }
 
 // A coded error is stored as "<code>: <message>", and the code is
@@ -161,8 +162,8 @@ func (g jobGroup) Phase() string {
 	}
 	pending, pushing := g.pending, g.pushing
 	for _, it := range g.Items {
-		pending = pending || it.Status == queue.ItemPending
-		pushing = pushing || it.Status == queue.ItemDownloaded || it.Status == queue.ItemUploaded
+		pending = pending || it.Status == send.ItemPending
+		pushing = pushing || it.Status == send.ItemDownloaded || it.Status == send.ItemUploaded
 	}
 	if pushing && !pending {
 		return "pushing"

@@ -11,10 +11,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/desktop"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monwire/loader"
 )
 
 type State string
@@ -23,9 +23,9 @@ const (
 	StateDisabled State = "disabled"
 	StateOpening  State = "opening"
 	StateSyncing  State = "syncing"
-	StateReady    State = contract.PTRReady
-	StatePaused   State = contract.PTRPaused
-	StateError    State = contract.PTRError
+	StateReady          = State(loader.PTRReady)
+	StatePaused         = State(loader.PTRPaused)
+	StateError          = State(loader.PTRError)
 )
 
 const gib = 1 << 30

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monwire/booru"
 )
 
 func traceFixture(t *testing.T, drop, global []string) *Mapper {
@@ -60,7 +61,7 @@ func TestTraceRowsAddUpToWhatMapPushes(t *testing.T) {
 
 func TestTraceFollowsATagThroughTheSteps(t *testing.T) {
 	tr := traceFixture(t, []string{"meta"}, nil).Trace(tracePost)
-	if tr.Skipped != "" || tr.Site != "danbooru" || tr.RatingListed != "s" || tr.Rating != RatingSensitive {
+	if tr.Skipped != "" || tr.Site != "danbooru" || tr.RatingListed != "s" || tr.Rating != booru.RatingSensitive {
 		t.Errorf("header = %+v", tr)
 	}
 	if r := traceRow(t, tr, "absurdres"); !r.MapDropped || r.Field != "meta" || r.Sent != "" {

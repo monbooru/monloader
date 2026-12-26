@@ -4,7 +4,7 @@ import (
 	"os/exec"
 	"strconv"
 
-	"github.com/monbooru/monloader/internal/shared/desktop"
+	"github.com/monbooru/moncore/desktop"
 )
 
 // Windows has no process group to signal, so taskkill walks the tree; a

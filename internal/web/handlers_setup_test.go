@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire"
 )
 
 func setupServer(t *testing.T) *Server {
@@ -192,7 +192,7 @@ func TestSetupPairingCommitsFromTheFooterLight(t *testing.T) {
 		return w.Body.String()
 	}
 	light()
-	if srv.hasPairedToken(contract.AppMonbooru) {
+	if srv.hasPairedToken(monwire.AppMonbooru) {
 		t.Fatal("committed before the approval")
 	}
 
@@ -200,7 +200,7 @@ func TestSetupPairingCommitsFromTheFooterLight(t *testing.T) {
 	if body := light(); !strings.Contains(body, `data-conn="ok"`) {
 		t.Errorf("the light after an approval reads %q, want ok", body)
 	}
-	if !srv.hasPairedToken(contract.AppMonbooru) || srv.cfg.Current().Monbooru.APIToken != "mb-issued" {
+	if !srv.hasPairedToken(monwire.AppMonbooru) || srv.cfg.Current().Monbooru.APIToken != "mb-issued" {
 		t.Errorf("not committed: token %q", srv.cfg.Current().Monbooru.APIToken)
 	}
 
@@ -232,7 +232,7 @@ func TestFooterLightLeavesAPausedLinkUnprobed(t *testing.T) {
 	srv.setupPost(httptest.NewRecorder(), localRequest("POST", "/setup", "api_url="+url.QueryEscape(mb.URL)+"&reach=local&pair=on"))
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.Paused = true })
 	srv.monbooruStatus(httptest.NewRecorder(), httptest.NewRequest("GET", "/internal/monbooru-status", nil))
-	if srv.hasPairedToken(contract.AppMonbooru) {
+	if srv.hasPairedToken(monwire.AppMonbooru) {
 		t.Error("a paused link should not be asked about the attempt")
 	}
 }

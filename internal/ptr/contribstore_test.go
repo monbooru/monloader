@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monbooru/monwire/loader"
 )
 
 func openTestContribStore(t *testing.T) (*ContribStore, string) {
@@ -50,25 +52,25 @@ func commitItem(t *testing.T, s *ContribStore, it ContribItem) int64 {
 func TestContribStageDedup(t *testing.T) {
 	s, _ := openTestContribStore(t)
 	h := bytes.Repeat([]byte{0xaa}, 32)
-	id, dup, err := s.Stage(ContribItem{Kind: ContribMappingAdd, Tag: "blonde hair", Hash: h})
+	id, dup, err := s.Stage(ContribItem{Kind: loader.ContribMappingAdd, Tag: "blonde hair", Hash: h})
 	if err != nil || dup || id == 0 {
 		t.Fatalf("first stage = %d dup=%v err=%v", id, dup, err)
 	}
-	_, dup, err = s.Stage(ContribItem{Kind: ContribMappingAdd, Tag: "blonde hair", Hash: h})
+	_, dup, err = s.Stage(ContribItem{Kind: loader.ContribMappingAdd, Tag: "blonde hair", Hash: h})
 	if err != nil || !dup {
 		t.Errorf("re-stage dup=%v err=%v, want duplicate", dup, err)
 	}
-	if _, dup, _ := s.Stage(ContribItem{Kind: ContribMappingAdd, Tag: "blonde hair", Hash: bytes.Repeat([]byte{0xbb}, 32)}); dup {
+	if _, dup, _ := s.Stage(ContribItem{Kind: loader.ContribMappingAdd, Tag: "blonde hair", Hash: bytes.Repeat([]byte{0xbb}, 32)}); dup {
 		t.Error("distinct hash reported duplicate")
 	}
 
-	if _, dup, _ := s.Stage(ContribItem{Kind: ContribSiblingPetition, Tag: "bad tag", Tag2: "good tag"}); dup {
+	if _, dup, _ := s.Stage(ContribItem{Kind: loader.ContribSiblingPetition, Tag: "bad tag", Tag2: "good tag"}); dup {
 		t.Error("first pair petition reported duplicate")
 	}
-	if _, dup, _ := s.Stage(ContribItem{Kind: ContribSiblingPetition, Tag: "bad tag", Tag2: "good tag"}); !dup {
+	if _, dup, _ := s.Stage(ContribItem{Kind: loader.ContribSiblingPetition, Tag: "bad tag", Tag2: "good tag"}); !dup {
 		t.Error("re-staged identical pair petition not deduped")
 	}
-	if _, dup, _ := s.Stage(ContribItem{Kind: ContribSiblingPetition, Tag: "bad tag", Tag2: "other good"}); dup {
+	if _, dup, _ := s.Stage(ContribItem{Kind: loader.ContribSiblingPetition, Tag: "bad tag", Tag2: "other good"}); dup {
 		t.Error("distinct pair reported duplicate")
 	}
 }
@@ -76,24 +78,24 @@ func TestContribStageDedup(t *testing.T) {
 func TestContribStagedID(t *testing.T) {
 	s, _ := openTestContribStore(t)
 	h := bytes.Repeat([]byte{0xcc}, 32)
-	addID, _, _ := s.Stage(ContribItem{Kind: ContribMappingAdd, Tag: "blonde hair", Hash: h})
-	pairID, _, _ := s.Stage(ContribItem{Kind: ContribSiblingPetition, Tag: "bad tag", Tag2: "good tag"})
+	addID, _, _ := s.Stage(ContribItem{Kind: loader.ContribMappingAdd, Tag: "blonde hair", Hash: h})
+	pairID, _, _ := s.Stage(ContribItem{Kind: loader.ContribSiblingPetition, Tag: "bad tag", Tag2: "good tag"})
 
-	if got, ok, err := s.StagedID(ContribMappingAdd, "blonde hair", "", h); err != nil || !ok || got != addID {
+	if got, ok, err := s.StagedID(loader.ContribMappingAdd, "blonde hair", "", h); err != nil || !ok || got != addID {
 		t.Errorf("StagedID(mapping add) = %d ok=%v err=%v, want %d", got, ok, err, addID)
 	}
-	if got, ok, err := s.StagedID(ContribSiblingPetition, "bad tag", "good tag", nil); err != nil || !ok || got != pairID {
+	if got, ok, err := s.StagedID(loader.ContribSiblingPetition, "bad tag", "good tag", nil); err != nil || !ok || got != pairID {
 		t.Errorf("StagedID(pair petition) = %d ok=%v err=%v, want %d", got, ok, err, pairID)
 	}
-	if _, ok, err := s.StagedID(ContribSiblingPetition, "bad tag", "absent", nil); err != nil || ok {
+	if _, ok, err := s.StagedID(loader.ContribSiblingPetition, "bad tag", "absent", nil); err != nil || ok {
 		t.Errorf("StagedID(unstaged pair) ok=%v err=%v, want not found", ok, err)
 	}
 }
 
 func TestContribClaimIsolation(t *testing.T) {
 	s, _ := openTestContribStore(t)
-	a, _, _ := s.Stage(ContribItem{Kind: ContribSibling, Tag: "a", Tag2: "b", Reason: "misspelling"})
-	b, _, _ := s.Stage(ContribItem{Kind: ContribParent, Tag: "c", Tag2: "d", Reason: "canonical"})
+	a, _, _ := s.Stage(ContribItem{Kind: loader.ContribSibling, Tag: "a", Tag2: "b", Reason: "misspelling"})
+	b, _, _ := s.Stage(ContribItem{Kind: loader.ContribParent, Tag: "c", Tag2: "d", Reason: "canonical"})
 	first, err := s.ClaimIDs([]int64{a})
 	if err != nil || len(first) != 1 || first[0].ID != a {
 		t.Fatalf("claim a = %v err=%v", first, err)
@@ -112,8 +114,8 @@ func TestContribClaimIsolation(t *testing.T) {
 func TestContribCompleteAndBootReset(t *testing.T) {
 	s, dir := openTestContribStore(t)
 	h := bytes.Repeat([]byte{0xaa}, 32)
-	addID, _, _ := s.Stage(ContribItem{Kind: ContribMappingAdd, Tag: "blonde hair", Hash: h})
-	sibID, _, _ := s.Stage(ContribItem{Kind: ContribSibling, Tag: "blond hair", Tag2: "blonde hair", Reason: "misspelling"})
+	addID, _, _ := s.Stage(ContribItem{Kind: loader.ContribMappingAdd, Tag: "blonde hair", Hash: h})
+	sibID, _, _ := s.Stage(ContribItem{Kind: loader.ContribSibling, Tag: "blond hair", Tag2: "blonde hair", Reason: "misspelling"})
 	items, _ := s.ClaimIDs([]int64{addID, sibID})
 	if len(items) != 2 {
 		t.Fatalf("claimed %d, want 2", len(items))
@@ -126,7 +128,7 @@ func TestContribCompleteAndBootReset(t *testing.T) {
 		t.Errorf("unsent during a send = %+v, want none", mid)
 	}
 	logRows, _ := s.LogPage(10, 0)
-	if len(logRows) != 1 || logRows[0].Kind != ContribMappingAdd || logRows[0].Outcome != OutcomeApplied {
+	if len(logRows) != 1 || logRows[0].Kind != loader.ContribMappingAdd || logRows[0].Outcome != OutcomeApplied {
 		t.Fatalf("log = %+v, want one applied mapping add", logRows)
 	}
 	_ = s.Close()
@@ -140,7 +142,7 @@ func TestContribCompleteAndBootReset(t *testing.T) {
 
 func TestContribFailRetryRescind(t *testing.T) {
 	s, _ := openTestContribStore(t)
-	id, _, _ := s.Stage(ContribItem{Kind: ContribParentPetition, Tag: "a", Tag2: "b", Reason: "not implied"})
+	id, _, _ := s.Stage(ContribItem{Kind: loader.ContribParentPetition, Tag: "a", Tag2: "b", Reason: "not implied"})
 	items, _ := s.ClaimIDs([]int64{id})
 	if err := s.FailItem(items[0].ID, "bandwidth refusal"); err != nil {
 		t.Fatal(err)
@@ -166,7 +168,7 @@ func TestContribLogPrune(t *testing.T) {
 	s, dir := openTestContribStore(t)
 	complete := func(tag string) int64 {
 		t.Helper()
-		return commitItem(t, s, ContribItem{Kind: ContribSibling, Tag: tag, Tag2: "g", Reason: "r"})
+		return commitItem(t, s, ContribItem{Kind: loader.ContribSibling, Tag: tag, Tag2: "g", Reason: "r"})
 	}
 
 	oldSettled := complete("old settled")
@@ -210,9 +212,9 @@ func TestContribLogQueriesUseAnIndex(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`SELECT COUNT(*) FROM contrib_log WHERE kind = ? AND tag = ? AND hash = ? AND committed_at > ?`, []any{ContribMappingAdd, "t", []byte{1}, 0}},
-		{`SELECT COUNT(*) FROM contrib_log WHERE kind = ? AND tag = ? AND hash = ? AND outcome = ''`, []any{ContribMappingPetition, "t", []byte{1}}},
-		{`SELECT COUNT(*) FROM contrib_log WHERE kind = ? AND tag = ? AND tag2 = ? AND outcome = ''`, []any{ContribSibling, "t", "u"}},
+		{`SELECT COUNT(*) FROM contrib_log WHERE kind = ? AND tag = ? AND hash = ? AND committed_at > ?`, []any{loader.ContribMappingAdd, "t", []byte{1}, 0}},
+		{`SELECT COUNT(*) FROM contrib_log WHERE kind = ? AND tag = ? AND hash = ? AND outcome = ''`, []any{loader.ContribMappingPetition, "t", []byte{1}}},
+		{`SELECT COUNT(*) FROM contrib_log WHERE kind = ? AND tag = ? AND tag2 = ? AND outcome = ''`, []any{loader.ContribSibling, "t", "u"}},
 		{`DELETE FROM contrib_log WHERE outcome != '' AND committed_at < ?`, []any{0}},
 	} {
 		rows, err := s.db.Query(`EXPLAIN QUERY PLAN `+q.sql, q.args...)
@@ -240,7 +242,7 @@ func TestContribLogDaily(t *testing.T) {
 	s, _ := openTestContribStore(t)
 	complete := func(tag string) int64 {
 		t.Helper()
-		return commitItem(t, s, ContribItem{Kind: ContribSibling, Tag: tag, Tag2: "g", Reason: "r"})
+		return commitItem(t, s, ContribItem{Kind: loader.ContribSibling, Tag: tag, Tag2: "g", Reason: "r"})
 	}
 	day := time.Date(2026, 3, 10, 12, 0, 0, 0, time.Local)
 	backdate := map[int64]time.Time{
@@ -268,13 +270,13 @@ func TestContribLogDaily(t *testing.T) {
 
 func TestContribPendingLog(t *testing.T) {
 	s, _ := openTestContribStore(t)
-	id, _, _ := s.Stage(ContribItem{Kind: ContribSibling, Tag: "blond hair", Tag2: "blonde hair", Reason: "misspelling"})
+	id, _, _ := s.Stage(ContribItem{Kind: loader.ContribSibling, Tag: "blond hair", Tag2: "blonde hair", Reason: "misspelling"})
 	logID := commitStaged(t, s, id)
-	if ok, _ := s.PendingLog(ContribSibling, "blond hair", "blonde hair"); !ok {
+	if ok, _ := s.PendingLog(loader.ContribSibling, "blond hair", "blonde hair"); !ok {
 		t.Error("committed suggestion not pending in the log")
 	}
 	_ = s.SetOutcome(logID, OutcomeApproved)
-	if ok, _ := s.PendingLog(ContribSibling, "blond hair", "blonde hair"); ok {
+	if ok, _ := s.PendingLog(loader.ContribSibling, "blond hair", "blonde hair"); ok {
 		t.Error("approved suggestion still reads pending")
 	}
 }
@@ -285,7 +287,7 @@ func TestContribPendingMappingPetition(t *testing.T) {
 	if ok, _ := s.PendingMappingPetition("hat", h); ok {
 		t.Error("fresh store reports a pending petition")
 	}
-	id, _, _ := s.Stage(ContribItem{Kind: ContribMappingPetition, Tag: "hat", Hash: h, Reason: "not in the image"})
+	id, _, _ := s.Stage(ContribItem{Kind: loader.ContribMappingPetition, Tag: "hat", Hash: h, Reason: "not in the image"})
 	if ok, _ := s.PendingMappingPetition("hat", h); !ok {
 		t.Error("staged petition not reported")
 	}
@@ -301,7 +303,7 @@ func TestContribMappingAddCommittedSince(t *testing.T) {
 	if ok, _ := s.MappingAddCommittedSince("hat", h, 0); ok {
 		t.Error("fresh store reports a committed add")
 	}
-	id, _, _ := s.Stage(ContribItem{Kind: ContribMappingAdd, Tag: "hat", Hash: h})
+	id, _, _ := s.Stage(ContribItem{Kind: loader.ContribMappingAdd, Tag: "hat", Hash: h})
 	if ok, _ := s.MappingAddCommittedSince("hat", h, 0); ok {
 		t.Error("unsent add reported as committed")
 	}
@@ -437,7 +439,7 @@ func TestDiffRawTagsForHash(t *testing.T) {
 
 func TestRemoveContribStore(t *testing.T) {
 	s, dir := openTestContribStore(t)
-	_, _, _ = s.Stage(ContribItem{Kind: ContribSibling, Tag: "a", Tag2: "b", Reason: "r"})
+	_, _, _ = s.Stage(ContribItem{Kind: loader.ContribSibling, Tag: "a", Tag2: "b", Reason: "r"})
 	_ = s.Close()
 	if err := removeContribStore(dir); err != nil {
 		t.Fatal(err)

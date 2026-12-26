@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monbooru/monloader/internal/shared/plugin"
-	"github.com/monbooru/monloader/internal/shared/worker"
+	"github.com/monbooru/monwire/plugin"
+	"github.com/monbooru/monwire/worker"
 )
 
 // Copy is a registry tree as read: what failed is left out and counted, a

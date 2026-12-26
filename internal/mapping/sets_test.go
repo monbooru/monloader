@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 type testSet struct {
@@ -94,7 +94,7 @@ func TestASetsBareKeyMatchesGeneralTagsOnlyAndYoursEveryCategory(t *testing.T) {
 	if found := m.FindRules("artist:error", "danbooru"); found.Sent != "artist:error" || len(found.Rules) != 0 {
 		t.Errorf("artist:error = %+v", found)
 	}
-	if r := m.TagRules("artist", "hair", []string{"danbooru"}).Sites[0]; r.Rule != contract.RuleNone || r.RuleSet != "" {
+	if r := m.TagRules("artist", "hair", []string{"danbooru"}).Sites[0]; r.Rule != loader.RuleNone || r.RuleSet != "" {
 		t.Errorf("artist:hair = %+v", r)
 	}
 }
@@ -215,7 +215,7 @@ func TestTheCorpusDoesNotMoveWithAnEmptySetAdded(t *testing.T) {
 	}
 }
 
-func siteAnswer(t *testing.T, rules []contract.TagRule, site string) contract.TagRule {
+func siteAnswer(t *testing.T, rules []loader.TagRule, site string) loader.TagRule {
 	t.Helper()
 	for _, r := range rules {
 		if r.Site == site {
@@ -223,7 +223,7 @@ func siteAnswer(t *testing.T, rules []contract.TagRule, site string) contract.Ta
 		}
 	}
 	t.Fatalf("no answer for %s", site)
-	return contract.TagRule{}
+	return loader.TagRule{}
 }
 
 func TestTheRulesAnswerNamesTheSetAndReadsItAsAnOlderMonbooruWould(t *testing.T) {

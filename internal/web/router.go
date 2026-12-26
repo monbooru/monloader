@@ -17,6 +17,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/pairing"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/moncore/theme"
+	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monloader/internal/api"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
@@ -26,15 +31,11 @@ import (
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
 	"github.com/monbooru/monloader/internal/registry"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/desktop"
-	"github.com/monbooru/monloader/internal/shared/logx"
-	"github.com/monbooru/monloader/internal/shared/pairing"
-	"github.com/monbooru/monloader/internal/shared/session"
-	"github.com/monbooru/monloader/internal/shared/webui"
 	"github.com/monbooru/monloader/internal/similarity"
 	"github.com/monbooru/monloader/internal/sitestate"
 	webFS "github.com/monbooru/monloader/web"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/send"
 )
 
 // Set at build time with -ldflags -X; DocURL is read from DOC.md.
@@ -73,7 +74,7 @@ type Server struct {
 	pairMu      sync.Mutex
 	pairAttempt *outboundPair
 	offerDone   atomic.Bool
-	pairs       *pairing.Store[pairing.Request, *pairing.Request]
+	pairs       *pairing.Basic
 
 	queue     *queue.Queue
 	client    *monbooru.Client
@@ -105,7 +106,7 @@ type Server struct {
 
 	desktop        bool
 	desktopApp     string
-	themes         *webui.Themes
+	themes         *theme.Set
 	logDir         string
 	tagSuggestWarn suggestWarning
 	// Closed so a UI stop takes the same shutdown path as SIGTERM.
@@ -133,6 +134,9 @@ func NewServer(cfg *config.Provider, configPath, stateDir, workRoot string, q *q
 	tmpl, err := template.New("").Funcs(funcs).ParseFS(webFS.FS, "templates/*.html", "templates/partials/*.html")
 	if err == nil {
 		tmpl, err = tmpl.ParseFS(webui.Templates, "*.html")
+	}
+	if err == nil {
+		tmpl, err = tmpl.ParseFS(theme.Templates, "*.html")
 	}
 	if err != nil {
 		return nil, err
@@ -341,7 +345,7 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) hostMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cfg := s.cfg.Current()
-		if desktop.ForeignHost(r, cfg.Server.BindAddress, cfg.Server.BaseURL) {
+		if session.ForeignHost(r, cfg.Server.BindAddress, cfg.Server.BaseURL) {
 			http.Error(w, "monloader does not answer to this host name: set server.base_url to it (MONLOADER_SERVER_BASE_URL)", http.StatusMisdirectedRequest)
 			return
 		}
@@ -500,7 +504,7 @@ func isNoisyPath(r *http.Request) bool {
 	if r.Method == http.MethodPost && p == "/settings/monbooru/pair/poll" {
 		return true
 	}
-	return p == "/health" || strings.HasPrefix(p, "/static/")
+	return p == monwire.PathHealth || strings.HasPrefix(p, "/static/")
 }
 
 func (s *Server) base(r *http.Request, nav, title string) map[string]any {
@@ -518,14 +522,14 @@ func (s *Server) base(r *http.Request, nav, title string) map[string]any {
 		"DocURL":             DocURL,
 		"Theme":              theme.Path != "",
 		"ColorScheme":        s.themes.Scheme(theme),
-		"BooruName":          s.booruName(),
+		"AppName":            s.booruName(),
 		"BooruLogo":          s.themes.LogoURL(theme),
-		"BooruFavicon":       s.themes.FaviconURL(theme),
+		"AppFavicon":         s.themes.FaviconURL(theme),
 		"Mascot":             s.themes.Mascots(theme),
 		"LandingFace":        landingFace(conn),
 		"MonbooruLight":      s.monbooruLight(conn, connVer),
 		"Paused":             s.queue.Paused(),
-		"MonbooruPaired":     s.hasPairedToken(contract.AppMonbooru),
+		"MonbooruPaired":     s.hasPairedToken(monwire.AppMonbooru),
 		"MonbooruConfigured": s.monbooruConfigured(),
 		"MonbooruWebURL":     s.monbooruWebBase(),
 		"PairNotice":         s.pairNotice(),
@@ -622,7 +626,7 @@ func (s *Server) checkMonbooru(ctx context.Context) (status, version string) {
 		return webui.ConnOK, version
 	}
 	var ce *outcome.CodedError
-	if errors.As(err, &ce) && ce.Code == outcome.ErrCodeMonbooruRejected {
+	if errors.As(err, &ce) && ce.Code == send.CodeMonbooruRejected {
 		return webui.ConnRejected, ""
 	}
 	return webui.ConnDown, ""

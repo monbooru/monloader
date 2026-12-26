@@ -20,15 +20,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/apitoken"
-	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/sitestate"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 type fakeRunner struct{ probe gdl.ProbeResult }
@@ -66,11 +69,11 @@ func (fakeProc) Process(ctx context.Context, job *queue.Job) error {
 	job.SetItems([]queue.Item{{PostID: "1"}})
 	switch {
 	case strings.Contains(url, "cap"):
-		job.UpdateItem(0, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
-		job.UpdateItem(0, func(it *queue.Item) { it.Status = queue.ItemUploaded })
+		job.UpdateItem(0, func(it *queue.Item) { it.Status = send.ItemDownloaded })
+		job.UpdateItem(0, func(it *queue.Item) { it.Status = send.ItemUploaded })
 		job.UpdateItem(0, func(it *queue.Item) {
-			it.Status = queue.ItemDone
-			it.Outcome = outcome.Created
+			it.Status = send.ItemDone
+			it.Outcome = send.OutcomeCreated
 			it.MonbooruID = 99
 		})
 
@@ -78,25 +81,25 @@ func (fakeProc) Process(ctx context.Context, job *queue.Job) error {
 			job.SetCapped(1)
 		}
 	case strings.Contains(url, "dup"):
-		job.UpdateItem(0, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
-		job.UpdateItem(0, func(it *queue.Item) { it.Status = queue.ItemUploaded })
+		job.UpdateItem(0, func(it *queue.Item) { it.Status = send.ItemDownloaded })
+		job.UpdateItem(0, func(it *queue.Item) { it.Status = send.ItemUploaded })
 		job.UpdateItem(0, func(it *queue.Item) {
-			it.Status = queue.ItemSkipped
-			it.Outcome = outcome.Duplicate
+			it.Status = send.ItemSkipped
+			it.Outcome = send.OutcomeDuplicate
 			it.MonbooruID = 7
 		})
 	case strings.Contains(url, "fail"):
 		job.UpdateItem(0, func(it *queue.Item) {
-			it.Status = queue.ItemFailed
-			it.Outcome = outcome.Failed
-			it.ErrorCode = outcome.ErrCodeMonbooruRejected
+			it.Status = send.ItemFailed
+			it.Outcome = send.OutcomeFailed
+			it.ErrorCode = send.CodeMonbooruRejected
 		})
 	default:
-		job.UpdateItem(0, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
-		job.UpdateItem(0, func(it *queue.Item) { it.Status = queue.ItemUploaded })
+		job.UpdateItem(0, func(it *queue.Item) { it.Status = send.ItemDownloaded })
+		job.UpdateItem(0, func(it *queue.Item) { it.Status = send.ItemUploaded })
 		job.UpdateItem(0, func(it *queue.Item) {
-			it.Status = queue.ItemDone
-			it.Outcome = outcome.Created
+			it.Status = send.ItemDone
+			it.Outcome = send.OutcomeCreated
 			it.MonbooruID = 42
 		})
 	}
@@ -124,23 +127,23 @@ func serveCfgTracked(t *testing.T, cfg *config.Config, ptrService PTRService) (*
 func noSimMissing(string) (string, bool) { return "", false }
 
 type fakeMonbooru struct {
-	galleries []contract.Gallery
-	level     monbooru.FolderPage
-	found     []contract.Folder
+	galleries []send.Gallery
+	level     send.FolderPage
+	found     []send.Folder
 	err       error
 	asked     string
 }
 
-func (f *fakeMonbooru) ListGalleries(context.Context) ([]contract.Gallery, error) {
+func (f *fakeMonbooru) ListGalleries(context.Context) ([]send.Gallery, error) {
 	return f.galleries, f.err
 }
 
-func (f *fakeMonbooru) ListFolders(_ context.Context, gallery, path string, page, limit int) (monbooru.FolderPage, error) {
+func (f *fakeMonbooru) ListFolders(_ context.Context, gallery, path string, page, limit int) (send.FolderPage, error) {
 	f.asked = fmt.Sprintf("gallery=%s path=%s page=%d limit=%d", gallery, path, page, limit)
 	return f.level, f.err
 }
 
-func (f *fakeMonbooru) SearchFolders(_ context.Context, gallery, q string, limit int) ([]contract.Folder, error) {
+func (f *fakeMonbooru) SearchFolders(_ context.Context, gallery, q string, limit int) ([]send.Folder, error) {
 	f.asked = fmt.Sprintf("gallery=%s q=%s limit=%d", gallery, q, limit)
 	return f.found, f.err
 }
@@ -186,13 +189,13 @@ func serveProfiles(t *testing.T, cfg *config.Config, ptrService PTRService, proc
 
 	pair := PairHandlers{
 		Request: func(w http.ResponseWriter, r *http.Request) {
-			contract.WriteJSON(w, http.StatusOK, map[string]string{"status": "pending"})
+			httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "pending"})
 		},
 		Status: func(w http.ResponseWriter, r *http.Request) {
-			contract.WriteJSON(w, http.StatusOK, map[string]string{"status": "pending"})
+			httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "pending"})
 		},
 		Teardown: func(w http.ResponseWriter, r *http.Request) {
-			contract.WriteJSON(w, http.StatusOK, map[string]string{"status": "removed"})
+			httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "removed"})
 		},
 	}
 	h := New(q, fakeRunner{probe: gdl.ProbeResult{Status: gdl.ProbeOK}}, mapper, config.NewProvider(cfg), gdl.NewCatalog("1.32.1", "1.32.1", false, extractors, supported), "v1.2.3", siteState, ptrService, Host{SimMissing: noSimMissing, Pair: pair, Monbooru: mb})
@@ -299,15 +302,15 @@ func TestGalleryRenameMovesTheTargets(t *testing.T) {
 		t.Errorf("default = %q, sites = %q %q", got.Monbooru.DefaultGallery, got.Sites[0].Gallery, got.Sites[1].Gallery)
 	}
 
-	wantCode(t, "POST", srv.URL+"/api/v1/galleries/rename", `{"from":"art"}`, http.StatusBadRequest, errInvalidRequest)
+	wantCode(t, "POST", srv.URL+"/api/v1/galleries/rename", `{"from":"art"}`, http.StatusBadRequest, monwire.CodeInvalidRequest)
 }
 
 func TestGalleriesAndFoldersPassMonbooruThrough(t *testing.T) {
-	art := contract.Folder{Path: "art", Name: "art", Images: 3, Folders: 1}
+	art := send.Folder{Path: "art", Name: "art", Images: 3, Folders: 1}
 	mb := &fakeMonbooru{
-		galleries: []contract.Gallery{{Name: "default", Images: 3, Active: true}},
-		level:     monbooru.FolderPage{Page: 1, Limit: 500, Total: 1, Results: []contract.Folder{art}},
-		found:     []contract.Folder{art},
+		galleries: []send.Gallery{{Name: "default", Images: 3, Active: true}},
+		level:     send.FolderPage{Page: 1, Limit: 500, Total: 1, Results: []send.Folder{art}},
+		found:     []send.Folder{art},
 	}
 	srv := serveMonbooru(t, testCfg(""), mb)
 
@@ -348,7 +351,7 @@ func TestGalleriesAndFoldersPassMonbooruThrough(t *testing.T) {
 func TestFoldersOfAPathMonbooruDoesNotHold(t *testing.T) {
 	srv := serveMonbooru(t, testCfg(""), &fakeMonbooru{err: monbooru.ErrFolderNotFound})
 	for _, path := range []string{"gone", "%20gone%20"} {
-		out := wantCode(t, "GET", srv.URL+"/api/v1/folders?path="+path, "", http.StatusNotFound, contract.CodeFolderNotFound)
+		out := wantCode(t, "GET", srv.URL+"/api/v1/folders?path="+path, "", http.StatusNotFound, send.CodeFolderNotFound)
 		if out["error"] != "folder not found: gone" {
 			t.Errorf("path %s: error = %q", path, out["error"])
 		}
@@ -367,11 +370,11 @@ func TestGalleriesAndFoldersRefusals(t *testing.T) {
 		status int
 		code   string
 	}{
-		{"no monbooru", unconfigured, nil, http.StatusConflict, errMonbooruUnconfigured},
-		{"a paused link", paused, nil, http.StatusConflict, errMonbooruPaused},
-		{"monbooru down", testCfg(""), &outcome.CodedError{Code: outcome.ErrCodeMonbooruUnreachable, Msg: "connection refused"}, http.StatusBadGateway, outcome.ErrCodeMonbooruUnreachable},
-		{"monbooru refusing", testCfg(""), &outcome.CodedError{Code: outcome.ErrCodeMonbooruRejected, Msg: "unknown gallery: ghost"}, http.StatusBadGateway, outcome.ErrCodeMonbooruRejected},
-		{"an uncoded failure", testCfg(""), errors.New("decoding galleries"), http.StatusBadGateway, outcome.ErrCodeMonbooruRejected},
+		{"no monbooru", unconfigured, nil, http.StatusConflict, send.CodeMonbooruUnconfigured},
+		{"a paused link", paused, nil, http.StatusConflict, send.CodeMonbooruPaused},
+		{"monbooru down", testCfg(""), &outcome.CodedError{Code: send.CodeMonbooruUnreachable, Msg: "connection refused"}, http.StatusBadGateway, send.CodeMonbooruUnreachable},
+		{"monbooru refusing", testCfg(""), &outcome.CodedError{Code: send.CodeMonbooruRejected, Msg: "unknown gallery: ghost"}, http.StatusBadGateway, send.CodeMonbooruRejected},
+		{"an uncoded failure", testCfg(""), errors.New("decoding galleries"), http.StatusBadGateway, send.CodeMonbooruRejected},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -460,7 +463,7 @@ func TestPeerMismatch(t *testing.T) {
 		{APIVersion + 1, APIVersion, false},
 		{APIVersion + 1, APIVersion + 1, true},
 	} {
-		if got := PeerMismatch(contract.Health{API: c.api, MinPeerAPI: c.min}) != ""; got != c.mismatch {
+		if got := PeerMismatch(monwire.Health{API: c.api, MinPeerAPI: c.min}) != ""; got != c.mismatch {
 			t.Errorf("PeerMismatch(%d, %d): mismatch %v, want %v", c.api, c.min, got, c.mismatch)
 		}
 	}
@@ -546,9 +549,9 @@ func TestEnqueueMissingURL(t *testing.T) {
 func TestOversizedJSONBodyIs413(t *testing.T) {
 	srv := newTestServer(t, "")
 	body := `{"url":"https://danbooru.donmai.us/posts/1","options":{"commentary":"` + strings.Repeat("a", maxRequestBody) + `"}}`
-	wantCode(t, "POST", srv.URL+"/api/v1/queue", body, http.StatusRequestEntityTooLarge, contract.CodeFileTooLarge)
-	wantCode(t, "POST", srv.URL+"/api/v1/sites/danbooru/test", `{"url":"`+strings.Repeat("a", maxRequestBody)+`"}`, http.StatusRequestEntityTooLarge, contract.CodeFileTooLarge)
-	wantCode(t, "POST", srv.URL+"/api/v1/queue", `{"url":`, http.StatusBadRequest, errInvalidRequest)
+	wantCode(t, "POST", srv.URL+"/api/v1/queue", body, http.StatusRequestEntityTooLarge, monwire.CodeFileTooLarge)
+	wantCode(t, "POST", srv.URL+"/api/v1/sites/danbooru/test", `{"url":"`+strings.Repeat("a", maxRequestBody)+`"}`, http.StatusRequestEntityTooLarge, monwire.CodeFileTooLarge)
+	wantCode(t, "POST", srv.URL+"/api/v1/queue", `{"url":`, http.StatusBadRequest, monwire.CodeInvalidRequest)
 }
 
 func TestRequestValidation(t *testing.T) {
@@ -576,11 +579,11 @@ func TestRequestValidation(t *testing.T) {
 		{"http page_url", "POST", "/api/v1/queue", `{"url":"http://x","options":{"page_url":"https://site.example/page"}}`, http.StatusAccepted},
 		{"too many tags", "POST", "/api/v1/queue", tagList(queue.MaxOptionTags + 1), http.StatusBadRequest},
 		{"tags at the cap", "POST", "/api/v1/queue", tagList(queue.MaxOptionTags), http.StatusAccepted},
-		{"overlong commentary", "POST", "/api/v1/queue", longOption("commentary", contract.MaxCommentary+1), http.StatusBadRequest},
-		{"overlong source", "POST", "/api/v1/queue", longOption("source", contract.MaxSourceLabel+1), http.StatusBadRequest},
-		{"CJK commentary at the cap", "POST", "/api/v1/queue", cjkOption("commentary", contract.MaxCommentary), http.StatusAccepted},
-		{"CJK commentary over the cap", "POST", "/api/v1/queue", cjkOption("commentary", contract.MaxCommentary+1), http.StatusBadRequest},
-		{"CJK source at the cap", "POST", "/api/v1/queue", cjkOption("source", contract.MaxSourceLabel), http.StatusAccepted},
+		{"overlong commentary", "POST", "/api/v1/queue", longOption("commentary", loader.MaxCommentary+1), http.StatusBadRequest},
+		{"overlong source", "POST", "/api/v1/queue", longOption("source", loader.MaxSourceLabel+1), http.StatusBadRequest},
+		{"CJK commentary at the cap", "POST", "/api/v1/queue", cjkOption("commentary", loader.MaxCommentary), http.StatusAccepted},
+		{"CJK commentary over the cap", "POST", "/api/v1/queue", cjkOption("commentary", loader.MaxCommentary+1), http.StatusBadRequest},
+		{"CJK source at the cap", "POST", "/api/v1/queue", cjkOption("source", loader.MaxSourceLabel), http.StatusAccepted},
 		{"CJK via at the cap", "POST", "/api/v1/queue", cjkOption("via", 200), http.StatusAccepted},
 		{"via with whitespace", "POST", "/api/v1/queue", `{"url":"http://x","options":{"via":"my sender"}}`, http.StatusBadRequest},
 		{"via with a quote", "POST", "/api/v1/queue", `{"url":"http://x","options":{"via":"my\"sender"}}`, http.StatusBadRequest},
@@ -664,7 +667,7 @@ func TestEnqueueWaitResolvesOutcomes(t *testing.T) {
 	}{
 		{"http://danbooru/posts/1", "succeeded", "created", 42, ""},
 		{"http://danbooru/posts/dup", "succeeded", "duplicate", 7, ""},
-		{"http://danbooru/posts/fail", "failed", "failed", 0, outcome.ErrCodeMonbooruRejected},
+		{"http://danbooru/posts/fail", "failed", "failed", 0, send.CodeMonbooruRejected},
 	}
 	for _, c := range cases {
 		body := wantJSON(t, "POST", srv.URL+"/api/v1/queue?wait=5", `{"url":"`+c.url+`"}`, http.StatusOK)
@@ -871,7 +874,7 @@ func TestPauseResume(t *testing.T) {
 func TestPauseRequiresWriteScope(t *testing.T) {
 	cfg := config.Default()
 	cfg.Server.BaseURL = "http://localhost:8081"
-	cfg.Auth.Tokens = []apitoken.Token{{ID: "ro", Name: "ro", TokenHash: apitoken.Hash("ro-token"), Scopes: []string{config.ScopeRead}}}
+	cfg.Auth.Tokens = []apitoken.Token{{ID: "ro", Name: "ro", TokenHash: apitoken.Hash("ro-token"), Scopes: []string{monwire.ScopeRead}}}
 	srv := serveCfg(t, cfg)
 	resp, _ := doJSON(t, "POST", srv.URL+"/api/v1/queue/pause", "ro-token", "")
 	if resp.StatusCode != http.StatusForbidden {
@@ -917,7 +920,7 @@ func TestAPIDisabledWithoutTokens(t *testing.T) {
 func TestScopeEnforcement(t *testing.T) {
 	cfg := config.Default()
 	cfg.Server.BaseURL = "http://localhost:8081"
-	cfg.Auth.Tokens = []apitoken.Token{{ID: "ro", Name: "ro", TokenHash: apitoken.Hash("ro-token"), Scopes: []string{config.ScopeRead}}}
+	cfg.Auth.Tokens = []apitoken.Token{{ID: "ro", Name: "ro", TokenHash: apitoken.Hash("ro-token"), Scopes: []string{monwire.ScopeRead}}}
 	srv := serveCfg(t, cfg)
 	resp, _ := doJSON(t, "GET", srv.URL+"/api/v1/queue", "ro-token", "")
 	if resp.StatusCode != 200 {
@@ -935,7 +938,7 @@ func TestScopeEnforcement(t *testing.T) {
 func TestEveryEndpointIsGatedAsDeclared(t *testing.T) {
 	cfg := testCfg("")
 	cfg.Auth.Tokens = append(cfg.Auth.Tokens,
-		apitoken.Token{ID: "ro", Name: "ro", TokenHash: apitoken.Hash("ro-token"), Scopes: []string{config.ScopeRead}})
+		apitoken.Token{ID: "ro", Name: "ro", TokenHash: apitoken.Hash("ro-token"), Scopes: []string{monwire.ScopeRead}})
 	srv, _ := serveCfgTracked(t, cfg, &stubPTR{enabled: true})
 
 	h := &Handler{}
@@ -968,7 +971,7 @@ func TestEveryEndpointIsGatedAsDeclared(t *testing.T) {
 				t.Errorf("no header = %d, want 401", resp.StatusCode)
 			}
 			want := http.StatusForbidden
-			if scopeForMethod(e.Method) == config.ScopeRead || e.ReadScope {
+			if scopeForMethod(e.Method) == monwire.ScopeRead || e.ReadScope {
 				want = 0
 			}
 			resp, body := doJSON(t, e.Method, url, "ro-token", "{}")
@@ -1013,6 +1016,12 @@ func TestPublishedSchemasMatchTheStructsTheySerialize(t *testing.T) {
 	}{
 		{"Summary", queue.Summary{}},
 		{"Item", queue.Item{}},
+		{"Job", send.Job{}},
+		{"PaginatedJobs", send.Jobs{}},
+		{"Gallery", send.Gallery{}},
+		{"Folder", send.Folder{}},
+		{"SiteDefault", send.SiteDefault{}},
+		{"Site", send.Site{}},
 	} {
 		t.Run(tc.schema, func(t *testing.T) {
 			var tags []string

@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
 )
 
 func newMapperDir(t *testing.T, cfg *config.Config, dir string) *Mapper {
@@ -148,14 +148,14 @@ func TestSaveUserProfileValidatesAndReloads(t *testing.T) {
 		t.Errorf("a post template naming gallery-dl keywords must pass: %v", err)
 	}
 	p := Profile{Family: FamilyGeneric, Kind: KindOther, Auth: AuthUsernamePassword,
-		RatingOverrides: map[string]string{"e": RatingGeneral}}
+		RatingOverrides: map[string]string{"e": booru.RatingGeneral}}
 	if err := m.SaveUserProfile("newgrounds", p); err != nil {
 		t.Fatalf("SaveUserProfile: %v", err)
 	}
 	if !m.CustomProfile("newgrounds") {
 		t.Error("the save should apply without a restart")
 	}
-	if got := m.ratingFor("newgrounds", m.profileFor("newgrounds"), "e"); got != RatingGeneral {
+	if got := m.ratingFor("newgrounds", m.profileFor("newgrounds"), "e"); got != booru.RatingGeneral {
 		t.Errorf("rating e = %q, want the user override applied", got)
 	}
 	if err := m.DeleteUserProfile("newgrounds"); err != nil {
@@ -222,7 +222,7 @@ func TestCheckTagRulesStar(t *testing.T) {
 }
 
 func TestTheTagCategoriesAreMonboorusBuiltinsButRating(t *testing.T) {
-	want := slices.DeleteFunc(slices.Clone(contract.BuiltinCategories), func(c string) bool { return c == "rating" })
+	want := slices.DeleteFunc(slices.Clone(booru.BuiltinCategories), func(c string) bool { return c == "rating" })
 	if got := slices.Sorted(slices.Values(TagCategories)); !slices.Equal(got, slices.Sorted(slices.Values(want))) {
 		t.Errorf("TagCategories %v, monbooru's built-ins but rating %v", TagCategories, want)
 	}

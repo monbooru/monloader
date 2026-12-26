@@ -24,7 +24,10 @@ import (
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/outcome"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 func wantCode(t *testing.T, err error, code string) {
@@ -46,13 +49,13 @@ func TestWithheldTravelOnEveryWrite(t *testing.T) {
 	var gotCats, gotTags []string
 	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/enrich") {
-			var body EnrichPayload
+			var body loader.EnrichRequest
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			gotCats, gotTags = body.WithheldCategories, body.WithheldTags
 		} else {
 			_ = r.ParseMultipartForm(1 << 20)
-			_ = json.Unmarshal([]byte(r.FormValue(contract.FieldWithheldCategories)), &gotCats)
-			_ = json.Unmarshal([]byte(r.FormValue(contract.FieldWithheldTags)), &gotTags)
+			_ = json.Unmarshal([]byte(r.FormValue(loader.FieldWithheldCategories)), &gotCats)
+			_ = json.Unmarshal([]byte(r.FormValue(loader.FieldWithheldTags)), &gotTags)
 		}
 		_, _ = w.Write([]byte(`{"id":1,"sha256":"x"}`))
 	}))
@@ -61,7 +64,7 @@ func TestWithheldTravelOnEveryWrite(t *testing.T) {
 	cfg.Tags.DropCategories = []string{"general", "meta"}
 	c := New(config.NewProvider(cfg))
 	tags := []string{"artist:x", "meta:highres"}
-	meta := PushMeta{Filename: "a.jpg", PostFields: PostFields{WithheldTags: tags}}
+	meta := PushMeta{Filename: "a.jpg", PostFields: loader.PostFields{WithheldTags: tags}}
 	path := tempFile(t, []byte("bytes"))
 	for name, write := range map[string]func() error{
 		"push": func() error {
@@ -73,7 +76,7 @@ func TestWithheldTravelOnEveryWrite(t *testing.T) {
 			return err
 		},
 		"enrich": func() error {
-			_, err := c.EnrichImage(context.Background(), 1, "", EnrichPayload{PostFields: meta.PostFields})
+			_, err := c.EnrichImage(context.Background(), 1, "", loader.EnrichRequest{PostFields: meta.PostFields})
 			return err
 		},
 	} {
@@ -90,7 +93,7 @@ func TestWithheldTravelOnEveryWrite(t *testing.T) {
 func TestDroppingEveryCategoryIsSentByName(t *testing.T) {
 	var got []string
 	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body EnrichPayload
+		var body loader.EnrichRequest
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		got = body.WithheldCategories
 		_, _ = w.Write([]byte(`{"id":1,"sha256":"x"}`))
@@ -98,7 +101,7 @@ func TestDroppingEveryCategoryIsSentByName(t *testing.T) {
 	cfg := config.Default()
 	cfg.Monbooru.APIURL = srv.URL
 	cfg.Tags.DropCategories = []string{"*"}
-	if _, err := New(config.NewProvider(cfg)).EnrichImage(context.Background(), 1, "", EnrichPayload{}); err != nil {
+	if _, err := New(config.NewProvider(cfg)).EnrichImage(context.Background(), 1, "", loader.EnrichRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(got, "general") || slices.Contains(got, "*") {
@@ -110,12 +113,12 @@ func TestWithheldCategoriesSetByTheCallerAreSentAsSet(t *testing.T) {
 	var gotCats []string
 	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/enrich") {
-			var body EnrichPayload
+			var body loader.EnrichRequest
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			gotCats = body.WithheldCategories
 		} else {
 			_ = r.ParseMultipartForm(1 << 20)
-			_ = json.Unmarshal([]byte(r.FormValue(contract.FieldWithheldCategories)), &gotCats)
+			_ = json.Unmarshal([]byte(r.FormValue(loader.FieldWithheldCategories)), &gotCats)
 		}
 		_, _ = w.Write([]byte(`{"id":1,"sha256":"x"}`))
 	}))
@@ -124,7 +127,7 @@ func TestWithheldCategoriesSetByTheCallerAreSentAsSet(t *testing.T) {
 	cfg.Tags.DropCategories = []string{"meta"}
 	c := New(config.NewProvider(cfg))
 	site := []string{"meta", "lore"}
-	meta := PushMeta{Filename: "a.jpg", PostFields: PostFields{WithheldCategories: site}}
+	meta := PushMeta{Filename: "a.jpg", PostFields: loader.PostFields{WithheldCategories: site}}
 	path := tempFile(t, []byte("bytes"))
 	if _, err := c.PushImageFile(context.Background(), path, meta, ""); err != nil {
 		t.Fatal(err)
@@ -133,7 +136,7 @@ func TestWithheldCategoriesSetByTheCallerAreSentAsSet(t *testing.T) {
 		t.Errorf("push sent %v, want %v", gotCats, site)
 	}
 	gotCats = nil
-	if _, err := c.EnrichImage(context.Background(), 1, "", EnrichPayload{PostFields: meta.PostFields}); err != nil {
+	if _, err := c.EnrichImage(context.Background(), 1, "", loader.EnrichRequest{PostFields: meta.PostFields}); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(gotCats, site) {
@@ -224,7 +227,7 @@ func TestPushImageCreatedBareBody(t *testing.T) {
 	}))
 
 	meta := PushMeta{
-		PostFields: PostFields{
+		PostFields: loader.PostFields{
 			Tags:            []string{"1girl", "artist:x", "rating:general"},
 			Source:          "danbooru",
 			PostID:          "1",
@@ -239,7 +242,7 @@ func TestPushImageCreatedBareBody(t *testing.T) {
 		Via:             "monloader",
 	}
 	res := mustPush(t, srv, tempFile(t, data), meta, "mygallery")
-	if res.Outcome != outcome.Created {
+	if res.Outcome != send.OutcomeCreated {
 		t.Errorf("outcome = %s, want created", res.Outcome)
 	}
 	if res.MonbooruID != 123 {
@@ -290,8 +293,8 @@ func TestPushImageDuplicateMergeNote(t *testing.T) {
 		})
 	}))
 
-	res := mustPush(t, srv, tempFile(t, data), PushMeta{Filename: "p.jpg", PostFields: PostFields{Source: "danbooru"}}, "g")
-	if res.Outcome != outcome.Duplicate {
+	res := mustPush(t, srv, tempFile(t, data), PushMeta{Filename: "p.jpg", PostFields: loader.PostFields{Source: "danbooru"}}, "g")
+	if res.Outcome != send.OutcomeDuplicate {
 		t.Errorf("outcome = %s, want duplicate", res.Outcome)
 	}
 	if res.MonbooruID != 7 {
@@ -313,8 +316,8 @@ func TestEnrichImageEnriched(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"merge": map[string]any{"tags_added": 5}, "verified": true})
 	}))
 
-	res, err := testClient(srv.URL, "tok").EnrichImage(context.Background(), 42, "mygallery", EnrichPayload{
-		PostFields: PostFields{
+	res, err := testClient(srv.URL, "tok").EnrichImage(context.Background(), 42, "mygallery", loader.EnrichRequest{
+		PostFields: loader.PostFields{
 			Tags: []string{"1girl"}, Source: "danbooru", PostID: "1", URL: "https://d/1", Commentary: "hi",
 			CommentaryTranslated: "hello", CommentaryDText: "[b]hi[/b]", Original: "https://www.pixiv.net/artworks/9",
 		},
@@ -323,7 +326,7 @@ func TestEnrichImageEnriched(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnrichImage: %v", err)
 	}
-	if res.Outcome != outcome.Enriched {
+	if res.Outcome != send.OutcomeEnriched {
 		t.Errorf("outcome = %s, want enriched", res.Outcome)
 	}
 	if res.MonbooruID != 42 {
@@ -364,22 +367,22 @@ func TestEnrichImageTrimsLikePush(t *testing.T) {
 		_, _ = w.Write([]byte("{}"))
 	}))
 
-	long := strings.Repeat("x", contract.MaxCommentary+100)
-	longDText := strings.Repeat("x", contract.MaxDText+100)
-	_, err := testClient(srv.URL, "tok").EnrichImage(context.Background(), 1, "", EnrichPayload{PostFields: PostFields{
-		Source:                    strings.Repeat("s", contract.MaxSourceLabel+10),
-		PostID:                    strings.Repeat("i", contract.MaxPostID+10),
-		URL:                       strings.Repeat("u", contract.MaxURL+10),
+	long := strings.Repeat("x", loader.MaxCommentary+100)
+	longDText := strings.Repeat("x", loader.MaxDText+100)
+	_, err := testClient(srv.URL, "tok").EnrichImage(context.Background(), 1, "", loader.EnrichRequest{PostFields: loader.PostFields{
+		Source:                    strings.Repeat("s", loader.MaxSourceLabel+10),
+		PostID:                    strings.Repeat("i", loader.MaxPostID+10),
+		URL:                       strings.Repeat("u", loader.MaxURL+10),
 		Commentary:                long,
 		CommentaryTranslated:      long,
 		CommentaryDText:           longDText,
 		CommentaryTranslatedDText: longDText,
-		ParentURL:                 strings.Repeat("p", contract.MaxURL+10),
+		ParentURL:                 strings.Repeat("p", loader.MaxURL+10),
 	}})
 	if err != nil {
 		t.Fatalf("EnrichImage: %v", err)
 	}
-	var got EnrichPayload
+	var got loader.EnrichRequest
 	if err := json.Unmarshal([]byte(gotBody), &got); err != nil {
 		t.Fatalf("payload: %v", err)
 	}
@@ -388,14 +391,14 @@ func TestEnrichImageTrimsLikePush(t *testing.T) {
 		len  int
 		max  int
 	}{
-		{"source", len(got.Source), contract.MaxSourceLabel},
-		{"post_id", len(got.PostID), contract.MaxPostID},
-		{"url", len(got.URL), contract.MaxURL},
-		{"commentary", len(got.Commentary), contract.MaxCommentary},
-		{"commentary_translated", len(got.CommentaryTranslated), contract.MaxCommentary},
-		{"commentary_dtext", len(got.CommentaryDText), contract.MaxDText},
-		{"commentary_translated_dtext", len(got.CommentaryTranslatedDText), contract.MaxDText},
-		{"parent_url", len(got.ParentURL), contract.MaxURL},
+		{"source", len(got.Source), loader.MaxSourceLabel},
+		{"post_id", len(got.PostID), loader.MaxPostID},
+		{"url", len(got.URL), loader.MaxURL},
+		{"commentary", len(got.Commentary), loader.MaxCommentary},
+		{"commentary_translated", len(got.CommentaryTranslated), loader.MaxCommentary},
+		{"commentary_dtext", len(got.CommentaryDText), loader.MaxDText},
+		{"commentary_translated_dtext", len(got.CommentaryTranslatedDText), loader.MaxDText},
+		{"parent_url", len(got.ParentURL), loader.MaxURL},
 	} {
 		if f.len != f.max {
 			t.Errorf("%s length = %d, want trimmed to %d", f.name, f.len, f.max)
@@ -413,7 +416,7 @@ func TestEnrichImageCarriesVerifyFields(t *testing.T) {
 	}))
 
 	c := testClient(srv.URL, "tok")
-	if _, err := c.EnrichImage(context.Background(), 1, "", EnrichPayload{SourceMD5: "d41d8cd98f00b204e9800998ecf8427e", Verify: true}); err != nil {
+	if _, err := c.EnrichImage(context.Background(), 1, "", loader.EnrichRequest{SourceMD5: "d41d8cd98f00b204e9800998ecf8427e", Verify: true}); err != nil {
 		t.Fatalf("EnrichImage: %v", err)
 	}
 	var got map[string]any
@@ -424,7 +427,7 @@ func TestEnrichImageCarriesVerifyFields(t *testing.T) {
 		t.Errorf("verify fields = md5 %v verify %v, want the submitted pair", got["source_md5"], got["verify"])
 	}
 
-	if _, err := c.EnrichImage(context.Background(), 1, "", EnrichPayload{Verify: false}); err != nil {
+	if _, err := c.EnrichImage(context.Background(), 1, "", loader.EnrichRequest{Verify: false}); err != nil {
 		t.Fatalf("EnrichImage: %v", err)
 	}
 	got = nil
@@ -467,7 +470,7 @@ func TestFetchThumbnailMissing(t *testing.T) {
 	srv := stubJSON(t, http.StatusNotFound, map[string]any{"error": "image or thumbnail not found"})
 
 	_, err := testClient(srv.URL, "tok").FetchThumbnail(context.Background(), 42, "")
-	wantCode(t, err, outcome.ErrCodeMonbooruRejected)
+	wantCode(t, err, send.CodeMonbooruRejected)
 }
 
 func TestEnrichImageConflicts(t *testing.T) {
@@ -476,12 +479,12 @@ func TestEnrichImageConflicts(t *testing.T) {
 		body map[string]any
 		want string
 	}{
-		{"hash mismatch", map[string]any{"error": "the source no longer serves this file", "code": "hash_mismatch"}, outcome.ErrCodeHashMismatch},
-		{"bare 409", map[string]any{"error": "md5 differs"}, outcome.ErrCodeHashMismatch},
-		{"setup required", map[string]any{"error": "monbooru has not been set up yet", "code": "setup_required"}, outcome.ErrCodeMonbooruRejected},
+		{"hash mismatch", map[string]any{"error": "the source no longer serves this file", "code": "hash_mismatch"}, send.CodeHashMismatch},
+		{"bare 409", map[string]any{"error": "md5 differs"}, send.CodeHashMismatch},
+		{"setup required", map[string]any{"error": "monbooru has not been set up yet", "code": "setup_required"}, send.CodeMonbooruRejected},
 	} {
 		srv := stubJSON(t, http.StatusConflict, tc.body)
-		_, err := testClient(srv.URL, "tok").EnrichImage(context.Background(), 42, "g", EnrichPayload{Verify: true, SourceMD5: "abc"})
+		_, err := testClient(srv.URL, "tok").EnrichImage(context.Background(), 42, "g", loader.EnrichRequest{Verify: true, SourceMD5: "abc"})
 		var ce *outcome.CodedError
 		if !errors.As(err, &ce) || ce.Code != tc.want {
 			t.Errorf("%s: err = %v, want CodedError %s", tc.name, err, tc.want)
@@ -492,25 +495,25 @@ func TestEnrichImageConflicts(t *testing.T) {
 func TestPushImageCapsLongFields(t *testing.T) {
 	got := pushForm(t, PushMeta{
 		Filename: "f.jpg",
-		PostFields: PostFields{
-			Source: strings.Repeat("s", contract.MaxSourceLabel+50),
-			URL:    "https://cdn.example.com/f.jpg?sig=" + strings.Repeat("a", contract.MaxURL),
+		PostFields: loader.PostFields{
+			Source: strings.Repeat("s", loader.MaxSourceLabel+50),
+			URL:    "https://cdn.example.com/f.jpg?sig=" + strings.Repeat("a", loader.MaxURL),
 		},
 	})
-	if n := len(got.Get("source")); n != contract.MaxSourceLabel {
-		t.Errorf("source len = %d, want %d (trimmed to monbooru's cap)", n, contract.MaxSourceLabel)
+	if n := len(got.Get("source")); n != loader.MaxSourceLabel {
+		t.Errorf("source len = %d, want %d (trimmed to monbooru's cap)", n, loader.MaxSourceLabel)
 	}
-	if n := len(got.Get("url")); n != contract.MaxURL {
-		t.Errorf("url len = %d, want %d (trimmed to monbooru's cap)", n, contract.MaxURL)
+	if n := len(got.Get("url")); n != loader.MaxURL {
+		t.Errorf("url len = %d, want %d (trimmed to monbooru's cap)", n, loader.MaxURL)
 	}
 }
 
 func TestPushImageTrimsByCharacters(t *testing.T) {
 	got := pushForm(t, PushMeta{
 		Filename: "f.jpg",
-		PostFields: PostFields{
+		PostFields: loader.PostFields{
 			Commentary:           strings.Repeat("\u5b57", 6000),
-			CommentaryTranslated: strings.Repeat("\u5b57", contract.MaxCommentary+5),
+			CommentaryTranslated: strings.Repeat("\u5b57", loader.MaxCommentary+5),
 			CommentaryDText:      strings.Repeat("d", 20000),
 		},
 	})
@@ -519,7 +522,7 @@ func TestPushImageTrimsByCharacters(t *testing.T) {
 		want int
 	}{
 		{"commentary", 6000},
-		{"commentary_translated", contract.MaxCommentary},
+		{"commentary_translated", loader.MaxCommentary},
 		{"commentary_dtext", 20000},
 	} {
 		if n := utf8.RuneCountInString(got.Get(f.name)); n != f.want {
@@ -531,12 +534,12 @@ func TestPushImageTrimsByCharacters(t *testing.T) {
 func TestPushImageKeepsCollectionAndFileClaimsInBounds(t *testing.T) {
 	got := pushForm(t, PushMeta{
 		Filename:   "f.jpg",
-		Collection: strings.Repeat("\u5b57", contract.MaxCollection+30),
-		MD5:        strings.Repeat("a", contract.MaxMD5+1),
-		PostFields: PostFields{PostExt: strings.Repeat("x", contract.MaxPostExt+1)},
+		Collection: strings.Repeat("\u5b57", loader.MaxCollection+30),
+		MD5:        strings.Repeat("a", loader.MaxMD5+1),
+		PostFields: loader.PostFields{PostExt: strings.Repeat("x", loader.MaxPostExt+1)},
 	})
-	if n := utf8.RuneCountInString(got.Get("collection")); n != contract.MaxCollection {
-		t.Errorf("collection = %d characters, want %d", n, contract.MaxCollection)
+	if n := utf8.RuneCountInString(got.Get("collection")); n != loader.MaxCollection {
+		t.Errorf("collection = %d characters, want %d", n, loader.MaxCollection)
 	}
 	if got.Get("post_ext") != "" || got.Get("md5") != "" {
 		t.Errorf("post_ext %q, md5 %q: an over-long claim was sent", got.Get("post_ext"), got.Get("md5"))
@@ -544,14 +547,14 @@ func TestPushImageKeepsCollectionAndFileClaimsInBounds(t *testing.T) {
 }
 
 func TestEnrichImageDropsOverLongFileClaims(t *testing.T) {
-	var got EnrichPayload
+	var got loader.EnrichRequest
 	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&got)
 		_, _ = w.Write([]byte("{}"))
 	}))
-	_, err := testClient(srv.URL, "tok").EnrichImage(context.Background(), 1, "", EnrichPayload{
-		PostFields: PostFields{PostExt: strings.Repeat("x", contract.MaxPostExt+1)},
-		SourceMD5:  strings.Repeat("a", contract.MaxMD5+1),
+	_, err := testClient(srv.URL, "tok").EnrichImage(context.Background(), 1, "", loader.EnrichRequest{
+		PostFields: loader.PostFields{PostExt: strings.Repeat("x", loader.MaxPostExt+1)},
+		SourceMD5:  strings.Repeat("a", loader.MaxMD5+1),
 	})
 	if err != nil {
 		t.Fatalf("EnrichImage: %v", err)
@@ -592,9 +595,9 @@ func TestPushImageFileStreams(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": 55})
 	}))
 
-	meta := PushMeta{Filename: "My Doujin.cbz", Collection: "vol1", PostFields: PostFields{Tags: []string{"rating:explicit"}, Source: "nhentai"}}
+	meta := PushMeta{Filename: "My Doujin.cbz", Collection: "vol1", PostFields: loader.PostFields{Tags: []string{"rating:explicit"}, Source: "nhentai"}}
 	res := mustPush(t, srv, path, meta, "g")
-	if res.Outcome != outcome.Created || res.MonbooruID != 55 {
+	if res.Outcome != send.OutcomeCreated || res.MonbooruID != 55 {
 		t.Errorf("outcome/id = %s/%d, want created/55", res.Outcome, res.MonbooruID)
 	}
 	sum := sha256.Sum256(data)
@@ -619,7 +622,7 @@ func TestPushImageFileMissingFileIsLocal(t *testing.T) {
 
 	_, err := testClient(srv.URL, "tok").PushImageFile(context.Background(),
 		filepath.Join(t.TempDir(), "gone.jpg"), PushMeta{Filename: "gone.jpg"}, "g")
-	wantCode(t, err, outcome.ErrCodeDownloadFailed)
+	wantCode(t, err, send.CodeDownloadFailed)
 }
 
 func TestPushImageFileUnblocksOnBuildError(t *testing.T) {
@@ -652,7 +655,7 @@ func TestPushImageCreatedEnvelopedWithWarnings(t *testing.T) {
 		"tag_warnings": []string{"tag foo: rejected"},
 	})
 	res := mustPush(t, srv, tempFile(t, []byte("x")), PushMeta{Via: "monloader"}, "")
-	if res.Outcome != outcome.Created || res.MonbooruID != 124 {
+	if res.Outcome != send.OutcomeCreated || res.MonbooruID != 124 {
 		t.Errorf("got %+v, want created id 124", res)
 	}
 	if len(res.TagWarnings) != 1 || res.TagWarnings[0] != "tag foo: rejected" {
@@ -691,7 +694,7 @@ func TestPushImageDuplicate(t *testing.T) {
 		"alias_added": true,
 	})
 	res := mustPush(t, srv, tempFile(t, []byte("x")), PushMeta{}, "furry")
-	if res.Outcome != outcome.Duplicate || res.MonbooruID != 55 {
+	if res.Outcome != send.OutcomeDuplicate || res.MonbooruID != 55 {
 		t.Errorf("got %+v, want duplicate id 55", res)
 	}
 }
@@ -701,9 +704,9 @@ func TestPushImageErrorClassification(t *testing.T) {
 		status int
 		want   string
 	}{
-		{http.StatusRequestEntityTooLarge, outcome.ErrCodeFileTooLarge},
-		{http.StatusInternalServerError, outcome.ErrCodeMonbooruRejected},
-		{http.StatusBadRequest, outcome.ErrCodeMonbooruRejected},
+		{http.StatusRequestEntityTooLarge, monwire.CodeFileTooLarge},
+		{http.StatusInternalServerError, send.CodeMonbooruRejected},
+		{http.StatusBadRequest, send.CodeMonbooruRejected},
 	}
 	for _, tc := range cases {
 		srv := stubJSON(t, tc.status, map[string]string{"error": "nope", "code": "x"})
@@ -720,7 +723,7 @@ func TestPushImageUnreachable(t *testing.T) {
 	url := srv.URL
 	srv.Close()
 	_, err := testClient(url, "tok").PushImageFile(context.Background(), tempFile(t, []byte("x")), PushMeta{}, "")
-	wantCode(t, err, outcome.ErrCodeMonbooruUnreachable)
+	wantCode(t, err, send.CodeMonbooruUnreachable)
 }
 
 func TestPushImageCanceled(t *testing.T) {
@@ -731,7 +734,7 @@ func TestPushImageCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err := testClient(srv.URL, "tok").PushImageFile(ctx, tempFile(t, []byte("x")), PushMeta{Filename: "x.jpg"}, "g")
-	wantCode(t, err, outcome.ErrCodeCanceled)
+	wantCode(t, err, send.CodeCanceled)
 }
 
 func TestPushImageTruncatedSuccessBodyFails(t *testing.T) {
@@ -745,7 +748,7 @@ func TestPushImageTruncatedSuccessBodyFails(t *testing.T) {
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 
 	_, err := testClient(srv.URL, "tok").PushImageFile(context.Background(), tempFile(t, []byte("x")), PushMeta{Filename: "x.jpg"}, "g")
-	wantCode(t, err, outcome.ErrCodeMonbooruRejected)
+	wantCode(t, err, send.CodeMonbooruRejected)
 }
 
 func TestPushImageSuccessWithNoIDFails(t *testing.T) {
@@ -756,7 +759,7 @@ func TestPushImageSuccessWithNoIDFails(t *testing.T) {
 		}))
 		_, err := testClient(srv.URL, "tok").PushImageFile(context.Background(), tempFile(t, []byte("x")), PushMeta{Filename: "x.jpg"}, "g")
 		e, ok := err.(*outcome.CodedError)
-		if !ok || e.Code != outcome.ErrCodeMonbooruRejected {
+		if !ok || e.Code != send.CodeMonbooruRejected {
 			t.Errorf("status %d: got %v, want monbooru_rejected", status, err)
 		}
 	}
@@ -768,15 +771,15 @@ func TestAReplaceAnsweredByAPortalFails(t *testing.T) {
 		_, _ = w.Write([]byte("<html>captive portal</html>"))
 	}))
 	_, err := testClient(srv.URL, "tok").ReplaceImageFile(context.Background(), 7, tempFile(t, []byte("x")), PushMeta{Filename: "x.png"}, "")
-	wantCode(t, err, outcome.ErrCodeMonbooruRejected)
+	wantCode(t, err, send.CodeMonbooruRejected)
 }
 
 func TestAnEnrichAnsweredByAPortalFails(t *testing.T) {
 	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("<html>captive portal</html>"))
 	}))
-	_, err := testClient(srv.URL, "tok").EnrichImage(context.Background(), 7, "g", EnrichPayload{})
-	wantCode(t, err, outcome.ErrCodeMonbooruRejected)
+	_, err := testClient(srv.URL, "tok").EnrichImage(context.Background(), 7, "g", loader.EnrichRequest{})
+	wantCode(t, err, send.CodeMonbooruRejected)
 }
 
 func TestAPushOutlastsTheBackstopTimeout(t *testing.T) {
@@ -804,7 +807,7 @@ func TestAPushMonbooruNeverAnswersFails(t *testing.T) {
 	c := testClient(srv.URL, "tok")
 	c.upload.Transport.(*http.Transport).ResponseHeaderTimeout = 50 * time.Millisecond
 	_, err := c.PushImageFile(context.Background(), tempFile(t, []byte("x")), PushMeta{Filename: "x.jpg"}, "g")
-	wantCode(t, err, outcome.ErrCodeMonbooruUnreachable)
+	wantCode(t, err, send.CodeMonbooruUnreachable)
 }
 
 func TestListGalleries(t *testing.T) {
@@ -812,7 +815,7 @@ func TestListGalleries(t *testing.T) {
 		if r.URL.Path != "/api/v1/galleries" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		_ = json.NewEncoder(w).Encode([]Gallery{
+		_ = json.NewEncoder(w).Encode([]send.Gallery{
 			{Name: "default", Images: 10, Tags: 5, Active: true},
 			{Name: "furry", Images: 2, Tags: 1},
 		})
@@ -827,7 +830,7 @@ func TestListGalleries(t *testing.T) {
 }
 
 func TestListFolders(t *testing.T) {
-	level := FolderPage{Page: 2, Limit: 1, Total: 3, Results: []Folder{{Path: "art/b", Name: "b", Images: 2, Folders: 1}}}
+	level := send.FolderPage{Page: 2, Limit: 1, Total: 3, Results: []send.Folder{{Path: "art/b", Name: "b", Images: 2, Folders: 1}}}
 	cases := []struct {
 		name, gallery, path, wantQuery string
 		status                         int
@@ -860,7 +863,7 @@ func TestListFolders(t *testing.T) {
 					t.Errorf("err = %v, want %v", err, tc.wantErr)
 				}
 			case tc.wantMsg != "":
-				wantCode(t, err, outcome.ErrCodeMonbooruRejected)
+				wantCode(t, err, send.CodeMonbooruRejected)
 				if err == nil || !strings.Contains(err.Error(), tc.wantMsg) {
 					t.Errorf("err = %v, want it to say %q", err, tc.wantMsg)
 				}
@@ -874,7 +877,7 @@ func TestListFolders(t *testing.T) {
 }
 
 func TestSearchFolders(t *testing.T) {
-	found := []Folder{{Path: "art", Name: "art", Images: 3, Folders: 1}, {Path: "art/b", Name: "b", Images: 2}}
+	found := []send.Folder{{Path: "art", Name: "art", Images: 3, Folders: 1}, {Path: "art/b", Name: "b", Images: 2}}
 	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/folders/search" || r.URL.RawQuery != "gallery=my+art&limit=10&q=ar+t" {
 			t.Errorf("asked %s?%s", r.URL.Path, r.URL.RawQuery)
@@ -888,14 +891,14 @@ func TestSearchFolders(t *testing.T) {
 
 	old := stubJSON(t, http.StatusNotFound, map[string]string{"error": "endpoint not found: GET /api/v1/folders/search", "code": "not_found"})
 	_, err = testClient(old.URL, "tok").SearchFolders(context.Background(), "", "a", 10)
-	wantCode(t, err, outcome.ErrCodeMonbooruRejected)
+	wantCode(t, err, send.CodeMonbooruRejected)
 	if err == nil || !strings.Contains(err.Error(), "does not list folders yet") {
 		t.Errorf("err = %v, want it to name the monbooru the route needs", err)
 	}
 }
 
 func TestSuggestTags(t *testing.T) {
-	found := []contract.TagSuggestion{{Name: "artist:user_a", Category: "artist", Color: "#aa0000", UsageCount: 3}, {Name: "wip", Category: "general", Color: "#888888", UsageCount: 1, Alias: "work_in_progress"}}
+	found := []loader.TagSuggestion{{Name: "artist:user_a", Category: "artist", Color: "#aa0000", UsageCount: 3}, {Name: "wip", Category: "general", Color: "#888888", UsageCount: 1, Alias: "work_in_progress"}}
 	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/tags/suggest" || r.URL.RawQuery != "gallery=my+art&limit=10&q=us" {
 			t.Errorf("asked %s?%s", r.URL.Path, r.URL.RawQuery)
@@ -913,7 +916,7 @@ func TestSuggestTags(t *testing.T) {
 	} {
 		old := stubJSON(t, status, answer)
 		_, err = testClient(old.URL, "tok").SuggestTags(context.Background(), "", "a", 10)
-		wantCode(t, err, outcome.ErrCodeMonbooruRejected)
+		wantCode(t, err, send.CodeMonbooruRejected)
 		if err == nil || !strings.Contains(err.Error(), "does not suggest tags yet") {
 			t.Errorf("%d: err = %v, want it to name the monbooru the route needs", status, err)
 		}
@@ -930,7 +933,7 @@ func TestCustomCategories(t *testing.T) {
 	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/galleries":
-			_ = json.NewEncoder(w).Encode([]Gallery{{Name: "default"}, {Name: "my art"}})
+			_ = json.NewEncoder(w).Encode([]send.Gallery{{Name: "default"}, {Name: "my art"}})
 		case "/api/v1/categories":
 			cats := []map[string]any{{"name": "general", "is_builtin": true}, {"name": "va"}}
 			if r.URL.Query().Get("gallery") == "my art" {
@@ -955,7 +958,7 @@ func TestCustomCategoriesSurviveABrokenGallery(t *testing.T) {
 	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/api/v1/galleries":
-			_ = json.NewEncoder(w).Encode([]Gallery{{Name: "broken"}, {Name: "fine"}})
+			_ = json.NewEncoder(w).Encode([]send.Gallery{{Name: "broken"}, {Name: "fine"}})
 		case broken[r.URL.Query().Get("gallery")]:
 			http.Error(w, "boom", http.StatusInternalServerError)
 		default:
@@ -976,7 +979,7 @@ func TestResolveTagsOnAMonbooruWithoutTheRoute(t *testing.T) {
 	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed} {
 		srv := stubJSON(t, status, map[string]string{"error": "endpoint not found: POST /api/v1/tags/resolve", "code": "not_found"})
 		_, err := testClient(srv.URL, "tok").ResolveTags(context.Background(), "", []string{"cat"})
-		wantCode(t, err, outcome.ErrCodeMonbooruRejected)
+		wantCode(t, err, send.CodeMonbooruRejected)
 		if !strings.Contains(err.Error(), "monbooru v1.24.0 or newer") {
 			t.Errorf("%d: err = %v, want it to name the monbooru the gallery column needs", status, err)
 		}
@@ -1044,11 +1047,11 @@ func TestOpenAPIContract(t *testing.T) {
 	for schema, typ := range map[string]reflect.Type{
 		"InstallState":  reflect.TypeFor[InstallState](),
 		"InstallWorker": reflect.TypeFor[InstallWorker](),
-		"InstallTheme":  reflect.TypeFor[contract.InstallTheme](),
-		"InstallPlugin": reflect.TypeFor[contract.InstallPlugin](),
-		"PluginAsset":   reflect.TypeFor[contract.PluginAsset](),
-		"InstallModel":  reflect.TypeFor[contract.InstallModel](),
-		"InstallCheck":  reflect.TypeFor[contract.InstallCheck](),
+		"InstallTheme":  reflect.TypeFor[install.Theme](),
+		"InstallPlugin": reflect.TypeFor[install.Plugin](),
+		"PluginAsset":   reflect.TypeFor[install.PluginAsset](),
+		"InstallModel":  reflect.TypeFor[install.Model](),
+		"InstallCheck":  reflect.TypeFor[install.Result](),
 	} {
 		s, ok := spec.Components.Schemas[schema]
 		if !ok {
@@ -1088,7 +1091,7 @@ func TestOpenAPIContract(t *testing.T) {
 		t.Fatalf("decode the enrich path: %v", err)
 	}
 	body := enrich.Post.RequestBody.Content["application/json"].Schema.Properties
-	for _, name := range jsonNames(reflect.TypeFor[EnrichPayload]()) {
+	for _, name := range jsonNames(reflect.TypeFor[loader.EnrichRequest]()) {
 		if _, ok := body[name]; !ok {
 			t.Errorf("openapi enrich body lacks %q - EnrichImage sends it", name)
 		}
@@ -1110,12 +1113,12 @@ func TestOpenAPIContract(t *testing.T) {
 	}
 	form := push.Post.RequestBody.Content["multipart/form-data"].Schema.Properties
 	for _, name := range []string{
-		contract.FieldFile, contract.FieldTags, contract.FieldVia, contract.FieldFolder, contract.FieldSource,
-		contract.FieldPostID, contract.FieldURL, contract.FieldCommentary, contract.FieldCommentaryTranslated,
-		contract.FieldCommentaryDText, contract.FieldCommentaryTranslatedDText, contract.FieldOriginal,
-		contract.FieldParentURL, contract.FieldNotes, contract.FieldCollection, contract.FieldCollectionOrder,
-		contract.FieldPostWidth, contract.FieldPostHeight, contract.FieldPostSize, contract.FieldPostExt, contract.FieldMD5,
-		contract.FieldClientTags, contract.FieldWithheldTags, contract.FieldWithheldCategories,
+		loader.FieldFile, loader.FieldTags, loader.FieldVia, loader.FieldFolder, loader.FieldSource,
+		loader.FieldPostID, loader.FieldURL, loader.FieldCommentary, loader.FieldCommentaryTranslated,
+		loader.FieldCommentaryDText, loader.FieldCommentaryTranslatedDText, loader.FieldOriginal,
+		loader.FieldParentURL, loader.FieldNotes, loader.FieldCollection, loader.FieldCollectionOrder,
+		loader.FieldPostWidth, loader.FieldPostHeight, loader.FieldPostSize, loader.FieldPostExt, loader.FieldMD5,
+		loader.FieldClientTags, loader.FieldWithheldTags, loader.FieldWithheldCategories,
 	} {
 		if _, ok := form[name]; !ok {
 			t.Errorf("openapi push form lacks %q - PushImageFile sends it", name)
@@ -1192,11 +1195,11 @@ func TestReplaceImageFile(t *testing.T) {
 	}))
 
 	res, err := testClient(srv.URL, "tok").ReplaceImageFile(context.Background(), 42,
-		tempFile(t, data), PushMeta{Filename: "upgrade.png", PostFields: PostFields{Source: "danbooru"}}, "mygallery")
+		tempFile(t, data), PushMeta{Filename: "upgrade.png", PostFields: loader.PostFields{Source: "danbooru"}}, "mygallery")
 	if err != nil {
 		t.Fatalf("ReplaceImageFile: %v", err)
 	}
-	if res.Outcome != outcome.Replaced || res.MonbooruID != 42 {
+	if res.Outcome != send.OutcomeReplaced || res.MonbooruID != 42 {
 		t.Errorf("result = %+v, want replaced on image 42", res)
 	}
 	if res.MergeNote != "+3 tags" {
@@ -1251,7 +1254,7 @@ func TestReplaceImageFileAlreadyMatched(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ReplaceImageFile: %v", err)
 			}
-			if res.Outcome != outcome.Replaced || res.MergeNote != tc.want {
+			if res.Outcome != send.OutcomeReplaced || res.MergeNote != tc.want {
 				t.Errorf("outcome=%s note=%q, want replaced / %q", res.Outcome, res.MergeNote, tc.want)
 			}
 		})
@@ -1264,11 +1267,11 @@ func TestReplaceImageFileRefusals(t *testing.T) {
 		status     int
 		want       string
 	}{
-		{"already exists", `{"code":"already_exists","error":"image 9 already holds it"}`, http.StatusConflict, outcome.ErrCodeAlreadyExists},
-		{"wrong type", `{"code":"wrong_type","error":"target is an archive"}`, http.StatusConflict, outcome.ErrCodeWrongType},
-		{"other conflict", `{"code":"something_else","error":"nope"}`, http.StatusConflict, outcome.ErrCodeMonbooruRejected},
-		{"too large", `{"error":"too big"}`, http.StatusRequestEntityTooLarge, outcome.ErrCodeFileTooLarge},
-		{"server error", `{"error":"boom"}`, http.StatusInternalServerError, outcome.ErrCodeMonbooruRejected},
+		{"already exists", `{"code":"already_exists","error":"image 9 already holds it"}`, http.StatusConflict, send.CodeAlreadyExists},
+		{"wrong type", `{"code":"wrong_type","error":"target is an archive"}`, http.StatusConflict, send.CodeWrongType},
+		{"other conflict", `{"code":"something_else","error":"nope"}`, http.StatusConflict, send.CodeMonbooruRejected},
+		{"too large", `{"error":"too big"}`, http.StatusRequestEntityTooLarge, monwire.CodeFileTooLarge},
+		{"server error", `{"error":"boom"}`, http.StatusInternalServerError, send.CodeMonbooruRejected},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1286,7 +1289,7 @@ func TestReplaceImageFileRefusals(t *testing.T) {
 func TestReplaceImageFileMissingFileIsLocal(t *testing.T) {
 	_, err := testClient("http://127.0.0.1:1", "tok").ReplaceImageFile(context.Background(), 1,
 		filepath.Join(t.TempDir(), "gone"), PushMeta{}, "")
-	wantCode(t, err, outcome.ErrCodeDownloadFailed)
+	wantCode(t, err, send.CodeDownloadFailed)
 }
 
 func TestReportFetchOutcome(t *testing.T) {
@@ -1353,7 +1356,7 @@ func TestImageSHA256(t *testing.T) {
 	}
 
 	_, err = testClient("http://127.0.0.1:1", "tok").ImageSHA256(context.Background(), 5, "")
-	wantCode(t, err, outcome.ErrCodeMonbooruUnreachable)
+	wantCode(t, err, send.CodeMonbooruUnreachable)
 }
 
 func TestPairTeardown(t *testing.T) {
@@ -1395,7 +1398,7 @@ func TestReplaceRefusesARedirect(t *testing.T) {
 	}))
 
 	_, err := testClient(srv.URL, "tok").ReplaceImageFile(context.Background(), 5, tempFile(t, []byte("bytes")), PushMeta{}, "")
-	wantCode(t, err, outcome.ErrCodeMonbooruRejected)
+	wantCode(t, err, send.CodeMonbooruRejected)
 	if gets != 0 {
 		t.Errorf("the redirect was followed %d times", gets)
 	}

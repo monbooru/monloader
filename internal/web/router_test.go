@@ -21,17 +21,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/apitoken"
-	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/similarity"
 	"github.com/monbooru/monloader/internal/sitestate"
 	webFS "github.com/monbooru/monloader/web"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -86,12 +87,12 @@ func monbooruStub() *httptest.Server {
 
 func stubTagSuggest(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	all := []contract.TagSuggestion{
+	all := []loader.TagSuggestion{
 		{Name: "artist:user_a", Category: "artist", Color: "#aa0000", UsageCount: 3},
 		{Name: "wip", Category: "general", Color: "#888888", UsageCount: 1, Alias: "work_in_progress"},
 		{Name: "in_" + cmp.Or(q.Get("gallery"), "active"), Category: "general", Color: "#888888", UsageCount: 1},
 	}
-	out := []contract.TagSuggestion{}
+	out := []loader.TagSuggestion{}
 	for _, t := range all {
 		if strings.Contains(t.Name, q.Get("q")) || strings.Contains(t.Alias, q.Get("q")) {
 			out = append(out, t)
@@ -100,40 +101,40 @@ func stubTagSuggest(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"results": out})
 }
 
-func stubFolders(gallery string) []monbooru.Folder {
+func stubFolders(gallery string) []send.Folder {
 	g := cmp.Or(gallery, "active")
 	if n, err := strconv.Atoi(strings.TrimPrefix(g, "long")); err == nil {
 
-		var out []monbooru.Folder
+		var out []send.Folder
 		for i := range n {
 			name := fmt.Sprintf("f%04d", i)
-			out = append(out, monbooru.Folder{Path: name, Name: name, Images: 1})
+			out = append(out, send.Folder{Path: name, Name: name, Images: 1})
 		}
 		last := out[n-1].Path
 		out[n-1].Folders = 1
-		return append(out, monbooru.Folder{Path: last + "/sub", Name: "sub", Images: 1})
+		return append(out, send.Folder{Path: last + "/sub", Name: "sub", Images: 1})
 	}
 	if g == "crowd" {
 
-		out := []monbooru.Folder{{Path: "ART", Name: "ART", Images: 12, Folders: 12}}
+		out := []send.Folder{{Path: "ART", Name: "ART", Images: 12, Folders: 12}}
 		for i := range 12 {
-			out = append(out, monbooru.Folder{Path: fmt.Sprintf("ART/x%02d", i), Name: fmt.Sprintf("x%02d", i), Images: 1})
+			out = append(out, send.Folder{Path: fmt.Sprintf("ART/x%02d", i), Name: fmt.Sprintf("x%02d", i), Images: 1})
 		}
 		for i := range 500 {
-			out = append(out, monbooru.Folder{Path: fmt.Sprintf("a%03d", i), Name: fmt.Sprintf("a%03d", i), Images: 1})
+			out = append(out, send.Folder{Path: fmt.Sprintf("a%03d", i), Name: fmt.Sprintf("a%03d", i), Images: 1})
 		}
-		return append(out, monbooru.Folder{Path: "art", Name: "art", Images: 1, Folders: 1}, monbooru.Folder{Path: "art/deep", Name: "deep", Images: 1})
+		return append(out, send.Folder{Path: "art", Name: "art", Images: 1, Folders: 1}, send.Folder{Path: "art/deep", Name: "deep", Images: 1})
 	}
 	if g != "wide" {
-		return []monbooru.Folder{{Path: g, Name: g, Images: 3, Folders: 1}, {Path: g + "/sub", Name: "sub", Images: 1}}
+		return []send.Folder{{Path: g, Name: g, Images: 3, Folders: 1}, {Path: g + "/sub", Name: "sub", Images: 1}}
 	}
-	var out []monbooru.Folder
+	var out []send.Folder
 	for i := range 502 {
 		name := fmt.Sprintf("f%03d", i)
-		out = append(out, monbooru.Folder{Path: name, Name: name, Images: 1})
+		out = append(out, send.Folder{Path: name, Name: name, Images: 1})
 	}
 	out[501].Folders, out[501].Images = 1, 2
-	return append(out, monbooru.Folder{Path: "f501/deep", Name: "deep", Images: 1})
+	return append(out, send.Folder{Path: "f501/deep", Name: "deep", Images: 1})
 }
 
 func stubFolderLevel(w http.ResponseWriter, r *http.Request) {
@@ -144,12 +145,12 @@ func stubFolderLevel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	all, path := stubFolders(q.Get("gallery")), q.Get("path")
-	if path != "" && !slices.ContainsFunc(all, func(f monbooru.Folder) bool { return f.Path == path }) {
+	if path != "" && !slices.ContainsFunc(all, func(f send.Folder) bool { return f.Path == path }) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = fmt.Fprintf(w, `{"error":"folder not found: %s","code":"folder_not_found"}`, path)
 		return
 	}
-	var kids []monbooru.Folder
+	var kids []send.Folder
 	for _, f := range all {
 		parent := ""
 		if i := strings.LastIndex(f.Path, "/"); i >= 0 {
@@ -163,14 +164,14 @@ func stubFolderLevel(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	page, limit = max(page, 1), max(limit, 1)
 	from := min((page-1)*limit, len(kids))
-	_ = json.NewEncoder(w).Encode(monbooru.FolderPage{Page: page, Limit: limit, Total: len(kids), Results: append([]monbooru.Folder{}, kids[from:min(from+limit, len(kids))]...)})
+	_ = json.NewEncoder(w).Encode(send.FolderPage{Page: page, Limit: limit, Total: len(kids), Results: append([]send.Folder{}, kids[from:min(from+limit, len(kids))]...)})
 }
 
 func stubFolderSearch(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	needle := strings.ToLower(q.Get("q"))
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	var starts, holds []monbooru.Folder
+	var starts, holds []send.Folder
 	for _, f := range stubFolders(q.Get("gallery")) {
 		switch p := strings.ToLower(f.Path); {
 		case needle == "":
@@ -180,7 +181,7 @@ func stubFolderSearch(w http.ResponseWriter, r *http.Request) {
 			holds = append(holds, f)
 		}
 	}
-	found := append(append([]monbooru.Folder{}, starts...), holds...)
+	found := append(append([]send.Folder{}, starts...), holds...)
 	_ = json.NewEncoder(w).Encode(map[string]any{"results": found[:min(len(found), max(limit, 1))]})
 }
 
@@ -687,7 +688,7 @@ func TestFolderPickerSuggest(t *testing.T) {
 
 func TestFolderPickerShowsFolderChangesAtOnce(t *testing.T) {
 	var mu sync.Mutex
-	folders := []monbooru.Folder{{Path: "old", Name: "old", Images: 1}}
+	folders := []send.Folder{{Path: "old", Name: "old", Images: 1}}
 	mb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -695,12 +696,12 @@ func TestFolderPickerShowsFolderChangesAtOnce(t *testing.T) {
 		case "/api/v1/galleries":
 			_, _ = w.Write([]byte(`[{"name":"default","images":1,"tags":0,"active":true}]`))
 		case "/api/v1/folders":
-			if p := r.URL.Query().Get("path"); p != "" && !slices.ContainsFunc(folders, func(f monbooru.Folder) bool { return f.Path == p }) {
+			if p := r.URL.Query().Get("path"); p != "" && !slices.ContainsFunc(folders, func(f send.Folder) bool { return f.Path == p }) {
 				w.WriteHeader(http.StatusNotFound)
 				_, _ = fmt.Fprintf(w, `{"error":"folder not found: %s","code":"folder_not_found"}`, p)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(monbooru.FolderPage{Page: 1, Limit: 500, Total: len(folders), Results: slices.Clone(folders)})
+			_ = json.NewEncoder(w).Encode(send.FolderPage{Page: 1, Limit: 500, Total: len(folders), Results: slices.Clone(folders)})
 		}
 	}))
 	t.Cleanup(mb.Close)
@@ -712,7 +713,7 @@ func TestFolderPickerShowsFolderChangesAtOnce(t *testing.T) {
 		defer mu.Unlock()
 		folders = nil
 		for _, p := range paths {
-			folders = append(folders, monbooru.Folder{Path: p, Name: p, Images: 1})
+			folders = append(folders, send.Folder{Path: p, Name: p, Images: 1})
 		}
 	}
 

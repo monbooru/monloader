@@ -5,7 +5,8 @@ import (
 	"strings"
 
 	"github.com/monbooru/monloader/internal/kwdict"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/loader"
 )
 
 type blacklistToken struct {
@@ -27,10 +28,10 @@ type blacklistRule struct {
 }
 
 var blacklistRatings = map[string]string{
-	"g": RatingGeneral, RatingGeneral: RatingGeneral,
-	"s": RatingSensitive, RatingSensitive: RatingSensitive,
-	"q": RatingQuestionable, RatingQuestionable: RatingQuestionable,
-	"e": RatingExplicit, RatingExplicit: RatingExplicit,
+	"g": booru.RatingGeneral, booru.RatingGeneral: booru.RatingGeneral,
+	"s": booru.RatingSensitive, booru.RatingSensitive: booru.RatingSensitive,
+	"q": booru.RatingQuestionable, booru.RatingQuestionable: booru.RatingQuestionable,
+	"e": booru.RatingExplicit, booru.RatingExplicit: booru.RatingExplicit,
 }
 
 func parseBlacklistToken(raw string) (blacklistToken, bool) {
@@ -142,7 +143,7 @@ func parseBlacklistRules(list string, lines []string) []blacklistRule {
 
 func (m *Mapper) blacklistRules(category string) []blacklistRule {
 	cfg := m.cfg.Current()
-	rules := parseBlacklistRules(contract.ListGlobal, cfg.Tags.Blacklist)
+	rules := parseBlacklistRules(loader.ListGlobal, cfg.Tags.Blacklist)
 	if site := cfg.FindSite(category); site != nil {
 		rules = append(rules, parseBlacklistRules(site.Name, site.Blacklist)...)
 	}

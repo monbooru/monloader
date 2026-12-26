@@ -14,8 +14,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/webui"
+	"github.com/monbooru/moncore/theme"
+	"github.com/monbooru/monwire/plugin"
 )
 
 const Format = 1
@@ -156,9 +156,9 @@ func ValidName(kind, name string) bool {
 	}
 	switch kind {
 	case KindPlugins:
-		return contract.ValidPluginName(name)
+		return plugin.ValidName(name)
 	case KindThemes:
-		return webui.ValidThemeName(name)
+		return theme.ValidName(name)
 	case KindTaggers:
 		return nameShort.MatchString(name)
 	}
@@ -179,7 +179,7 @@ func checkName(kind, name string) (code, msg string) {
 		return CodeName, fmt.Sprintf("%q is not a name: lower-case letters, digits and . _ -, starting with a letter or a digit, not ending in a dot, 40 at most", name)
 	case devices.MatchString(strings.SplitN(name, ".", 2)[0]):
 		return CodeNameDevice, fmt.Sprintf("%q is a Windows device name", name)
-	case slices.Contains(reserved[kind], name), kind == KindPlugins && contract.ReservedPluginName(name):
+	case slices.Contains(reserved[kind], name), kind == KindPlugins && plugin.ReservedName(name):
 		return CodeNameReserved, fmt.Sprintf("%q is reserved", name)
 	}
 	return "", ""

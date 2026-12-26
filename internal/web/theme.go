@@ -10,9 +10,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/theme"
+	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/logx"
-	"github.com/monbooru/monloader/internal/shared/webui"
 	webFS "github.com/monbooru/monloader/web"
 )
 
@@ -20,7 +21,7 @@ const (
 	builtinLightDir = "static/light"
 )
 
-var builtinThemes = []webui.Theme{
+var builtinThemes = []theme.Theme{
 	{Name: "dark", Builtin: true},
 	{Name: "light", Builtin: true, Path: builtinLightDir + "/theme.css"},
 }
@@ -29,7 +30,7 @@ var builtinArt = map[string]string{"dark": "/static/", "light": "/static/light/"
 
 var ownScheme = func() string {
 	sheet, _ := fs.ReadFile(webFS.FS, "static/main.css")
-	return webui.SheetScheme(sheet, "")
+	return theme.SheetScheme(sheet, "")
 }()
 
 var mascotFaces = []string{"lost", "sleep", "panic", "sparkle"}
@@ -46,16 +47,16 @@ func (s *Server) themesDir() string {
 }
 
 func (s *Server) seedThemesDir() {
-	logNotes(webui.SeedTheme(webFS.FS, builtinLightDir, []string{"theme.css"}, s.themesDir(), "light"))
+	logNotes(theme.Seed(webFS.FS, builtinLightDir, []string{"theme.css"}, s.themesDir(), "light"))
 }
 
-func logNotes(notes []webui.Note) {
+func logNotes(notes []theme.Note) {
 	for _, n := range notes {
 		logNote(n)
 	}
 }
 
-func logNote(n webui.Note) {
+func logNote(n theme.Note) {
 	if n.Warn {
 		logx.Warnf("%s", n.Text)
 	} else {
@@ -69,8 +70,8 @@ func (s *Server) themeName() string {
 
 var assetVersion = webui.AssetVersion(webFS.FS, webui.Static)
 
-func (s *Server) newThemes() *webui.Themes {
-	return &webui.Themes{
+func (s *Server) newThemes() *theme.Set {
+	return &theme.Set{
 		Builtin: builtinThemes, Art: builtinArt, Faces: mascotFaces,
 		FS: webFS.FS, Own: ownScheme, Version: assetVersion,
 		Dir: s.themesDir, Name: s.themeName, Log: logNote,
@@ -79,7 +80,7 @@ func (s *Server) newThemes() *webui.Themes {
 }
 
 // An archive gives every theme it unpacks one mtime, so the ETag names the theme.
-func cacheThemeFile(w http.ResponseWriter, t webui.Theme, path, _ string) {
+func cacheThemeFile(w http.ResponseWriter, t theme.Theme, path, _ string) {
 	w.Header().Set("Cache-Control", "private, no-cache")
 	if info, err := os.Stat(path); err == nil {
 		w.Header().Set("ETag", `"`+url.PathEscape(t.Name)+"-"+filepath.Base(path)+"-"+strconv.FormatInt(info.ModTime().UnixNano(), 10)+`"`)
@@ -92,7 +93,7 @@ func (s *Server) settingsThemePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(r.FormValue("theme"))
-	if name != "" && !slices.ContainsFunc(s.themes.List(), func(t webui.Theme) bool { return t.Name == name }) {
+	if name != "" && !slices.ContainsFunc(s.themes.List(), func(t theme.Theme) bool { return t.Name == name }) {
 		cornerRefused(w, "No theme named "+name+".")
 		return
 	}

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
 )
 
 // Variables so a test can shorten them.

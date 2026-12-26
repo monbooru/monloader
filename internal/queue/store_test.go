@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monloader/internal/outcome"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 func storedStatus(t *testing.T, st *Store, id int64) (string, bool) {
@@ -197,20 +198,20 @@ func TestStoreReload(t *testing.T) {
 		t.Errorf("running row reloaded as %q, want interrupted", got)
 	}
 	snaps, _ := q3.List(ListOptions{})
-	byID := map[int64]JobStatus{}
+	byID := map[int64]send.JobState{}
 	for _, s := range snaps {
 		byID[s.ID] = s.Status
 	}
-	if byID[doneID] != JobSucceeded {
+	if byID[doneID] != send.JobSucceeded {
 		t.Errorf("finished job reloaded as %s, want succeeded", byID[doneID])
 	}
-	if byID[runID] != JobInterrupted {
+	if byID[runID] != send.JobInterrupted {
 		t.Errorf("running job reloaded as %s, want interrupted", byID[runID])
 	}
 
 	q3.Start()
 	defer q3.Close()
-	if snap, err := q3.Wait(context.Background(), queuedID); err != nil || snap.Status != JobSucceeded {
+	if snap, err := q3.Wait(context.Background(), queuedID); err != nil || snap.Status != send.JobSucceeded {
 		t.Errorf("reloaded queued job = %v (err %v), want succeeded", snap.Status, err)
 	}
 
@@ -218,7 +219,7 @@ func TestStoreReload(t *testing.T) {
 		t.Fatalf("requeue interrupted: %v", err)
 	}
 	snap, err := q3.Wait(context.Background(), runID)
-	if err != nil || snap.Status != JobSucceeded {
+	if err != nil || snap.Status != send.JobSucceeded {
 		t.Errorf("requeued job = %v (err %v), want succeeded", snap.Status, err)
 	}
 	if !snap.Force {
@@ -243,11 +244,11 @@ func TestStoreClearControls(t *testing.T) {
 		t.Error("canceled pending job still has a store row")
 	}
 	q.CancelPending()
-	if status, ok := storedStatus(t, st, b); !ok || status != string(JobCanceled) {
+	if status, ok := storedStatus(t, st, b); !ok || status != string(send.JobCanceled) {
 		t.Errorf("cancel-pending stored status = %q ok=%v, want canceled", status, ok)
 	}
 	snaps, _ := q.List(ListOptions{})
-	if len(snaps) != 1 || snaps[0].Status != JobCanceled || snaps[0].URL != "https://example.com/b" {
+	if len(snaps) != 1 || snaps[0].Status != send.JobCanceled || snaps[0].URL != "https://example.com/b" {
 		t.Errorf("after cancel-pending = %+v, want one canceled row keeping its url", snaps)
 	}
 	q.Clear()
@@ -312,7 +313,7 @@ func TestStoreRingBoundEvictsRows(t *testing.T) {
 func TestStoreDegradesWithoutStore(t *testing.T) {
 	q := startQueue(t, noopProcessor{}, 1, 10)
 	id := q.Enqueue("https://example.com/a", Options{})
-	if snap, err := q.Wait(context.Background(), id); err != nil || snap.Status != JobSucceeded {
+	if snap, err := q.Wait(context.Background(), id); err != nil || snap.Status != send.JobSucceeded {
 		t.Errorf("job without store = %v (err %v), want succeeded", snap.Status, err)
 	}
 }
@@ -397,7 +398,7 @@ func TestOpenStoreMigratesOldSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(jobs) != 1 || jobs[0].Status != JobSucceeded {
+	if len(jobs) != 1 || jobs[0].Status != send.JobSucceeded {
 		t.Fatalf("LoadJobs over migrated store = %v", jobs)
 	}
 }
@@ -473,7 +474,7 @@ func TestCloseSettlesPendingRowsInTheStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the row was lost across the restart: %v", err)
 	}
-	if snap.Status != JobCanceled {
+	if snap.Status != send.JobCanceled {
 		t.Errorf("reloaded as %s, want canceled rather than back in the FIFO", snap.Status)
 	}
 }
@@ -514,7 +515,7 @@ func TestClearDuringACancelsReportKeepsTheRowGone(t *testing.T) {
 	proc := stalledReporter{reached: make(chan struct{}), release: make(chan struct{})}
 	q := New(proc, 1, 100)
 	q.UseStore(st)
-	id := q.EnqueueLookup(1, "", BackendBooru, "abc", "", false, false)
+	id := q.EnqueueLookup(1, "", loader.LookupBooru, "abc", "", false, false)
 
 	done := make(chan error, 1)
 	go func() { done <- q.CancelLive(id) }()
@@ -535,7 +536,7 @@ func TestClearDuringACancelsReportKeepsTheRowGone(t *testing.T) {
 
 func TestEnqueueRetryAndContinueSaveUnderTheRowGuard(t *testing.T) {
 	q := storedQueue(openTestQueueStore(t))
-	failed := parkFinished(q, 10, time.Now(), func(j *Job) { j.Fail(outcome.ErrCodeDownloadFailed, "boom", time.Now()) })
+	failed := parkFinished(q, 10, time.Now(), func(j *Job) { j.Fail(send.CodeDownloadFailed, "boom", time.Now()) })
 	capped := parkFinished(q, 11, time.Now(), func(j *Job) {
 		j.Capped, j.Cap = true, 2
 		j.Finalize(time.Now())

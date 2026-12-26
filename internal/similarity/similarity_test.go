@@ -15,6 +15,7 @@ import (
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/outcome"
+	"github.com/monbooru/monwire/send"
 )
 
 func newClient(cfg *config.Config, ts *httptest.Server) *Client {
@@ -201,10 +202,10 @@ func TestSearchClassifiesFailures(t *testing.T) {
 		body     string
 		wantCode string
 	}{
-		{"auth", http.StatusForbidden, `{"success":false,"error":"InvalidAuthenticityToken"}`, outcome.ErrCodeAuthRequired},
-		{"blocked", http.StatusForbidden, "<html>Just a moment... cloudflare</html>", outcome.ErrCodeBlocked},
-		{"server error", http.StatusBadGateway, "boom", outcome.ErrCodeDownloadFailed},
-		{"garbage body", http.StatusOK, "<html>not json</html>", outcome.ErrCodeDownloadFailed},
+		{"auth", http.StatusForbidden, `{"success":false,"error":"InvalidAuthenticityToken"}`, send.CodeAuthRequired},
+		{"blocked", http.StatusForbidden, "<html>Just a moment... cloudflare</html>", send.CodeBlocked},
+		{"server error", http.StatusBadGateway, "boom", send.CodeDownloadFailed},
+		{"garbage body", http.StatusOK, "<html>not json</html>", send.CodeDownloadFailed},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -236,7 +237,7 @@ func TestAuthRefusalsCarryTheirCause(t *testing.T) {
 
 			_, err := newClient(iqdbCfg(), ts).Search(context.Background(), "iqdb", ProbeImage())
 			var ce *outcome.CodedError
-			if !errors.As(err, &ce) || ce.Code != outcome.ErrCodeAuthRequired {
+			if !errors.As(err, &ce) || ce.Code != send.CodeAuthRequired {
 				t.Fatalf("err = %v, want auth_required", err)
 			}
 			for _, want := range tc.want {
@@ -259,14 +260,14 @@ func TestRateLimitArmsCooldown(t *testing.T) {
 	c := newClient(iqdbCfg(), ts)
 	_, err := c.Search(context.Background(), "iqdb", ProbeImage())
 	var ce *outcome.CodedError
-	if !errors.As(err, &ce) || ce.Code != outcome.ErrCodeRateLimited {
+	if !errors.As(err, &ce) || ce.Code != send.CodeRateLimited {
 		t.Fatalf("err = %v, want rate_limited", err)
 	}
 	if until := c.LimitedUntil("iqdb"); !until.After(time.Now()) {
 		t.Fatal("a 429 should arm the cooldown")
 	}
 	_, err = c.Search(context.Background(), "iqdb", ProbeImage())
-	if !errors.As(err, &ce) || ce.Code != outcome.ErrCodeRateLimited {
+	if !errors.As(err, &ce) || ce.Code != send.CodeRateLimited {
 		t.Fatalf("cooldown err = %v, want rate_limited", err)
 	}
 	if hits != 1 {
@@ -286,7 +287,7 @@ func TestSauceNAOInvalidKeyReadsAsAuth(t *testing.T) {
 	c := newClient(cfg, ts)
 	_, err := c.Search(context.Background(), "saucenao", ProbeImage())
 	var ce *outcome.CodedError
-	if !errors.As(err, &ce) || ce.Code != outcome.ErrCodeAuthRequired || !strings.Contains(ce.Msg, "anonymous account") {
+	if !errors.As(err, &ce) || ce.Code != send.CodeAuthRequired || !strings.Contains(ce.Msg, "anonymous account") {
 		t.Fatalf("err = %v, want auth_required with the server's message", err)
 	}
 	if !c.LimitedUntil("saucenao").IsZero() {
@@ -303,7 +304,7 @@ func TestSauceNAODailyQuotaExhausted(t *testing.T) {
 	c := newClient(cfg, ts)
 	_, err := c.Search(context.Background(), "saucenao", ProbeImage())
 	var ce *outcome.CodedError
-	if !errors.As(err, &ce) || ce.Code != outcome.ErrCodeRateLimited || !strings.Contains(ce.Msg, "daily") {
+	if !errors.As(err, &ce) || ce.Code != send.CodeRateLimited || !strings.Contains(ce.Msg, "daily") {
 		t.Fatalf("err = %v, want the daily-quota message", err)
 	}
 	if until := c.LimitedUntil("saucenao"); time.Until(until) < 30*time.Minute {

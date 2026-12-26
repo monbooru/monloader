@@ -16,6 +16,7 @@ import (
 
 	"github.com/monbooru/monloader/internal/kwdict"
 	"github.com/monbooru/monloader/internal/outcome"
+	"github.com/monbooru/monwire/send"
 )
 
 func TestIngestableMedia(t *testing.T) {
@@ -206,7 +207,7 @@ func TestDirectlinkDownloadReadsATransientFailureAsAFailedFetch(t *testing.T) {
 	t.Cleanup(srv.Close)
 	_, ok, err := directlinkDownload(context.Background(), srv.URL+"/ytc/avatar", t.TempDir(), nil)
 	var ce *outcome.CodedError
-	if !ok || !errors.As(err, &ce) || ce.Code != outcome.ErrCodeDownloadFailed {
+	if !ok || !errors.As(err, &ce) || ce.Code != send.CodeDownloadFailed {
 		t.Errorf("ok=%v err=%v, want a download_failed the caller keeps", ok, err)
 	}
 }
@@ -240,7 +241,7 @@ func TestDirectlinkDownloadStallsOnlyOnSilence(t *testing.T) {
 	t.Cleanup(func() { close(release) })
 	_, ok, err := directlinkDownload(context.Background(), silent.URL+"/stuck", t.TempDir(), nil)
 	var ce *outcome.CodedError
-	if !ok || !errors.As(err, &ce) || ce.Code != outcome.ErrCodeDownloadFailed || ce.Msg != errDirectFetchStalled.Error() {
+	if !ok || !errors.As(err, &ce) || ce.Code != send.CodeDownloadFailed || ce.Msg != errDirectFetchStalled.Error() {
 		t.Errorf("ok=%v err=%v, want the stall named", ok, err)
 	}
 }

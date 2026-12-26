@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/queue"
+	"github.com/monbooru/monwire/send"
 )
 
 type createdProc struct {
@@ -27,9 +27,9 @@ func (p createdProc) Process(_ context.Context, j *queue.Job) error {
 	j.SetSubcategory(p.sub)
 	j.SetItems(make([]queue.Item, p.items))
 	for i := range p.items {
-		j.UpdateItem(i, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
-		j.UpdateItem(i, func(it *queue.Item) { it.Status = queue.ItemUploaded })
-		j.UpdateItem(i, func(it *queue.Item) { it.Status = queue.ItemDone; it.Outcome = outcome.Created })
+		j.UpdateItem(i, func(it *queue.Item) { it.Status = send.ItemDownloaded })
+		j.UpdateItem(i, func(it *queue.Item) { it.Status = send.ItemUploaded })
+		j.UpdateItem(i, func(it *queue.Item) { it.Status = send.ItemDone; it.Outcome = send.OutcomeCreated })
 	}
 	return nil
 }
@@ -246,22 +246,22 @@ func TestWatchRowResults(t *testing.T) {
 	}{
 		{"unchecked", queue.Watch{IntervalHours: 24}, "-"},
 		{"live", queue.Watch{Live: true}, "checking..."},
-		{"new", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: queue.JobSucceeded, Created: 3, Total: 20}}, "3 new"},
-		{"nothing", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: queue.JobSucceeded, Total: 20}}, "nothing new"},
-		{"empty", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: queue.JobSucceeded}}, "no posts matched"},
-		{"error", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: queue.JobFailed, ErrorCode: "rate_limited"}}, "rate limited"},
-		{"crashed", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: queue.JobRunning}}, "interrupted"},
-		{"single post", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: queue.JobSucceeded, Created: 1, Total: 1, Subcategory: "post"}}, "a single post - nothing to watch"},
-		{"search with one match", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: queue.JobSucceeded, Created: 1, Total: 1, Subcategory: "tag"}}, "1 new"},
-		{"unknown extractor", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: queue.JobSucceeded, Total: 1}}, "nothing new"},
-		{"past a low pick", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: queue.JobSucceeded, Total: 5, More: true}}, "nothing new - more past the limit"},
-		{"partial past a low pick", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: queue.JobPartial, Total: 5, More: true}}, "partial"},
+		{"new", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: send.JobSucceeded, Created: 3, Total: 20}}, "3 new"},
+		{"nothing", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: send.JobSucceeded, Total: 20}}, "nothing new"},
+		{"empty", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: send.JobSucceeded}}, "no posts matched"},
+		{"error", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: send.JobFailed, ErrorCode: "rate_limited"}}, "rate limited"},
+		{"crashed", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: send.JobRunning}}, "interrupted"},
+		{"single post", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: send.JobSucceeded, Created: 1, Total: 1, Subcategory: "post"}}, "a single post - nothing to watch"},
+		{"search with one match", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: send.JobSucceeded, Created: 1, Total: 1, Subcategory: "tag"}}, "1 new"},
+		{"unknown extractor", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: send.JobSucceeded, Total: 1}}, "nothing new"},
+		{"past a low pick", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: send.JobSucceeded, Total: 5, More: true}}, "nothing new - more past the limit"},
+		{"partial past a low pick", queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: send.JobPartial, Total: 5, More: true}}, "partial"},
 	} {
 		if got := newWatchRow(tc.w, false).Result; got != tc.want {
 			t.Errorf("%s: result = %q, want %q", tc.name, got, tc.want)
 		}
 	}
-	empty := newWatchRow(queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: queue.JobSucceeded}}, false)
+	empty := newWatchRow(queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: send.JobSucceeded}}, false)
 	if !strings.Contains(empty.ResultTitle, "need a login") {
 		t.Errorf("an empty check's title = %q, want the left-out posts named", empty.ResultTitle)
 	}
@@ -381,9 +381,9 @@ func TestRowWatchKeepsTheRowsItemCount(t *testing.T) {
 }
 
 func TestGroupKeepsTheWidestWindow(t *testing.T) {
-	first := leadJob(1, queue.JobSucceeded, "https://x/posts?tags=a")
+	first := leadJob(1, send.JobSucceeded, "https://x/posts?tags=a")
 	first.Root, first.Cap, first.Capped = 1, 4, true
-	last := leadJob(2, queue.JobSucceeded, first.URL)
+	last := leadJob(2, send.JobSucceeded, first.URL)
 	last.Root, last.Cap, last.Capped = 1, 2, true
 	g := groupJobs([]*queue.Job{last, first})
 	if len(g) != 1 || g[0].widest != 4 || g[0].Continue != last {
@@ -393,7 +393,7 @@ func TestGroupKeepsTheWidestWindow(t *testing.T) {
 
 func TestWatchableJobJudgesSinglePosts(t *testing.T) {
 	srv := stubbedServer(t, "")
-	job := func(id, root int64, url string, status queue.JobStatus, capped bool) *queue.Job {
+	job := func(id, root int64, url string, status send.JobState, capped bool) *queue.Job {
 		j := &queue.Job{}
 		j.ID, j.Root, j.URL, j.Status, j.Capped = id, root, url, status, capped
 		return j
@@ -404,12 +404,12 @@ func TestWatchableJobJudgesSinglePosts(t *testing.T) {
 		total int
 		want  bool
 	}{
-		{"single post", job(1, 1, "https://x/posts/1", queue.JobSucceeded, false), 1, false},
-		{"canceled before it resolved", job(1, 1, "https://x/posts/1", queue.JobCanceled, false), 0, false},
-		{"search that matched nothing", job(1, 1, "https://x/posts?tags=a", queue.JobSucceeded, false), 0, true},
-		{"search", job(1, 1, "https://x/posts?tags=a", queue.JobSucceeded, false), 5, true},
-		{"one-post window of a series", job(2, 1, "https://x/posts?tags=a", queue.JobSucceeded, false), 1, true},
-		{"capped one-post window", job(1, 1, "https://x/posts?tags=a", queue.JobSucceeded, true), 1, true},
+		{"single post", job(1, 1, "https://x/posts/1", send.JobSucceeded, false), 1, false},
+		{"canceled before it resolved", job(1, 1, "https://x/posts/1", send.JobCanceled, false), 0, false},
+		{"search that matched nothing", job(1, 1, "https://x/posts?tags=a", send.JobSucceeded, false), 0, true},
+		{"search", job(1, 1, "https://x/posts?tags=a", send.JobSucceeded, false), 5, true},
+		{"one-post window of a series", job(2, 1, "https://x/posts?tags=a", send.JobSucceeded, false), 1, true},
+		{"capped one-post window", job(1, 1, "https://x/posts?tags=a", send.JobSucceeded, true), 1, true},
 	} {
 		if got := srv.watchableJob(tc.job, tc.total); got != tc.want {
 			t.Errorf("%s: watchable = %v, want %v", tc.name, got, tc.want)
@@ -436,11 +436,11 @@ func TestUnpairedRefusesEverythingThatFetches(t *testing.T) {
 }
 
 func TestAnAllBlacklistedCheckSaysSo(t *testing.T) {
-	row := newWatchRow(queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: queue.JobSucceeded, Total: 5, Blacklisted: 5}}, false)
+	row := newWatchRow(queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: send.JobSucceeded, Total: 5, Blacklisted: 5}}, false)
 	if row.Result != "only blacklisted posts" {
 		t.Errorf("result = %q", row.Result)
 	}
-	row = newWatchRow(queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: queue.JobSucceeded, Total: 5, Blacklisted: 2, Duplicate: 3}}, false)
+	row = newWatchRow(queue.Watch{Last: queue.WatchCheck{JobID: 1, Status: send.JobSucceeded, Total: 5, Blacklisted: 2, Duplicate: 3}}, false)
 	if row.Result != "nothing new" {
 		t.Errorf("a mixed check = %q, want nothing new", row.Result)
 	}

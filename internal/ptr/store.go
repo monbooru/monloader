@@ -13,9 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/logx"
 	_ "modernc.org/sqlite"
-
-	"github.com/monbooru/monloader/internal/shared/logx"
 )
 
 // Bump it on any schema change: a mismatched index is refused for a

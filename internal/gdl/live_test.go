@@ -6,6 +6,7 @@ import (
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/outcome"
+	"github.com/monbooru/monwire/send"
 )
 
 func liveTool(t *testing.T) *Tool {
@@ -43,7 +44,7 @@ func TestLiveResolveUnsupportedURL(t *testing.T) {
 	if e, ok := err.(*outcome.CodedError); ok {
 		ge = e
 	}
-	if ge == nil || ge.Code != outcome.ErrCodeUnsupportedURL {
-		t.Errorf("error = %v, want code %s", err, outcome.ErrCodeUnsupportedURL)
+	if ge == nil || ge.Code != send.CodeUnsupportedURL {
+		t.Errorf("error = %v, want code %s", err, send.CodeUnsupportedURL)
 	}
 }

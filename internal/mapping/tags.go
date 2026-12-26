@@ -8,7 +8,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/tagname"
 )
 
 // A comma is part of a name on space-joined sites (hello,_happy_world!), so it
@@ -186,14 +188,14 @@ func isTagCategory(name string) bool {
 }
 
 func foldCategory(name string) bool {
-	return slices.Contains(contract.BuiltinCategories, name) || customCategory(name)
+	return slices.Contains(booru.BuiltinCategories, name) || customCategory(name)
 }
 
 // monbooru's own spelling, so a PTR spelling round-trips instead of minting
 // a duplicate.
-func normalizeTag(tag string) string { return contract.NormalizeTagForm(tag, foldCategory) }
+func normalizeTag(tag string) string { return tagname.NormalizeForm(tag, foldCategory) }
 
-func normalizeName(name string) string { return contract.NormalizeTagName(name) }
+func normalizeName(name string) string { return tagname.Normalize(name) }
 
 // A tag rule's key and target keep the *, which stands for any text.
 const ruleKeeps = "*"
@@ -216,7 +218,7 @@ func LegacyFoldTag(tag string) string {
 
 func NormalizeTag(tag string) string { return normalizeTag(tag) }
 
-func NormalizeRuleKey(from string) string { return contract.FoldTagForm(from, ruleKeeps, foldCategory) }
+func NormalizeRuleKey(from string) string { return tagname.FoldForm(from, ruleKeeps, foldCategory) }
 
 // NormalizeRuleTarget keeps a general: prefix, which normalizeTag folds away:
 // as a rule's target it moves a tag out of its category, where a bare name
@@ -224,12 +226,12 @@ func NormalizeRuleKey(from string) string { return contract.FoldTagForm(from, ru
 func NormalizeRuleTarget(to string) string {
 	to = strings.TrimSpace(to)
 	if prefix, rest, ok := strings.Cut(to, ":"); ok && strings.EqualFold(prefix, "general") {
-		if name := contract.FoldTagForm(rest, ruleKeeps, nil); name != "" {
+		if name := tagname.FoldForm(rest, ruleKeeps, nil); name != "" {
 			return "general:" + name
 		}
 		return ""
 	}
-	return contract.FoldTagForm(to, ruleKeeps, foldCategory)
+	return tagname.FoldForm(to, ruleKeeps, foldCategory)
 }
 
 // CheckTagRules refuses what the mapper could not apply as written.
@@ -365,10 +367,10 @@ func (r tagRules) matchSet(tag string) (after, key, list, set string) {
 			match = matchSetTagRule
 		}
 		if after, key = match(l.site, tag); key != "" {
-			return after, key, contract.ListSite, l.set
+			return after, key, loader.ListSite, l.set
 		}
 		if after, key = match(l.global, tag); key != "" {
-			return after, key, contract.ListGlobal, l.set
+			return after, key, loader.ListGlobal, l.set
 		}
 	}
 	return tag, "", "", ""
