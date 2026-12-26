@@ -1,5 +1,4 @@
-{{define "registry"}}{{template "doc_head" .}}
-{{template "topbar" .}}
+{{define "registry"}}{{template "shell/layout_head" .}}
 <div class="content-scroll">
 <main id="content" class="content-wide registry-page">
   <div id="reg-body" hx-get="{{.Place.URL}}" hx-trigger="registry-changed[!document.querySelector('dialog[open]')] from:body" hx-target="#reg-body" hx-select="#reg-body" hx-swap="outerHTML">
@@ -105,7 +104,6 @@
   </div>
 </main>
 </div>
-{{template "footer" .}}
-{{template "doc_foot" .}}{{end}}
+{{template "shell/layout_end" .}}{{end}}
 
 {{define "reg_name"}}<b>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{with .Link}}<a href="{{.}}" target="_blank" rel="noopener" class="reg-ext" title="Source of {{$.Name}}" aria-label="Source of {{$.Name}}">&nbsp;↗</a>{{end}}{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">{{.Name}}<span class="reg-ext">&nbsp;↗</span></a>{{else}}{{.Name}}{{end}}</b>{{end}}

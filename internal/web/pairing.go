@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"errors"
 	"net"
 	"net/http"
 	"slices"
@@ -10,48 +9,44 @@ import (
 	"time"
 
 	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/pair"
 )
 
-type outboundPair struct {
-	requestID string
-	token     apitoken.Token
-}
+// Variables so a test can shorten them.
+var (
+	offerRetryMin  = 2 * time.Second
+	offerRetryMax  = time.Minute
+	offerPollEvery = 3 * time.Second
+	// Inside the five minutes monbooru keeps a pending request.
+	offerRenewAfter = 4 * time.Minute
+)
 
-func (s *Server) setPairAttempt(p *outboundPair) {
-	s.pairMu.Lock()
-	s.pairAttempt = p
-	s.pairMu.Unlock()
-}
+func (s *Server) newAsk() *link.Ask {
+	return &link.Ask{
+		Peer:    monwire.AppMonbooru,
+		Request: pair.Request{App: monwire.AppMonloader, RequestedScopes: []string{monwire.ScopeRead, monwire.ScopeWrite}, Version: Version},
+		Base:    func() string { return s.Conf.Current().Monbooru.APIURL },
+		Self:    func() string { return pairSelfURL(s.Conf.Current()) },
+		Grant:   config.AllScopes,
+		Keep:    s.keepMonbooruPair(),
+		Wanted:  s.offerWanted,
 
-func (s *Server) getPairAttempt() *outboundPair {
-	s.pairMu.Lock()
-	defer s.pairMu.Unlock()
-	return s.pairAttempt
-}
-
-// Compare-and-clear, so two concurrent polls cannot both commit one approval.
-func (s *Server) takePairAttempt(att *outboundPair) bool {
-	s.pairMu.Lock()
-	defer s.pairMu.Unlock()
-	if s.pairAttempt != att {
-		return false
+		RetryMin: offerRetryMin, RetryMax: offerRetryMax, PollEvery: offerPollEvery, RenewAfter: offerRenewAfter,
 	}
-	s.pairAttempt = nil
-	return true
 }
 
 func (s *Server) hasPairedToken(peer string) bool {
-	return slices.ContainsFunc(s.cfg.Current().Auth.Tokens, func(t apitoken.Token) bool { return t.Paired == peer })
+	return slices.ContainsFunc(s.Conf.Current().Auth.Tokens, func(t apitoken.Token) bool { return t.Paired == peer })
 }
 
 func (s *Server) monbooruPairData() map[string]any {
 	return map[string]any{
 		"Paired":  s.hasPairedToken(monwire.AppMonbooru),
-		"Waiting": s.getPairAttempt() != nil,
+		"Waiting": s.ask.Current() != nil,
 	}
 }
 
@@ -64,152 +59,96 @@ func pairSelfURL(cfg *config.Config) string {
 	return cfg.Server.BaseURL
 }
 
+// A hold on the old link would leave the new one refusing everything as
+// not configured.
+func (s *Server) keepMonbooruPair() func(issued string, handed apitoken.Token) error {
+	return link.Tokens[config.Config]{Conf: s.Conf}.Keep(monwire.AppMonbooru, func(c *config.Config, issued string) {
+		c.Monbooru.APIToken, c.Monbooru.Paused = issued, false
+	})
+}
+
 func (s *Server) monbooruPairConnect(w http.ResponseWriter, r *http.Request) {
-	s.offerDone.Store(true)
-	if err := s.startMonbooruPairing(r.Context()); err != nil {
+	s.ask.Stop()
+	if err := s.ask.Start(r.Context()); err != nil {
 		cornerRefused(w, sentence(err.Error()))
 		return
 	}
-	s.render(w, "monbooru_pair", s.monbooruPairData())
-}
-
-func (s *Server) startMonbooruPairing(ctx context.Context) error {
-	cfg := s.cfg.Current()
-	if strings.TrimSpace(cfg.Monbooru.APIURL) == "" {
-		return errors.New("set the monbooru API URL first")
-	}
-	peerSecret := apitoken.NewSecret()
-	tok := apitoken.FromSecret(monwire.AppMonbooru+" (paired)", peerSecret, config.AllScopes)
-	tok.Paired = monwire.AppMonbooru
-	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	requestID, err := s.client.PairRequest(reqCtx, peerSecret, pairSelfURL(cfg), Version, []string{monwire.ScopeRead, monwire.ScopeWrite})
-	if err != nil {
-		return errors.New("Could not reach monbooru: " + err.Error())
-	}
-	s.setPairAttempt(&outboundPair{requestID: requestID, token: tok})
-	logx.Infof("pairing: requested pairing with monbooru")
-	return nil
+	s.RenderTemplate(w, "monbooru_pair", s.monbooruPairData())
 }
 
 func (s *Server) monbooruPairPoll(w http.ResponseWriter, r *http.Request) {
-	att := s.getPairAttempt()
+	att := s.ask.Current()
 	if att == nil {
 		// The footer light may have committed it since the last poll.
-		s.render(w, "monbooru_pair", s.monbooruPairData())
-		s.renderAuthTokensOOB(w)
+		s.RenderTemplate(w, "monbooru_pair", s.monbooruPairData())
+		s.RenderAuthTokensOOB(w, r)
 		s.renderDefaultGalleryOOB(w, r)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	msg, committed := s.claimMonbooruPair(ctx, att)
+	msg, out := s.ask.Claim(ctx, att)
 	switch {
 	case msg != "":
 		cornerSaid(w, "err", msg)
-	case committed:
+	case out == link.Committed:
 		cornerSaid(w, "ok", "Connected to monbooru.")
 	}
-	s.render(w, "monbooru_pair", s.monbooruPairData())
-	if committed {
-		s.renderAuthTokensOOB(w)
+	s.RenderTemplate(w, "monbooru_pair", s.monbooruPairData())
+	if out == link.Committed {
+		s.RenderAuthTokensOOB(w, r)
 		s.renderDefaultGalleryOOB(w, r)
 	}
-}
-
-type pairOutcome int
-
-const (
-	pairWaiting pairOutcome = iota
-	pairCommitted
-	pairDenied
-	pairGone
-)
-
-func (s *Server) claimMonbooruPair(ctx context.Context, att *outboundPair) (msg string, committed bool) {
-	msg, out := s.claimMonbooruOutcome(ctx, att)
-	return msg, out == pairCommitted
-}
-
-func (s *Server) claimMonbooruOutcome(ctx context.Context, att *outboundPair) (string, pairOutcome) {
-	status, token, err := s.client.PairStatus(ctx, att.requestID)
-	if err != nil {
-		// Transient (monbooru briefly unreachable); keep waiting.
-		return "", pairWaiting
-	}
-	switch status {
-	case string(pair.Approved):
-		if token == "" {
-			return "", pairWaiting
-		}
-		if !s.takePairAttempt(att) {
-			return "", pairWaiting
-		}
-		tok := att.token
-		if err := s.cfg.Update(func(c *config.Config) error {
-			// Replaces the old pair only now, so a denied or abandoned
-			// attempt leaves the working pairing untouched.
-			c.Auth.Tokens = slices.DeleteFunc(c.Auth.Tokens, func(t apitoken.Token) bool { return t.Paired == monwire.AppMonbooru })
-			c.Auth.Tokens = append(c.Auth.Tokens, tok)
-			c.Monbooru.APIToken = token
-			// A hold on the old link would leave the new one refusing
-			// everything as not configured.
-			c.Monbooru.Paused = false
-			return nil
-		}); err != nil {
-			s.setPairAttempt(att) // restore so a later poll retries
-			return "Could not save: " + err.Error(), pairWaiting
-		}
-		s.offerDone.Store(true)
-		logx.Infof("pairing: connected to monbooru")
-		return "", pairCommitted
-	case string(pair.Denied):
-		s.takePairAttempt(att)
-		s.offerDone.Store(true)
-		logx.Infof("pairing: monbooru denied the request")
-		return "Request denied in monbooru.", pairDenied
-	case "not_found":
-		s.takePairAttempt(att)
-		logx.Infof("pairing: monbooru no longer has the request")
-		return "monbooru no longer has this request - connect again.", pairGone
-	}
-	return "", pairWaiting
 }
 
 // Nothing is committed on either side yet; monbooru's pending request
 // ages out on its own.
 func (s *Server) monbooruPairCancel(w http.ResponseWriter, r *http.Request) {
-	s.offerDone.Store(true)
-	s.setPairAttempt(nil)
+	s.ask.Stop()
+	s.ask.Set(nil)
 	logx.Infof("pairing: canceled the pending monbooru attempt")
-	s.render(w, "monbooru_pair", s.monbooruPairData())
+	s.RenderTemplate(w, "monbooru_pair", s.monbooruPairData())
 }
 
 func (s *Server) monbooruPairRemove(w http.ResponseWriter, r *http.Request) {
-	peerToken := s.cfg.Current().Monbooru.APIToken
+	peerToken := s.Conf.Current().Monbooru.APIToken
 	if err := s.removePairingLocal(monwire.AppMonbooru); err != nil {
 		logx.Errorf("pairing: remove failed: %v", err)
 		cornerRefused(w, "Could not save: "+err.Error())
 		return
 	}
-	s.setPairAttempt(nil)
+	s.ask.Set(nil)
 	kind, msg := "ok", "Pairing removed."
-	if err := s.notifyMonbooruTeardown(peerToken); err != nil {
+	if err := s.ask.Notify(peerToken); err != nil {
 		logx.Errorf("pairing: could not notify monbooru of teardown: %v", err)
 		kind, msg = "warn", "Removed here, but could not reach monbooru - remove the pairing in monbooru too."
 	}
 	logx.Infof("pairing: removed monbooru pairing")
 	cornerSaid(w, kind, msg)
-	s.render(w, "monbooru_pair", s.monbooruPairData())
-	s.renderAuthTokensOOB(w)
+	s.RenderTemplate(w, "monbooru_pair", s.monbooruPairData())
+	s.RenderAuthTokensOOB(w, r)
 	s.renderDefaultGalleryOOB(w, r)
 }
 
-func (s *Server) notifyMonbooruTeardown(token string) error {
-	if token == "" {
-		return nil
+// OfferAtStart makes the offer "Connect to monbooru" makes when monloader
+// holds no monbooru token, and waits on it until it is claimed, denied or
+// cancelled.
+func (s *Server) OfferAtStart(ctx context.Context) { s.ask.Run(ctx) }
+
+// A blank api url is pairing turned off, and a desktop still in its wizard
+// offers from the wizard's Pair box.
+func (s *Server) offerWanted() bool {
+	m := s.Conf.Current().Monbooru
+	return strings.TrimSpace(m.APIURL) != "" && m.APIToken == "" && !s.SetupPending()
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	return s.client.PairTeardown(ctx, token)
 }

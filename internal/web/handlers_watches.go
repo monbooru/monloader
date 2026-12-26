@@ -37,21 +37,21 @@ type watchRow struct {
 }
 
 func (s *Server) watchesScreen(w http.ResponseWriter, r *http.Request) {
-	data := s.base(r, "watches", "Watched - "+s.titleName())
+	data := s.base(r, "watches", "Watched - "+s.TitleName())
 	s.fillWatches(data)
 	data["DefaultWatchHours"] = defaultWatchHours
 	data["WatchAddTags"] = s.watchAddTagsBox(nil)
-	s.render(w, "watches", data)
+	s.RenderTemplate(w, "watches", data)
 }
 
 func (s *Server) watchRows(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{}
 	s.fillWatches(data)
-	s.render(w, "watch_rows", data)
+	s.RenderTemplate(w, "watch_rows", data)
 }
 
 func (s *Server) fillWatches(data map[string]any) {
-	data["Mascot"] = s.themes.Mascots(s.themes.Active())
+	data["Mascot"] = s.Themes.Mascots(s.Themes.Active())
 	held := s.monbooruBlocked() != ""
 	watches := s.queue.Watches()
 	rows := make([]watchRow, len(watches))
@@ -222,7 +222,7 @@ type watchTagsDialog struct {
 // read off the URL typed so far, and its tags go back to the bar.
 func (s *Server) watchTagsDialog(w http.ResponseWriter, r *http.Request) {
 	if r.FormValue("id") == "" {
-		s.render(w, "watch_tags_dialog", watchTagsDialog{
+		s.RenderTemplate(w, "watch_tags_dialog", watchTagsDialog{
 			URL:   strings.TrimSpace(r.FormValue("url")),
 			Tags:  strings.Join(splitTags(r.FormValue("tags")), " "),
 			Route: tagSuggestURL(s.mapper.Gallery(s.mapper.SiteOfURL(r.FormValue("url")))),
@@ -239,7 +239,7 @@ func (s *Server) watchTagsDialog(w http.ResponseWriter, r *http.Request) {
 	wt := watches[i]
 	// A watch never checked yet has only its URL to say its site.
 	site := cmp.Or(wt.Last.Site, s.mapper.SiteOfURL(wt.URL))
-	s.render(w, "watch_tags_dialog", watchTagsDialog{
+	s.RenderTemplate(w, "watch_tags_dialog", watchTagsDialog{
 		ID:    wt.ID,
 		URL:   wt.URL,
 		Tags:  strings.Join(wt.Tags, " "),
@@ -257,7 +257,7 @@ func (s *Server) watchAddTagsBox(tags []string) watchAddTags {
 }
 
 func (s *Server) watchAddTagsReset(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "watch_add_tags", s.watchAddTagsBox(nil))
+	s.RenderTemplate(w, "watch_add_tags", s.watchAddTagsBox(nil))
 }
 
 // The add bar's dialog saves here, so the bar holds its tags as the watch
@@ -268,7 +268,7 @@ func (s *Server) setWatchAddTags(w http.ResponseWriter, r *http.Request) {
 		retargetFlash(w, "#watch-tags-flash", msg)
 		return
 	}
-	s.render(w, "watch_add_tags", s.watchAddTagsBox(tags))
+	s.RenderTemplate(w, "watch_add_tags", s.watchAddTagsBox(tags))
 }
 
 func (s *Server) setWatchTags(w http.ResponseWriter, r *http.Request) {
@@ -342,7 +342,7 @@ func (s *Server) watchableJob(j *queue.Job, total int) bool {
 
 // A watch made from a row keeps the count the row was fetched with.
 func (s *Server) rowItems(j *queue.Job) int {
-	limit := s.cfg.Current().Downloader.MaxItemsPerJob
+	limit := s.Conf.Current().Downloader.MaxItemsPerJob
 	switch {
 	case j.Target > 0:
 		return j.Target

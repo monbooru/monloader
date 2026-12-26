@@ -1359,33 +1359,6 @@ func TestImageSHA256(t *testing.T) {
 	wantCode(t, err, send.CodeMonbooruUnreachable)
 }
 
-func TestPairTeardown(t *testing.T) {
-	var gotPath, gotAuth string
-	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		gotAuth = r.Header.Get("Authorization")
-		if gotAuth != "Bearer issued" {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	c := testClient(srv.URL, "stored")
-	if err := c.PairTeardown(context.Background(), "issued"); err != nil {
-		t.Fatalf("PairTeardown: %v", err)
-	}
-	if gotPath != "/api/v1/pair/remove" || gotAuth != "Bearer issued" {
-		t.Errorf("path = %q auth = %q", gotPath, gotAuth)
-	}
-	if err := c.PairTeardown(context.Background(), "wrong"); err == nil {
-		t.Error("a refused teardown should be reported")
-	}
-	if err := testClient("http://127.0.0.1:1", "tok").PairTeardown(context.Background(), "t"); err == nil {
-		t.Error("an unreachable monbooru should be reported")
-	}
-}
-
 func TestReplaceRefusesARedirect(t *testing.T) {
 	var gets int
 	target := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

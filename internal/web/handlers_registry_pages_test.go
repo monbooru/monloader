@@ -27,16 +27,16 @@ func TestTheRegistryOptionsTakeOnlyAnHTTPSAddress(t *testing.T) {
 		t.Errorf("a plain address: %s", loc)
 	}
 	loc := location(t, postForm(t, ts, srv, "/registry/options", url.Values{"web_url": {"https://example.org/reg"}, "install": {"1"}, "check_on_open": {"1"}, "check_daily": {"1"}, "hf_token": {" hf_x "}}))
-	c := srv.cfg.Current().Registry
+	c := srv.Conf.Current().Registry
 	if !strings.Contains(loc, "Options saved") || c.WebURL != "https://example.org/reg" || !c.Install || !c.CheckOnOpen || !c.CheckDaily || c.HFToken != "hf_x" {
 		t.Errorf("saved: %s, %+v", loc, c)
 	}
 	postClosed(t, ts, srv, "/registry/options", url.Values{"web_url": {""}})
-	if c := srv.cfg.Current().Registry; c.HFToken != "hf_x" || c.Install || c.CheckDaily || c.WebURL != "" {
+	if c := srv.Conf.Current().Registry; c.HFToken != "hf_x" || c.Install || c.CheckDaily || c.WebURL != "" {
 		t.Errorf("a blank token field keeps the token, the switches follow the form: %+v", c)
 	}
 	postClosed(t, ts, srv, "/registry/options", url.Values{"clear_hf_token": {"1"}})
-	if srv.cfg.Current().Registry.HFToken != "" {
+	if srv.Conf.Current().Registry.HFToken != "" {
 		t.Error("the token is not cleared")
 	}
 }
@@ -144,7 +144,7 @@ func TestADefaultSetOfferIsPutAway(t *testing.T) {
 		t.Errorf("dismiss goes to %q", loc)
 	}
 	postClosed(t, ts, srv, "/rules/defaults/names/dismiss", url.Values{})
-	if got := srv.cfg.Current().Registry.DismissedDefaults; !slices.Equal(got, []string{"names"}) {
+	if got := srv.Conf.Current().Registry.DismissedDefaults; !slices.Equal(got, []string{"names"}) {
 		t.Errorf("dismissed: %v", got)
 	}
 	if resp := postForm(t, ts, srv, "/rules/defaults/Bad%20Name/dismiss", url.Values{}); resp.StatusCode != http.StatusNotFound {
@@ -337,7 +337,7 @@ func TestASetsRuleKeepsYourEditWhileItIsOff(t *testing.T) {
 			t.Errorf("%s %s: reads %q, want %q", c.do, c.key, got, c.line)
 		}
 	}
-	if edits := srv.cfg.Current().RuleSets[0].Edits; len(edits) != 0 {
+	if edits := srv.Conf.Current().RuleSets[0].Edits; len(edits) != 0 {
 		t.Errorf("edits that change nothing are kept: %+v", edits)
 	}
 	if resp := postClosed(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"skip"}, "key": {"gore"}, "do": {"drop"}}); resp.StatusCode != http.StatusNotFound {
@@ -376,12 +376,12 @@ func TestASetsRenameIsNormalizedAsYourRulesAre(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
 	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
 	postClosed(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"rename"}, "key": {"blonde"}, "do": {"rename"}, "rename": {"  Yellow Hair "}})
-	if edits := srv.cfg.Current().RuleSets[0].Edits; len(edits) != 1 || edits[0].Rename != "yellow_hair" {
+	if edits := srv.Conf.Current().RuleSets[0].Edits; len(edits) != 1 || edits[0].Rename != "yellow_hair" {
 		t.Errorf("edits = %+v", edits)
 	}
 	resp := postForm(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {"rename"}, "key": {"blonde"}, "do": {"rename"}, "rename": {"   "}})
 	resp.Body.Close()
-	if edits := srv.cfg.Current().RuleSets[0].Edits; len(edits) != 1 || edits[0].Rename != "yellow_hair" {
+	if edits := srv.Conf.Current().RuleSets[0].Edits; len(edits) != 1 || edits[0].Rename != "yellow_hair" {
 		t.Errorf("an empty rename changed the edit: %+v", edits)
 	}
 }
@@ -434,7 +434,7 @@ func TestASetsEditSaysWhatItDid(t *testing.T) {
 func TestASectionsSaveSpeaksInTheHeader(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
 	send := func(path string, vals url.Values) (string, string) {
-		vals.Set("_csrf", srv.sessions.CSRFToken("anon"))
+		vals.Set("_csrf", srv.Sessions.CSRFToken("anon"))
 		req, _ := http.NewRequest("POST", ts.URL+path, strings.NewReader(vals.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("HX-Request", "true")

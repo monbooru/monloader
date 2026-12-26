@@ -83,7 +83,7 @@ func (s *Server) gdlPanel(csrf string) gdlPanel {
 // is gone. ManagedActive is only a stat, so checking costs nothing; never
 // probe while an install or a revert holds the directory.
 func (s *Server) reconcileGDLCatalog(root string) {
-	if s.gdlBusy() || s.catalog.Managed() == gdl.ManagedActive(s.cfg.Current(), root) {
+	if s.gdlBusy() || s.catalog.Managed() == gdl.ManagedActive(s.Conf.Current(), root) {
 		return
 	}
 	s.refreshGDLCatalog()
@@ -239,7 +239,7 @@ func (s *Server) renderGDLPanel(w http.ResponseWriter, r *http.Request, kind, ms
 	if msg != "" {
 		cornerSaid(w, kind, msg)
 	}
-	s.render(w, "gallerydl_panel", panel)
+	s.RenderTemplate(w, "gallerydl_panel", panel)
 }
 
 func (s *Server) gdlRevert(w http.ResponseWriter, r *http.Request) {
@@ -266,5 +266,5 @@ func (s *Server) gdlRevert(w http.ResponseWriter, r *http.Request) {
 func (s *Server) refreshGDLCatalog() {
 	ctx, cancel := context.WithTimeout(context.Background(), gdlProbeTimeout)
 	defer cancel()
-	s.catalog.Refresh(ctx, s.runner, s.cfg.Current(), gdl.ManagedRoot(s.stateDir))
+	s.catalog.Refresh(ctx, s.runner, s.Conf.Current(), gdl.ManagedRoot(s.stateDir))
 }

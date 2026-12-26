@@ -84,7 +84,7 @@ func TestGDLPanelRefreshesTheStats(t *testing.T) {
 
 func postFollow(t *testing.T, ts *httptest.Server, srv *Server, path string, vals url.Values) *http.Response {
 	t.Helper()
-	vals.Set("_csrf", srv.sessions.CSRFToken("anon"))
+	vals.Set("_csrf", srv.Sessions.CSRFToken("anon"))
 	resp, err := http.PostForm(ts.URL+path, vals)
 	if err != nil {
 		t.Fatal(err)
@@ -207,7 +207,7 @@ func TestGDLInstallRefusedDuringRevert(t *testing.T) {
 
 func TestGDLPanelReadsTheStateDirectory(t *testing.T) {
 	srv, ts := serveWeb(t, "")
-	configRoot := gdl.ManagedRoot(filepath.Dir(srv.configPath))
+	configRoot := gdl.ManagedRoot(filepath.Dir(srv.ConfigPath))
 	if err := os.MkdirAll(filepath.Join(configRoot, "venv", "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}

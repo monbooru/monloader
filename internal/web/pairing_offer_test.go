@@ -90,8 +90,8 @@ func TestOfferAtStartPairsWithNoClickOnEitherSide(t *testing.T) {
 	if f.offers.Load() != 1 {
 		t.Errorf("offers = %d, want one per start", f.offers.Load())
 	}
-	if !srv.hasPairedToken(monwire.AppMonbooru) || srv.cfg.Current().Monbooru.APIToken != "mb-issued" {
-		t.Errorf("not paired: token=%q", srv.cfg.Current().Monbooru.APIToken)
+	if !srv.hasPairedToken(monwire.AppMonbooru) || srv.Conf.Current().Monbooru.APIToken != "mb-issued" {
+		t.Errorf("not paired: token=%q", srv.Conf.Current().Monbooru.APIToken)
 	}
 }
 
@@ -100,8 +100,8 @@ func TestOfferAtStartRetriesUntilMonbooruAnswers(t *testing.T) {
 	f, mb := newFakeMonbooru(t, 3, `{"status":"approved","token":"mb-issued"}`)
 	srv := unpairedServer(t, mb.URL)
 	runOffer(t, srv, nil)
-	if f.offers.Load() != 4 || srv.cfg.Current().Monbooru.APIToken != "mb-issued" {
-		t.Errorf("offers = %d, token = %q; want three refusals, then a pairing", f.offers.Load(), srv.cfg.Current().Monbooru.APIToken)
+	if f.offers.Load() != 4 || srv.Conf.Current().Monbooru.APIToken != "mb-issued" {
+		t.Errorf("offers = %d, token = %q; want three refusals, then a pairing", f.offers.Load(), srv.Conf.Current().Monbooru.APIToken)
 	}
 }
 
@@ -111,7 +111,7 @@ func TestOfferAtStartWaitsInTodaysStateAndRenewsTheOffer(t *testing.T) {
 	f, mb := newFakeMonbooru(t, 0, `{"status":"pending"}`)
 	srv := unpairedServer(t, mb.URL)
 	runOffer(t, srv, func() bool {
-		return f.offers.Load() >= 3 && srv.getPairAttempt() != nil
+		return f.offers.Load() >= 3 && srv.ask.Current() != nil
 	})
 	if srv.hasPairedToken(monwire.AppMonbooru) {
 		t.Error("paired while monbooru never approved")
@@ -130,8 +130,8 @@ func TestOfferAtStartStopsOnADenial(t *testing.T) {
 	f, mb := newFakeMonbooru(t, 0, `{"status":"denied"}`)
 	srv := unpairedServer(t, mb.URL)
 	runOffer(t, srv, nil)
-	if f.offers.Load() != 1 || srv.getPairAttempt() != nil || srv.hasPairedToken(monwire.AppMonbooru) {
-		t.Errorf("offers = %d, attempt = %v; want one offer and nothing left after the denial", f.offers.Load(), srv.getPairAttempt())
+	if f.offers.Load() != 1 || srv.ask.Current() != nil || srv.hasPairedToken(monwire.AppMonbooru) {
+		t.Errorf("offers = %d, attempt = %v; want one offer and nothing left after the denial", f.offers.Load(), srv.ask.Current())
 	}
 }
 
@@ -190,8 +190,8 @@ func TestOfferAtStartStopsForACancelDuringItsBackoff(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the offer kept going after a click and a cancel")
 	}
-	if f.offers.Load() != 2 || srv.getPairAttempt() != nil {
-		t.Errorf("offers = %d, attempt = %v; want the failed one and the click's, nothing after the cancel", f.offers.Load(), srv.getPairAttempt())
+	if f.offers.Load() != 2 || srv.ask.Current() != nil {
+		t.Errorf("offers = %d, attempt = %v; want the failed one and the click's, nothing after the cancel", f.offers.Load(), srv.ask.Current())
 	}
 }
 
@@ -201,8 +201,8 @@ func TestOfferAtStartRenewsWhenAnotherPollerSawTheRequestGone(t *testing.T) {
 	f, mb := newFakeMonbooru(t, 0, "not_found")
 	srv := unpairedServer(t, mb.URL)
 	runOffer(t, srv, func() bool {
-		if att := srv.getPairAttempt(); att != nil && f.offers.Load() == 1 {
-			srv.claimMonbooruOutcome(context.Background(), att)
+		if att := srv.ask.Current(); att != nil && f.offers.Load() == 1 {
+			srv.ask.Claim(context.Background(), att)
 		}
 		return f.offers.Load() >= 2
 	})
@@ -217,10 +217,10 @@ func TestOfferAtStartStopsWhenAnotherPollerSawADenial(t *testing.T) {
 	defer cancel()
 	done := make(chan struct{})
 	go func() { srv.OfferAtStart(ctx); close(done) }()
-	for srv.getPairAttempt() == nil {
+	for srv.ask.Current() == nil {
 		time.Sleep(time.Millisecond)
 	}
-	srv.claimMonbooruOutcome(context.Background(), srv.getPairAttempt())
+	srv.ask.Claim(context.Background(), srv.ask.Current())
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):

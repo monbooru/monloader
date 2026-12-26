@@ -35,7 +35,7 @@ func (s *Server) installsInto(kind string) bool {
 	case registry.KindThemes:
 		return true
 	case registry.KindTaggers, registry.KindPlugins:
-		return s.cfg.Current().Registry.Install
+		return s.Conf.Current().Registry.Install
 	}
 	return false
 }
@@ -48,11 +48,11 @@ var (
 )
 
 func (s *Server) registryArchive() string {
-	return cmp.Or(s.cfg.Current().Registry.ArchiveURL, registry.DefaultArchive)
+	return cmp.Or(s.Conf.Current().Registry.ArchiveURL, registry.DefaultArchive)
 }
 
 func (s *Server) registryWeb() string {
-	return strings.TrimRight(cmp.Or(s.cfg.Current().Registry.WebURL, registry.DefaultHome), "/")
+	return strings.TrimRight(cmp.Or(s.Conf.Current().Registry.WebURL, registry.DefaultHome), "/")
 }
 
 func (s *Server) registryOptions() registry.Options {
@@ -61,7 +61,7 @@ func (s *Server) registryOptions() registry.Options {
 	for name := range own {
 		sites[name] = true
 	}
-	for _, site := range s.cfg.Current().Sites {
+	for _, site := range s.Conf.Current().Sites {
 		sites[site.Name] = true
 	}
 	return registry.Options{Reader: true, Own: own, Sites: sites, Home: s.registryWeb()}
@@ -88,7 +88,7 @@ func (s *Server) registryArrived(cp registry.Copy) {
 	withdrawn := withdrawnOf(cp, registry.KindRules)
 	if len(withdrawn) > 0 {
 		var off []string
-		if err := s.cfg.Update(func(c *config.Config) error {
+		if err := s.Conf.Update(func(c *config.Config) error {
 			off = sets.Withdraw(c, withdrawn)
 			return nil
 		}); err != nil {
@@ -212,10 +212,10 @@ func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
 	if !slices.Contains(s.registryViews(), view) {
 		view = registry.KindRules
 	}
-	if s.cfg.Current().Registry.CheckOnOpen && s.reg.Due() {
+	if s.Conf.Current().Registry.CheckOnOpen && s.reg.Due() {
 		s.reg.Refresh(s.registryArchive())
 	}
-	data := s.base(r, pageRegistry, "Registry - "+s.titleName())
+	data := s.base(r, pageRegistry, "Registry - "+s.TitleName())
 	addFlash(data, s.endedJobs(r.Context())...)
 	data["Jobs"] = s.transfers.Jobs()
 	data["Busy"] = s.transfers.Busy()
@@ -246,7 +246,7 @@ func (s *Server) fillRegistry(data map[string]any, place registryPlace) {
 	data["RegNotice"] = v.Copy.Index.Notice
 	data["RegState"] = registryState(v)
 	data["RegWarn"] = v.Err != ""
-	data["RegCfg"] = s.cfg.Current().Registry
+	data["RegCfg"] = s.Conf.Current().Registry
 	var rows []registryRow
 	switch view {
 	case registry.KindRules:
@@ -291,7 +291,7 @@ func vote(v registry.View, kind, name string) (up, down, stars int, link string)
 }
 
 func (s *Server) ruleSetRows(v registry.View) []registryRow {
-	cfg := s.cfg.Current()
+	cfg := s.Conf.Current()
 	added := map[string]config.RuleSet{}
 	for _, rs := range cfg.RuleSets {
 		added[rs.Name] = rs
@@ -404,7 +404,7 @@ func (s *Server) registryOptionsPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	token := strings.TrimSpace(r.FormValue("hf_token"))
-	err := s.cfg.Update(func(c *config.Config) error {
+	err := s.Conf.Update(func(c *config.Config) error {
 		c.Registry.CheckOnOpen = r.FormValue("check_on_open") == "1"
 		c.Registry.CheckDaily = r.FormValue("check_daily") == "1"
 		c.Registry.Install = r.FormValue("install") == "1"
@@ -474,7 +474,7 @@ func (s *Server) siteProfileState(v registry.View, name string) string {
 
 func (s *Server) siteUpdateDialog(w http.ResponseWriter, r *http.Request) {
 	if data, ok := s.siteUpdateData(r, r.PathValue("name")); ok {
-		s.render(w, "site_update", data)
+		s.RenderTemplate(w, "site_update", data)
 		return
 	}
 	http.NotFound(w, r)
@@ -576,7 +576,7 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, place registr
 	var st monbooru.InstallState
 	banner := ""
 	switch {
-	case s.cfg.Current().Registry.Install:
+	case s.Conf.Current().Registry.Install:
 		st, banner = s.installState(r.Context(), view)
 	case view != registry.KindThemes:
 		banner = installsOff

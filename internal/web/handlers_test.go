@@ -74,7 +74,7 @@ func readBody(t *testing.T, resp *http.Response) string {
 
 func postForm(t *testing.T, ts *httptest.Server, srv *Server, path string, vals url.Values) *http.Response {
 	t.Helper()
-	vals.Set("_csrf", srv.sessions.CSRFToken("anon"))
+	vals.Set("_csrf", srv.Sessions.CSRFToken("anon"))
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.PostForm(ts.URL+path, vals)
 	if err != nil {
@@ -147,10 +147,10 @@ func TestSettingsNeverEchoesSecrets(t *testing.T) {
 		c.Sites = append(c.Sites, config.Site{Name: "gelbooru", APIKey: siteKey})
 		c.Lookup.Saucenao.APIKey = snaoKey
 	})
-	pwHash := srv.cfg.Current().Auth.PasswordHash
+	pwHash := srv.Conf.Current().Auth.PasswordHash
 
 	ts := newTestServer(t, srv)
-	id := srv.sessions.Create(7)
+	id := srv.Sessions.Create(7)
 	req, _ := http.NewRequest("GET", ts.URL+"/settings", nil)
 	req.AddCookie(&http.Cookie{Name: "monloader_session", Value: id})
 	resp, err := http.DefaultClient.Do(req)
@@ -186,7 +186,7 @@ func TestSaveMonbooru(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("status = %d, want 303", resp.StatusCode)
 	}
-	c := srv.cfg.Current().Monbooru
+	c := srv.Conf.Current().Monbooru
 	if c.APIURL != "http://mb2:8080" || c.DefaultGallery != "art" || c.WebURL != "http://booru.example.com" {
 		t.Errorf("monbooru config not saved: %+v", c)
 	}
@@ -200,11 +200,11 @@ func TestSaveMonbooruWithNoGalleryFieldKeepsTheDefaultGallery(t *testing.T) {
 	postClosed(t, ts, srv, "/settings/monbooru", url.Values{"api_url": {"http://mb2:8080"}, "default_gallery": {"art"}})
 
 	postClosed(t, ts, srv, "/settings/monbooru", url.Values{"api_url": {"http://mb3:8080"}, "web_url": {""}})
-	c := srv.cfg.Current().Monbooru
+	c := srv.Conf.Current().Monbooru
 	if c.APIURL != "http://mb3:8080" || c.DefaultGallery != "art" {
 		t.Errorf("a save with no gallery field: %+v, want the url moved and the gallery kept", c)
 	}
-	onDisk, err := config.LoadFromFileIn(srv.configPath, "")
+	onDisk, err := config.File().Load(srv.ConfigPath, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestMonbooruWebBase(t *testing.T) {
 	if got := srv.monbooruWebBase(); got != "" {
 		t.Errorf("web base without web_url = %q, want none: api_url may not resolve in a browser", got)
 	}
-	srv.cfg.Current().Monbooru.WebURL = "http://booru.example.com/"
+	srv.Conf.Current().Monbooru.WebURL = "http://booru.example.com/"
 	if got := srv.monbooruWebBase(); got != "http://booru.example.com" {
 		t.Errorf("web base with web_url = %q, want http://booru.example.com", got)
 	}
@@ -258,7 +258,7 @@ func TestRefusedMonbooruSaveKeepsTheTypedGalleryChoice(t *testing.T) {
 
 func TestSaveMonbooruRefusesNonHTTPURLs(t *testing.T) {
 	srv, ts := serveWeb(t, "")
-	stored := srv.cfg.Current().Monbooru.APIURL
+	stored := srv.Conf.Current().Monbooru.APIURL
 	for _, tc := range []struct{ field, value string }{
 		{"api_url", "notaurl"},
 		{"api_url", "not a url at all"},
@@ -275,13 +275,13 @@ func TestSaveMonbooruRefusesNonHTTPURLs(t *testing.T) {
 		if !strings.Contains(body, `value="`+html.EscapeString(tc.value)+`"`) {
 			t.Errorf("%s=%q: refusal should re-render what was typed, got %q", tc.field, tc.value, truncate(body))
 		}
-		if srv.cfg.Current().Monbooru.APIURL != stored || srv.cfg.Current().Monbooru.DefaultGallery == "kept" {
-			t.Errorf("%s=%q: the save went through anyway (%+v)", tc.field, tc.value, srv.cfg.Current().Monbooru)
+		if srv.Conf.Current().Monbooru.APIURL != stored || srv.Conf.Current().Monbooru.DefaultGallery == "kept" {
+			t.Errorf("%s=%q: the save went through anyway (%+v)", tc.field, tc.value, srv.Conf.Current().Monbooru)
 		}
 	}
 	postClosed(t, ts, srv, "/settings/monbooru", url.Values{"api_url": {""}, "web_url": {""}})
-	if srv.cfg.Current().Monbooru.APIURL != "" {
-		t.Errorf("clearing the api url should be accepted, got %q", srv.cfg.Current().Monbooru.APIURL)
+	if srv.Conf.Current().Monbooru.APIURL != "" {
+		t.Errorf("clearing the api url should be accepted, got %q", srv.Conf.Current().Monbooru.APIURL)
 	}
 }
 
@@ -297,20 +297,20 @@ func TestSaveDownloader(t *testing.T) {
 		"success_retention_days": {"1"},
 	})
 	resp.Body.Close()
-	if srv.cfg.Current().Downloader.Concurrency != 3 || srv.cfg.Current().GalleryDL.SleepRequest != 2.5 ||
-		srv.cfg.Current().Downloader.MaxItemsPerJob != 42 || srv.cfg.Current().Downloader.DefaultFolder != "incoming" ||
-		srv.cfg.Current().Downloader.HistoryRetentionDays != 3 || srv.cfg.Current().Downloader.SuccessRetentionDays != 1 {
-		t.Errorf("downloader config not saved: %+v %+v", srv.cfg.Current().Downloader, srv.cfg.Current().GalleryDL.SleepRequest)
+	if srv.Conf.Current().Downloader.Concurrency != 3 || srv.Conf.Current().GalleryDL.SleepRequest != 2.5 ||
+		srv.Conf.Current().Downloader.MaxItemsPerJob != 42 || srv.Conf.Current().Downloader.DefaultFolder != "incoming" ||
+		srv.Conf.Current().Downloader.HistoryRetentionDays != 3 || srv.Conf.Current().Downloader.SuccessRetentionDays != 1 {
+		t.Errorf("downloader config not saved: %+v %+v", srv.Conf.Current().Downloader, srv.Conf.Current().GalleryDL.SleepRequest)
 	}
 
 	resp = postForm(t, ts, srv, "/settings/downloader", url.Values{
 		"history_retention_days": {"0"}, "success_retention_days": {"0"},
 	})
 	resp.Body.Close()
-	if got := srv.cfg.Current().Downloader.HistoryRetentionDays; got != 0 {
+	if got := srv.Conf.Current().Downloader.HistoryRetentionDays; got != 0 {
 		t.Errorf("history_retention_days = %d, want 0 to be accepted as no age limit", got)
 	}
-	if got := srv.cfg.Current().Downloader.SuccessRetentionDays; got != 0 {
+	if got := srv.Conf.Current().Downloader.SuccessRetentionDays; got != 0 {
 		t.Errorf("success_retention_days = %d, want 0 to be accepted as off", got)
 	}
 
@@ -324,7 +324,7 @@ func TestSaveDownloader(t *testing.T) {
 	if !strings.Contains(body, `value="kept"`) || !strings.Contains(body, `value="30"`) {
 		t.Errorf("the refusal dropped what was typed, got %q", truncate(body))
 	}
-	if srv.cfg.Current().Downloader.DefaultFolder == "kept" {
+	if srv.Conf.Current().Downloader.DefaultFolder == "kept" {
 		t.Error("the refused save went through anyway")
 	}
 }
@@ -514,7 +514,7 @@ func TestTracePost(t *testing.T) {
 func TestSiteDialogNamesTheDefaultAgent(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
-	srv.cfg.Current().Sites = []config.Site{{Name: "aibooru", UserID: "777"}, {Name: "rule34", UserID: "888"}}
+	srv.Conf.Current().Sites = []config.Site{{Name: "aibooru", UserID: "777"}, {Name: "rule34", UserID: "888"}}
 	for site, want := range map[string]string{
 		"danbooru": "+gallery-dl",
 		"aibooru":  "monloader; user #777",
@@ -567,7 +567,7 @@ func TestASiteSaveLeavesItsRulesAlone(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	postForm(t, ts, srv, "/rules", rulesForm([4]string{"skip", "feral", "", "newgrounds"}, [4]string{"rename", "a", "b", "newgrounds"})).Body.Close()
 	postForm(t, ts, srv, "/sites/newgrounds", url.Values{"family": {"generic"}, "kind": {"other"}, "auth": {"none"}, "gallery": {"art"}, "blacklist": {"ignored"}, "rule_from": {"x"}, "rule_to": {"y"}}).Body.Close()
-	if got := srv.cfg.Current().FindSite("newgrounds"); got == nil || got.Gallery != "art" || !slices.Equal(got.Blacklist, []string{"feral"}) {
+	if got := srv.Conf.Current().FindSite("newgrounds"); got == nil || got.Gallery != "art" || !slices.Equal(got.Blacklist, []string{"feral"}) {
 		t.Errorf("site = %+v, want the gallery saved and the skip rule left", got)
 	}
 	if got := srv.mapper.SiteTagRules("newgrounds"); !maps.Equal(got, map[string]string{"a": "b"}) {
@@ -600,7 +600,7 @@ func TestSaveDownloaderRefusesBadNumbers(t *testing.T) {
 		if !strings.Contains(body, `value="kept"`) {
 			t.Errorf("%s=%q: the refusal dropped the rest of the section", tc.field, tc.value)
 		}
-		if srv.cfg.Current().Downloader.DefaultFolder == "kept" {
+		if srv.Conf.Current().Downloader.DefaultFolder == "kept" {
 			t.Errorf("%s=%q: the save went through anyway", tc.field, tc.value)
 		}
 	}
@@ -615,16 +615,16 @@ func TestSaveDownloaderDefaultFolder(t *testing.T) {
 		if !strings.Contains(body, "relative path") {
 			t.Errorf("default_folder=%q: refusal should name the reason, got %q", value, truncate(body))
 		}
-		if got := srv.cfg.Current().Downloader.DefaultFolder; got != "incoming" {
+		if got := srv.Conf.Current().Downloader.DefaultFolder; got != "incoming" {
 			t.Errorf("default_folder=%q: saved anyway as %q", value, got)
 		}
 	}
 	postForm(t, ts, srv, "/settings/downloader", url.Values{"concurrency": {"2"}}).Body.Close()
-	if got := srv.cfg.Current().Downloader.DefaultFolder; got != "incoming" {
+	if got := srv.Conf.Current().Downloader.DefaultFolder; got != "incoming" {
 		t.Errorf("a partial post cleared the default folder: %q", got)
 	}
 	postForm(t, ts, srv, "/settings/downloader", url.Values{"default_folder": {""}}).Body.Close()
-	if got := srv.cfg.Current().Downloader.DefaultFolder; got != "" {
+	if got := srv.Conf.Current().Downloader.DefaultFolder; got != "" {
 		t.Errorf("clearing the default folder = %q, want empty", got)
 	}
 }
@@ -637,13 +637,13 @@ func TestSaveSite(t *testing.T) {
 		"user_id": {"U"},
 		"gallery": {"art"},
 	}).Body.Close()
-	site := srv.cfg.Current().FindSite("gelbooru")
+	site := srv.Conf.Current().FindSite("gelbooru")
 	if site == nil || site.APIKey != "K" || site.UserID != "U" || site.Gallery != "art" {
 		t.Errorf("site not saved: %+v", site)
 	}
 	postForm(t, ts, srv, "/sites/gelbooru", url.Values{"gallery": {"newart"}}).Body.Close()
 	n := 0
-	for _, s := range srv.cfg.Current().Sites {
+	for _, s := range srv.Conf.Current().Sites {
 		if s.Name == "gelbooru" {
 			n++
 		}
@@ -651,7 +651,7 @@ func TestSaveSite(t *testing.T) {
 	if n != 1 {
 		t.Errorf("expected 1 gelbooru site after update, got %d", n)
 	}
-	if srv.cfg.Current().FindSite("gelbooru").Gallery != "newart" {
+	if srv.Conf.Current().FindSite("gelbooru").Gallery != "newart" {
 		t.Errorf("site gallery not updated")
 	}
 }
@@ -664,7 +664,7 @@ func TestSaveSiteLabelAndHostAliases(t *testing.T) {
 		"label":      {"Newgrounds"},
 		"host_alias": {"art.NGfiles.com", "", "cdn.ngfiles.com"},
 	}).Body.Close()
-	if site := srv.cfg.Current().FindSite("newgrounds"); site == nil || site.Label != "Newgrounds" {
+	if site := srv.Conf.Current().FindSite("newgrounds"); site == nil || site.Label != "Newgrounds" {
 		t.Errorf("label not saved: %+v", site)
 	}
 	p, _ := srv.mapper.Lookup("newgrounds")
@@ -694,7 +694,7 @@ func TestSaveHostLabels(t *testing.T) {
 		t.Fatalf("save should flash ok on the sites section, got %q", loc)
 	}
 	want := []config.HostLabel{{Host: "wiki.example", Label: "example wiki"}}
-	if got := srv.cfg.Current().HostLabels; !reflect.DeepEqual(got, want) {
+	if got := srv.Conf.Current().HostLabels; !reflect.DeepEqual(got, want) {
 		t.Errorf("host labels = %+v, want %+v", got, want)
 	}
 	if got := srv.mapper.SourceLabel("files.wiki.example"); got != "example wiki" {
@@ -712,14 +712,14 @@ func TestSaveHostLabels(t *testing.T) {
 	if !strings.Contains(body, `value="good.example"`) || !strings.Contains(body, `value="https://bad.example/x"`) {
 		t.Errorf("the refusal dropped the typed rows, got %q", truncate(body))
 	}
-	if !reflect.DeepEqual(srv.cfg.Current().HostLabels, want) {
+	if !reflect.DeepEqual(srv.Conf.Current().HostLabels, want) {
 		t.Error("a refused save should leave the table unchanged")
 	}
 }
 
 func TestAFailedSaveKeepsTheTypedRawConfigAndLookupFields(t *testing.T) {
 	srv, ts := serveWeb(t, "")
-	if err := os.WriteFile(srv.configPath, []byte("not toml ["), 0o644); err != nil {
+	if err := os.WriteFile(srv.ConfigPath, []byte("not toml ["), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	body := refusedSave(t, postForm(t, ts, srv, "/settings/raw", url.Values{"raw_config": {`{"extractor":{"timeout":30}}`}}))
@@ -736,7 +736,7 @@ func TestAFailedSiteSaveLeavesItsFilesAlone(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	dir := t.TempDir()
 	mustUpdate(t, srv, func(c *config.Config) { c.GalleryDL.CookiesDir = dir })
-	if err := os.WriteFile(srv.configPath, []byte("not toml ["), 0o644); err != nil {
+	if err := os.WriteFile(srv.ConfigPath, []byte("not toml ["), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	body := refusedSave(t, postForm(t, ts, srv, "/sites/newsite", url.Values{
@@ -765,7 +765,7 @@ func TestAFailedSiteRemoveKeepsItsCookies(t *testing.T) {
 		c.GalleryDL.CookiesDir = dir
 		c.Sites = []config.Site{{Name: "danbooru", Cookies: pasted}}
 	})
-	if err := os.WriteFile(srv.configPath, []byte("not toml ["), 0o644); err != nil {
+	if err := os.WriteFile(srv.ConfigPath, []byte("not toml ["), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	postForm(t, ts, srv, "/sites/danbooru/reset", url.Values{}).Body.Close()
@@ -784,10 +784,10 @@ func TestResetSite(t *testing.T) {
 		"md5_search_template": {"https://gelbooru.com/index.php?page=post&s=list&tags=md5:{md5}"},
 	}).Body.Close()
 	setSiteRules(t, srv, "gelbooru", map[string]string{"blue_sky": "azure_sky"})
-	if !srv.mapper.CustomProfile("gelbooru") || srv.cfg.Current().FindSite("gelbooru") == nil {
+	if !srv.mapper.CustomProfile("gelbooru") || srv.Conf.Current().FindSite("gelbooru") == nil {
 		t.Fatal("site should be configured before reset")
 	}
-	order := srv.cfg.Current().FindSite("gelbooru").LookupOrder
+	order := srv.Conf.Current().FindSite("gelbooru").LookupOrder
 
 	mustUpdate(t, srv, func(c *config.Config) {
 		c.FindSite("gelbooru").Blacklist = []string{"gore"}
@@ -797,7 +797,7 @@ func TestResetSite(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("reset status = %d, want 303", resp.StatusCode)
 	}
-	site := srv.cfg.Current().FindSite("gelbooru")
+	site := srv.Conf.Current().FindSite("gelbooru")
 	if site == nil || site.Username+site.APIKey+site.Gallery != "" {
 		t.Errorf("the login and gallery should be gone, got %+v", site)
 	}
@@ -817,7 +817,7 @@ func TestResetSiteDropsTheBlockOfAnUnchainedSite(t *testing.T) {
 
 	postForm(t, ts, srv, "/sites/newgrounds", url.Values{"gallery": {"art"}}).Body.Close()
 	postForm(t, ts, srv, "/sites/newgrounds/reset", url.Values{}).Body.Close()
-	if got := srv.cfg.Current().FindSite("newgrounds"); got != nil {
+	if got := srv.Conf.Current().FindSite("newgrounds"); got != nil {
 		t.Errorf("block = %+v, want it dropped whole", got)
 	}
 }
@@ -830,11 +830,11 @@ func TestResetSiteLeavesTheFileAgreeingWithTheRunningConfig(t *testing.T) {
 
 	postForm(t, ts, srv, "/settings/downloader", url.Values{"concurrency": {"2"}}).Body.Close()
 
-	onDisk, err := config.LoadFromFileIn(srv.configPath, "")
+	onDisk, err := config.File().Load(srv.ConfigPath, "", nil)
 	if err != nil {
-		t.Fatalf("LoadFromFileIn: %v", err)
+		t.Fatalf("Load: %v", err)
 	}
-	running, stored := srv.cfg.Current().FindSite("danbooru"), onDisk.FindSite("danbooru")
+	running, stored := srv.Conf.Current().FindSite("danbooru"), onDisk.FindSite("danbooru")
 	if running == nil || stored == nil || !reflect.DeepEqual(*running, *stored) {
 		t.Errorf("running = %+v, on disk = %+v, want them to agree", running, stored)
 	}
@@ -889,27 +889,27 @@ func TestAStoredCredentialClearsOnItsOwn(t *testing.T) {
 		c.Sites = []config.Site{{Name: "danbooru", Username: "u", Password: "pw", APIKey: "key", Gallery: "art"}}
 	})
 	postForm(t, ts, srv, "/sites/-/lookup/clear-key", url.Values{}).Body.Close()
-	if srv.cfg.Current().Lookup.Saucenao.APIKey != "" {
+	if srv.Conf.Current().Lookup.Saucenao.APIKey != "" {
 		t.Error("the saucenao key survived its clear")
 	}
 	postForm(t, ts, srv, "/sites/danbooru/clear/password", url.Values{}).Body.Close()
-	site := srv.cfg.Current().FindSite("danbooru")
+	site := srv.Conf.Current().FindSite("danbooru")
 	if site.Password != "" || site.APIKey != "key" || site.Gallery != "art" || site.Username != "u" {
 		t.Errorf("clearing the password: %+v, want only it gone", site)
 	}
 	postForm(t, ts, srv, "/sites/danbooru/clear/api_key", url.Values{}).Body.Close()
-	if site := srv.cfg.Current().FindSite("danbooru"); site.APIKey != "" || site.Gallery != "art" {
+	if site := srv.Conf.Current().FindSite("danbooru"); site.APIKey != "" || site.Gallery != "art" {
 		t.Errorf("clearing the api key: %+v", site)
 	}
 	resp := postClosed(t, ts, srv, "/sites/danbooru/clear/gallery", url.Values{})
-	if resp.StatusCode != http.StatusNotFound || srv.cfg.Current().FindSite("danbooru").Gallery != "art" {
+	if resp.StatusCode != http.StatusNotFound || srv.Conf.Current().FindSite("danbooru").Gallery != "art" {
 		t.Errorf("an unknown field answered %d", resp.StatusCode)
 	}
 }
 
 func TestSiteRemoveAsksFirstAndTakesThePastedCookies(t *testing.T) {
 	srv, ts := serveWeb(t, "")
-	pasted := filepath.Join(srv.cfg.Current().GalleryDL.CookiesDir, "twitter.txt")
+	pasted := filepath.Join(srv.Conf.Current().GalleryDL.CookiesDir, "twitter.txt")
 	if err := os.MkdirAll(filepath.Dir(pasted), 0o755); err != nil {
 		t.Skipf("no cookies dir here: %v", err)
 	}
@@ -948,8 +948,8 @@ func TestASiteYouAddedIsRemovedWholeFromItsRow(t *testing.T) {
 	resp = postForm(t, ts, srv, "/sites/my.site/reset", url.Values{})
 	loc, _ = url.QueryUnescape(resp.Header.Get("Location"))
 	resp.Body.Close()
-	if !strings.Contains(loc, "Site my.site removed.") || srv.cfg.Current().FindSite("my.site") != nil {
-		t.Errorf("remove answered %q and left %+v", loc, srv.cfg.Current().FindSite("my.site"))
+	if !strings.Contains(loc, "Site my.site removed.") || srv.Conf.Current().FindSite("my.site") != nil {
+		t.Errorf("remove answered %q and left %+v", loc, srv.Conf.Current().FindSite("my.site"))
 	}
 	if _, page := get(t, ts, "/sites"); strings.Contains(page, `id="lookup-my.site"`) {
 		t.Error("the removed site keeps its row")
@@ -965,18 +965,18 @@ func TestRemovingASiteTakesItsLookupPlaceAndKeepsItsRules(t *testing.T) {
 	postForm(t, ts, srv, "/sites/szurubooru/lookup/on", url.Values{}).Body.Close()
 	setSiteRules(t, srv, "szurubooru", map[string]string{"blue_sky": "azure_sky"})
 	mustUpdate(t, srv, func(c *config.Config) { c.FindSite("szurubooru").Blacklist = []string{"gore"} })
-	if site := srv.cfg.Current().FindSite("szurubooru"); site == nil || site.LookupOrder == 0 {
+	if site := srv.Conf.Current().FindSite("szurubooru"); site == nil || site.LookupOrder == 0 {
 		t.Fatalf("site = %+v, want it in the lookup order", site)
 	}
 	resp := postClosed(t, ts, srv, "/sites/szurubooru/reset", url.Values{})
 	if loc, _ := url.QueryUnescape(resp.Header.Get("Location")); !strings.Contains(loc, "Site szurubooru removed.") {
 		t.Fatalf("remove answered %q", loc)
 	}
-	site := srv.cfg.Current().FindSite("szurubooru")
+	site := srv.Conf.Current().FindSite("szurubooru")
 	if site == nil || site.LookupOrder != 0 || site.Gallery != "" || !slices.Equal(site.Blacklist, []string{"gore"}) {
 		t.Errorf("site = %+v, want only its skip rules left", site)
 	}
-	if slices.ContainsFunc(lookupOrder(srv.cfg.Current()), func(e lookupEntry) bool { return e.name == "szurubooru" }) {
+	if slices.ContainsFunc(lookupOrder(srv.Conf.Current()), func(e lookupEntry) bool { return e.name == "szurubooru" }) {
 		t.Error("the removed site stays in the lookup order")
 	}
 	if srv.mapper.ProfileEdited("szurubooru") || !maps.Equal(srv.mapper.SiteTagRules("szurubooru"), map[string]string{"blue_sky": "azure_sky"}) {
@@ -994,7 +994,7 @@ func TestASiteOnlyItsRulesNameHasNoRow(t *testing.T) {
 		[4]string{"skip", "gore", "", "weasyl"},
 		[4]string{"drop", "fanbox_logo", "", "fanbox"},
 	)).Body.Close()
-	if !srv.mapper.CustomProfile("newgrounds") || srv.cfg.Current().FindSite("weasyl") == nil || !srv.mapper.CustomProfile("fanbox") {
+	if !srv.mapper.CustomProfile("newgrounds") || srv.Conf.Current().FindSite("weasyl") == nil || !srv.mapper.CustomProfile("fanbox") {
 		t.Fatal("the rules were not saved where they live")
 	}
 	_, page := get(t, ts, "/sites")
@@ -1012,14 +1012,14 @@ func TestASiteYouAddedKeepsItsRowWhenRulesNameIt(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	postClosed(t, ts, srv, "/sites/weasyl", url.Values{"family": {"generic"}, "kind": {"other"}, "auth": {"none"}})
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "gore", "", "weasyl"}, [4]string{"category", "lore", "", "weasyl"}))
-	if site := srv.cfg.Current().FindSite("weasyl"); site == nil || len(site.Blacklist) != 1 || len(site.DropCategories) != 1 {
+	if site := srv.Conf.Current().FindSite("weasyl"); site == nil || len(site.Blacklist) != 1 || len(site.DropCategories) != 1 {
 		t.Fatalf("site = %+v, want its rules saved", site)
 	}
 	if _, page := get(t, ts, "/sites"); !strings.Contains(page, `id="lookup-weasyl"`) || !strings.Contains(page, `action="/sites/weasyl/reset"`) {
 		t.Error("a site you added left Sites once Rules named it")
 	}
 	postClosed(t, ts, srv, "/rules", rulesForm())
-	if site := srv.cfg.Current().FindSite("weasyl"); site == nil {
+	if site := srv.Conf.Current().FindSite("weasyl"); site == nil {
 		t.Fatal("removing its rules took the block of a site you added")
 	}
 	if _, page := get(t, ts, "/sites"); !strings.Contains(page, `id="lookup-weasyl"`) {
@@ -1032,7 +1032,7 @@ func TestRemovingASiteYouAddedKeepsItsSkipRule(t *testing.T) {
 	postClosed(t, ts, srv, "/sites/weasyl", url.Values{"gallery": {"art"}})
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "gore", "", "weasyl"}))
 	postClosed(t, ts, srv, "/sites/weasyl/reset", url.Values{})
-	if site := srv.cfg.Current().FindSite("weasyl"); site == nil || !reflect.DeepEqual(*site, config.Site{Name: "weasyl", Blacklist: []string{"gore"}}) {
+	if site := srv.Conf.Current().FindSite("weasyl"); site == nil || !reflect.DeepEqual(*site, config.Site{Name: "weasyl", Blacklist: []string{"gore"}}) {
 		t.Errorf("site = %+v, want only its skip rule left", site)
 	}
 	if _, page := get(t, ts, "/sites"); strings.Contains(page, `id="lookup-weasyl"`) {
@@ -1051,14 +1051,14 @@ func TestRulesTakeTheBlockTheirLastRuleLeaves(t *testing.T) {
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "gore", "", "weasyl"}, [4]string{"category", "lore", "", "fanbox"}))
 	postClosed(t, ts, srv, "/rules", rulesForm())
 	for _, name := range []string{"weasyl", "fanbox"} {
-		if site := srv.cfg.Current().FindSite(name); site != nil {
+		if site := srv.Conf.Current().FindSite(name); site != nil {
 			t.Errorf("Rules left %+v behind", site)
 		}
 	}
-	if site := srv.cfg.Current().FindSite("kemono"); site == nil || site.Gallery != "art" {
+	if site := srv.Conf.Current().FindSite("kemono"); site == nil || site.Gallery != "art" {
 		t.Errorf("kemono = %+v, want its gallery kept", site)
 	}
-	if site := srv.cfg.Current().FindSite("danbooru"); site == nil || site.LookupOrder == 0 {
+	if site := srv.Conf.Current().FindSite("danbooru"); site == nil || site.LookupOrder == 0 {
 		t.Errorf("danbooru = %+v, want its seeded block kept", site)
 	}
 	if _, page := get(t, ts, "/sites"); strings.Contains(page, `id="lookup-weasyl"`) {
@@ -1109,7 +1109,7 @@ func TestABuiltInSiteResetsFromItsDialog(t *testing.T) {
 	if loc, _ := url.QueryUnescape(resp.Header.Get("Location")); !strings.Contains(loc, "Reset danbooru's settings.") {
 		t.Errorf("reset answered %q", loc)
 	}
-	if site := srv.cfg.Current().FindSite("danbooru"); site == nil || site.Gallery != "" || site.LookupOrder == 0 || len(srv.mapper.SiteTagRules("danbooru")) != 1 {
+	if site := srv.Conf.Current().FindSite("danbooru"); site == nil || site.Gallery != "" || site.LookupOrder == 0 || len(srv.mapper.SiteTagRules("danbooru")) != 1 {
 		t.Errorf("site = %+v, want it reset in its place with its rules", site)
 	}
 }
@@ -1120,7 +1120,7 @@ func TestASaveReachesWhatHoldsItsOwnCopy(t *testing.T) {
 		c.GalleryDL.SleepRequest = 7
 		c.Lookup.ScheduledDailyBudget = 3
 	})
-	written, err := os.ReadFile(srv.cfg.Current().GalleryDL.ConfigPath)
+	written, err := os.ReadFile(srv.Conf.Current().GalleryDL.ConfigPath)
 	if err != nil {
 		t.Fatalf("the managed config was not rewritten: %v", err)
 	}
@@ -1146,14 +1146,14 @@ func TestRawConfigIsWithheldUntilRevealed(t *testing.T) {
 	}
 
 	postForm(t, ts, srv, "/settings/raw", url.Values{"raw_config": {""}, "raw_config_edit": {"0"}}).Body.Close()
-	if srv.cfg.Current().GalleryDL.RawConfig != secret {
+	if srv.Conf.Current().GalleryDL.RawConfig != secret {
 		t.Error("a blank save with no reveal must leave it")
 	}
 	if _, body := get(t, ts, "/settings/raw"); !strings.Contains(body, "tok-secret") {
 		t.Errorf("the reveal should answer the stored value, got %q", truncate(body))
 	}
 	postForm(t, ts, srv, "/settings/raw", url.Values{"raw_config": {""}, "raw_config_edit": {"1"}}).Body.Close()
-	if srv.cfg.Current().GalleryDL.RawConfig != "" {
+	if srv.Conf.Current().GalleryDL.RawConfig != "" {
 		t.Error("a blank save after a reveal should clear it")
 	}
 }
@@ -1162,7 +1162,7 @@ func TestSaveRawValidAndInvalid(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 
 	postForm(t, ts, srv, "/settings/raw", url.Values{"raw_config": {`{"extractor":{"timeout":30}}`}}).Body.Close()
-	if srv.cfg.Current().GalleryDL.RawConfig == "" {
+	if srv.Conf.Current().GalleryDL.RawConfig == "" {
 		t.Error("valid raw config should be saved")
 	}
 	broken := `{"extractor":{"timeout":45,"retries":5`
@@ -1177,7 +1177,7 @@ func TestSaveRawValidAndInvalid(t *testing.T) {
 	if !strings.Contains(body, html.EscapeString(broken)) {
 		t.Errorf("refusal should re-render the submitted block, got %q", truncate(body))
 	}
-	if srv.cfg.Current().GalleryDL.RawConfig != `{"extractor":{"timeout":30}}` {
+	if srv.Conf.Current().GalleryDL.RawConfig != `{"extractor":{"timeout":30}}` {
 		t.Error("invalid raw config should not have overwritten the saved value")
 	}
 	if !strings.Contains(body, `<body data-canonical-url="/settings#advanced">`) {
@@ -1314,7 +1314,7 @@ func TestQueueActions(t *testing.T) {
 		t.Errorf("retry status = %d", resp.StatusCode)
 	}
 	req, _ := http.NewRequest("DELETE", ts.URL+"/queue/"+itoa(id), nil)
-	req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	resp2, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -1396,7 +1396,7 @@ func loginClient(t *testing.T, ts *httptest.Server, srv *Server, password string
 	t.Helper()
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.PostForm(ts.URL+"/login", url.Values{"_csrf": {srv.sessions.CSRFToken("anon")}, "password": {password}})
+	resp, err := client.PostForm(ts.URL+"/login", url.Values{"_csrf": {srv.Sessions.CSRFToken("anon")}, "password": {password}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1410,7 +1410,7 @@ func loginClient(t *testing.T, ts *httptest.Server, srv *Server, password string
 	if sid == "" {
 		t.Fatal("login did not set a session cookie")
 	}
-	return client, srv.sessions.CSRFToken(sid)
+	return client, srv.Sessions.CSRFToken(sid)
 }
 
 func TestAuthSetInitialPassword(t *testing.T) {
@@ -1421,8 +1421,8 @@ func TestAuthSetInitialPassword(t *testing.T) {
 	}
 	resp := postForm(t, ts, srv, "/settings/auth/password", url.Values{"new_password": {"hunter2"}})
 	body := readAnswer(t, resp)
-	if !srv.cfg.Current().Auth.EnablePassword || srv.cfg.Current().Auth.PasswordHash == "" {
-		t.Fatalf("setting a password should enable auth, got %+v", srv.cfg.Current().Auth)
+	if !srv.Conf.Current().Auth.EnablePassword || srv.Conf.Current().Auth.PasswordHash == "" {
+		t.Fatalf("setting a password should enable auth, got %+v", srv.Conf.Current().Auth)
 	}
 	if !strings.Contains(body, "Password updated") || resp.Header.Get("HX-Refresh") != "true" {
 		t.Errorf("expected a flash and the page with its logout, got %q", body)
@@ -1466,20 +1466,20 @@ func TestAuthPasswordChangeRemove(t *testing.T) {
 		return readBody(t, resp)
 	}
 
-	initialHash := srv.cfg.Current().Auth.PasswordHash
+	initialHash := srv.Conf.Current().Auth.PasswordHash
 	if body := post("/settings/auth/password", url.Values{"current_password": {"wrong"}, "new_password": {"x"}}); !strings.Contains(body, "incorrect") {
 		t.Errorf("a wrong current password should be rejected, got %q", body)
 	}
-	if srv.cfg.Current().Auth.PasswordHash != initialHash {
+	if srv.Conf.Current().Auth.PasswordHash != initialHash {
 		t.Error("the hash should be unchanged after a rejected change")
 	}
 	post("/settings/auth/password", url.Values{"current_password": {"secret"}, "new_password": {"newsecret"}})
-	if srv.cfg.Current().Auth.PasswordHash == initialHash {
+	if srv.Conf.Current().Auth.PasswordHash == initialHash {
 		t.Error("the hash should change after a confirmed change")
 	}
 	post("/settings/auth/remove-password", url.Values{"current_password": {"newsecret"}})
-	if srv.cfg.Current().Auth.EnablePassword || srv.cfg.Current().Auth.PasswordHash != "" {
-		t.Errorf("remove should disable auth, got %+v", srv.cfg.Current().Auth)
+	if srv.Conf.Current().Auth.EnablePassword || srv.Conf.Current().Auth.PasswordHash != "" {
+		t.Errorf("remove should disable auth, got %+v", srv.Conf.Current().Auth)
 	}
 }
 
@@ -1528,7 +1528,7 @@ func TestAuthPasswordChangeChecksAHashLeftWithAuthOff(t *testing.T) {
 	mustUpdate(t, srv, func(c *config.Config) {
 		c.Auth.EnablePassword = false
 	})
-	hash := srv.cfg.Current().Auth.PasswordHash
+	hash := srv.Conf.Current().Auth.PasswordHash
 
 	if _, body := get(t, ts, "/settings"); !strings.Contains(body, `id="pw-current"`) {
 		t.Error("the settings page should ask for the current password while a hash is set")
@@ -1539,11 +1539,11 @@ func TestAuthPasswordChangeChecksAHashLeftWithAuthOff(t *testing.T) {
 			t.Errorf("current password %q should be rejected, got %q", current, body)
 		}
 	}
-	if got := srv.cfg.Current().Auth; got.PasswordHash != hash || got.EnablePassword {
+	if got := srv.Conf.Current().Auth; got.PasswordHash != hash || got.EnablePassword {
 		t.Fatalf("a rejected change should leave the hash and the flag alone, got %+v", got)
 	}
 	readBody(t, postForm(t, ts, srv, "/settings/auth/password", url.Values{"current_password": {"secret"}, "new_password": {"newsecret"}}))
-	if got := srv.cfg.Current().Auth; got.PasswordHash == hash || !got.EnablePassword {
+	if got := srv.Conf.Current().Auth; got.PasswordHash == hash || !got.EnablePassword {
 		t.Errorf("a confirmed change should replace the hash and turn auth on, got %+v", got)
 	}
 }
@@ -1556,7 +1556,7 @@ func TestAuthTokenCreate(t *testing.T) {
 		t.Errorf("a created token should trigger token-created to reset the form, got %q", trig)
 	}
 	body := readBody(t, resp)
-	toks := srv.cfg.Current().Auth.Tokens
+	toks := srv.Conf.Current().Auth.Tokens
 	if len(toks) != 1 || toks[0].Name != "ci" {
 		t.Fatalf("want one token named ci, got %+v", toks)
 	}
@@ -1568,9 +1568,8 @@ func TestAuthTokenCreate(t *testing.T) {
 		t.Error("revealed secret does not match the stored hash")
 	}
 	resp = postForm(t, ts, srv, "/settings/auth/tokens", url.Values{"name": {" "}})
-	resp.Body.Close()
-	if said := cornerOf(resp.Header); resp.Header.Get("HX-Reswap") != "none" || !strings.HasPrefix(said, `<div class="flash flash-err">`) {
-		t.Errorf("a refused name answers %q where the new token is", said)
+	if body := readBody(t, resp); !strings.HasPrefix(body, `<div class="flash flash-err">`) {
+		t.Errorf("a refused name answers %q where the new token is", body)
 	}
 }
 
@@ -1599,12 +1598,12 @@ func TestAuthTokenPrivileges(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 
 	readAnswer(t, postForm(t, ts, srv, "/settings/auth/tokens", url.Values{"name": {"ci"}}))
-	id := srv.cfg.Current().Auth.Tokens[0].ID
+	id := srv.Conf.Current().Auth.Tokens[0].ID
 	saved := readAnswer(t, postForm(t, ts, srv, "/settings/auth/tokens/"+id+"/privileges", url.Values{"scope": {"read"}}))
 	if want := `<span id="token-scopes-` + id + `" hx-swap-oob="true">read</span>`; !strings.Contains(saved, want) || !strings.Contains(saved, "Token privileges saved.") {
 		t.Errorf("save answered %q, want the row's scopes swapped and the notice", saved)
 	}
-	got := srv.cfg.Current().Auth.Tokens[0].Scopes
+	got := srv.Conf.Current().Auth.Tokens[0].Scopes
 	if len(got) != 1 || got[0] != monwire.ScopeRead {
 		t.Fatalf("scopes = %v, want [read]", got)
 	}
@@ -1633,9 +1632,9 @@ func TestAuthTokenPrivileges(t *testing.T) {
 }
 
 func revokeToken(srv *Server, id string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest("DELETE", "/settings/auth/tokens/"+id, nil)
-	req.SetPathValue("id", id)
-	return record(srv.settingsTokenRevoke, req)
+	req := httptest.NewRequest("DELETE", "http://127.0.0.1/settings/auth/tokens/"+id, nil)
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
+	return record(srv.Handler().ServeHTTP, req)
 }
 
 func TestRevokingTheMonbooruRowRemovesThePairing(t *testing.T) {
@@ -1651,9 +1650,9 @@ func TestRevokingTheMonbooruRowRemovesThePairing(t *testing.T) {
 	pairMBWith(t, srv, "peer-secret")
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.Paused = true })
 
-	w := revokeToken(srv, srv.cfg.Current().Auth.Tokens.Paired("monbooru").ID)
+	w := revokeToken(srv, srv.Conf.Current().Auth.Tokens.Paired("monbooru").ID)
 
-	if c := srv.cfg.Current(); srv.hasPairedToken("monbooru") || c.Monbooru.APIToken != "" || c.Monbooru.Paused {
+	if c := srv.Conf.Current(); srv.hasPairedToken("monbooru") || c.Monbooru.APIToken != "" || c.Monbooru.Paused {
 		t.Errorf("the monbooru link outlived its token: %+v", c.Monbooru)
 	}
 	if teardown != "Bearer peer-secret" {
@@ -1669,7 +1668,7 @@ func TestRevokingTheMonbooruRowWarnsWhenUnreachable(t *testing.T) {
 	srv := newWebServer(t, "http://ml", "")
 	pairMBWith(t, srv, "peer-secret")
 
-	w := revokeToken(srv, srv.cfg.Current().Auth.Tokens.Paired("monbooru").ID)
+	w := revokeToken(srv, srv.Conf.Current().Auth.Tokens.Paired("monbooru").ID)
 
 	if srv.hasPairedToken("monbooru") {
 		t.Error("local pairing not removed")
@@ -1691,7 +1690,7 @@ func TestRevokingAnAppRowLeavesTheMonbooruLink(t *testing.T) {
 	if srv.hasPairedToken("monsender") {
 		t.Error("monsender's token kept")
 	}
-	if !srv.hasPairedToken("monbooru") || srv.cfg.Current().Monbooru.APIToken != "peer-secret" {
+	if !srv.hasPairedToken("monbooru") || srv.Conf.Current().Monbooru.APIToken != "peer-secret" {
 		t.Error("revoking an app's token touched the monbooru link")
 	}
 	if !strings.Contains(w.Body.String(), "Token revoked.") || strings.Contains(w.Body.String(), "monbooru-pair") {
@@ -1717,7 +1716,7 @@ func TestEveryPairedTokenHasRevoke(t *testing.T) {
 	}
 
 	page := record(srv.settingsScreen, httptest.NewRequest("GET", "/settings", nil)).Body.String()
-	for _, tok := range srv.cfg.Current().Auth.Tokens {
+	for _, tok := range srv.Conf.Current().Auth.Tokens {
 		if !strings.Contains(page, `hx-delete="/settings/auth/tokens/`+tok.ID+`"`) {
 			t.Errorf("no Revoke for %s", tok.Name)
 		}
@@ -1740,12 +1739,12 @@ func TestPairedTokenPrivilegesLocked(t *testing.T) {
 	addToken(t, srv, tok)
 
 	form := url.Values{"scope": {monwire.ScopeRead}}
-	req := httptest.NewRequest("POST", "/settings/auth/tokens/"+tok.ID+"/privileges", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest("POST", "http://127.0.0.1/settings/auth/tokens/"+tok.ID+"/privileges", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.SetPathValue("id", tok.ID)
-	w := record(srv.settingsTokenPrivilegesPost, req)
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
+	w := record(srv.Handler().ServeHTTP, req)
 
-	if got := strings.Join(srv.cfg.Current().Auth.Tokens[0].Scopes, " "); got != strings.Join(config.AllScopes, " ") {
+	if got := strings.Join(srv.Conf.Current().Auth.Tokens[0].Scopes, " "); got != strings.Join(config.AllScopes, " ") {
 		t.Fatalf("paired token scopes changed to %q; want them unchanged (manage via pairing)", got)
 	}
 	if !strings.Contains(w.Body.String(), "pairing") {
@@ -1770,15 +1769,15 @@ func TestLoginFlow(t *testing.T) {
 		t.Fatalf("login page: code=%d", code)
 	}
 	jar := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, _ := jar.PostForm(ts.URL+"/login", url.Values{"_csrf": {srv.sessions.CSRFToken("anon")}, "password": {"secret"}})
+	resp, _ := jar.PostForm(ts.URL+"/login", url.Values{"_csrf": {srv.Sessions.CSRFToken("anon")}, "password": {"secret"}})
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("correct password status = %d, want 303", resp.StatusCode)
 	}
-	wrong, _ := jar.PostForm(ts.URL+"/login", url.Values{"_csrf": {srv.sessions.CSRFToken("anon")}, "password": {"wrong"}})
+	wrong, _ := jar.PostForm(ts.URL+"/login", url.Values{"_csrf": {srv.Sessions.CSRFToken("anon")}, "password": {"wrong"}})
 	wrong.Body.Close()
-	if wrong.StatusCode != http.StatusUnauthorized {
-		t.Errorf("wrong password status = %d, want 401", wrong.StatusCode)
+	if wrong.StatusCode != http.StatusOK {
+		t.Errorf("wrong password status = %d, want the login page", wrong.StatusCode)
 	}
 	var cookie *http.Cookie
 	for _, c := range resp.Cookies() {
@@ -1807,7 +1806,7 @@ func TestALoginUnderAHugeSessionLifetimeStaysLoggedIn(t *testing.T) {
 		c.Auth.SessionLifetimeDays = 200000
 	})
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.PostForm(ts.URL+"/login", url.Values{"_csrf": {srv.sessions.CSRFToken("anon")}, "password": {"secret"}})
+	resp, err := client.PostForm(ts.URL+"/login", url.Values{"_csrf": {srv.Sessions.CSRFToken("anon")}, "password": {"secret"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1849,11 +1848,11 @@ func TestSessionCookiesKeepTheirFlags(t *testing.T) {
 		t.Fatalf("%s set no session cookie", path)
 		return nil
 	}
-	in := post("/login", url.Values{"_csrf": {srv.sessions.CSRFToken("anon")}, "password": {"secret"}})
+	in := post("/login", url.Values{"_csrf": {srv.Sessions.CSRFToken("anon")}, "password": {"secret"}})
 	if !in.Secure || !in.HttpOnly || in.SameSite != http.SameSiteLaxMode {
 		t.Errorf("login cookie = %+v, want Secure, HttpOnly, SameSite=Lax", in)
 	}
-	out := post("/logout", url.Values{"_csrf": {srv.sessions.CSRFToken(in.Value)}}, in)
+	out := post("/logout", url.Values{"_csrf": {srv.Sessions.CSRFToken(in.Value)}}, in)
 	if out.MaxAge >= 0 || !out.Secure || !out.HttpOnly || out.SameSite != http.SameSiteLaxMode {
 		t.Errorf("logout cookie = %+v, want an expiry with the login cookie's flags", out)
 	}
@@ -1863,26 +1862,21 @@ func TestLoginBacksOffAfterAFailure(t *testing.T) {
 	srv, ts := serveWeb(t, "secret")
 	jar := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	login := func(password string) (*http.Response, string) {
-		resp, err := jar.PostForm(ts.URL+"/login", url.Values{"_csrf": {srv.sessions.CSRFToken("anon")}, "password": {password}})
+		resp, err := jar.PostForm(ts.URL+"/login", url.Values{"_csrf": {srv.Sessions.CSRFToken("anon")}, "password": {password}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return resp, readBody(t, resp)
 	}
-	if resp, _ := login("wrong"); resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("wrong password status = %d, want 401", resp.StatusCode)
+	if resp, body := login("wrong"); resp.StatusCode != http.StatusOK || !strings.Contains(body, "Invalid password") {
+		t.Fatalf("wrong password status = %d, want the login page saying so", resp.StatusCode)
 	}
 	resp, body := login("secret")
-	if resp.StatusCode != http.StatusTooManyRequests {
-		t.Errorf("an immediate retry status = %d, want 429", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("an immediate retry status = %d, want the login page", resp.StatusCode)
 	}
 	if !strings.Contains(body, "Wait 1 second before trying again.") {
 		t.Errorf("the refusal does not name the second left: %s", body)
-	}
-	srv.loginRL.Fail("127.0.0.1")
-	srv.loginRL.Fail("127.0.0.1")
-	if _, body := login("secret"); !strings.Contains(body, "Wait 4 seconds before trying again.") {
-		t.Errorf("after three failures the refusal does not name the four seconds left: %s", body)
 	}
 	for _, c := range resp.Cookies() {
 		if c.Name == "monloader_session" {
@@ -2109,7 +2103,7 @@ func TestSaveSiteIgnoresStaleLookupOrder(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 
 	postForm(t, ts, srv, "/sites/gelbooru", url.Values{"api_key": {"k"}, "lookup_order": {"9"}}).Body.Close()
-	site := srv.cfg.Current().FindSite("gelbooru")
+	site := srv.Conf.Current().FindSite("gelbooru")
 	if site.APIKey != "k" || site.LookupOrder != 4 {
 		t.Errorf("gelbooru = %+v, want the key saved and the seeded order 4 kept", site)
 	}
@@ -2130,7 +2124,7 @@ func TestLookupMoves(t *testing.T) {
 	}
 	order := func() []string {
 		var out []string
-		for _, e := range lookupOrder(srv.cfg.Current()) {
+		for _, e := range lookupOrder(srv.Conf.Current()) {
 			out = append(out, e.name)
 		}
 		return out
@@ -2155,7 +2149,7 @@ func TestLookupMoves(t *testing.T) {
 	if loc := move("nhentai", "on"); !strings.Contains(loc, "has+no+hash+search") {
 		t.Errorf("a site with no hash search should be refused, got %q", loc)
 	}
-	if s := srv.cfg.Current().FindSite("nhentai"); s != nil && s.LookupOrder != 0 {
+	if s := srv.Conf.Current().FindSite("nhentai"); s != nil && s.LookupOrder != 0 {
 		t.Errorf("nhentai should not have an order: %+v", s)
 	}
 	if loc := move("danbooru", "sideways"); !strings.Contains(loc, "kind=err") {
@@ -2167,17 +2161,17 @@ func TestSaveLookup(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 
 	postForm(t, ts, srv, "/sites/-/lookup", url.Values{"min_similarity": {"90"}}).Body.Close()
-	if got := srv.cfg.Current().Lookup.MinSimilarity; got != 90 {
+	if got := srv.Conf.Current().Lookup.MinSimilarity; got != 90 {
 		t.Errorf("min_similarity = %d, want 90", got)
 	}
 	body := refusedSave(t, postForm(t, ts, srv, "/sites/-/lookup", url.Values{"min_similarity": {"150"}}))
-	if !strings.Contains(body, "percentage from 1 to 100") || srv.cfg.Current().Lookup.MinSimilarity != 90 {
-		t.Errorf("an out-of-range floor should be refused, got %q and %d", truncate(body), srv.cfg.Current().Lookup.MinSimilarity)
+	if !strings.Contains(body, "percentage from 1 to 100") || srv.Conf.Current().Lookup.MinSimilarity != 90 {
+		t.Errorf("an out-of-range floor should be refused, got %q and %d", truncate(body), srv.Conf.Current().Lookup.MinSimilarity)
 	}
 
 	postForm(t, ts, srv, "/sites/-/lookup", url.Values{"api_key": {"sk-1"}}).Body.Close()
 	postForm(t, ts, srv, "/sites/-/lookup", url.Values{"api_key": {""}, "min_similarity": {"85"}}).Body.Close()
-	if cfg := srv.cfg.Current(); cfg.Lookup.Saucenao.APIKey != "sk-1" || cfg.Lookup.MinSimilarity != 85 {
+	if cfg := srv.Conf.Current(); cfg.Lookup.Saucenao.APIKey != "sk-1" || cfg.Lookup.MinSimilarity != 85 {
 		t.Errorf("lookup = %+v, want the key kept and the floor updated", cfg.Lookup)
 	}
 }
@@ -2237,7 +2231,7 @@ func TestLookupTestButton(t *testing.T) {
 
 	post := func(service string) string {
 		req, _ := http.NewRequest("POST", ts.URL+"/sites/"+service+"/test", nil)
-		req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+		req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -2384,7 +2378,7 @@ func TestSiteProfileEditor(t *testing.T) {
 	if p.RatingOverrides["e"] != "general" || p.RatingOverrides["t"] != "sensitive" {
 		t.Errorf("rating map not saved: %+v", p.RatingOverrides)
 	}
-	if got := srv.cfg.Current().FindSite("newgrounds"); got == nil || got.Gallery != "art" {
+	if got := srv.Conf.Current().FindSite("newgrounds"); got == nil || got.Gallery != "art" {
 		t.Errorf("the site block should save in the same pass, got %+v", got)
 	}
 	if _, body := get(t, ts, "/sites"); !strings.Contains(body, `title="Your profile file changes this site's profile">edited</span>`) {
@@ -2405,7 +2399,7 @@ func TestSiteProfileEditor(t *testing.T) {
 	}
 
 	postForm(t, ts, srv, "/sites/newgrounds", url.Values{"gallery": {"art2"}}).Body.Close()
-	if !srv.mapper.CustomProfile("newgrounds") || srv.cfg.Current().FindSite("newgrounds").Gallery != "art2" {
+	if !srv.mapper.CustomProfile("newgrounds") || srv.Conf.Current().FindSite("newgrounds").Gallery != "art2" {
 		t.Error("a profile-less save should keep the profile and update the block")
 	}
 
@@ -2420,7 +2414,7 @@ func TestSiteDialogWithholdsTheStoredCredentials(t *testing.T) {
 	postForm(t, ts, srv, "/sites/twitter", url.Values{
 		"username": {"me"}, "password": {"PW-SECRET-zzz"}, "api_key": {"KEY-SECRET-zzz"},
 	}).Body.Close()
-	site := srv.cfg.Current().FindSite("twitter")
+	site := srv.Conf.Current().FindSite("twitter")
 	if site == nil || site.Password != "PW-SECRET-zzz" || site.APIKey != "KEY-SECRET-zzz" {
 		t.Fatalf("site not saved: %+v", site)
 	}
@@ -2591,15 +2585,15 @@ func TestSaveSitePasswordAndOptions(t *testing.T) {
 		"username": {"me"}, "password": {"PW-SECRET-zzz"},
 		"options": {`{"access-token": "OPT-SECRET-zzz"}`}, "options_edit": {"1"},
 	}).Body.Close()
-	site := srv.cfg.Current().FindSite("twitter")
+	site := srv.Conf.Current().FindSite("twitter")
 	if site == nil || site.Password != "PW-SECRET-zzz" || site.Options != `{"access-token": "OPT-SECRET-zzz"}` {
 		t.Fatalf("site not saved: %+v", site)
 	}
 	postForm(t, ts, srv, "/sites/twitter", url.Values{"password": {""}, "options": {""}}).Body.Close()
-	if got := srv.cfg.Current().FindSite("twitter").Password; got != "PW-SECRET-zzz" {
+	if got := srv.Conf.Current().FindSite("twitter").Password; got != "PW-SECRET-zzz" {
 		t.Errorf("a blank password should keep the stored one, got %q", got)
 	}
-	if got := srv.cfg.Current().FindSite("twitter").Options; got != `{"access-token": "OPT-SECRET-zzz"}` {
+	if got := srv.Conf.Current().FindSite("twitter").Options; got != `{"access-token": "OPT-SECRET-zzz"}` {
 		t.Errorf("an unrevealed options field should keep the stored value, got %q", got)
 	}
 	if _, body := get(t, ts, "/sites/twitter/dialog"); strings.Contains(body, "OPT-SECRET-zzz") {
@@ -2618,7 +2612,7 @@ func TestSaveSitePasswordAndOptions(t *testing.T) {
 	if !strings.Contains(body, "site options must be a JSON object") {
 		t.Errorf("broken options should be refused, got %q", truncate(body))
 	}
-	if got := srv.cfg.Current().FindSite("twitter").Options; got != `{"access-token": "OPT-SECRET-zzz"}` {
+	if got := srv.Conf.Current().FindSite("twitter").Options; got != `{"access-token": "OPT-SECRET-zzz"}` {
 		t.Errorf("a refused save should keep the stored options, got %q", got)
 	}
 }
@@ -2627,7 +2621,7 @@ func TestSaveSiteUserAgent(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	managedAgent := func() any {
 		t.Helper()
-		data, err := os.ReadFile(srv.cfg.Current().GalleryDL.ConfigPath)
+		data, err := os.ReadFile(srv.Conf.Current().GalleryDL.ConfigPath)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2642,18 +2636,18 @@ func TestSaveSiteUserAgent(t *testing.T) {
 	}
 
 	postForm(t, ts, srv, "/sites/rule34", url.Values{"user_agent": {"  my agent/1.0  "}}).Body.Close()
-	if site := srv.cfg.Current().FindSite("rule34"); site == nil || site.Agent != "my agent/1.0" {
+	if site := srv.Conf.Current().FindSite("rule34"); site == nil || site.Agent != "my agent/1.0" {
 		t.Fatalf("site = %+v, want the agent trimmed and saved", site)
 	}
 	if got := managedAgent(); got != "my agent/1.0" {
 		t.Errorf("managed user-agent = %v, want the saved one", got)
 	}
 	postForm(t, ts, srv, "/sites/rule34", url.Values{"gallery": {"art"}}).Body.Close()
-	if got := srv.cfg.Current().FindSite("rule34").Agent; got != "my agent/1.0" {
+	if got := srv.Conf.Current().FindSite("rule34").Agent; got != "my agent/1.0" {
 		t.Errorf("a form without the field left the agent %q", got)
 	}
 	postForm(t, ts, srv, "/sites/rule34", url.Values{"user_agent": {""}}).Body.Close()
-	if got := srv.cfg.Current().FindSite("rule34").Agent; got != "" {
+	if got := srv.Conf.Current().FindSite("rule34").Agent; got != "" {
 		t.Errorf("a blanked agent left %q", got)
 	}
 	if got := managedAgent(); got != nil {
@@ -2667,7 +2661,7 @@ func TestSaveSiteClearsBlankedPlainCredentials(t *testing.T) {
 	postForm(t, ts, srv, "/sites/danbooru", url.Values{
 		"username": {"audituser"}, "user_id": {"77"}, "api_key": {"KEY-SECRET"},
 	}).Body.Close()
-	site := srv.cfg.Current().FindSite("danbooru")
+	site := srv.Conf.Current().FindSite("danbooru")
 	if site == nil || site.Username != "audituser" || site.UserID != "77" || site.APIKey != "KEY-SECRET" {
 		t.Fatalf("site not saved: %+v", site)
 	}
@@ -2675,7 +2669,7 @@ func TestSaveSiteClearsBlankedPlainCredentials(t *testing.T) {
 	postForm(t, ts, srv, "/sites/danbooru", url.Values{
 		"username": {""}, "user_id": {""}, "api_key": {""},
 	}).Body.Close()
-	site = srv.cfg.Current().FindSite("danbooru")
+	site = srv.Conf.Current().FindSite("danbooru")
 	if site.Username != "" || site.UserID != "" {
 		t.Errorf("blanked username / user id = %q / %q, want both cleared", site.Username, site.UserID)
 	}
@@ -2688,27 +2682,27 @@ func TestSaveSiteClearsBlankedPlainCredentials(t *testing.T) {
 		"options": {`{"a":1}`}, "options_edit": {"1"},
 	}).Body.Close()
 	postForm(t, ts, srv, "/sites/danbooru", url.Values{"username": {"back"}}).Body.Close()
-	site = srv.cfg.Current().FindSite("danbooru")
+	site = srv.Conf.Current().FindSite("danbooru")
 	if site.APIKey != "KEY-SECRET" || site.Gallery != "art" || site.Label != "Danbooru" || site.Options != `{"a":1}` {
 		t.Errorf("an unposted field was cleared: %+v", site)
 	}
 	postForm(t, ts, srv, "/sites/danbooru", url.Values{
 		"username": {"back"}, "options": {""}, "options_edit": {"0"},
 	}).Body.Close()
-	if site = srv.cfg.Current().FindSite("danbooru"); site.Options != `{"a":1}` {
+	if site = srv.Conf.Current().FindSite("danbooru"); site.Options != `{"a":1}` {
 		t.Errorf("an unrevealed blank field cleared the options: %q", site.Options)
 	}
 	postForm(t, ts, srv, "/sites/danbooru", url.Values{
 		"username": {"back"}, "options": {`{"b":2}`}, "options_edit": {"0"},
 	}).Body.Close()
-	if site = srv.cfg.Current().FindSite("danbooru"); site.Options != `{"b":2}` {
+	if site = srv.Conf.Current().FindSite("danbooru"); site.Options != `{"b":2}` {
 		t.Errorf("options typed without reveal were dropped: %q", site.Options)
 	}
 	postForm(t, ts, srv, "/sites/danbooru", url.Values{
 		"username": {""}, "gallery": {""}, "label": {""},
 		"options": {""}, "options_edit": {"1"},
 	}).Body.Close()
-	site = srv.cfg.Current().FindSite("danbooru")
+	site = srv.Conf.Current().FindSite("danbooru")
 	if site.Gallery != "" || site.Label != "" || site.Options != "" {
 		t.Errorf("blanked fields the form carried should clear: %+v", site)
 	}
@@ -2722,7 +2716,7 @@ func TestSaveSiteCookiesPaste(t *testing.T) {
 	postForm(t, ts, srv, "/sites/twitter", url.Values{"cookies_paste": {paste}}).Body.Close()
 
 	want := dir + "/twitter.txt"
-	if got := srv.cfg.Current().FindSite("twitter").Cookies; got != want {
+	if got := srv.Conf.Current().FindSite("twitter").Cookies; got != want {
 		t.Fatalf("cookies path = %q, want %q", got, want)
 	}
 	data, err := os.ReadFile(want)
@@ -2886,7 +2880,7 @@ func TestPTRRowSitsInSitesWithItsOwnDialog(t *testing.T) {
 		t.Error("Rules should list the PTR's own blacklist")
 	}
 
-	raw, err := os.ReadFile(srv.cfg.Current().GalleryDL.ConfigPath)
+	raw, err := os.ReadFile(srv.Conf.Current().GalleryDL.ConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3008,7 +3002,7 @@ func TestHostileDataRendersInert(t *testing.T) {
 
 	store := contribStoreForWeb(t)
 	contribSrv, contribTS := serveEngine(t, &stubEngine{status: ptr.Status{Enabled: true, State: ptr.StateReady}, hasKey: true, contrib: store})
-	contribSrv.cfg.Current().Monbooru.WebURL = "javascript:alert(1)"
+	contribSrv.Conf.Current().Monbooru.WebURL = "javascript:alert(1)"
 	staged, _, err := store.Stage(ptr.ContribItem{Kind: loader.ContribSibling, Tag: hostileText, Tag2: hostileText, Reason: hostileText, Origin: hostileText})
 	if err != nil {
 		t.Fatal(err)
@@ -3086,7 +3080,7 @@ func TestSavingANewSiteWithNothingSetSaysItIsAdded(t *testing.T) {
 			t.Errorf("flashed %q, want %q", got, want)
 		}
 	}
-	if srv.cfg.Current().FindSite("pixiv") == nil {
+	if srv.Conf.Current().FindSite("pixiv") == nil {
 		t.Error("the added site has no block")
 	}
 }

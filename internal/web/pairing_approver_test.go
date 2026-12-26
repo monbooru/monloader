@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/pairing"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monwire"
@@ -60,7 +61,7 @@ func TestExtensionPairingHandshake(t *testing.T) {
 	if srr.Header().Get("Cache-Control") != "no-store" {
 		t.Error("the token response must be no-store")
 	}
-	tok := srv.cfg.Current().Auth.Tokens.ByHash(apitoken.Hash(st["token"]))
+	tok := srv.Conf.Current().Auth.Tokens.ByHash(apitoken.Hash(st["token"]))
 	if tok == nil || !tok.HasScope(monwire.ScopeWrite) || !tok.HasScope(monwire.ScopeRead) {
 		t.Errorf("issued token scopes wrong: %+v", tok)
 	}
@@ -68,7 +69,7 @@ func TestExtensionPairingHandshake(t *testing.T) {
 	if second := pairStatus(h, id); second["token"] != "" {
 		t.Errorf("second poll = %v, want no second token", second)
 	}
-	if n := len(srv.cfg.Current().Auth.Tokens); n != 1 {
+	if n := len(srv.Conf.Current().Auth.Tokens); n != 1 {
 		t.Errorf("tokens minted = %d, want 1", n)
 	}
 
@@ -101,7 +102,7 @@ func TestExtPairingEmptyScopesMintsReadOnly(t *testing.T) {
 	srv.monsenderPairApprove(httptest.NewRecorder(), areq)
 
 	st := pairStatus(h, id)
-	tok := srv.cfg.Current().Auth.Tokens.ByHash(apitoken.Hash(st["token"]))
+	tok := srv.Conf.Current().Auth.Tokens.ByHash(apitoken.Hash(st["token"]))
 	if tok == nil {
 		t.Fatalf("no token minted: %v", st)
 	}
@@ -162,12 +163,12 @@ func TestExtPairTeardownRemovesLocally(t *testing.T) {
 
 	req := httptest.NewRequest("POST", "/api/v1/pair/remove", nil)
 	req.Header.Set("Authorization", "Bearer "+secret)
-	w := record(srv.extPairTeardown, req)
+	w := record(srv.answer.Remove, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	if srv.hasPairedToken("monbooru") || srv.cfg.Current().Monbooru.APIToken != "" {
+	if srv.hasPairedToken("monbooru") || srv.Conf.Current().Monbooru.APIToken != "" {
 		t.Error("teardown did not remove the monbooru pairing")
 	}
 }
@@ -183,10 +184,10 @@ func TestExtPairTeardownRemovesOnlyTheCallingToken(t *testing.T) {
 
 	req := httptest.NewRequest("POST", "/api/v1/pair/remove", nil)
 	req.Header.Set("Authorization", "Bearer "+secret)
-	if w := record(srv.extPairTeardown, req); w.Code != http.StatusOK {
+	if w := record(srv.answer.Remove, req); w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	toks := srv.cfg.Current().Auth.Tokens
+	toks := srv.Conf.Current().Auth.Tokens
 	if toks.ByID(laptop.ID) != nil || toks.ByID(desktop.ID) == nil {
 		t.Errorf("want only the calling token gone, have %v", toks)
 	}
@@ -202,7 +203,7 @@ func TestExtPairTeardownRejectsBadToken(t *testing.T) {
 		if auth != "" {
 			req.Header.Set("Authorization", auth)
 		}
-		w := record(srv.extPairTeardown, req)
+		w := record(srv.answer.Remove, req)
 		if w.Code != http.StatusUnauthorized {
 			t.Errorf("auth %q: status = %d, want 401", auth, w.Code)
 		}
@@ -243,7 +244,7 @@ func TestExtPairRequestReplacesARepeatOffer(t *testing.T) {
 	if first == "" || second == "" || first == second {
 		t.Fatalf("request ids %q / %q, want the repeat under a new id", first, second)
 	}
-	if n := len(srv.pairs.ListPending()); n != 1 {
+	if n := len(srv.answer.Pairs.ListPending()); n != 1 {
 		t.Errorf("%d pending rows, want one the operator can act on", n)
 	}
 	rr := record(h.ServeHTTP, httptest.NewRequest("GET", "/api/v1/pair/status?id="+first, nil))
@@ -326,7 +327,7 @@ func TestExtPairRequestRefusesAnAppNameThatCannotBeATokenName(t *testing.T) {
 			t.Errorf("app %q code = %d, want 400", app, rr.Code)
 		}
 	}
-	if n := len(srv.pairs.ListPending()); n != 0 {
+	if n := len(srv.answer.Pairs.ListPending()); n != 0 {
 		t.Errorf("%d requests filed, want none", n)
 	}
 }
@@ -337,22 +338,22 @@ func TestExtPairRequestRecordsTheProxiedClient(t *testing.T) {
 	req.RemoteAddr = "127.0.0.1:5555"
 	req.Header.Set("X-Forwarded-For", "203.0.113.7")
 	srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
-	if p := srv.pairs.ListPending(); len(p) != 1 || p[0].Source != "203.0.113.7" {
+	if p := srv.answer.Pairs.ListPending(); len(p) != 1 || p[0].Source != "203.0.113.7" {
 		t.Errorf("pending = %+v, want the forwarded client as the source", p)
 	}
 }
 
 func TestARepeatMintReplacesTheAppsToken(t *testing.T) {
 	srv := newWebServer(t, "http://mb", "")
-	req := pairing.Request{App: "monsender", Scopes: []string{"read"}}
-	if _, err := srv.mintExtToken(req); err != nil {
+	req := link.Offer{Request: pairing.Request{App: "monsender", Scopes: []string{"read"}}}
+	if _, err := srv.answer.Pairings.Mint(req); err != nil {
 		t.Fatal(err)
 	}
-	second, err := srv.mintExtToken(req)
+	second, err := srv.answer.Pairings.Mint(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	toks := srv.cfg.Current().Auth.Tokens
+	toks := srv.Conf.Current().Auth.Tokens
 	if len(toks) != 1 || toks.ByHash(apitoken.Hash(second)) == nil {
 		t.Errorf("tokens = %d, want only the second", len(toks))
 	}
@@ -498,5 +499,12 @@ func TestAppsPanelOffersMonsenderUntilItIsPaired(t *testing.T) {
 	record(h.ServeHTTP, httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(`{"app":"thirdapp"}`)))
 	if body := panel(""); strings.Contains(body, "sender-get") || strings.Contains(body, "monsender on another browser:") {
 		t.Errorf("a pending request should take the whole panel: %s", truncate(body))
+	}
+}
+
+func TestExtPairRequestReadsNoPluginPart(t *testing.T) {
+	srv := newWebServer(t, "http://mb", "")
+	if id := offerPair(t, srv.Handler(), `{"app":"monsender","requested_scopes":["read"],"buttons":"not a list","contract":"x"}`); id == "" {
+		t.Error("an offer carrying odd keys it never reads was refused")
 	}
 }

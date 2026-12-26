@@ -1,5 +1,4 @@
-{{define "sites"}}{{template "doc_head" .}}
-{{template "topbar" .}}
+{{define "sites"}}{{template "shell/layout_head" .}}
 <div class="content-scroll">
 <main id="content" class="content-wide sites-page">
   <div class="site-search" id="sites">
@@ -75,5 +74,4 @@
   </dialog>
 </main>
 </div>
-{{template "footer" .}}
-{{template "doc_foot" .}}{{end}}
+{{template "shell/layout_end" .}}{{end}}

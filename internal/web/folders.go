@@ -81,7 +81,7 @@ var folderPickerGalleryFields = map[string]string{"site": "gallery", "default": 
 func (s *Server) folderPicker(r *http.Request, kind, gallery string) webui.FolderPicker {
 	p := folderPickerKinds[kind]
 	if kind == "site" {
-		gallery = cmp.Or(gallery, s.cfg.Current().Monbooru.DefaultGallery)
+		gallery = cmp.Or(gallery, s.Conf.Current().Monbooru.DefaultGallery)
 	}
 	p.Scope = gallery
 	rd := s.folderReader(r, gallery)
@@ -115,7 +115,7 @@ func (s *Server) folderPickerFragment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	gallery := strings.TrimSpace(r.FormValue(folderPickerGalleryFields[p.Kind]))
-	s.render(w, "webui/folder_picker", s.folderPicker(r, p.Kind, gallery).WithValue(strings.TrimSpace(r.FormValue(p.Name))))
+	s.RenderTemplate(w, "webui/folder_picker", s.folderPicker(r, p.Kind, gallery).WithValue(strings.TrimSpace(r.FormValue(p.Name))))
 }
 
 // A page of the panel; a path monbooru no longer holds answers no rows.
@@ -131,7 +131,7 @@ func (s *Server) folderPickerLevel(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	s.render(w, "webui/folder_picker_rows", lv)
+	s.RenderTemplate(w, "webui/folder_picker_rows", lv)
 }
 
 func (s *Server) folderPickerSuggest(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +153,7 @@ func (s *Server) folderPickerSuggest(w http.ResponseWriter, r *http.Request) {
 	for i, f := range found {
 		rows[i] = webui.FolderRowOf(folderEntry(f), "")
 	}
-	s.render(w, "webui/folder_picker_suggest", rows)
+	s.RenderTemplate(w, "webui/folder_picker_suggest", rows)
 }
 
 func folderEntry(f send.Folder) webui.FolderEntry {

@@ -104,8 +104,8 @@ var githubLogin = regexp.MustCompile(`^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$`)
 func validLogin(by string) bool { return len(by) <= 39 && githubLogin.MatchString(by) }
 
 func (s *Server) saveCredit(by string) {
-	if validLogin(by) && by != s.cfg.Current().Registry.Credit {
-		_ = s.cfg.Update(func(c *config.Config) error {
+	if validLogin(by) && by != s.Conf.Current().Registry.Credit {
+		_ = s.Conf.Update(func(c *config.Config) error {
 			c.Registry.Credit = by
 			return nil
 		})
@@ -123,7 +123,7 @@ func (s *Server) shareSite(w http.ResponseWriter, r *http.Request) {
 	desc := strings.TrimSpace(r.FormValue("share_description"))
 	listed, exists := s.reg.View().Copy.Sites[name]
 	if exists && bytes.Equal(registry.WrittenSite(registry.SiteFromProfile(p, cmp.Or(desc, listed.Description))), registry.WrittenSite(listed)) {
-		s.render(w, "share_result", shareResult{Same: true})
+		s.RenderTemplate(w, "share_result", shareResult{Same: true})
 		return
 	}
 	file := registry.WrittenSite(registry.SiteFromProfile(p, desc))
@@ -133,7 +133,7 @@ func (s *Server) shareSite(w http.ResponseWriter, r *http.Request) {
 		res.Problems = append(res.Problems, notFetched)
 	}
 	res.URL, res.Clip = s.shareURL(registry.KindSites, name, file, exists)
-	s.render(w, "share_result", res)
+	s.RenderTemplate(w, "share_result", res)
 }
 
 type shareRule struct {
@@ -291,10 +291,10 @@ func (s *Server) editedSetRules(name string) []shareRule {
 
 func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 	set := r.URL.Query().Get("set")
-	data := s.base(r, pageRules, "Share rules - "+s.titleName())
+	data := s.base(r, pageRules, "Share rules - "+s.TitleName())
 	group, groupName, ok := s.shareGroup(r)
 	if !ok {
-		s.notFound(w, r)
+		s.NotFoundHandler(w, r)
 		return
 	}
 	rules, note := s.yourShareRules(r.Context())
@@ -316,14 +316,14 @@ func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if set != "" {
 		note = ""
-		if !slices.ContainsFunc(s.cfg.Current().RuleSets, func(rs config.RuleSet) bool { return rs.Name == set }) {
-			s.notFound(w, r)
+		if !slices.ContainsFunc(s.Conf.Current().RuleSets, func(rs config.RuleSet) bool { return rs.Name == set }) {
+			s.NotFoundHandler(w, r)
 			return
 		}
 		rules = s.editedSetRules(set)
 	}
 	v := s.reg.View()
-	credit := s.cfg.Current().Registry.Credit
+	credit := s.Conf.Current().Registry.Credit
 	data["Set"] = set
 	if listed, ok := v.Copy.Rules[set]; set != "" && (!ok || (credit != "" && strings.EqualFold(listed.By, credit))) {
 		data["ShareName"] = set
@@ -341,7 +341,7 @@ func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 		data["ShareGroups"] = f.Groups
 	}
 	data["RegWeb"] = s.registryWeb()
-	s.render(w, "share_rules", data)
+	s.RenderTemplate(w, "share_rules", data)
 }
 
 func (s *Server) shareRulesBuild(w http.ResponseWriter, r *http.Request) {
@@ -413,7 +413,7 @@ func (s *Server) shareRulesBuild(w http.ResponseWriter, r *http.Request) {
 	if exists && listed.By != by {
 		res.Problems = append(res.Problems, "the registry has a set named "+name+": pick another name")
 	}
-	s.render(w, "share_result", res)
+	s.RenderTemplate(w, "share_result", res)
 }
 
 func (s *Server) saveGroupDescription(group groups.Group, desc string) {

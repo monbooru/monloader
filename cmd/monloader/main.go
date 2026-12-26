@@ -2,20 +2,17 @@ package main
 
 import (
 	"context"
-	"errors"
-	"flag"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 	_ "time/tzdata"
 
-	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/app"
+	appconfig "github.com/monbooru/moncore/app/config"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
@@ -27,137 +24,62 @@ import (
 	"github.com/monbooru/monloader/internal/similarity"
 	"github.com/monbooru/monloader/internal/sitestate"
 	internalweb "github.com/monbooru/monloader/internal/web"
-	"golang.org/x/crypto/bcrypt"
+	"github.com/monbooru/monwire"
 )
 
-func main() {
-	// Before anything prints: a Windows GUI build starts with no console.
-	desktop.AttachConsole()
+func main() { app.Run(describe()) }
 
-	if len(os.Args) >= 2 && os.Args[1] == "healthcheck" {
-		runHealthcheck(os.Args[2:])
-		return
-	}
-
-	configPath := flag.String("config", "./monloader.toml", "path to the monloader.toml config file")
-	hashPassword := flag.String("hash-password", "", "print the bcrypt hash of the given password and exit")
-	desktopMode := flag.Bool("desktop", defaultDesktop == "true", "desktop profile: OS-native paths, a log file, a browser at startup")
-	noBrowser := flag.Bool("no-browser", false, "with -desktop, do not open a browser at startup")
-	showVersion := flag.Bool("version", false, "print the version and exit")
-	flag.Parse()
-
-	if *showVersion {
-		fmt.Println(versionLine())
-		return
-	}
-	if *hashPassword != "" {
-		hash, err := bcrypt.GenerateFromPassword([]byte(*hashPassword), bcrypt.DefaultCost)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "error hashing password: %v\n", err)
-			os.Exit(1)
-		}
-		fmt.Println(string(hash))
-		return
-	}
-
-	exitCode := 0
-	defer func() {
-		if exitCode != 0 {
-			os.Exit(exitCode)
-		}
-	}()
-
-	// Runs after the defers below, so the new process finds the port and files released.
-	restartOnExit := false
-	defer func() {
-		if restartOnExit {
-			if err := desktop.Relaunch(); err != nil {
-				logx.Errorf("restart: %v", err)
+func describe() *app.App[config.Config] {
+	return &app.App[config.Config]{
+		Name:           appName,
+		Build:          app.Build{Version: internalweb.Version, Package: internalweb.Package},
+		DefaultDesktop: defaultDesktop == "true",
+		Port:           monwire.PortMonloader,
+		Settings:       config.File(),
+		DesktopSeed:    desktopSeed,
+		HostSeed:       hostSeed,
+		Before: func(st *app.Start) error {
+			dir := stateDir(st)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return fmt.Errorf("creating the state directory %s: %v", dir, err)
 			}
-		}
-	}()
-
-	var seed func(*config.Config)
-	var profile internalweb.Desktop
-	portableBase := ""
-	var layout desktop.Layout
-	// Outside the desktop profile, state sits beside the config: the
-	// container has one volume.
-	stateDir := ""
-	if *desktopMode {
-		dialogOnFatal = true
-		resolved, err := desktop.Resolve(appName, explicitFlag("config", *configPath))
-		if err != nil {
-			fatalf("resolving the desktop paths: %v", err)
-		}
-		layout = resolved
-		*configPath = layout.ConfigPath
-		profile = internalweb.Desktop{Active: true, LogDir: layout.LogDir}
-		if layout.Portable {
-			portableBase = layout.ConfigDir
-		}
-		// Before config load, so every fatal below reaches the file too.
-		if f, err := desktop.OpenLog(layout.LogDir, appName); err != nil {
-			logx.Warnf("could not open a log file under %s: %v", layout.LogDir, err)
-		} else {
-			defer func() { _ = f.Close() }()
-		}
-		seed = desktopSeed(layout)
-		stateDir = layout.DataDir
-	} else if !inContainer() {
-		seed = hostSeed(*configPath)
-	}
-	if stateDir == "" {
-		stateDir = filepath.Dir(*configPath)
-	}
-	if err := os.MkdirAll(stateDir, 0o755); err != nil {
-		fatalf("creating the state directory %s: %v", stateDir, err)
-	}
-
-	_, statErr := os.Stat(*configPath)
-	freshConfig := os.IsNotExist(statErr)
-
-	cfg, err := config.Load(*configPath, portableBase, seed)
-	if err != nil {
-		fatalf("loading config: %v", err)
-	}
-	logx.Set(cfg.Log.Level)
-	// Bound before the work root, the queue store or the ptr index is
-	// touched: a launch that loses the race must leave the winner's alone.
-	var ln net.Listener
-	if *desktopMode {
-		ln, err = desktop.Listen(appName, cfg.Server.BindAddress, bindWait)
-		if errors.Is(err, desktop.ErrRunning) {
-			if err := desktop.HandOver(appName, cfg.Server.BindAddress, !*noBrowser); err != nil {
-				logx.Warnf("%v", err)
+			return nil
+		},
+		ListenFailed: func(st *app.Start) {
+			if st.Fresh && st.Container {
+				logx.Warnf("monloader wrote %s with default settings meant for the docker image.", st.ConfigPath)
+				logx.Warnf("edit server.bind_address (and monbooru.api_url once monbooru runs), then run it again. docs: %s", internalweb.DocURL)
 			}
-			return
-		}
-		if err != nil {
-			fatalf("%v", err)
-		}
-	} else if ln, err = net.Listen("tcp", cfg.Server.BindAddress); err != nil {
-		if freshConfig && inContainer() {
-			logx.Warnf("monloader wrote %s with default settings meant for the docker image.", *configPath)
-			logx.Warnf("edit server.bind_address (and monbooru.api_url once monbooru runs), then run it again. docs: %s", internalweb.DocURL)
-		}
-		fatalf("HTTP server: %v", err)
+		},
+		Serve: serve,
 	}
-	provider := config.NewProvider(cfg)
-	provider.Persist(*configPath, portableBase)
-	if *desktopMode {
-		ptrFolder(provider, *configPath, stateDir)
+}
+
+// Outside the desktop profile, state sits beside the config: the container
+// has one volume.
+func stateDir(st *app.Start) string {
+	if st.Desktop {
+		return st.Layout.DataDir
+	}
+	return filepath.Dir(st.ConfigPath)
+}
+
+func serve(st *app.Start, provider *appconfig.Provider[config.Config]) (*app.Running, error) {
+	state := stateDir(st)
+	cfg := provider.Current()
+	if st.Desktop {
+		ptrFolder(provider, st.ConfigPath, state)
 		cfg = provider.Current()
 	}
 
-	mapper, err := mapping.New(provider, filepath.Join(filepath.Dir(*configPath), "profiles"))
+	mapper, err := mapping.New(provider, filepath.Join(filepath.Dir(st.ConfigPath), "profiles"))
 	if err != nil {
-		fatalf("loading mappings: %v", err)
+		return nil, fmt.Errorf("loading mappings: %v", err)
 	}
 
 	lists := gdl.ListsFrom(mapper)
 	runner := gdl.New(provider, lists)
-	managedRoot := gdl.ManagedRoot(stateDir)
+	managedRoot := gdl.ManagedRoot(state)
 	runner.SetManagedRoot(managedRoot)
 	if err := gdl.WriteManagedConfig(cfg, lists); err != nil {
 		logx.Warnf("could not write the managed gallery-dl config: %v", err)
@@ -179,12 +101,13 @@ func main() {
 	}
 
 	client := monbooru.New(provider)
-	workRoot := resolveWorkRoot(*desktopMode)
+	workRoot := resolveWorkRoot(st.Desktop)
 	clearWorkRoot(workRoot)
 	siteState := sitestate.New()
 
+	var closers []func()
 	ptrCtx, ptrCancel := context.WithCancel(context.Background())
-	defer ptrCancel()
+	closers = append(closers, ptrCancel)
 	ptrEngine := ptr.NewEngine(cfg.PTR)
 	ptrEngine.Start(ptrCtx)
 
@@ -195,111 +118,60 @@ func main() {
 	q.SetRetention(cfg.Downloader.HistoryRetention())
 	q.SetSuccessRetention(cfg.Downloader.SuccessRetention())
 	q.SetLookupBudget(cfg.Lookup.ScheduledDailyBudget)
-	if qs, err := queue.OpenStore(stateDir); err != nil {
+	if qs, err := queue.OpenStore(state); err != nil {
 		logx.Warnf("queue history store unavailable, falling back to in-memory only: %v", err)
 	} else {
 		q.UseStore(qs)
 		proc.UseBooks(qs)
-		defer func() { _ = qs.Close() }()
+		closers = append(closers, func() { _ = qs.Close() })
 	}
 	q.Start()
 	watchCtx, stopWatches := context.WithCancel(context.Background())
-	defer stopWatches()
+	closers = append(closers, stopWatches)
 	go q.RunWatches(watchCtx, func() bool { return provider.Current().Monbooru.Held() })
 
-	srv, err := internalweb.NewServer(provider, *configPath, stateDir, workRoot, q, client, runner, mapper, catalog, siteState, ptrEngine, sim, profile)
+	profile := shell.Desktop{Active: st.Desktop, LogDir: st.Layout.LogDir}
+	srv, err := internalweb.NewServer(provider, st.ConfigPath, state, workRoot, q, client, runner, mapper, catalog, siteState, ptrEngine, sim, profile, st.Build.Label())
 	if err != nil {
-		fatalf("creating web server: %v", err)
+		return nil, fmt.Errorf("creating web server: %v", err)
 	}
 
-	sweepCtx, stopSweeps := context.WithCancel(context.Background())
-	defer stopSweeps()
-	go srv.SweepSessions(sweepCtx)
+	closers = append(closers, srv.EndWaits)
 
-	httpSrv := &http.Server{
-		Addr:    cfg.Server.BindAddress,
-		Handler: srv.Handler(),
-		// The whole request, unlike monbooru: no body here is larger than 8 MiB.
-		ReadTimeout: 30 * time.Second,
-		// No WriteTimeout: a ?wait=N enqueue or a push to monbooru runs
-		// for many seconds.
-		IdleTimeout: 120 * time.Second,
-	}
-
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-
-	srvErr := make(chan error, 1)
-	go func() {
-		logx.Infof("monloader listening on %s (work dir %s)", cfg.Server.BindAddress, workRoot)
-		if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
-			srvErr <- err
-		}
-	}()
-
-	// After Serve: monbooru checks /health here before it approves.
 	offerCtx, stopOffer := context.WithCancel(context.Background())
-	defer stopOffer()
-	go srv.OfferAtStart(offerCtx)
-	go srv.PassManifestAtStart(offerCtx)
-	go srv.CheckManifestDaily(offerCtx)
-
-	if *desktopMode {
-		if !*noBrowser {
-			go func() {
-				if err := desktop.OpenWhenServing(appName, cfg.Server.BindAddress, 30*time.Second); err != nil {
-					logx.Warnf("%v", err)
-				}
-			}()
-		}
-		if srv.TrayEnabled() {
-			trayCtx, stopTray := context.WithCancel(context.Background())
-			trayDone := make(chan struct{})
-			// The icon stays on screen until the tray's own loop removes it.
-			defer func() {
-				stopTray()
-				select {
-				case <-trayDone:
-				case <-time.After(time.Second):
-				}
-			}()
-			go func() {
-				defer close(trayDone)
-				runTray(trayCtx, srv, cfg.Server.BindAddress)
-			}()
-		}
-	}
-
-	select {
-	case <-quit:
-		logx.Infof("shutting down...")
-	case <-srv.QuitRequested():
-		logx.Infof("shutting down on request...")
-	case err := <-srvErr:
-		reportFatal("HTTP server: " + err.Error())
-		exitCode = 1
-	}
-	signal.Stop(quit)
-	// Before the drain: a ?wait parked on a queued job would hold it for
-	// the whole grace, and a container stop kills at about that much.
-	stopWatches()
-	q.Stop()
-	_ = drainHTTP(httpSrv, shutdownDrain)
-	q.Close()
-	if !stopPTR(ptrEngine.Disable, ptrStopWait) {
-		logx.Warnf("ptr: not stopped after %s, exiting without it", ptrStopWait)
-	}
-	restartOnExit = srv.RestartRequested()
-}
-
-const shutdownDrain = 10 * time.Second
-
-// Cutting off a request mid-response would report a failure for work that
-// landed.
-func drainHTTP(srv *http.Server, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	return srv.Shutdown(ctx)
+	closers = append(closers, stopOffer)
+	return &app.Running{
+		Server: srv,
+		HTTP: func(h *http.Server) {
+			// The whole request, unlike monbooru: no body here is larger than 8 MiB.
+			h.ReadTimeout = 30 * time.Second
+			// No WriteTimeout: a ?wait=N enqueue or a push to monbooru runs
+			// for many seconds.
+			h.IdleTimeout = 120 * time.Second
+		},
+		Note: " (work dir " + workRoot + ")",
+		// After Serve: monbooru checks /health here before it approves.
+		Serving: func() {
+			go srv.OfferAtStart(offerCtx)
+			go srv.PassManifestAtStart(offerCtx)
+			go srv.CheckManifestDaily(offerCtx)
+		},
+		// Before the drain: a ?wait parked on a queued job would hold it for
+		// the whole grace, and a container stop kills at about that much.
+		Stopping: func() {
+			stopWatches()
+			q.Stop()
+		},
+		Close: func() {
+			q.Close()
+			if !stopPTR(ptrEngine.Disable, ptrStopWait) {
+				logx.Warnf("ptr: not stopped after %s, exiting without it", ptrStopWait)
+			}
+			for i := len(closers) - 1; i >= 0; i-- {
+				closers[i]()
+			}
+		},
+	}, nil
 }
 
 const ptrStopWait = 5 * time.Second
@@ -326,7 +198,7 @@ func resolveWorkRoot(desktopMode bool) string {
 	// /work is a container convention; on a workstation it would be
 	// somebody else's directory. So is a fixed name under a shared /tmp,
 	// which another local user could pre-create and read or swap files in.
-	if !desktopMode && inContainer() {
+	if !desktopMode && app.InContainer(appName) {
 		if fi, err := os.Stat(workMount); err == nil && fi.IsDir() {
 			if f, err := os.CreateTemp(workMount, ".probe"); err == nil {
 				name := f.Name()

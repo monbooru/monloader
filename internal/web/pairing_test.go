@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/moncore/apitoken"
-	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monwire"
 )
@@ -42,7 +42,7 @@ func TestMonbooruPairConnectFlow(t *testing.T) {
 	srv := newWebServer(t, mb.URL, "")
 
 	wr := record(srv.monbooruPairConnect, httptest.NewRequest("POST", "/settings/monbooru/pair/connect", nil))
-	if srv.getPairAttempt() == nil {
+	if srv.ask.Current() == nil {
 		t.Fatal("no pairing attempt after connect")
 	}
 	if !strings.Contains(wr.Body.String(), "pair/cancel") {
@@ -62,18 +62,18 @@ func TestMonbooruPairConnectFlow(t *testing.T) {
 
 	approved = true
 	cr := record(srv.monbooruPairPoll, httptest.NewRequest("POST", "/settings/monbooru/pair/poll", nil))
-	if !srv.hasPairedToken("monbooru") || srv.cfg.Current().Monbooru.APIToken != "mb-issued" {
-		t.Fatalf("not connected: paired=%v token=%q", srv.hasPairedToken("monbooru"), srv.cfg.Current().Monbooru.APIToken)
+	if !srv.hasPairedToken("monbooru") || srv.Conf.Current().Monbooru.APIToken != "mb-issued" {
+		t.Fatalf("not connected: paired=%v token=%q", srv.hasPairedToken("monbooru"), srv.Conf.Current().Monbooru.APIToken)
 	}
 	if !strings.Contains(cr.Body.String(), `id="auth-tokens"`) || !strings.Contains(cr.Body.String(), "hx-swap-oob") {
 		t.Errorf("connecting should OOB-refresh the token list, got %q", cr.Body.String())
 	}
-	if srv.cfg.Current().Auth.Tokens.ByHash(apitoken.Hash(gotPeerToken)) == nil {
+	if srv.Conf.Current().Auth.Tokens.ByHash(apitoken.Hash(gotPeerToken)) == nil {
 		t.Error("offered peer token not stored as a monloader token")
 	}
 
 	srv.monbooruPairRemove(httptest.NewRecorder(), httptest.NewRequest("POST", "/settings/monbooru/pair/remove", nil))
-	if srv.hasPairedToken("monbooru") || srv.cfg.Current().Monbooru.APIToken != "" {
+	if srv.hasPairedToken("monbooru") || srv.Conf.Current().Monbooru.APIToken != "" {
 		t.Error("remove did not tear down the pairing")
 	}
 }
@@ -99,7 +99,7 @@ func TestMonbooruRePairNeedsNoUnpair(t *testing.T) {
 	}
 	paired := func() int {
 		n := 0
-		for _, t := range srv.cfg.Current().Auth.Tokens {
+		for _, t := range srv.Conf.Current().Auth.Tokens {
 			if t.Paired == "monbooru" {
 				n++
 			}
@@ -108,8 +108,8 @@ func TestMonbooruRePairNeedsNoUnpair(t *testing.T) {
 	}
 
 	connect()
-	if paired() != 1 || srv.cfg.Current().Monbooru.APIToken != "mb-first" {
-		t.Fatalf("first pairing did not commit: tokens=%d api_token=%q", paired(), srv.cfg.Current().Monbooru.APIToken)
+	if paired() != 1 || srv.Conf.Current().Monbooru.APIToken != "mb-first" {
+		t.Fatalf("first pairing did not commit: tokens=%d api_token=%q", paired(), srv.Conf.Current().Monbooru.APIToken)
 	}
 
 	issued = "mb-second"
@@ -117,12 +117,12 @@ func TestMonbooruRePairNeedsNoUnpair(t *testing.T) {
 	if paired() != 1 {
 		t.Errorf("paired tokens = %d, want the re-pair to have replaced the old one", paired())
 	}
-	if got := srv.cfg.Current().Monbooru.APIToken; got != "mb-second" {
+	if got := srv.Conf.Current().Monbooru.APIToken; got != "mb-second" {
 		t.Errorf("api token = %q, want the re-paired one", got)
 	}
 
 	w := httptest.NewRecorder()
-	srv.render(w, "monbooru_pair", srv.monbooruPairData())
+	srv.RenderTemplate(w, "monbooru_pair", srv.monbooruPairData())
 	if !strings.Contains(w.Body.String(), "pair/connect") {
 		t.Errorf("a paired card should offer reconnect, got %q", w.Body.String())
 	}
@@ -148,7 +148,7 @@ func TestMonbooruPairingForgetsAPausedLink(t *testing.T) {
 	pause()
 	srv.monbooruPairConnect(httptest.NewRecorder(), httptest.NewRequest("POST", "/settings/monbooru/pair/connect", nil))
 	srv.monbooruPairPoll(httptest.NewRecorder(), httptest.NewRequest("POST", "/settings/monbooru/pair/poll", nil))
-	if c := srv.cfg.Current().Monbooru; c.APIToken != "mb-token" || c.Paused {
+	if c := srv.Conf.Current().Monbooru; c.APIToken != "mb-token" || c.Paused {
 		t.Errorf("after a fresh pairing token=%q paused=%v, want the new token and the hold gone", c.APIToken, c.Paused)
 	}
 
@@ -156,26 +156,24 @@ func TestMonbooruPairingForgetsAPausedLink(t *testing.T) {
 	if err := srv.removePairingLocal(monwire.AppMonbooru); err != nil {
 		t.Fatal(err)
 	}
-	if srv.cfg.Current().Monbooru.Paused {
+	if srv.Conf.Current().Monbooru.Paused {
 		t.Error("a removed pairing kept its link hold")
 	}
 }
 
 func TestAChangedMonbooruLinkForgetsItsCachedStatus(t *testing.T) {
 	srv := newWebServer(t, "http://mb.test", "")
-	srv.statusMu.Lock()
-	srv.monbooruConn = connUnpaired
-	srv.statusMu.Unlock()
+	srv.watch.Probe = func(context.Context) (string, string, string) { return connUnpaired, "", "" }
+	srv.watch.Status(context.Background())
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.APIToken = "fresh" })
 	if status, _ := srv.monbooruStatusSeed(); status != connChecking {
 		t.Errorf("a new token: status %q, want %q", status, connChecking)
 	}
 
-	srv.statusMu.Lock()
-	srv.monbooruConn = webui.ConnOK
-	srv.statusMu.Unlock()
+	srv.watch.Probe = func(context.Context) (string, string, string) { return link.ConnOK, "", "" }
+	srv.watch.Status(context.Background())
 	mustUpdate(t, srv, func(c *config.Config) { c.Downloader.Concurrency = 2 })
-	if status, _ := srv.monbooruStatusSeed(); status != webui.ConnOK {
+	if status, _ := srv.monbooruStatusSeed(); status != link.ConnOK {
 		t.Errorf("an unrelated save: status %q, want it kept", status)
 	}
 }
@@ -185,7 +183,7 @@ func TestAProbeThatOutlivesAPairingRemovalIsNotKept(t *testing.T) {
 	var once sync.Once
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		once.Do(func() {
-			if err := srv.cfg.Update(func(c *config.Config) error { c.Monbooru.APIToken = ""; return nil }); err != nil {
+			if err := srv.Conf.Update(func(c *config.Config) error { c.Monbooru.APIToken = ""; return nil }); err != nil {
 				t.Error(err)
 			}
 		})
@@ -203,21 +201,6 @@ func TestAProbeThatOutlivesAPairingRemovalIsNotKept(t *testing.T) {
 	}
 }
 
-func TestTakePairAttempt(t *testing.T) {
-	srv := newWebServer(t, "http://mb", "")
-	att := &outboundPair{requestID: "r"}
-	srv.setPairAttempt(att)
-	if !srv.takePairAttempt(att) {
-		t.Fatal("first take should win")
-	}
-	if srv.takePairAttempt(att) {
-		t.Error("a second take of the same attempt must lose, so no double-commit")
-	}
-	if srv.getPairAttempt() != nil {
-		t.Error("attempt should be cleared after a take")
-	}
-}
-
 func TestMonbooruPairPollResetsWhenRequestGone(t *testing.T) {
 	mb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
@@ -225,11 +208,11 @@ func TestMonbooruPairPollResetsWhenRequestGone(t *testing.T) {
 	}))
 	defer mb.Close()
 	srv := newWebServer(t, mb.URL, "")
-	srv.setPairAttempt(&outboundPair{requestID: "gone"})
+	srv.ask.Set(&link.Attempt{ID: "gone"})
 
 	w := record(srv.monbooruPairPoll, httptest.NewRequest("POST", "/settings/monbooru/pair/poll", nil))
 
-	if srv.getPairAttempt() != nil {
+	if srv.ask.Current() != nil {
 		t.Error("attempt not dropped after monbooru forgot the request")
 	}
 	if !strings.Contains(answerOf(w), "connect again") {
@@ -242,11 +225,11 @@ func TestMonbooruPairPollResetsWhenRequestGone(t *testing.T) {
 
 func TestMonbooruPairCancel(t *testing.T) {
 	srv := newWebServer(t, "http://mb", "")
-	srv.setPairAttempt(&outboundPair{requestID: "r"})
+	srv.ask.Set(&link.Attempt{ID: "r"})
 
 	w := record(srv.monbooruPairCancel, httptest.NewRequest("POST", "/settings/monbooru/pair/cancel", nil))
 
-	if srv.getPairAttempt() != nil {
+	if srv.ask.Current() != nil {
 		t.Error("cancel did not drop the pending attempt")
 	}
 	if !strings.Contains(w.Body.String(), "Connect to monbooru") {
@@ -279,7 +262,7 @@ func TestMonbooruPairRemoveStopsAtAFailedSave(t *testing.T) {
 	defer mb.Close()
 	srv := newWebServer(t, mb.URL, "")
 	pairMBWith(t, srv, "x")
-	if err := os.WriteFile(srv.configPath, []byte("not toml ["), 0o644); err != nil {
+	if err := os.WriteFile(srv.ConfigPath, []byte("not toml ["), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -294,9 +277,9 @@ func TestMonbooruPairRemoveStopsAtAFailedSave(t *testing.T) {
 
 func TestPairingPollsHoldWhileAConfirmIsOpen(t *testing.T) {
 	srv := newWebServer(t, "http://mb", "")
-	srv.setPairAttempt(&outboundPair{requestID: "r"})
+	srv.ask.Set(&link.Attempt{ID: "r"})
 	w := httptest.NewRecorder()
-	srv.render(w, "monbooru_pair", srv.monbooruPairData())
+	srv.RenderTemplate(w, "monbooru_pair", srv.monbooruPairData())
 	if !strings.Contains(w.Body.String(), `hx-trigger="every 2s [!confirmOpen()]"`) {
 		t.Errorf("the monbooru pairing poll does not hold: %q", w.Body.String())
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/desktop"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
@@ -80,15 +81,18 @@ func addFlash(data map[string]any, lines ...flashLine) {
 }
 
 func (s *Server) settingsData(r *http.Request) map[string]any {
-	data := s.base(r, pageSettings, "Settings - "+s.titleName())
-	data["Cfg"] = s.cfg.Current()
-	local := s.desktopLocal(r)
-	data["DesktopProfile"] = local
-	if local {
-		data["DesktopFolders"] = s.availableFolders()
-		data["Desktop"] = s.desktopIntegration()
-		data["DesktopPower"] = s.desktopPower(r)
-	}
+	data := s.base(r, pageSettings, "Settings - "+s.TitleName())
+	data["Cfg"] = s.Conf.Current()
+	data["Settings"] = s.SettingsPage(r,
+		shell.Section{ID: "monbooru", Title: "Monbooru", Template: "settings/monbooru"},
+		shell.Section{ID: "pairing", Title: "Pairing", CountID: "settings-pair-count", Count: len(s.pairNotice().Items), Template: "settings/pairing"},
+		shell.Section{ID: "auth", Title: "Authentication", Template: shell.AuthTemplate},
+		shell.Section{ID: "downloads", Title: "Downloads", Template: "settings/downloads"},
+		shell.Section{ID: "ptr", Title: "PTR", Template: "settings/ptr"},
+		shell.Section{ID: "themes", Title: "Themes", Template: shell.ThemesTemplate},
+		shell.Section{ID: "advanced", Title: "Advanced", Template: "settings/advanced"},
+		shell.Section{ID: "stats", Title: "Stats", Template: "settings/stats"},
+	)
 	data["Defaults"] = config.Default()
 	data["MonbooruAPIHint"] = s.monbooruAPIHint()
 
@@ -102,7 +106,6 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 		addFlash(data, flashLine{Kind: panel.MsgKind, Msg: panel.Msg})
 	}
 	data["GDLPanel"] = panel
-	data["Themes"] = s.themes.Cluster()
 	ptrStatus := s.ptr.Status()
 	data["PTRDiskBytes"] = ptrStatus.DiskBytes
 	data["PTREnabled"] = ptrStatus.Enabled
@@ -110,9 +113,9 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 		data["PTREnabled"] = r.FormValue("enabled") == "1"
 	}
 	data["Stats"] = s.gatherStats()
-	data["MonbooruPairWaiting"] = s.getPairAttempt() != nil
+	data["MonbooruPairWaiting"] = s.ask.Current() != nil
 	data["MonsenderPending"] = s.pendingPairs()
-	data["MonsenderAwaiting"] = s.pairs.ListApproved()
+	data["MonsenderAwaiting"] = s.answer.Pairs.ListApproved()
 	data["MonsenderPaired"] = s.pairedApps()
 	data["MonsenderOffer"] = s.senderOffer(r)
 	// Empty except on a refused save; the fields read the typed values
@@ -122,8 +125,8 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 }
 
 func (s *Server) rulesData(r *http.Request) map[string]any {
-	data := s.base(r, pageRules, "Rules - "+s.titleName())
-	data["Cfg"] = s.cfg.Current()
+	data := s.base(r, pageRules, "Rules - "+s.TitleName())
+	data["Cfg"] = s.Conf.Current()
 	rows := s.ruleRows()
 	file, _, err := s.readGroups()
 	if err != nil {
@@ -150,7 +153,7 @@ func (s *Server) rulesData(r *http.Request) map[string]any {
 	}
 	data["RulesQ"] = r.URL.Query().Get("q")
 	if set := r.URL.Query().Get("set"); set != "" {
-		if slices.ContainsFunc(s.cfg.Current().RuleSets, func(rs config.RuleSet) bool { return rs.Name == set }) {
+		if slices.ContainsFunc(s.Conf.Current().RuleSets, func(rs config.RuleSet) bool { return rs.Name == set }) {
 			data["OpenSet"] = set
 		} else {
 			addFlash(data, flashLine{Kind: "warn", Msg: "No set named " + set + " is added."})
@@ -162,12 +165,12 @@ func (s *Server) rulesData(r *http.Request) map[string]any {
 }
 
 func (s *Server) sitesData(r *http.Request) map[string]any {
-	data := s.base(r, pageSites, "Sites - "+s.titleName())
-	data["Cfg"] = s.cfg.Current()
+	data := s.base(r, pageSites, "Sites - "+s.TitleName())
+	data["Cfg"] = s.Conf.Current()
 	data["Defaults"] = config.Default()
 	data["SiteLines"] = s.siteLines()
 	data["LookupPanel"] = s.lookupPanel()
-	data["HostLabels"] = postedHostLabels(r, s.cfg.Current().HostLabels)
+	data["HostLabels"] = postedHostLabels(r, s.Conf.Current().HostLabels)
 	if name := r.URL.Query().Get("site"); inPlace(r) && mapping.ValidCategoryName(name) {
 		if update, ok := s.siteUpdateData(r, name); ok && r.URL.Query().Get("update") != "" {
 			data["SiteUpdate"] = update
@@ -189,7 +192,7 @@ func (s *Server) galleries(r *http.Request) ([]send.Gallery, bool) {
 }
 
 func (s *Server) fillGalleryFields(r *http.Request, data map[string]any) string {
-	gallery := s.cfg.Current().Monbooru.DefaultGallery
+	gallery := s.Conf.Current().Monbooru.DefaultGallery
 	if r.Form.Has("default_gallery") {
 		gallery = strings.TrimSpace(r.FormValue("default_gallery"))
 	}
@@ -221,10 +224,10 @@ func (s *Server) renderDefaultGalleryOOB(w http.ResponseWriter, r *http.Request)
 	data := map[string]any{
 		"OOB":            true,
 		"Paired":         s.hasPairedToken(monwire.AppMonbooru),
-		"DefaultGallery": s.cfg.Current().Monbooru.DefaultGallery,
+		"DefaultGallery": s.Conf.Current().Monbooru.DefaultGallery,
 	}
 	s.fillGalleryFields(r, data)
-	s.render(w, "monbooru_gallery", data)
+	s.RenderTemplate(w, "monbooru_gallery", data)
 }
 
 type statsData struct {
@@ -362,7 +365,7 @@ func (s *Server) saveMonbooru(w http.ResponseWriter, r *http.Request) {
 		s.refuseSave(w, r, strings.Join(bad, "; ")+" - nothing was saved.")
 		return
 	}
-	err := s.cfg.Update(func(c *config.Config) error {
+	err := s.Conf.Update(func(c *config.Config) error {
 		c.Monbooru.APIURL = apiURL
 		c.Monbooru.WebURL = webURL
 		// The field renders only once paired, so an unpaired save leaves it.
@@ -375,7 +378,7 @@ func (s *Server) saveMonbooru(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) testMonbooru(w http.ResponseWriter, r *http.Request) {
-	tmp := *s.cfg.Current()
+	tmp := *s.Conf.Current()
 	// The stored token goes only to the address it was paired with, or a
 	// typed URL would read it off this request.
 	note := ""
@@ -446,7 +449,7 @@ func (s *Server) saveDownloader(w http.ResponseWriter, r *http.Request) {
 	f.seconds("sleep_request", "delay between requests", func(c *config.Config, v float64) { c.GalleryDL.SleepRequest = v })
 	// The sweeps run independently, so a succeeded window past the
 	// history one would never take effect.
-	next := s.cfg.Current().Clone()
+	next := s.Conf.Current().Clone()
 	f.apply(next)
 	if d := next.Downloader; d.HistoryRetentionDays > 0 && d.SuccessRetentionDays > d.HistoryRetentionDays {
 		f.bad = append(f.bad, "clear succeeded jobs after must not be longer than clear finished jobs after")
@@ -455,7 +458,7 @@ func (s *Server) saveDownloader(w http.ResponseWriter, r *http.Request) {
 		s.refuseSave(w, r, strings.Join(f.bad, "; ")+" - nothing was saved.")
 		return
 	}
-	err := s.cfg.Update(func(c *config.Config) error {
+	err := s.Conf.Update(func(c *config.Config) error {
 		f.apply(c)
 		return nil
 	})
@@ -471,12 +474,12 @@ type traceFailure struct {
 func (s *Server) tracePost(w http.ResponseWriter, r *http.Request) {
 	raw := config.NormalizeURL(strings.TrimSpace(r.FormValue("url")))
 	if raw == "" {
-		s.render(w, "tag_trace", map[string]any{"Failure": traceFailure{Kind: "warn", Msg: "Paste a post URL."}})
+		s.RenderTemplate(w, "tag_trace", map[string]any{"Failure": traceFailure{Kind: "warn", Msg: "Paste a post URL."}})
 		return
 	}
 	// gallery-dl's own prefixes would otherwise apply: r:file:// reads a local file.
 	if !config.IsHTTPURL(raw) {
-		s.render(w, "tag_trace", map[string]any{"Failure": traceFailure{Kind: "warn", Msg: "Trace takes an http(s) post URL, not a hash or a path."}})
+		s.RenderTemplate(w, "tag_trace", map[string]any{"Failure": traceFailure{Kind: "warn", Msg: "Trace takes an http(s) post URL, not a hash or a path."}})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -490,21 +493,21 @@ func (s *Server) tracePost(w http.ResponseWriter, r *http.Request) {
 			res = gdl.ProbeFromError(ce)
 		}
 		kind, msg := s.probeVerdict(site, res.Status)
-		s.render(w, "tag_trace", map[string]any{"Failure": traceFailure{kind, msg, res.Detail}})
+		s.RenderTemplate(w, "tag_trace", map[string]any{"Failure": traceFailure{kind, msg, res.Detail}})
 		return
 	}
 	s.customCategories(r)
 	trace := s.mapper.Trace(meta)
 	data := map[string]any{"Trace": trace}
 	s.traceGallery(ctx, trace, data)
-	s.render(w, "tag_trace", data)
+	s.RenderTemplate(w, "tag_trace", data)
 }
 
 // The gallery column: what the target gallery does with each tag the push
 // would send. Unpaired, the trace says it stops at the push.
 func (s *Server) traceGallery(ctx context.Context, trace mapping.PostTrace, data map[string]any) {
 	data["Resolved"] = map[string]monbooru.ResolvedTag{}
-	if s.cfg.Current().Monbooru.Unconfigured() {
+	if s.Conf.Current().Monbooru.Unconfigured() {
 		data["Unpaired"] = true
 		return
 	}
@@ -532,7 +535,7 @@ func (s *Server) traceGallery(ctx context.Context, trace mapping.PostTrace, data
 
 func (s *Server) revealRaw(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, "site_options", s.cfg.Current().GalleryDL.RawConfig)
+	s.RenderTemplate(w, "site_options", s.Conf.Current().GalleryDL.RawConfig)
 }
 
 func (s *Server) saveRaw(w http.ResponseWriter, r *http.Request) {
@@ -546,6 +549,6 @@ func (s *Server) saveRaw(w http.ResponseWriter, r *http.Request) {
 		s.refuseSave(w, r, err.Error())
 		return
 	}
-	err := s.cfg.Update(func(c *config.Config) error { c.GalleryDL.RawConfig = raw; return nil })
+	err := s.Conf.Update(func(c *config.Config) error { c.GalleryDL.RawConfig = raw; return nil })
 	s.finishSave(w, r, err)
 }

@@ -33,7 +33,7 @@ type setOffer struct {
 }
 
 func (s *Server) setBlocks(v registry.View) []setBlock {
-	cfg := s.cfg.Current()
+	cfg := s.Conf.Current()
 	var out []setBlock
 	for i, rs := range cfg.RuleSets {
 		b := setBlock{Ord: i + 2, Name: rs.Name, On: rs.On, First: i == 0, Last: i == len(cfg.RuleSets)-1, Edits: len(rs.Edits)}
@@ -58,13 +58,13 @@ func (s *Server) setBlocks(v registry.View) []setBlock {
 }
 
 func (s *Server) setLines(v registry.View) []sets.Line {
-	cfg := s.cfg.Current()
+	cfg := s.Conf.Current()
 	return sets.Lines(cfg, s.mapper.SetsPath(), withdrawnOf(v.Copy, registry.KindRules))
 }
 
 func (s *Server) setOffers(v registry.View) []setOffer {
 	var out []setOffer
-	for _, name := range sets.Offered(s.cfg.Current(), v.Copy.Index.Defaults.Rules) {
+	for _, name := range sets.Offered(s.Conf.Current(), v.Copy.Index.Defaults.Rules) {
 		if set, ok := v.Copy.Rules[name]; ok && v.Copy.Index.IsWithdrawn(registry.KindRules, name) == "" {
 			out = append(out, setOffer{Name: name, Description: set.Description})
 		}
@@ -101,7 +101,7 @@ func (s *Server) setAction(w http.ResponseWriter, r *http.Request) {
 	dir := s.mapper.SetsPath()
 	msg := ""
 	var report sets.Report
-	err := s.cfg.Update(func(c *config.Config) error {
+	err := s.Conf.Update(func(c *config.Config) error {
 		switch op {
 		case "add":
 			data, ok := v.Copy.Raw[registry.KindRules+"/"+name]
@@ -217,7 +217,7 @@ func (s *Server) dismissDefault(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if err := s.cfg.Update(func(c *config.Config) error {
+	if err := s.Conf.Update(func(c *config.Config) error {
 		sets.DismissDefault(c, name)
 		return nil
 	}); err != nil {
@@ -253,14 +253,14 @@ func (s *Server) taggerLink(tagger, label string) string {
 
 func (s *Server) setDialog(w http.ResponseWriter, r *http.Request) {
 	if data, ok := s.setDialogData(r, r.PathValue("name"), setEditForm{}); ok {
-		s.render(w, "set_dialog", data)
+		s.RenderTemplate(w, "set_dialog", data)
 		return
 	}
 	http.NotFound(w, r)
 }
 
 func (s *Server) setDialogData(r *http.Request, name string, posted setEditForm) (map[string]any, bool) {
-	cfg := s.cfg.Current()
+	cfg := s.Conf.Current()
 	i := slices.IndexFunc(cfg.RuleSets, func(rs config.RuleSet) bool { return rs.Name == name })
 	if i < 0 {
 		return nil, false
@@ -340,7 +340,7 @@ func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 	what := editText(config.RuleEdit{Kind: posted.kind, Site: posted.site, Key: posted.key})
 	msg := what + " in set " + name + " is the registry's rule again."
 	if posted.refused == "" {
-		if err := s.cfg.Update(func(c *config.Config) error {
+		if err := s.Conf.Update(func(c *config.Config) error {
 			i := slices.IndexFunc(c.RuleSets, func(rs config.RuleSet) bool { return rs.Name == name })
 			if i < 0 {
 				return errNotFound
@@ -394,7 +394,7 @@ func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 	if posted.refused == "" {
 		cornerSaid(w, "ok", msg)
 	}
-	s.render(w, "set_dialog", data)
-	s.render(w, "rule_sets", map[string]any{"SetBlocks": s.setBlocks(s.reg.View()), "SetOffers": s.setOffers(s.reg.View()), "CSRFToken": s.csrf(r), "OOB": true})
-	s.render(w, "rule_opts", map[string]any{"RuleChooser": s.ruleChooser(s.ruleRows()), "OOB": true})
+	s.RenderTemplate(w, "set_dialog", data)
+	s.RenderTemplate(w, "rule_sets", map[string]any{"SetBlocks": s.setBlocks(s.reg.View()), "SetOffers": s.setOffers(s.reg.View()), "CSRFToken": s.csrf(r), "OOB": true})
+	s.RenderTemplate(w, "rule_opts", map[string]any{"RuleChooser": s.ruleChooser(s.ruleRows()), "OOB": true})
 }

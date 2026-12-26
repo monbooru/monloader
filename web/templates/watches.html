@@ -1,5 +1,4 @@
-{{define "watches"}}{{template "doc_head" .}}
-{{template "topbar" .}}
+{{define "watches"}}{{template "shell/layout_head" .}}
 {{template "monbooru_banner" .}}
 <div class="content-scroll">
 <main id="content" class="content-wide">
@@ -32,5 +31,4 @@
 <dialog id="watch-tags-dialog">
   <div id="watch-tags-body"></div>
 </dialog>
-{{template "footer" .}}
-{{template "doc_foot" .}}{{end}}
+{{template "shell/layout_end" .}}{{end}}

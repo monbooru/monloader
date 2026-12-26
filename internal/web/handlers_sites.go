@@ -95,7 +95,7 @@ func (s *Server) searchSites(w http.ResponseWriter, r *http.Request) {
 			Listed: s.onSites(cat), Registry: fromCopy[cat],
 		})
 	}
-	s.render(w, "site_search", map[string]any{"Rows": rows, "More": total - len(cats), "CSRF": s.csrf(r)})
+	s.RenderTemplate(w, "site_search", map[string]any{"Rows": rows, "More": total - len(cats), "CSRF": s.csrf(r)})
 }
 
 func (s *Server) siteView(category string) mapping.SiteView {
@@ -108,18 +108,18 @@ func (s *Server) siteDialog(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.render(w, "site_dialog", s.siteDialogData(r, name))
+	s.RenderTemplate(w, "site_dialog", s.siteDialogData(r, name))
 }
 
 func (s *Server) siteOptions(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	site := s.cfg.Current().FindSite(name)
+	site := s.Conf.Current().FindSite(name)
 	if !mapping.ValidCategoryName(name) || site == nil {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, "site_options", site.Options)
+	s.RenderTemplate(w, "site_options", site.Options)
 }
 
 func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
@@ -150,7 +150,7 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 		"ExportJSON":         exportJSON,
 		"ExportLines":        exportLines,
 		"OptionsPublic":      optionsPublic,
-		"CookiesPlaceholder": filepath.Join(s.cfg.Current().GalleryDL.CookiesDir, name+".txt"),
+		"CookiesPlaceholder": filepath.Join(s.Conf.Current().GalleryDL.CookiesDir, name+".txt"),
 		"CSRFToken":          s.csrf(r),
 		"Families":           mapping.ProfileFamilies,
 		"Kinds":              mapping.ProfileKinds,
@@ -161,7 +161,7 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 		"OptionsPrivate": "", "HasOptions": false, "HasPassword": false, "HasAPIKey": false, "CookieCount": 0,
 		"CookiesPaste": "",
 	}
-	if site := s.cfg.Current().FindSite(name); site != nil {
+	if site := s.Conf.Current().FindSite(name); site != nil {
 		data["Username"] = site.Username
 		data["UserID"] = site.UserID
 		data["Gallery"] = site.Gallery
@@ -205,7 +205,7 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 	markMissingGallery(data)
 	s.markFolderPicker(r, data)
 	markCategoryOptions(data)
-	markDroppedTargets(data, mapping.ExpandDrops(s.cfg.Current().DropCategoriesFor(name)))
+	markDroppedTargets(data, mapping.ExpandDrops(s.Conf.Current().DropCategoriesFor(name)))
 	s.markDefaultAgent(data)
 	return data
 }
@@ -419,7 +419,7 @@ func (s *Server) clearSiteCredential(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	err := s.cfg.Update(func(c *config.Config) error {
+	err := s.Conf.Update(func(c *config.Config) error {
 		site := c.FindSite(name)
 		if site == nil {
 			return nil
@@ -487,9 +487,9 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 	listed := s.onSites(name)
 	pastedCookies := ""
 	if strings.TrimSpace(paste) != "" {
-		pastedCookies = filepath.Join(s.cfg.Current().GalleryDL.CookiesDir, name+".txt")
+		pastedCookies = filepath.Join(s.Conf.Current().GalleryDL.CookiesDir, name+".txt")
 	}
-	err := s.cfg.Update(func(c *config.Config) error {
+	err := s.Conf.Update(func(c *config.Config) error {
 		site := c.FindSite(name)
 		if site == nil {
 			c.Sites = append(c.Sites, config.Site{Name: name})
@@ -581,7 +581,7 @@ func (s *Server) saveHostLabels(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, config.HostLabel{Host: host, Label: label})
 	}
-	err := s.cfg.Update(func(c *config.Config) error {
+	err := s.Conf.Update(func(c *config.Config) error {
 		c.HostLabels = rows
 		return nil
 	})
@@ -679,7 +679,7 @@ func keptOnReset(site config.Site) config.Site {
 }
 
 func (s *Server) hasSettings(name string) bool {
-	site := s.cfg.Current().FindSite(name)
+	site := s.Conf.Current().FindSite(name)
 	return s.mapper.ProfileEdited(name) || (site != nil && !reflect.DeepEqual(*site, keptOnReset(*site)))
 }
 
@@ -687,7 +687,7 @@ func (s *Server) onSites(name string) bool {
 	if builtinSite(name) || s.hasSettings(name) {
 		return true
 	}
-	site := s.cfg.Current().FindSite(name)
+	site := s.Conf.Current().FindSite(name)
 	return site != nil && (site.Listed || site.LookupOrder > 0)
 }
 
@@ -716,10 +716,10 @@ func (s *Server) resetSite(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	pasted := filepath.Join(s.cfg.Current().GalleryDL.CookiesDir, name+".txt")
-	site := s.cfg.Current().FindSite(name)
+	pasted := filepath.Join(s.Conf.Current().GalleryDL.CookiesDir, name+".txt")
+	site := s.Conf.Current().FindSite(name)
 	hadPasted := site != nil && site.Cookies == pasted
-	err := s.cfg.Update(func(c *config.Config) error {
+	err := s.Conf.Update(func(c *config.Config) error {
 		site := c.FindSite(name)
 		if site == nil {
 			return nil

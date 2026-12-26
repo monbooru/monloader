@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	appconfig "github.com/monbooru/moncore/app/config"
 	"image"
 	"image/color"
 	"image/png"
@@ -49,7 +50,7 @@ const (
 )
 
 type Client struct {
-	cfg       *config.Provider
+	cfg       *appconfig.Provider[config.Config]
 	http      *http.Client
 	canonical func(rawURL string) (site, canonical string, ok bool)
 	postURL   func(site, id string) string
@@ -62,7 +63,7 @@ type Client struct {
 	limitedUntil map[string]time.Time
 }
 
-func New(cfg *config.Provider, canonical func(string) (string, string, bool), postURL func(site, id string) string) *Client {
+func New(cfg *appconfig.Provider[config.Config], canonical func(string) (string, string, bool), postURL func(site, id string) string) *Client {
 	return &Client{
 		cfg: cfg,
 		http: &http.Client{

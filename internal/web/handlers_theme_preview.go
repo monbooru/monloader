@@ -4,27 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"time"
-
-	"github.com/monbooru/moncore/theme"
 )
-
-// installedThemesBase is where Settings shows each installed theme, as
-// <name>/preview, with its <name>/theme.css and <name>/logo.png.
-const installedThemesBase = "/settings/themes/"
-
-func (s *Server) installedThemePreview(w http.ResponseWriter, r *http.Request) {
-	name, file := r.PathValue("name"), r.PathValue("file")
-	if file != "preview" {
-		s.themes.ServeNamed(w, r, name, file)
-		return
-	}
-	t, found := theme.Find(s.themes.List(), name)
-	if !found {
-		http.NotFound(w, r)
-		return
-	}
-	s.render(w, "theme_preview", map[string]any{"Name": t.Name, "App": targetMonloader, "Logo": s.themes.PreviewLogo(t, installedThemesBase)})
-}
 
 // themePreview serves a registry theme to the frames that draw it: a page
 // per app, and the theme's own sheet and logo beside it.
@@ -43,7 +23,11 @@ func (s *Server) themePreview(w http.ResponseWriter, r *http.Request) {
 		if !hasLogo {
 			src = "/static/logo.png?v=" + assetVersion
 		}
-		s.render(w, "theme_preview", map[string]any{"Name": name, "App": file, "Logo": src})
+		sheet := "/static/main.css"
+		if file == targetMonbooru {
+			sheet = "/static/preview-monbooru.css"
+		}
+		s.RenderTemplate(w, "theme_preview", map[string]any{"Name": name, "App": file, "Logo": src, "Sheet": sheet})
 		return
 	case file == "theme.css":
 		body = []byte(t.CSS)

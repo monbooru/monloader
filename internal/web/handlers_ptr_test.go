@@ -343,11 +343,11 @@ func TestPTRPausePersists(t *testing.T) {
 	srv, ts := serveEngine(t, eng)
 
 	postForm(t, ts, srv, "/ptr/pause", url.Values{}).Body.Close()
-	if !srv.cfg.Current().PTR.Paused {
+	if !srv.Conf.Current().PTR.Paused {
 		t.Error("pause should persist paused=true")
 	}
 	postForm(t, ts, srv, "/ptr/resume", url.Values{}).Body.Close()
-	if srv.cfg.Current().PTR.Paused {
+	if srv.Conf.Current().PTR.Paused {
 		t.Error("resume should persist paused=false")
 	}
 }
@@ -358,7 +358,7 @@ func TestPTREnableClearsAHeldPause(t *testing.T) {
 	mustUpdate(t, srv, func(c *config.Config) { c.PTR.Paused = true })
 
 	postForm(t, ts, srv, "/ptr/enable", url.Values{}).Body.Close()
-	if cfg := srv.cfg.Current().PTR; !cfg.Enabled || cfg.Paused {
+	if cfg := srv.Conf.Current().PTR; !cfg.Enabled || cfg.Paused {
 		t.Errorf("enable should start the sync unpaused, got enabled=%v paused=%v", cfg.Enabled, cfg.Paused)
 	}
 	if strings.Join(eng.calls, ",") != "resume,enable" {
@@ -371,11 +371,11 @@ func TestPTREnablePersistsAndDeleteClears(t *testing.T) {
 	srv, ts := serveEngine(t, eng)
 
 	postForm(t, ts, srv, "/ptr/enable", url.Values{}).Body.Close()
-	if !srv.cfg.Current().PTR.Enabled {
+	if !srv.Conf.Current().PTR.Enabled {
 		t.Error("a successful enable should persist enabled=true")
 	}
 	postForm(t, ts, srv, "/settings/ptr/delete", url.Values{}).Body.Close()
-	if srv.cfg.Current().PTR.Enabled {
+	if srv.Conf.Current().PTR.Enabled {
 		t.Error("delete should persist enabled=false")
 	}
 	if strings.Join(eng.calls, ",") != "enable,delete" {
@@ -386,12 +386,12 @@ func TestPTREnablePersistsAndDeleteClears(t *testing.T) {
 func TestSavePTRUntickWhileTheIndexIsNotOpen(t *testing.T) {
 	eng := &stubEngine{status: ptr.Status{State: ptr.StateError}}
 	srv, ts := serveEngine(t, eng)
-	if err := srv.cfg.Update(func(c *config.Config) error { c.PTR.Enabled = true; return nil }); err != nil {
+	if err := srv.Conf.Update(func(c *config.Config) error { c.PTR.Enabled = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
 
 	postForm(t, ts, srv, "/settings/ptr", url.Values{"data_path": {t.TempDir()}}).Body.Close()
-	if srv.cfg.Current().PTR.Enabled {
+	if srv.Conf.Current().PTR.Enabled {
 		t.Error("an untick should persist off when the boot open failed")
 	}
 	if strings.Join(eng.calls, ",") != "disable" {
@@ -405,16 +405,16 @@ func TestSavePTRToggleStartsAndStopsSync(t *testing.T) {
 	dataPath := t.TempDir()
 
 	postForm(t, ts, srv, "/settings/ptr", url.Values{"data_path": {dataPath}, "enabled": {"1"}}).Body.Close()
-	if !srv.cfg.Current().PTR.Enabled || !eng.Enabled() {
+	if !srv.Conf.Current().PTR.Enabled || !eng.Enabled() {
 		t.Errorf("checked box should start the sync and persist it, got cfg=%v engine=%v",
-			srv.cfg.Current().PTR.Enabled, eng.Enabled())
+			srv.Conf.Current().PTR.Enabled, eng.Enabled())
 	}
 	if _, settings := get(t, ts, "/settings"); !strings.Contains(settings, `name="enabled" value="1" checked`) {
 		t.Errorf("settings should show the box checked, got %q", truncate(settings))
 	}
 
 	postForm(t, ts, srv, "/settings/ptr", url.Values{"data_path": {dataPath}}).Body.Close()
-	if srv.cfg.Current().PTR.Enabled || eng.Enabled() {
+	if srv.Conf.Current().PTR.Enabled || eng.Enabled() {
 		t.Error("unchecked box should stop the sync and persist it off")
 	}
 	if strings.Join(eng.calls, ",") != "enable,disable" {
@@ -449,7 +449,7 @@ func TestSavePTRStartsTheSyncFromTheAddressTheSameSubmitSet(t *testing.T) {
 func TestSavePTRSaysAPathChangeUnderARunningSyncWaits(t *testing.T) {
 	eng := &stubEngine{status: ptr.Status{Enabled: true, State: ptr.StateReady}, dataPath: "/old/ptr"}
 	srv, ts := serveEngine(t, eng)
-	eng.address = srv.cfg.Current().PTR.Address
+	eng.address = srv.Conf.Current().PTR.Address
 
 	resp := postClosed(t, ts, srv, "/settings/ptr", url.Values{"data_path": {t.TempDir()}, "enabled": {"1"}})
 	if eng.DataPath() != "/old/ptr" {
@@ -468,14 +468,14 @@ func TestSavePTRSaysAPathChangeUnderARunningSyncWaits(t *testing.T) {
 func TestSavePTRRefusesAPathThatIsNotThereUnderARunningSync(t *testing.T) {
 	eng := &stubEngine{status: ptr.Status{Enabled: true, State: ptr.StateReady}, dataPath: t.TempDir()}
 	srv, ts := serveEngine(t, eng)
-	stored := srv.cfg.Current().PTR.DataPath
+	stored := srv.Conf.Current().PTR.DataPath
 
 	absent := filepath.Join(t.TempDir(), "not-mounted")
 	body := refusedSave(t, postForm(t, ts, srv, "/settings/ptr", url.Values{"data_path": {absent}, "enabled": {"1"}}))
 	if !strings.Contains(body, "does not exist") {
 		t.Errorf("a path that is not there should be refused, got %q", truncate(body))
 	}
-	if got := srv.cfg.Current().PTR.DataPath; got != stored {
+	if got := srv.Conf.Current().PTR.DataPath; got != stored {
 		t.Errorf("data_path = %q, want the stored %q", got, stored)
 	}
 }
@@ -490,14 +490,14 @@ func TestSavePTRSettings(t *testing.T) {
 		"fetch_sleep": {"2.5"},
 		"min_free_gb": {"120"},
 	}).Body.Close()
-	got := srv.cfg.Current().PTR
+	got := srv.Conf.Current().PTR
 	if got.DataPath != "/mnt/ptr" || got.Address != "https://ptr.example:45871" ||
 		got.AccessKey != "abc123" || got.FetchSleep != 2.5 || got.MinFreeGB != 120 {
 		t.Errorf("saved ptr config = %+v", got)
 	}
 
 	postForm(t, ts, srv, "/settings/ptr", url.Values{"data_path": {"/mnt/ptr"}, "access_key": {""}}).Body.Close()
-	got = srv.cfg.Current().PTR
+	got = srv.Conf.Current().PTR
 	if got.AccessKey != "abc123" || got.Address != "https://ptr.example:45871" || got.FetchSleep != 2.5 || got.MinFreeGB != 120 {
 		t.Errorf("absent fields should keep the stored values, got %+v", got)
 	}
@@ -547,7 +547,7 @@ func TestSavePTRRefusesWhatDoesNotParseByName(t *testing.T) {
 	if !strings.Contains(body, `value="abc"`) || !strings.Contains(body, `name="enabled" value="1" checked`) {
 		t.Error("the refusal should keep what was typed, the enable box included")
 	}
-	if got := srv.cfg.Current().PTR; got.Address != "https://kept.example" || got.FetchSleep != 2.5 || got.MinFreeGB != 120 || eng.Enabled() {
+	if got := srv.Conf.Current().PTR; got.Address != "https://kept.example" || got.FetchSleep != 2.5 || got.MinFreeGB != 120 || eng.Enabled() {
 		t.Errorf("a refused save moved something: %+v, enabled %v", got, eng.Enabled())
 	}
 	if refused := refusedSave(t, postForm(t, ts, srv, "/settings/ptr", url.Values{"data_path": {t.TempDir()}, "fetch_sleep": {"Inf"}})); !strings.Contains(refused, "Delay between updates must be a number") {
@@ -577,8 +577,8 @@ func TestSavePTRRequiresDataPath(t *testing.T) {
 	if !strings.Contains(body, `value="http://kept.example"`) {
 		t.Errorf("the refusal dropped what was typed, got %q", truncate(body))
 	}
-	if srv.cfg.Current().PTR.DataPath != "/ptr" {
-		t.Errorf("blank data path should keep the default, got %q", srv.cfg.Current().PTR.DataPath)
+	if srv.Conf.Current().PTR.DataPath != "/ptr" {
+		t.Errorf("blank data path should keep the default, got %q", srv.Conf.Current().PTR.DataPath)
 	}
 }
 
@@ -631,7 +631,7 @@ func TestPTRAccountCreatePersistsKey(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("create answered %d", resp.StatusCode)
 	}
-	if got := srv.cfg.Current().PTR.AccessKey; got != "cafe1234" {
+	if got := srv.Conf.Current().PTR.AccessKey; got != "cafe1234" {
 		t.Errorf("persisted key = %q, want the created one", got)
 	}
 	body := readBody(t, resp)
@@ -671,7 +671,7 @@ func TestPTRClearAccessKeyRevertsToPublic(t *testing.T) {
 	if resp.StatusCode >= 400 {
 		t.Fatalf("clear answered %d", resp.StatusCode)
 	}
-	if got := srv.cfg.Current().PTR.AccessKey; got != "" {
+	if got := srv.Conf.Current().PTR.AccessKey; got != "" {
 		t.Errorf("access key after clear = %q, want empty", got)
 	}
 	if eng.hasKey {
@@ -694,7 +694,7 @@ func TestPTRContribCardStates(t *testing.T) {
 	eng := &stubEngine{status: ptr.Status{Enabled: true, State: ptr.StateReady}, contrib: store}
 	srv, ts := serveEngine(t, eng)
 	mb := "http://mb.example"
-	srv.cfg.Current().Monbooru.WebURL = mb
+	srv.Conf.Current().Monbooru.WebURL = mb
 
 	_, body := get(t, ts, "/internal/ptr-contrib")
 	if !strings.Contains(body, `id="ptr-contrib-card" class="settings-section" hidden`) {
@@ -973,14 +973,14 @@ func TestPTRContribLogRescindWebRefusals(t *testing.T) {
 func TestPortableSettingsSaveStoresPathsUnderTheFolderRelative(t *testing.T) {
 	srv := newWebServer(t, "", "")
 	dir := t.TempDir()
-	srv.configPath = filepath.Join(dir, "monloader.toml")
-	srv.cfg.Persist(srv.configPath, dir)
+	srv.ConfigPath = filepath.Join(dir, "monloader.toml")
+	srv.Conf.Persist(srv.ConfigPath, dir)
 
 	inside := filepath.Join(dir, "index")
 	mustUpdate(t, srv, func(c *config.Config) {
 		c.PTR.DataPath = inside
 	})
-	written, err := os.ReadFile(srv.configPath)
+	written, err := os.ReadFile(srv.ConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -991,7 +991,7 @@ func TestPortableSettingsSaveStoresPathsUnderTheFolderRelative(t *testing.T) {
 	if strings.Contains(string(written), "/config/") {
 		t.Errorf("a save wrote the container volume into a portable config:\n%s", written)
 	}
-	if got := srv.cfg.Current().PTR.DataPath; got != inside {
+	if got := srv.Conf.Current().PTR.DataPath; got != inside {
 		t.Errorf("runtime ptr.data_path = %q, want %q", got, inside)
 	}
 
@@ -999,7 +999,7 @@ func TestPortableSettingsSaveStoresPathsUnderTheFolderRelative(t *testing.T) {
 	mustUpdate(t, srv, func(c *config.Config) {
 		c.PTR.DataPath = outside
 	})
-	written, err = os.ReadFile(srv.configPath)
+	written, err = os.ReadFile(srv.ConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1010,7 +1010,7 @@ func TestPortableSettingsSaveStoresPathsUnderTheFolderRelative(t *testing.T) {
 
 func TestPTRRetryRefusesWhileDisabled(t *testing.T) {
 	srv, ts := serveWeb(t, "")
-	if srv.cfg.Current().PTR.Enabled {
+	if srv.Conf.Current().PTR.Enabled {
 		t.Fatal("the test config should start with the ptr off")
 	}
 	postClosed(t, ts, srv, "/ptr/retry", url.Values{})

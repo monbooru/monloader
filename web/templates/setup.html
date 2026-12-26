@@ -1,22 +1,4 @@
-{{define "setup"}}
-<!DOCTYPE html>
-<html lang="en" data-app="monloader">
-<head>
-{{template "webui/head" .}}
-  <script src="{{static "/static/shared/htmx.min.js"}}"></script>
-  <script src="{{static "/static/shared/base.js"}}" defer></script>
-  <script src="{{static "/static/main.js"}}" defer></script>
-</head>
-<body>
-<div id="setup-page"{{if .Mascot}} class="setup-drawn"{{end}}>
-  {{with .Mascot}}<img src="{{.}}" alt="" class="mascot">{{end}}
-  <div>
-  <div class="setup-head"><h1>{{wordmark .AppName}}</h1><span class="setup-tag">setup</span></div>
-  {{if .Err}}<div class="flash flash-err">{{.Err}}</div>{{end}}
-
-  <form method="POST" action="/setup">
-    <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-
+{{define "slot/setup"}}
     <h2>Connect to monbooru</h2>
     {{if .Found}}
     <p>Found monbooru{{if .FoundVersion}} {{.FoundVersion}}{{end}} at this address.</p>
@@ -33,33 +15,4 @@
       <p class="field-hint">Approve the request in monbooru, under Settings > Plugins.</p>
     </div>
     {{end}}
-
-    <h2>Who can open {{.AppName}}?</h2>
-    <div class="field">
-      <label><input type="radio" name="reach" value="local" {{if not .LAN}}checked{{end}}{{if .BindPinned}} disabled{{end}}> Only this computer</label>
-      <p class="field-hint">Open it at http://localhost:{{.Port}}.</p>
-      <label><input type="radio" name="reach" value="lan" {{if .LAN}}checked{{end}}{{if .BindPinned}} disabled{{end}}> Other devices on the LAN too</label>
-      <p class="field-hint">At this machine's address, port {{.Port}}. Takes effect after a restart.</p>
-      {{if .BindPinned}}<p class="field-hint">Set by {{.BindPinned}} in the environment.</p>{{end}}
-    </div>
-
-    {{$dk := .Integration}}
-    {{if $dk.Supported}}
-    <h2>Launching {{.AppName}}</h2>
-    <div class="field">
-      {{if $dk.MenuSupported}}
-      <label><input type="checkbox" name="menu_entry" {{if .Menu}}checked{{end}}> Add {{.AppName}} to the applications menu</label>
-      {{end}}
-      {{if $dk.AutostartSupported}}
-      <label><input type="checkbox" name="start_at_login" {{if .Autostart}}checked{{end}}> Start at login</label>
-      {{end}}
-    </div>
-    {{end}}
-
-    <div class="setup-actions"><button type="submit">Open {{.AppName}}</button></div>
-  </form>
-  </div>
-</div>
-</body>
-</html>
 {{end}}

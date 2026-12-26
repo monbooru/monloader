@@ -164,7 +164,7 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st monbooru.Install
 	if _, held := v.Bundle(registry.KindPlugins, plugin); !held || !st.Signed {
 		unsigned = unsignedState(v, registry.KindPlugins, plugin)
 	}
-	token := m.entry.Gated && s.cfg.Current().Registry.HFToken == ""
+	token := m.entry.Gated && s.Conf.Current().Registry.HFToken == ""
 	action := "/registry/models?" + url.Values{"plugin": {plugin}, "model": {m.Name}}.Encode()
 	act := func(w monbooru.InstallWorker, label, verb string) *appCell {
 		c := &appCell{Action: action, ActionLabel: label, Confirm: verb + " " + m.Name + " on " + w.Name + "?",

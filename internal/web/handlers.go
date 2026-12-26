@@ -12,12 +12,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
-	"unicode/utf8"
 
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
-	"github.com/monbooru/moncore/webui"
-	"github.com/monbooru/monloader/internal/api"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
@@ -25,20 +23,10 @@ import (
 )
 
 func (s *Server) addScreen(w http.ResponseWriter, r *http.Request) {
-	data := s.base(r, "add", s.titleName())
+	data := s.base(r, "add", s.TitleName())
 	data["MD5LookupOff"] = s.md5LookupOff()
 	data["ItemChoices"] = s.itemsChoices(0)
-	s.render(w, "add", data)
-}
-
-func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, "/api/") {
-		api.NotFound(w)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusNotFound)
-	s.render(w, "notfound", s.base(r, "", "not found"))
+	s.RenderTemplate(w, "add", data)
 }
 
 func (s *Server) enqueueForm(w http.ResponseWriter, r *http.Request) {
@@ -190,7 +178,7 @@ func (s *Server) monbooruBlocked() string {
 	if !s.monbooruConfigured() {
 		return "No monbooru address set, so downloads are off. Set it in Settings."
 	}
-	if s.cfg.Current().Monbooru.Unconfigured() {
+	if s.Conf.Current().Monbooru.Unconfigured() {
 		return "Not paired with monbooru, so downloads are off. Pair it in Settings."
 	}
 	if s.monbooruPaused() {
@@ -230,7 +218,7 @@ var itemsPresets = []int{1, 5, 10, 20, 50, 100, 200, 500, 1000}
 
 // A pick past the cap is offered because the queue fetches it in cap-sized windows.
 func (s *Server) itemsChoices(current int) []itemsChoice {
-	limit := s.cfg.Current().Downloader.MaxItemsPerJob
+	limit := s.Conf.Current().Downloader.MaxItemsPerJob
 	nums := slices.Clone(itemsPresets)
 	for _, n := range []int{limit, current} {
 		if n > 0 && !slices.Contains(nums, n) {
@@ -291,16 +279,11 @@ func flashHTML(lines []flashLine) template.HTML {
 	return template.HTML(b.String())
 }
 
-func writeInlineFlash(w http.ResponseWriter, kind, msg string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprint(w, flashHTML([]flashLine{{Kind: kind, Msg: msg}}))
-}
-
 func cornerFlash(w http.ResponseWriter, lines []flashLine, events map[string]any) {
 	triggers := map[string]any{"action-flash": map[string]any{"text": flashHTML(lines)}}
 	maps.Copy(triggers, events)
 	if b, err := json.Marshal(triggers); err == nil {
-		w.Header().Set("HX-Trigger", asciiJSON(b))
+		w.Header().Set("HX-Trigger", shell.ASCIIJSON(b))
 	}
 }
 
@@ -320,19 +303,7 @@ func sentence(msg string) string { return strings.TrimSuffix(capital(msg), ".") 
 func cornerRefused(w http.ResponseWriter, msg string) {
 	cornerSaid(w, "err", msg)
 	w.Header().Set("HX-Reswap", "none")
-	writeInlineFlash(w, "err", msg)
-}
-
-func asciiJSON(b []byte) string {
-	var sb strings.Builder
-	for _, u := range utf16.Encode([]rune(string(b))) {
-		if u < utf8.RuneSelf {
-			sb.WriteByte(byte(u))
-		} else {
-			fmt.Fprintf(&sb, `\u%04x`, u)
-		}
-	}
-	return sb.String()
+	shell.WriteInlineFlash(w, "err", msg)
 }
 
 func flashLines(w http.ResponseWriter, lines []flashLine) {
@@ -350,15 +321,15 @@ func flashFragment(w http.ResponseWriter, kind, msg string) {
 }
 
 func (s *Server) monbooruWebBase() string {
-	return s.cfg.Current().MonbooruWebBase()
+	return s.Conf.Current().MonbooruWebBase()
 }
 
 func (s *Server) monbooruStatus(w http.ResponseWriter, r *http.Request) {
 	// The pairing panel renders on Settings alone, and an approval must not
 	// wait for the operator to open it. A paused link stays unprobed.
-	if att := s.getPairAttempt(); att != nil && !s.monbooruPaused() {
+	if att := s.ask.Current(); att != nil && !s.monbooruPaused() {
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
-		s.claimMonbooruPair(ctx, att)
+		s.ask.Claim(ctx, att)
 		cancel()
 	}
 	status, version := s.monbooruStatusCached(r.Context())
@@ -367,24 +338,22 @@ func (s *Server) monbooruStatus(w http.ResponseWriter, r *http.Request) {
 	// notice too, swapped only when the pending set moved.
 	if n := s.pairNotice(); r.FormValue("seen") != n.Key() {
 		n.OOB = true
-		s.render(w, "webui/pair_notice", n)
+		s.RenderTemplate(w, "link/notice", n)
 	}
 }
 
 func (s *Server) setMonbooruPaused(paused bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if err := s.cfg.Update(func(c *config.Config) error { c.Monbooru.Paused = paused; return nil }); err != nil {
+		if err := s.Conf.Update(func(c *config.Config) error { c.Monbooru.Paused = paused; return nil }); err != nil {
 			logx.Errorf("monbooru: could not persist the link hold: %v", err)
 		}
 		// What was stored, not what was asked: a failed save leaves the old
 		// state in force. A live link renders checking, whose swap probes a
 		// second later rather than at the next 15 s poll, on a fresh check.
-		status := webui.ConnPaused
+		status := link.ConnPaused
 		if !s.monbooruPaused() {
 			status = connChecking
-			s.statusMu.Lock()
-			s.monbooruConn = ""
-			s.statusMu.Unlock()
+			s.watch.Forget()
 		}
 		s.renderConnLight(w, status, "")
 	}
@@ -393,13 +362,13 @@ func (s *Server) setMonbooruPaused(paused bool) http.HandlerFunc {
 func (s *Server) renderConnLight(w http.ResponseWriter, status, version string) {
 	// The poll must answer a resolved state: "checking" arms the load
 	// trigger, so each swap would poll again a second later.
-	s.render(w, "webui/peer_light", s.monbooruLight(status, version))
+	s.RenderTemplate(w, "link/light", s.monbooruLight(status, version))
 }
 
-func (s *Server) monbooruLight(conn, version string) webui.PeerLight {
-	return webui.PeerLight{
+func (s *Server) monbooruLight(conn, version string) link.Light {
+	return link.Light{
 		Peer: monwire.AppMonbooru, Href: s.monbooruWebBase(), Conn: conn, Version: version,
-		Mismatch: s.monbooruAPIMismatch(), OffReason: monbooruOffReason(conn),
+		Mismatch: s.watch.Mismatch(), OffReason: monbooruOffReason(conn),
 		StatusURL: "/internal/monbooru-status",
 		PauseURL:  "/internal/monbooru/pause", ResumeURL: "/internal/monbooru/resume",
 		CheckNow: conn == connChecking, Paired: s.hasPairedToken(monwire.AppMonbooru),

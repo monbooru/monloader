@@ -1,5 +1,4 @@
-{{define "rules"}}{{template "doc_head" .}}
-{{template "topbar" .}}
+{{define "rules"}}{{template "shell/layout_head" .}}
 <div class="content-scroll">
 <main id="content" class="content-wide rules-page">
   {{template "set_lines" .}}
@@ -67,5 +66,4 @@
   <dialog id="set-dialog"{{with .OpenSet}} data-open="{{.}}"{{end}}><div id="set-dialog-body"></div></dialog>
 </main>
 </div>
-{{template "footer" .}}
-{{template "doc_foot" .}}{{end}}
+{{template "shell/layout_end" .}}{{end}}

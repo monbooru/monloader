@@ -24,7 +24,8 @@ type endpoint struct {
 	Params    []param
 	Request   *reqBody
 	Responses []response
-	Handler   http.HandlerFunc
+	// Nil for a route the web frame serves.
+	Handler http.HandlerFunc
 }
 
 func (e endpoint) MethodLower() string { return strings.ToLower(e.Method) }
@@ -104,7 +105,6 @@ func (h *Handler) endpoints() []endpoint {
 			Responses: []response{
 				{Status: "200", Description: "Service status and versions", Ref: "Health"},
 			},
-			Handler: h.health,
 		},
 		{
 			Method: "POST", Path: "/api/v1/queue",
@@ -770,7 +770,6 @@ func (h *Handler) endpoints() []endpoint {
 				{Status: "409", Description: "Already paired with that app; remove the existing pairing first", Ref: "Error"},
 				{Status: "429", Description: "Too many pending pairing requests", Ref: "Error"},
 			},
-			Handler: h.host.Pair.Request,
 		},
 		{
 			Method: "GET", Path: pair.PathStatus,
@@ -789,7 +788,6 @@ func (h *Handler) endpoints() []endpoint {
 				{Status: "404", Description: "Unknown pairing request", Ref: "Error"},
 				{Status: "500", Description: "The token could not be minted (mint_failed); the approval stands, so poll again", Ref: "Error"},
 			},
-			Handler: h.host.Pair.Status,
 		},
 		{
 			Method: "POST", Path: pair.PathRemove,
@@ -803,7 +801,6 @@ func (h *Handler) endpoints() []endpoint {
 				{Status: "401", Description: "The Authorization header is missing or is not a pairing token", Ref: "Error"},
 				{Status: "500", Description: "The pairing could not be removed (remove_failed)", Ref: "Error"},
 			},
-			Handler: h.host.Pair.Teardown,
 		},
 		{
 			Method: "GET", Path: "/api/v1/openapi.json",

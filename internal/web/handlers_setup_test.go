@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,6 +17,15 @@ func setupServer(t *testing.T) *Server {
 	srv := desktopServer(t)
 	storeCfg(srv, func(c *config.Config) { c.SetupDone = false })
 	return srv
+}
+
+func postSetup(srv *Server, body string) *httptest.ResponseRecorder {
+	r := localRequest("POST", "/setup", body)
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	if srv.Conf.Current().Auth.EnablePassword {
+		r.AddCookie(&http.Cookie{Name: "monloader_session", Value: srv.Sessions.Create(1)})
+	}
+	return record(srv.Handler().ServeHTTP, r)
 }
 
 func TestSetupGateRedirectsEveryPage(t *testing.T) {
@@ -108,7 +118,7 @@ func TestSetupGateExemptsWhatTheWizardNeeds(t *testing.T) {
 
 func TestSetupGateIsOffWithoutTheDesktopProfile(t *testing.T) {
 	srv := setupServer(t)
-	srv.desktop = false
+	srv.Desktop = false
 	h := srv.Handler()
 	w := record(h.ServeHTTP, localRequest("GET", "/", ""))
 	if w.Code != http.StatusOK {
@@ -125,23 +135,22 @@ func TestSetupGateIsOffWithoutTheDesktopProfile(t *testing.T) {
 
 func TestSetupStoresTheAddressAndClearsTheGate(t *testing.T) {
 	srv := setupServer(t)
-	w := record(srv.setupPost, localRequest("POST", "/setup", "api_url="+url.QueryEscape("http://127.0.0.1:8455")+"&reach=local"))
+	w := postSetup(srv, "api_url="+url.QueryEscape("http://127.0.0.1:8455")+"&reach=local")
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
 		t.Fatalf("status = %d location = %q: %s", w.Code, w.Header().Get("Location"), w.Body.String())
 	}
-	if got := srv.cfg.Current().Monbooru.APIURL; got != "http://127.0.0.1:8455" {
+	if got := srv.Conf.Current().Monbooru.APIURL; got != "http://127.0.0.1:8455" {
 		t.Errorf("api_url = %q", got)
 	}
-	if srv.setupPending() {
+	if srv.SetupPending() {
 		t.Error("the gate should be down once the wizard is through")
 	}
 }
 
 func TestSetupPairingFailureFinishesTheSetup(t *testing.T) {
 	srv := setupServer(t)
-	w := httptest.NewRecorder()
 
-	srv.setupPost(w, localRequest("POST", "/setup", "api_url="+url.QueryEscape("http://127.0.0.1:1")+"&reach=local&pair=on"))
+	w := postSetup(srv, "api_url="+url.QueryEscape("http://127.0.0.1:1")+"&reach=local&pair=on")
 
 	loc := w.Header().Get("Location")
 	if w.Code != http.StatusSeeOther || !strings.HasPrefix(loc, "/settings?") {
@@ -155,7 +164,7 @@ func TestSetupPairingFailureFinishesTheSetup(t *testing.T) {
 	if at := strings.Index(body, "flash flash-err"); at < strings.Index(body, `id="pairing"`) {
 		t.Errorf("the flash renders outside the Pairing section, at %d", at)
 	}
-	if srv.setupPending() {
+	if srv.SetupPending() {
 		t.Error("the setup is finished; leaving the gate up would send the operator back to a wizard with nothing left to do")
 	}
 }
@@ -182,7 +191,7 @@ func TestSetupPairingCommitsFromTheFooterLight(t *testing.T) {
 	answer := `{"status":"pending"}`
 	mb := pairingPeer(t, &answer)
 	srv := setupServer(t)
-	w := record(srv.setupPost, localRequest("POST", "/setup", "api_url="+url.QueryEscape(mb.URL)+"&reach=local&pair=on"))
+	w := postSetup(srv, "api_url="+url.QueryEscape(mb.URL)+"&reach=local&pair=on")
 	if loc := w.Header().Get("Location"); loc != "/" {
 		t.Fatalf("location = %q, want the landing", loc)
 	}
@@ -200,8 +209,8 @@ func TestSetupPairingCommitsFromTheFooterLight(t *testing.T) {
 	if body := light(); !strings.Contains(body, `data-conn="ok"`) {
 		t.Errorf("the light after an approval reads %q, want ok", body)
 	}
-	if !srv.hasPairedToken(monwire.AppMonbooru) || srv.cfg.Current().Monbooru.APIToken != "mb-issued" {
-		t.Errorf("not committed: token %q", srv.cfg.Current().Monbooru.APIToken)
+	if !srv.hasPairedToken(monwire.AppMonbooru) || srv.Conf.Current().Monbooru.APIToken != "mb-issued" {
+		t.Errorf("not committed: token %q", srv.Conf.Current().Monbooru.APIToken)
 	}
 
 	w = record(srv.monbooruPairPoll, httptest.NewRequest("POST", "/settings/monbooru/pair/poll", nil))
@@ -214,13 +223,13 @@ func TestFooterLightClearsARequestMonbooruDropped(t *testing.T) {
 	answer := `{"status":"pending"}`
 	mb := pairingPeer(t, &answer)
 	srv := setupServer(t)
-	srv.setupPost(httptest.NewRecorder(), localRequest("POST", "/setup", "api_url="+url.QueryEscape(mb.URL)+"&reach=local&pair=on"))
-	if srv.getPairAttempt() == nil {
+	postSetup(srv, "api_url="+url.QueryEscape(mb.URL)+"&reach=local&pair=on")
+	if srv.ask.Current() == nil {
 		t.Fatal("no attempt after the setup")
 	}
 	answer = `{"status":"not_found"}`
 	srv.monbooruStatus(httptest.NewRecorder(), httptest.NewRequest("GET", "/internal/monbooru-status", nil))
-	if srv.getPairAttempt() != nil {
+	if srv.ask.Current() != nil {
 		t.Error("the attempt should clear once monbooru no longer has it")
 	}
 }
@@ -229,7 +238,7 @@ func TestFooterLightLeavesAPausedLinkUnprobed(t *testing.T) {
 	answer := `{"status":"approved","token":"mb-issued"}`
 	mb := pairingPeer(t, &answer)
 	srv := setupServer(t)
-	srv.setupPost(httptest.NewRecorder(), localRequest("POST", "/setup", "api_url="+url.QueryEscape(mb.URL)+"&reach=local&pair=on"))
+	postSetup(srv, "api_url="+url.QueryEscape(mb.URL)+"&reach=local&pair=on")
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.Paused = true })
 	srv.monbooruStatus(httptest.NewRecorder(), httptest.NewRequest("GET", "/internal/monbooru-status", nil))
 	if srv.hasPairedToken(monwire.AppMonbooru) {
@@ -239,22 +248,22 @@ func TestFooterLightLeavesAPausedLinkUnprobed(t *testing.T) {
 
 func TestSetupRefusesANonURL(t *testing.T) {
 	srv := setupServer(t)
-	w := record(srv.setupPost, localRequest("POST", "/setup", "api_url=not-a-url&reach=local"))
+	w := postSetup(srv, "api_url=not-a-url&reach=local")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "http(s) address") {
 		t.Errorf("status = %d body = %s", w.Code, w.Body.String())
 	}
-	if !srv.setupPending() {
+	if !srv.SetupPending() {
 		t.Error("a refused submit must not clear the gate")
 	}
 }
 
 func TestSetupWritesTheBind(t *testing.T) {
 	srv := setupServer(t)
-	w := record(srv.setupPost, localRequest("POST", "/setup", "reach=lan"))
+	w := postSetup(srv, "reach=lan")
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
-	if got := srv.cfg.Current().Server.BindAddress; got != "0.0.0.0:8456" {
+	if got := srv.Conf.Current().Server.BindAddress; got != "0.0.0.0:8456" {
 		t.Errorf("bind = %q", got)
 	}
 }
@@ -262,42 +271,50 @@ func TestSetupWritesTheBind(t *testing.T) {
 func TestSetupNamesAndKeepsAnEnvironmentPinnedBind(t *testing.T) {
 	srv := setupServer(t)
 	const note = "Set by MONLOADER_SERVER_BIND_ADDRESS in the environment."
-	if body := record(srv.setupPage, localRequest("GET", "/setup", "")).Body.String(); strings.Contains(body, note) {
+	if body := record(srv.Handler().ServeHTTP, localRequest("GET", "/setup", "")).Body.String(); strings.Contains(body, note) {
 		t.Error("a bind from the config file is named as the environment's")
 	}
 	t.Setenv("MONLOADER_SERVER_BIND_ADDRESS", "0.0.0.0:8456")
-	storeCfg(srv, func(c *config.Config) { c.Server.BindAddress = "0.0.0.0:8456" })
-	body := record(srv.setupPage, localRequest("GET", "/setup", "")).Body.String()
+	path := filepath.Join(t.TempDir(), "monloader.toml")
+	if err := config.File().Save(srv.Conf.Current(), path); err != nil {
+		t.Fatal(err)
+	}
+	pinned, err := config.File().Load(path, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Conf.Store(pinned)
+	body := record(srv.Handler().ServeHTTP, localRequest("GET", "/setup", "")).Body.String()
 	if !strings.Contains(body, note) || !strings.Contains(body, `value="lan" checked disabled`) {
 		t.Errorf("the pinned bind is not shown as set by the environment:\n%s", body)
 	}
-	if w := record(srv.setupPost, localRequest("POST", "/setup", "menu_entry=on")); w.Code != http.StatusSeeOther {
+	if w := postSetup(srv, "menu_entry=on"); w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
-	if got := srv.cfg.Current().Server.BindAddress; got != "0.0.0.0:8456" {
+	if got := srv.Conf.Current().Server.BindAddress; got != "0.0.0.0:8456" {
 		t.Errorf("bind = %q, want the environment's 0.0.0.0:8456", got)
 	}
 }
 
 func TestSetupLeavesThePasswordAlone(t *testing.T) {
 	srv := setupServer(t)
-	cfg := srv.cfg.Current().Clone()
+	cfg := srv.Conf.Current().Clone()
 	cfg.Auth.EnablePassword = true
 	cfg.Auth.PasswordHash = "$2a$10$notarealhashbutlongenoughtolooklikeone"
-	srv.cfg.Store(cfg)
+	srv.Conf.Store(cfg)
 
-	w := record(srv.setupPost, localRequest("POST", "/setup", "reach=local"))
+	w := postSetup(srv, "reach=local")
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
-	if got := srv.cfg.Current().Auth; !got.EnablePassword || got.PasswordHash != cfg.Auth.PasswordHash {
+	if got := srv.Conf.Current().Auth; !got.EnablePassword || got.PasswordHash != cfg.Auth.PasswordHash {
 		t.Errorf("auth = %+v, want it untouched", got)
 	}
 }
 
 func TestSetupRefusalKeepsWhatWasEntered(t *testing.T) {
 	srv := setupServer(t)
-	w := record(srv.setupPost, localRequest("POST", "/setup", "api_url=monbooru.lan:8455&reach=lan"))
+	w := postSetup(srv, "api_url=monbooru.lan:8455&reach=lan")
 	body := w.Body.String()
 	if !strings.Contains(body, "monbooru.lan:8455") {
 		t.Errorf("the typed address is gone:\n%s", body)
@@ -314,11 +331,11 @@ func TestSetupIsGoneOnceDone(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Errorf("GET /setup status = %d, want 404", w.Code)
 	}
-	w = record(srv.setupPost, localRequest("POST", "/setup", "reach=lan"))
+	w = postSetup(srv, "reach=lan")
 	if w.Code != http.StatusNotFound {
 		t.Errorf("POST /setup status = %d, want 404", w.Code)
 	}
-	if got := srv.cfg.Current().Server.BindAddress; got != "127.0.0.1:8456" {
+	if got := srv.Conf.Current().Server.BindAddress; got != "127.0.0.1:8456" {
 		t.Errorf("bind = %q, want the address left alone", got)
 	}
 }
@@ -327,14 +344,15 @@ func TestSetupRefusesARemotePeer(t *testing.T) {
 	srv := setupServer(t)
 	r := localRequest("POST", "/setup", "reach=lan")
 	r.RemoteAddr = "192.168.1.20:54321"
-	w := record(srv.setupPost, r)
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := record(srv.Handler().ServeHTTP, r)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", w.Code)
 	}
-	if !srv.setupPending() {
+	if !srv.SetupPending() {
 		t.Error("a remote submit must not clear the gate")
 	}
-	if got := srv.cfg.Current().Server.BindAddress; got != "127.0.0.1:8456" {
+	if got := srv.Conf.Current().Server.BindAddress; got != "127.0.0.1:8456" {
 		t.Errorf("bind = %q, want the address left alone", got)
 	}
 }

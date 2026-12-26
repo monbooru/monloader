@@ -261,7 +261,7 @@ func TestShareTakesAGitHubLoginAndMatchesItWhateverTheCase(t *testing.T) {
 			t.Errorf("by %q: %s", by, truncate(got))
 		}
 	}
-	if c := srv.cfg.Current().Registry.Credit; c != "" {
+	if c := srv.Conf.Current().Registry.Credit; c != "" {
 		t.Errorf("a by that is no login was kept as your credit: %q", c)
 	}
 	got := build("hair", "Leqwin")

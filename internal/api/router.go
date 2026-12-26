@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/apitoken"
+	appconfig "github.com/monbooru/moncore/app/config"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/contrib"
 	"github.com/monbooru/monloader/internal/gdl"
@@ -23,12 +25,6 @@ type PTRService interface {
 	TagsForHash(hashHex string) (tags []string, ok bool, err error)
 }
 
-type PairHandlers struct {
-	Request  http.HandlerFunc
-	Status   http.HandlerFunc
-	Teardown http.HandlerFunc
-}
-
 // Clients reach monbooru only through monloader, so these lists are passed
 // on as monbooru answers them.
 type MonbooruLister interface {
@@ -38,7 +34,6 @@ type MonbooruLister interface {
 }
 
 type Host struct {
-	Pair       PairHandlers
 	SimMissing func(service string) (string, bool)
 	Monbooru   MonbooruLister
 }
@@ -47,7 +42,7 @@ type Handler struct {
 	queue     *queue.Queue
 	runner    gdl.Runner
 	mapper    *mapping.Mapper
-	cfg       *config.Provider
+	cfg       *appconfig.Provider[config.Config]
 	catalog   *gdl.Catalog
 	version   string
 	siteState *sitestate.Tracker
@@ -55,7 +50,7 @@ type Handler struct {
 	host      Host
 }
 
-func New(q *queue.Queue, runner gdl.Runner, mapper *mapping.Mapper, cfg *config.Provider, catalog *gdl.Catalog, version string, siteState *sitestate.Tracker, ptrSvc PTRService, host Host) *Handler {
+func New(q *queue.Queue, runner gdl.Runner, mapper *mapping.Mapper, cfg *appconfig.Provider[config.Config], catalog *gdl.Catalog, version string, siteState *sitestate.Tracker, ptrSvc PTRService, host Host) *Handler {
 	return &Handler{
 		queue:     q,
 		runner:    runner,
@@ -72,14 +67,22 @@ func New(q *queue.Queue, runner gdl.Runner, mapper *mapping.Mapper, cfg *config.
 // Mounting from endpoints(), which also builds the OpenAPI document,
 // keeps every route documented.
 func (h *Handler) Mount(mux *http.ServeMux) {
+	guard := shell.Guard{
+		Tokens: func() apitoken.List { return h.cfg.Current().Auth.Tokens },
+		CORS:   func(w http.ResponseWriter, r *http.Request) bool { SetCORS(w, r); return true },
+		Scope:  scopeForMethod,
+	}
 	for _, e := range h.endpoints() {
 		fn := e.Handler
+		if fn == nil {
+			continue
+		}
 		if !e.NoAuth {
 			scope := scopeForMethod(e.Method)
 			if e.ReadScope {
 				scope = monwire.ScopeRead
 			}
-			fn = h.auth(scope, fn)
+			fn = guard.Route(scope, fn)
 		}
 		mux.HandleFunc(e.Method+" "+e.Path, fn)
 	}
@@ -88,18 +91,6 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 		SetCORS(w, r)
 		w.WriteHeader(http.StatusNoContent)
 	})
-}
-
-// CORS goes on before the checks so the extension can read a refusal.
-func (h *Handler) auth(scope string, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		SetCORS(w, r)
-		if _, status, code, msg := h.cfg.Current().Auth.Tokens.Authorize(r.Header.Get("Authorization"), scope); status != 0 {
-			httpx.WriteError(w, status, code, msg)
-			return
-		}
-		next(w, r)
-	}
 }
 
 func scopeForMethod(method string) string {

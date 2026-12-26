@@ -12,11 +12,7 @@ import (
 )
 
 func TestShortcutSheetMatchesTheBoundKeys(t *testing.T) {
-	b, err := fs.ReadFile(webFS.FS, "templates/layout.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	layout := string(b)
+	_, layout := get(t, newTestServer(t, serverWith(t, noopProc{})), "/queue")
 	sheet := layout[strings.Index(layout, `<dialog id="shortcuts-help">`):]
 	sheet = sheet[:strings.Index(sheet, "</dialog>")]
 	js, err := fs.ReadFile(webFS.FS, "static/main.js")
@@ -58,12 +54,10 @@ func TestShortcutSheetMatchesTheBoundKeys(t *testing.T) {
 }
 
 func TestLandingListsThePagesInTheMenusOrder(t *testing.T) {
-	chords := func(file, from, to string) []string {
-		b, err := fs.ReadFile(webFS.FS, "templates/"+file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, part, _ := strings.Cut(string(b), from)
+	ts := newTestServer(t, serverWith(t, noopProc{}))
+	chords := func(path, from, to string) []string {
+		_, page := get(t, ts, path)
+		_, part, _ := strings.Cut(page, from)
 		part, _, _ = strings.Cut(part, to)
 		var out []string
 		for _, m := range regexp.MustCompile(`data-chord="([^"]+)"`).FindAllStringSubmatch(part, -1) {
@@ -71,7 +65,7 @@ func TestLandingListsThePagesInTheMenusOrder(t *testing.T) {
 		}
 		return out
 	}
-	nav, landing := chords("layout.html", `<nav id="nav">`, `</nav>`), chords("add.html", `<div class="links">`, `</div>`)
+	nav, landing := chords("/queue", `<nav id="nav">`, `</nav>`), chords("/", `<div class="links">`, `</div>`)
 	if want := []string{"g q", "g w", "g i", "g r", "g p", "g y", "g s"}; !slices.Equal(nav, want) || !slices.Equal(landing, nav) {
 		t.Errorf("the menu reads %q, the landing %q, want both %q", nav, landing, want)
 	}

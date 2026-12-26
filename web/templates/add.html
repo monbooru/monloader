@@ -1,9 +1,9 @@
-{{define "add"}}{{template "doc_head" .}}
+{{define "add"}}{{template "shell/doc_head" .}}
 {{template "webui/page_notice"}}
 {{template "monbooru_banner" .}}
 {{template "queue_paused" .}}
 <main id="landing">
-  {{with index .Mascot .LandingFace}}<img src="{{.}}" alt="" class="mascot">{{else}}<img src="{{.BooruLogo}}" alt="" class="landing-logo">{{end}}
+  {{with index .Mascot .LandingFace}}<img src="{{.}}" alt="" class="mascot">{{else}}<img src="{{.Logo}}" alt="" class="landing-logo">{{end}}
   <h1>{{wordmark .AppName}}</h1>
   <form id="add-form" class="add-form" hx-post="/" hx-target="#add-flash" hx-swap="innerHTML"
         hx-on::before-request="document.getElementById('add-flash').textContent = ''">
@@ -29,7 +29,6 @@
     <a data-chord="g s" href="/settings">[settings]</a>
     {{if .MonbooruWebURL}}<a href="{{.MonbooruWebURL}}">[monbooru]</a>{{end}}
   </div>
-  {{template "webui/pair_notice" .PairNotice}}
+  {{template "link/notice" .PairNotice}}
 </main>
-{{template "footer" .}}
-{{template "doc_foot" .}}{{end}}
+{{template "shell/layout_end" .}}{{end}}

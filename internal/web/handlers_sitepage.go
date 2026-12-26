@@ -82,7 +82,7 @@ func lookupOrder(cfg *config.Config) []lookupEntry {
 }
 
 func (s *Server) siteLines() []siteLine {
-	cfg := s.cfg.Current()
+	cfg := s.Conf.Current()
 	order := lookupOrder(cfg)
 	rank := map[string]int{}
 	for i, e := range order {
@@ -160,7 +160,7 @@ func (s *Server) serviceLine(name string, rank int) siteLine {
 
 func (s *Server) siteLine(name string, rank int) siteLine {
 	v := s.siteView(name)
-	site := s.cfg.Current().FindSite(name)
+	site := s.Conf.Current().FindSite(name)
 	l := siteLine{Name: name, Rank: rank, CanTest: true, CanEdit: true, LastReached: s.siteState.LastReached(name), CanMove: rank > 0}
 	hasSearch := s.mapper.LookupURL(name, "") != ""
 	if hasSearch {
@@ -195,7 +195,7 @@ func (s *Server) siteLine(name string, rank int) siteLine {
 // on puts a source last, off takes it out; up and down swap it with its neighbour.
 func (s *Server) moveLookup(w http.ResponseWriter, r *http.Request) {
 	name, dir := r.PathValue("name"), r.PathValue("dir")
-	cfg := s.cfg.Current()
+	cfg := s.Conf.Current()
 	service := cfg.Lookup.Service(name) != nil
 	if !service && !mapping.ValidCategoryName(name) {
 		http.NotFound(w, r)
@@ -206,7 +206,7 @@ func (s *Server) moveLookup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	said := map[string]string{lookupOn: "Lookups ask " + name + ".", lookupOff: "Lookups no longer ask " + name + ".", "up": "Moved " + name + " up.", "down": "Moved " + name + " down."}[dir]
-	err := s.cfg.Update(func(c *config.Config) error {
+	err := s.Conf.Update(func(c *config.Config) error {
 		order := lookupOrder(c)
 		set := func(name string, n int) {
 			if svc := c.Lookup.Service(name); svc != nil {
@@ -267,7 +267,7 @@ type stateLine struct {
 // search too when the site is in the lookup order, a query for a service.
 func (s *Server) testSource(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if s.cfg.Current().Lookup.Service(name) != nil {
+	if s.Conf.Current().Lookup.Service(name) != nil {
 		s.testSimilarityService(w, r, name)
 		return
 	}
@@ -278,7 +278,7 @@ func (s *Server) testSource(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	lines := []stateLine{s.probeSite(ctx, name)}
-	if site := s.cfg.Current().FindSite(name); site != nil && site.LookupOrder > 0 && s.mapper.LookupURL(name, "") != "" {
+	if site := s.Conf.Current().FindSite(name); site != nil && site.LookupOrder > 0 && s.mapper.LookupURL(name, "") != "" {
 		l := s.lookupSiteTest(ctx, name)
 		l.msg = "lookup " + l.msg
 		lines = append(lines, l)

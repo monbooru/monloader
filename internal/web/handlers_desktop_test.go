@@ -31,9 +31,9 @@ func desktopServer(t *testing.T) *Server {
 	t.Helper()
 	isolateDesktopHome(t)
 	srv := newWebServer(t, "", "")
-	storeCfg(srv, func(c *config.Config) { c.Server.BindAddress = "127.0.0.1:8456" })
-	srv.desktop = true
-	srv.logDir = filepath.Join(t.TempDir(), "logs")
+	storeCfg(srv, func(c *config.Config) { c.Server.BindAddress, c.SetupDone = "127.0.0.1:8456", true })
+	srv.Desktop = true
+	srv.LogDir = filepath.Join(t.TempDir(), "logs")
 	return srv
 }
 
@@ -50,6 +50,12 @@ func waitQuit(t *testing.T, srv *Server) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("QuitRequested never fired")
 	}
+}
+
+func callFrame(srv *Server, method, target, body string) *httptest.ResponseRecorder {
+	r := localRequest(method, target, body)
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	return record(srv.Handler().ServeHTTP, r)
 }
 
 func localRequest(method, target, body string) *http.Request {
@@ -76,7 +82,7 @@ func TestBrowseListsSubdirectoriesOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a-file.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	w := record(srv.browseDirs, localRequest("GET", "/internal/browse?into=ptr-path&path="+url.QueryEscape(root), ""))
+	w := callFrame(srv, "GET", "/internal/browse?into=ptr-path&path="+url.QueryEscape(root), "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d", w.Code)
 	}
@@ -102,7 +108,7 @@ func TestBrowseLinksEncodeAPathWithQueryCharacters(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w := record(srv.browseDirs, localRequest("GET", "/internal/browse?into=ptr-path&path="+url.QueryEscape(root), ""))
+	w := callFrame(srv, "GET", "/internal/browse?into=ptr-path&path="+url.QueryEscape(root), "")
 	body := w.Body.String()
 
 	for _, name := range []string{"R&D", "a+b", "50%"} {
@@ -118,7 +124,7 @@ func TestBrowseLinksEncodeAPathWithQueryCharacters(t *testing.T) {
 
 func TestBrowseRejectsABadTargetField(t *testing.T) {
 	srv := desktopServer(t)
-	w := record(srv.browseDirs, localRequest("GET", "/internal/browse?into="+url.QueryEscape(`" onload="x`), ""))
+	w := callFrame(srv, "GET", "/internal/browse?into="+url.QueryEscape(`" onload="x`), "")
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400", w.Code)
 	}
@@ -141,13 +147,13 @@ func TestDesktopControlsAreGated(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := desktopServer(t)
-			srv.desktop = tc.profile
+			srv.Desktop = tc.profile
 			storeCfg(srv, func(c *config.Config) {
 				c.Server.BindAddress = tc.bind
 
 				c.SetupDone = true
 			})
-			csrf := srv.sessions.CSRFToken("anon")
+			csrf := srv.Sessions.CSRFToken("anon")
 
 			h := srv.Handler()
 			for _, probe := range []struct {
@@ -181,7 +187,7 @@ func TestDesktopControlsRefuseAForwardedHop(t *testing.T) {
 	for _, header := range []string{"X-Forwarded-For", "Forwarded", "X-Real-IP", "Via"} {
 		r := localRequest("GET", "/internal/browse?into=x", "")
 		r.Header.Set(header, "192.168.1.20")
-		if srv.desktopLocal(r) {
+		if srv.DesktopLocal(r) {
 			t.Errorf("%s: a proxied request passed as the local machine", header)
 		}
 		w := record(srv.Handler().ServeHTTP, r)
@@ -199,7 +205,7 @@ func TestDesktopControlsSurviveANetworkBind(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `action="/settings/restart"`) {
 		t.Errorf("no restart control on a network bind:\n%s", truncate(w.Body.String()))
 	}
-	w = record(srv.browseDirs, localRequest("GET", "/internal/browse?into=x", ""))
+	w = callFrame(srv, "GET", "/internal/browse?into=x", "")
 	if w.Code != http.StatusOK {
 		t.Errorf("browse status = %d, want 200", w.Code)
 	}
@@ -207,7 +213,10 @@ func TestDesktopControlsSurviveANetworkBind(t *testing.T) {
 
 func TestOpenFolderRefusesAnUnknownKind(t *testing.T) {
 	srv := desktopServer(t)
-	w := record(srv.openFolder, localRequest("POST", "/internal/open-folder", "kind=/etc"))
+	r := localRequest("POST", "/internal/open-folder", "kind=/etc")
+	r.Header.Set("HX-Request", "true")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := record(srv.Handler().ServeHTTP, r)
 	if body := w.Body.String(); w.Code != http.StatusOK || !strings.Contains(body, `<div class="flash flash-err">Unknown folder.</div>`) {
 		t.Errorf("status = %d, body = %q, want the refusal flashed in place", w.Code, body)
 	}
@@ -215,19 +224,20 @@ func TestOpenFolderRefusesAnUnknownKind(t *testing.T) {
 
 func TestAvailableFoldersDropsTheUnsetPTRPath(t *testing.T) {
 	srv := desktopServer(t)
+	const ptr = `{"kind":"ptr"}`
 	storeCfg(srv, func(c *config.Config) { c.PTR.DataPath = "" })
-	if got := srv.availableFolders(); slices.Contains(got, "ptr") {
-		t.Errorf("availableFolders = %v, want no ptr entry while the path is unset", got)
+	if body := callFrame(srv, "GET", "/settings", "").Body.String(); strings.Contains(body, ptr) {
+		t.Error("a ptr entry while the path is unset")
 	}
 	storeCfg(srv, func(c *config.Config) { c.PTR.DataPath = t.TempDir() })
-	if got := srv.availableFolders(); !slices.Contains(got, "ptr") {
-		t.Errorf("availableFolders = %v, want a ptr entry once the path is set", got)
+	if body := callFrame(srv, "GET", "/settings", "").Body.String(); !strings.Contains(body, ptr) {
+		t.Errorf("no ptr entry once the path is set:\n%s", truncate(body))
 	}
 }
 
 func TestQuitNamesWhatIsInFlight(t *testing.T) {
 	srv := desktopServer(t)
-	w := record(srv.settingsQuit, localRequest("POST", "/settings/quit", ""))
+	w := callFrame(srv, "POST", "/settings/quit", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d", w.Code)
 	}
@@ -235,17 +245,6 @@ func TestQuitNamesWhatIsInFlight(t *testing.T) {
 		t.Errorf("no stopped page rendered:\n%s", w.Body.String())
 	}
 	waitQuit(t, srv)
-}
-
-func TestQuitIsIdempotentAndKeepsAPendingRestart(t *testing.T) {
-	srv := desktopServer(t)
-	srv.RequestRestart()
-	srv.RequestQuit()
-	srv.RequestQuit()
-	waitQuit(t, srv)
-	if !srv.RestartRequested() {
-		t.Error("a second quit dropped the restart")
-	}
 }
 
 func TestRestartWarnsLikeTheStopBesideIt(t *testing.T) {
@@ -268,7 +267,7 @@ func TestRestartWarnsLikeTheStopBesideIt(t *testing.T) {
 
 func TestDesktopPowerFragmentCountsTheQueueNow(t *testing.T) {
 	srv := desktopServer(t)
-	w := record(srv.desktopPowerFragment, localRequest("GET", "/internal/desktop-power", ""))
+	w := callFrame(srv, "GET", "/internal/desktop-power", "")
 	if body := w.Body.String(); strings.Contains(body, "data-confirm-danger") {
 		t.Fatalf("an idle queue should warn of nothing:\n%s", truncate(body))
 	}
@@ -277,7 +276,7 @@ func TestDesktopPowerFragmentCountsTheQueueNow(t *testing.T) {
 	for range 4 {
 		srv.queue.Enqueue("https://example.com/posts/1", queue.Options{})
 	}
-	w = record(srv.desktopPowerFragment, localRequest("GET", "/internal/desktop-power", ""))
+	w = callFrame(srv, "GET", "/internal/desktop-power", "")
 	body := w.Body.String()
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d", w.Code)
@@ -320,7 +319,7 @@ func TestTraySwitchFollowsTheBuild(t *testing.T) {
 		t.Error("the tray should start on")
 	}
 
-	record(srv.settingsDesktopPost, localRequest("POST", "/settings/desktop", ""))
+	callFrame(srv, "POST", "/settings/desktop", "")
 	if got, want := srv.TrayEnabled(), !desktop.TrayAvailable(); got != want {
 		t.Errorf("tray after an unticked save = %v, want %v", got, want)
 	}
@@ -331,7 +330,7 @@ func TestRestartAsksForAFreshProcess(t *testing.T) {
 	if srv.RestartRequested() {
 		t.Fatal("nothing has asked for a restart yet")
 	}
-	w := record(srv.settingsRestart, localRequest("POST", "/settings/restart", ""))
+	w := callFrame(srv, "POST", "/settings/restart", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d", w.Code)
 	}
@@ -346,7 +345,7 @@ func TestRestartAsksForAFreshProcess(t *testing.T) {
 
 func TestQuitDoesNotAskForARestart(t *testing.T) {
 	srv := desktopServer(t)
-	record(srv.settingsQuit, localRequest("POST", "/settings/quit", ""))
+	callFrame(srv, "POST", "/settings/quit", "")
 	waitQuit(t, srv)
 	if srv.RestartRequested() {
 		t.Error("a stop asked for a restart")
@@ -356,7 +355,7 @@ func TestQuitDoesNotAskForARestart(t *testing.T) {
 func TestMonbooruWebURLHintNamesTheCompanionPort(t *testing.T) {
 	srv := desktopServer(t)
 	for _, desktop := range []bool{true, false} {
-		srv.desktop = desktop
+		srv.Desktop = desktop
 		w := record(srv.settingsScreen, localRequest("GET", "/settings", ""))
 		if !strings.Contains(w.Body.String(), `placeholder="http://localhost:8455"`) {
 			t.Errorf("desktop=%v: no hint at monbooru's port:\n%s", desktop, truncate(w.Body.String()))
@@ -369,7 +368,7 @@ func TestMonbooruAPIHintFollowsTheProfile(t *testing.T) {
 	if got := srv.monbooruAPIHint(); got != "http://127.0.0.1:8455" {
 		t.Errorf("desktop hint = %q", got)
 	}
-	srv.desktop = false
+	srv.Desktop = false
 	if got := srv.monbooruAPIHint(); got != config.Default().Monbooru.APIURL {
 		t.Errorf("container hint = %q, want the shipped default", got)
 	}

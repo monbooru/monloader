@@ -1,6 +1,6 @@
 {{define "monsender_pairing"}}
 <div id="monsender-pairing" hx-get="/internal/monsender-pairing?paired={{.Paired}}&pair={{.PairKey}}" hx-trigger="every 3s [!confirmOpen()]" hx-swap="outerHTML">
-  {{if .Requests.Rows}}{{template "webui/pairing_requests" .Requests}}{{end}}
+  {{if .Requests.Rows}}{{template "link/requests" .Requests}}{{end}}
   {{range .Awaiting}}<p class="field-hint">Approved. Waiting for {{.App}} to finish.</p>{{end}}
   {{with .Paired}}<p class="field-hint">Paired with {{.}}. <a href="#auth">Revoke one under API Tokens</a>.</p>{{end}}
   {{if not (or .Requests.Rows .Awaiting)}}
@@ -21,5 +21,5 @@
   {{end}}{{end}}
   {{end}}
 </div>
-{{with .Notice}}{{template "webui/pair_notice" .}}<span id="settings-pair-count" class="nav-count" hx-swap-oob="true">{{with len .Items}} ({{.}}){{end}}</span>{{end}}
+{{with .Notice}}{{template "link/notice" .}}<span id="settings-pair-count" class="nav-count" hx-swap-oob="true">{{with len .Items}} ({{.}}){{end}}</span>{{end}}
 {{end}}

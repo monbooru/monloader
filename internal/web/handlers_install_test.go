@@ -148,7 +148,7 @@ func TestThemesInstallIntoMonloaderAndShowEachAppsState(t *testing.T) {
 	postClosed(t, ts, srv, "/registry/install?kind=themes&name=mine&target=monloader", url.Values{})
 	postClosed(t, ts, srv, "/registry/install?kind=themes&name=mine&target=monbooru", url.Values{})
 	waitJobs(t, srv)
-	if data, err := os.ReadFile(filepath.Join(srv.themesDir(), "mine", "theme.css")); err != nil || string(data) != okCSS {
+	if data, err := os.ReadFile(filepath.Join(srv.ThemesDir(), "mine", "theme.css")); err != nil || string(data) != okCSS {
 		t.Fatalf("monloader's copy: %v", err)
 	}
 	_, body = get(t, ts, "/settings")
@@ -528,11 +528,11 @@ func TestAnInstalledThemeCanBeRemovedFromEachApp(t *testing.T) {
 		t.Errorf("the theme in use offers a remove: %s", row)
 	}
 	mustUpdate(t, srv, func(c *config.Config) { c.Server.Theme = "" })
-	if err := os.WriteFile(filepath.Join(srv.themesDir(), "bare.css"), []byte(okCSS), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(srv.ThemesDir(), "bare.css"), []byte(okCSS), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	postClosed(t, ts, srv, "/registry/remove?kind=themes&name=bare&target=monloader", url.Values{})
-	if _, err := os.Stat(filepath.Join(srv.themesDir(), "bare.css")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(srv.ThemesDir(), "bare.css")); !os.IsNotExist(err) {
 		t.Errorf("a theme that is one .css file stays after its remove: %v", err)
 	}
 }
@@ -734,7 +734,7 @@ func TestWithInstallsNotOfferedATaggerOrAPluginPostIsRefused(t *testing.T) {
 func TestAThemeInUseIsOfferedItsUpdateAndNoRemove(t *testing.T) {
 	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []wireinstall.Theme{{Name: "mine", SHA256: cssSum([]byte("old")), Active: true}}}}
 	srv, ts := installWeb(t, fake)
-	if err := writeFolder(srv.themesDir(), "mine", map[string][]byte{"theme.css": []byte(":root { --bg: #000000; }\n")}); err != nil {
+	if err := writeFolder(srv.ThemesDir(), "mine", map[string][]byte{"theme.css": []byte(":root { --bg: #000000; }\n")}); err != nil {
 		t.Fatal(err)
 	}
 	mustUpdate(t, srv, func(c *config.Config) { c.Server.Theme = "mine" })
@@ -837,8 +837,8 @@ func TestAnOutdatedThemeSaysItIsInstalled(t *testing.T) {
 func TestAnUpdateOverAThemeFolderEditedByHandAsksFirst(t *testing.T) {
 	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []wireinstall.Theme{{Name: "mine", SHA256: cssSum([]byte("old"))}}}}
 	srv, ts := installWeb(t, fake)
-	dir := filepath.Join(srv.themesDir(), "mine")
-	if err := writeFolder(srv.themesDir(), "mine", map[string][]byte{"theme.css": []byte(":root { --bg: #000000; }\n")}); err != nil {
+	dir := filepath.Join(srv.ThemesDir(), "mine")
+	if err := writeFolder(srv.ThemesDir(), "mine", map[string][]byte{"theme.css": []byte(":root { --bg: #000000; }\n")}); err != nil {
 		t.Fatal(err)
 	}
 	update := func(body, target string) string {
@@ -1140,7 +1140,7 @@ func TestAWithdrawnEntryStaysWhereItIsInstalledWithItsRemove(t *testing.T) {
 		Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true, Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}},
 			Models: []wireinstall.Model{{Name: "wd-swinv2", State: "installed"}}}}}}
 	srv, ts := signedWeb(t, fake, tree)
-	if err := writeFolder(srv.themesDir(), "mine", map[string][]byte{"theme.css": []byte(okCSS)}); err != nil {
+	if err := writeFolder(srv.ThemesDir(), "mine", map[string][]byte{"theme.css": []byte(okCSS)}); err != nil {
 		t.Fatal(err)
 	}
 	for view, rows := range map[string]map[string]string{
@@ -1482,7 +1482,7 @@ func TestACancelComesBackOnceTheJobHasEnded(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	})
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/registry/jobs/"+strconv.Itoa(next.ID)+"/cancel", strings.NewReader(url.Values{"view": {"themes"}, "_csrf": {srv.sessions.CSRFToken("anon")}}.Encode()))
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/registry/jobs/"+strconv.Itoa(next.ID)+"/cancel", strings.NewReader(url.Values{"view": {"themes"}, "_csrf": {srv.Sessions.CSRFToken("anon")}}.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("HX-Request", "true")
 	resp, err := ts.Client().Do(req)
@@ -2059,7 +2059,7 @@ func TestEveryStateOfAnInstallHasItsWayBackFromTheTab(t *testing.T) {
 
 func TestAThemeInMonloaderIsUsedAndDisabledFromItsRow(t *testing.T) {
 	srv, ts := installWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true}})
-	if err := writeFolder(srv.themesDir(), "mine", map[string][]byte{"theme.css": []byte(okCSS)}); err != nil {
+	if err := writeFolder(srv.ThemesDir(), "mine", map[string][]byte{"theme.css": []byte(okCSS)}); err != nil {
 		t.Fatal(err)
 	}
 	_, body := get(t, ts, "/registry?view=themes")
@@ -2068,7 +2068,7 @@ func TestAThemeInMonloaderIsUsedAndDisabledFromItsRow(t *testing.T) {
 		t.Errorf("monloader's installed theme: %s", cell)
 	}
 	postForm(t, ts, srv, "/settings/theme?theme=mine", url.Values{}).Body.Close()
-	if got := srv.cfg.Current().Server.Theme; got != "mine" {
+	if got := srv.Conf.Current().Server.Theme; got != "mine" {
 		t.Fatalf("theme after use = %q", got)
 	}
 	_, body = get(t, ts, "/registry?view=themes")
@@ -2077,7 +2077,7 @@ func TestAThemeInMonloaderIsUsedAndDisabledFromItsRow(t *testing.T) {
 		t.Errorf("monloader's theme in use: %s", cell)
 	}
 	postForm(t, ts, srv, "/settings/theme", url.Values{}).Body.Close()
-	if got := srv.cfg.Current().Server.Theme; got != "" {
+	if got := srv.Conf.Current().Server.Theme; got != "" {
 		t.Errorf("theme after disable = %q", got)
 	}
 }

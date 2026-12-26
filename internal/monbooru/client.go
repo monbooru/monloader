@@ -20,13 +20,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/monbooru/moncore/pairing"
+	appconfig "github.com/monbooru/moncore/app/config"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
-	"github.com/monbooru/monwire/pair"
 	wiresend "github.com/monbooru/monwire/send"
 )
 
@@ -55,7 +55,7 @@ type Result struct {
 // Client reads the API URL and token on every request, so a settings save
 // lands without a restart.
 type Client struct {
-	cfg    *config.Provider
+	cfg    *appconfig.Provider[config.Config]
 	http   *http.Client
 	upload *http.Client
 }
@@ -66,13 +66,13 @@ const pushAnswerTimeout = 10 * time.Minute
 // http's timeout is only a backstop for a wedged connection. upload has none,
 // since it would run through the body and fail a large file on a slow link on
 // every retry; its transport bounds the dial and monbooru's answer instead.
-func New(cfg *config.Provider) *Client {
-	transport := pairing.DirectTransport()
+func New(cfg *appconfig.Provider[config.Config]) *Client {
+	transport := link.DirectTransport()
 	transport.ResponseHeaderTimeout = pushAnswerTimeout
 	return &Client{
 		cfg:    cfg,
-		http:   pairing.PeerClient(10 * time.Minute),
-		upload: &http.Client{Transport: transport, CheckRedirect: pairing.NoRedirect},
+		http:   link.PeerClient(10 * time.Minute),
+		upload: &http.Client{Transport: transport, CheckRedirect: link.NoRedirect},
 	}
 }
 
@@ -762,59 +762,4 @@ func (c *Client) Health(ctx context.Context) monwire.Health {
 	var h monwire.Health
 	_ = json.Unmarshal(body, &h)
 	return h
-}
-
-// Unauthenticated: the operator approves the request in monbooru.
-// peerToken is what monbooru will call back with.
-func (c *Client) PairRequest(ctx context.Context, peerToken, selfURL, version string, scopes []string) (string, error) {
-	out, err := c.pairing().Request(ctx, pair.Request{
-		App:             monwire.AppMonloader,
-		URL:             selfURL,
-		RequestedScopes: scopes,
-		PeerToken:       peerToken,
-		Version:         version,
-	})
-	if se, ok := errors.AsType[*pairing.StatusError](err); ok {
-		if se.Msg != "" {
-			return "", fmt.Errorf("%s", se.Msg)
-		}
-		return "", fmt.Errorf("monbooru pairing request failed: %s", se.Line)
-	}
-	if err != nil {
-		return "", err
-	}
-	// A 200 from anything but monbooru's pairing endpoint carries no id.
-	if out.RequestID == "" {
-		return "", fmt.Errorf("monbooru answered the pairing request with no request id")
-	}
-	return out.RequestID, nil
-}
-
-// The token arrives once, on approval. A 404 means monbooru dropped the
-// request (a restart or its TTL), so it is status "not_found", not an error.
-func (c *Client) PairStatus(ctx context.Context, requestID string) (status, token string, err error) {
-	out, err := c.pairing().Status(ctx, requestID)
-	if se, ok := errors.AsType[*pairing.StatusError](err); ok {
-		if se.Status == http.StatusNotFound {
-			return "not_found", "", nil
-		}
-		return "", "", fmt.Errorf("monbooru pairing status failed: %s", se.Line)
-	}
-	if err != nil {
-		return "", "", err
-	}
-	return string(out.Status), out.Token, nil
-}
-
-// The caller passes the issued token, captured before it clears the stored one.
-func (c *Client) PairTeardown(ctx context.Context, token string) error {
-	err := c.pairing().Remove(ctx, token)
-	if se, ok := errors.AsType[*pairing.StatusError](err); ok {
-		return fmt.Errorf("monbooru pairing remove failed: %s", se.Line)
-	}
-	return err
-}
-
-func (c *Client) pairing() pairing.Client {
-	return pairing.Client{Base: c.base(), HTTP: c.http}
 }

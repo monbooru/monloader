@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
@@ -245,12 +246,12 @@ func newWebServer(t *testing.T, monbooruURL, password string) *Server {
 	extractors := []gdl.Extractor{{Category: "danbooru", Subcategory: "post", Example: "https://example.com/posts/1"}}
 	configPath := filepath.Join(t.TempDir(), "monloader.toml")
 	provider.Persist(configPath, "")
-	srv, err := NewServer(provider, configPath, t.TempDir(), t.TempDir(), q, monbooru.New(provider), fakeRunner{}, mapper, gdl.NewCatalog("1.32.1", "1.32.1", false, extractors, map[string]gdl.SupportedSite{"twitter": {Category: "twitter", Name: "Twitter", URL: "https://x.com/", Auth: "Cookies"}}), sitestate.New(), ptr.NewEngine(cfg.PTR), similarity.New(provider, mapper.CanonicalPostURL, mapper.PostURLFor), Desktop{})
+
+	profile := shell.Desktop{App: "monloader-test"}
+	srv, err := NewServer(provider, configPath, t.TempDir(), t.TempDir(), q, monbooru.New(provider), fakeRunner{}, mapper, gdl.NewCatalog("1.32.1", "1.32.1", false, extractors, map[string]gdl.SupportedSite{"twitter": {Category: "twitter", Name: "Twitter", URL: "https://x.com/", Auth: "Cookies"}}), sitestate.New(), ptr.NewEngine(cfg.PTR), similarity.New(provider, mapper.CanonicalPostURL, mapper.PostURLFor), profile, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	srv.desktopApp = "monloader-test"
 	t.Cleanup(func() { _ = srv.DesktopHook().SetAutostart(false) })
 	return srv
 }
@@ -551,7 +552,7 @@ func TestSiteFolderSave(t *testing.T) {
 			} else {
 				resp.Body.Close()
 			}
-			if got := srv.cfg.Current().FindSite("danbooru").Folder; got != tc.want {
+			if got := srv.Conf.Current().FindSite("danbooru").Folder; got != tc.want {
 				t.Errorf("folder = %q, want %q", got, tc.want)
 			}
 		})
@@ -893,7 +894,7 @@ func TestCSRFRejectsMissingToken(t *testing.T) {
 	for _, tc := range []struct{ name, token string }{
 		{"missing", ""},
 		{"garbage", "not-a-token"},
-		{"another session", srv.sessions.CSRFToken("some-other-session")},
+		{"another session", srv.Sessions.CSRFToken("some-other-session")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			form := url.Values{"url": {"http://x"}}
@@ -911,7 +912,7 @@ func TestCSRFRejectsMissingToken(t *testing.T) {
 		})
 	}
 
-	form := url.Values{"url": {"http://x"}, "_csrf": {srv.sessions.CSRFToken("anon")}}
+	form := url.Values{"url": {"http://x"}, "_csrf": {srv.Sessions.CSRFToken("anon")}}
 	resp, err := http.PostForm(ts.URL+"/", form)
 	if err != nil {
 		t.Fatal(err)
@@ -1006,7 +1007,7 @@ func TestLoginReturnsToTheRequestedPageOnly(t *testing.T) {
 		"/\t/evil.example":      "/",
 		"javascript:alert(1)":   "/",
 	} {
-		resp, err := client.PostForm(ts.URL+"/login", url.Values{"_csrf": {srv.sessions.CSRFToken("anon")}, "password": {"secret"}, "next": {next}})
+		resp, err := client.PostForm(ts.URL+"/login", url.Values{"_csrf": {srv.Sessions.CSRFToken("anon")}, "password": {"secret"}, "next": {next}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1029,14 +1030,14 @@ func pairMBWith(t *testing.T, srv *Server, apiToken string) string {
 }
 
 func storeCfg(srv *Server, fn func(*config.Config)) {
-	cfg := srv.cfg.Current().Clone()
+	cfg := srv.Conf.Current().Clone()
 	fn(cfg)
-	srv.cfg.Store(cfg)
+	srv.Conf.Store(cfg)
 }
 
 func mustUpdate(t *testing.T, srv *Server, fn func(*config.Config)) {
 	t.Helper()
-	if err := srv.cfg.Update(func(c *config.Config) error { fn(c); return nil }); err != nil {
+	if err := srv.Conf.Update(func(c *config.Config) error { fn(c); return nil }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1121,7 +1122,7 @@ func TestConnLightPausesTheLink(t *testing.T) {
 	}
 
 	frag := readAnswer(t, postForm(t, ts, srv, "/internal/monbooru/pause", url.Values{}))
-	if !srv.cfg.Current().Monbooru.Paused {
+	if !srv.Conf.Current().Monbooru.Paused {
 		t.Error("pause should persist the hold")
 	}
 	if !strings.Contains(frag, "connection paused") || !strings.Contains(frag, "/internal/monbooru/resume") {
@@ -1145,7 +1146,7 @@ func TestConnLightPausesTheLink(t *testing.T) {
 	}
 
 	frag = readAnswer(t, postForm(t, ts, srv, "/internal/monbooru/resume", url.Values{}))
-	if srv.cfg.Current().Monbooru.Paused {
+	if srv.Conf.Current().Monbooru.Paused {
 		t.Error("resume should lift the hold")
 	}
 	if !strings.Contains(frag, "checking monbooru") || !strings.Contains(frag, "load delay:1s") {
@@ -1238,15 +1239,15 @@ func TestConfigSaveIsRaceFree(t *testing.T) {
 				case <-stop:
 					return
 				default:
-					_ = srv.cfg.Current().Monbooru.APIToken
-					_ = len(srv.cfg.Current().Sites)
+					_ = srv.Conf.Current().Monbooru.APIToken
+					_ = len(srv.Conf.Current().Sites)
 					_ = srv.mapper.Gallery("gelbooru")
 				}
 			}
 		}()
 	}
 	for i := 0; i < 100; i++ {
-		err := srv.cfg.Update(func(c *config.Config) error {
+		err := srv.Conf.Update(func(c *config.Config) error {
 			c.Monbooru.APIToken = "tok" + strconv.Itoa(i)
 			c.Sites = append(c.Sites, config.Site{Name: "gelbooru", Gallery: "g"})
 			return nil

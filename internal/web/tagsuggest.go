@@ -71,5 +71,5 @@ func (s *Server) tagSuggest(w http.ResponseWriter, r *http.Request) {
 	for i, t := range found {
 		items[i] = webui.SuggestItem{Name: t.Name, Alias: t.Alias, Color: t.Color, UsageCount: t.UsageCount, ShowCount: true}
 	}
-	s.render(w, "webui/suggest_list", webui.TagSuggestList(items))
+	s.RenderTemplate(w, "webui/suggest_list", webui.TagSuggestList(items))
 }

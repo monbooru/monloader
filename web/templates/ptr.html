@@ -1,5 +1,4 @@
-{{define "ptr"}}{{template "doc_head" .}}
-{{template "topbar" .}}
+{{define "ptr"}}{{template "shell/layout_head" .}}
 <div class="content-scroll">
 <main id="content" class="ptr-shell">
   <h2>Public Tag Repository</h2>
@@ -13,8 +12,7 @@
   {{end}}
 </main>
 </div>
-{{template "footer" .}}
-{{template "doc_foot" .}}{{end}}
+{{template "shell/layout_end" .}}{{end}}
 
 {{define "ptr_body"}}{{with .PTR}}
 {{if .PathMissing}}<p class="flash-warn">{{if .DataPath}}The data path {{.DataPath}} does not exist.{{else}}No data path is set.{{end}} Change it in <a href="/settings#ptr">Settings</a>, or in Docker mount a volume there.</p>{{end}}

@@ -165,7 +165,7 @@ func TestASetIsAddedEditedUpdatedWithdrawnAndOutlivesTheCopy(t *testing.T) {
 	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", `{"kind": "rules", "name": "names", "reason": "replaced", "since": "2026-12-01"}`, "NOTICE", "").Replace(regIndex))}
 	seedRegistry(t, srv, tree)
 	srv.registryArrived(srv.reg.View().Copy)
-	if srv.cfg.Current().RuleSets[0].On {
+	if srv.Conf.Current().RuleSets[0].On {
 		t.Error("a withdrawn set stays on")
 	}
 	_, body = get(t, ts, "/queue")
@@ -174,7 +174,7 @@ func TestASetIsAddedEditedUpdatedWithdrawnAndOutlivesTheCopy(t *testing.T) {
 	}
 	postClosed(t, ts, srv, "/rules/sets/names/dismiss", url.Values{})
 	postClosed(t, ts, srv, "/rules/sets/names/on", url.Values{})
-	if rs := srv.cfg.Current().RuleSets[0]; !rs.On || !rs.Kept || !rs.Seen {
+	if rs := srv.Conf.Current().RuleSets[0]; !rs.On || !rs.Kept || !rs.Seen {
 		t.Errorf("set = %+v", rs)
 	}
 	delete(tree, "rules/names.json")
@@ -185,7 +185,7 @@ func TestASetIsAddedEditedUpdatedWithdrawnAndOutlivesTheCopy(t *testing.T) {
 		t.Error("a set the copy no longer lists reads not in the registry and keeps working")
 	}
 	postClosed(t, ts, srv, "/rules/sets/names/remove", url.Values{})
-	if len(srv.cfg.Current().RuleSets) != 0 || srv.mapper.FindRules("blonde", "danbooru").Sent != "blonde" {
+	if len(srv.Conf.Current().RuleSets) != 0 || srv.mapper.FindRules("blonde", "danbooru").Sent != "blonde" {
 		t.Error("remove leaves the set")
 	}
 }
@@ -232,7 +232,7 @@ func TestSharingBuildsACheckedFileAndAShortAddressOrTheClipboard(t *testing.T) {
 	if !strings.Contains(body, "/new/main/sites?filename=danbooru.json&amp;value=") || strings.Contains(body, "data-clip") {
 		t.Error("a short site file is filled into GitHub's new-file page")
 	}
-	if srv.cfg.Current().Registry.Credit != "" {
+	if srv.Conf.Current().Registry.Credit != "" {
 		t.Error("a site's share keeps a credit")
 	}
 	if u, clip := srv.shareURL("sites", "x", []byte(strings.Repeat("a", maxPrefill)), false); !clip || strings.Contains(u, "value=") {
@@ -245,7 +245,7 @@ func TestSharingBuildsACheckedFileAndAShortAddressOrTheClipboard(t *testing.T) {
 	if !strings.Contains(body, "Ready to share") || !strings.Contains(body, "data-clip") || !strings.Contains(body, "/new/main/rules?filename=mine.json") {
 		t.Errorf("rules share: %s", truncate(body))
 	}
-	if srv.cfg.Current().Registry.Credit != "me" {
+	if srv.Conf.Current().Registry.Credit != "me" {
 		t.Error("the credit is not kept")
 	}
 }
@@ -310,8 +310,8 @@ func TestTheTabSaysNotFetchedYetBeforeAFetch(t *testing.T) {
 func TestANewConfigIsOfferedTheDefaultSetsOnceFetched(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
-	if len(srv.cfg.Current().RuleSets) != 0 {
-		t.Fatalf("a new config has sets: %+v", srv.cfg.Current().RuleSets)
+	if len(srv.Conf.Current().RuleSets) != 0 {
+		t.Fatalf("a new config has sets: %+v", srv.Conf.Current().RuleSets)
 	}
 	if _, body := get(t, ts, "/rules"); strings.Contains(body, "set-offer") {
 		t.Error("a default set is offered before the registry was fetched")

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
@@ -95,7 +96,7 @@ func serverWith(t *testing.T, proc queue.Processor) *Server {
 	}
 	configPath := filepath.Join(t.TempDir(), "monloader.toml")
 	provider.Persist(configPath, "")
-	srv, err := NewServer(provider, configPath, t.TempDir(), t.TempDir(), q, monbooru.New(provider), fakeRunner{}, mapper, gdl.NewCatalog("1.32.1", "1.32.1", false, []gdl.Extractor{}, nil), sitestate.New(), ptr.NewEngine(cfg.PTR), similarity.New(provider, mapper.CanonicalPostURL, mapper.PostURLFor), Desktop{})
+	srv, err := NewServer(provider, configPath, t.TempDir(), t.TempDir(), q, monbooru.New(provider), fakeRunner{}, mapper, gdl.NewCatalog("1.32.1", "1.32.1", false, []gdl.Extractor{}, nil), sitestate.New(), ptr.NewEngine(cfg.PTR), similarity.New(provider, mapper.CanonicalPostURL, mapper.PostURLFor), shell.Desktop{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +111,7 @@ func serveProc(t *testing.T, proc queue.Processor) (*Server, *httptest.Server) {
 
 func renderRows(srv *Server, groups ...jobGroup) string {
 	rec := httptest.NewRecorder()
-	srv.render(rec, "queue_rows", map[string]any{"Groups": groups, "MonbooruURL": "", "CSRFToken": "t", "Page": 1, "TotalPages": 1})
+	srv.RenderTemplate(rec, "queue_rows", map[string]any{"Groups": groups, "MonbooruURL": "", "CSRFToken": "t", "Page": 1, "TotalPages": 1})
 	return rec.Body.String()
 }
 
@@ -400,7 +401,7 @@ func TestQueueRowsRendersItems(t *testing.T) {
 	if strings.Contains(plain, "/i/abc123") || strings.Contains(plain, "/images/9") {
 		t.Error("without web_url an item must not link monbooru through api_url")
 	}
-	srv.cfg.Current().Monbooru.WebURL = "http://mb.example"
+	srv.Conf.Current().Monbooru.WebURL = "http://mb.example"
 	_, rows := get(t, ts, "/internal/queue-rows")
 	for _, want := range []string{"items-row", "data-job=", "hx-preserve", "/internal/queue-rows/" + itoa(id) + "/items", "created</span>", "total</span>"} {
 		if !strings.Contains(rows, want) {
@@ -421,10 +422,10 @@ func TestQueueRowsRendersItems(t *testing.T) {
 
 func TestQueueItemsLinkThroughLoopbackAPIURL(t *testing.T) {
 	srv, ts := serveProc(t, itemsProc{})
-	srv.cfg.Current().Server.BindAddress = "127.0.0.1:8456"
+	srv.Conf.Current().Server.BindAddress = "127.0.0.1:8456"
 	id := finishJob(t, srv, "http://danbooru/pools/1")
 	_, items := get(t, ts, "/internal/queue-rows/"+itoa(id)+"/items")
-	api := srv.cfg.Current().Monbooru.APIURL
+	api := srv.Conf.Current().Monbooru.APIURL
 	if !strings.Contains(items, `href="`+api+`/i/abc123"`) {
 		t.Errorf("a blank web_url on loopback should link through %s, got %q", api, items)
 	}
@@ -631,7 +632,7 @@ func TestQueueItemsCap(t *testing.T) {
 	}
 	render := func(items []queue.Item) string {
 		rec := httptest.NewRecorder()
-		srv.render(rec, "queue_items_capped", map[string]any{"Items": items, "MonbooruURL": ""})
+		srv.RenderTemplate(rec, "queue_items_capped", map[string]any{"Items": items, "MonbooruURL": ""})
 		return rec.Body.String()
 	}
 
@@ -692,7 +693,7 @@ func TestQueueItemFailedLookupLinksImage(t *testing.T) {
 	srv := serverWith(t, noopProc{})
 	rec := httptest.NewRecorder()
 	items := []queue.Item{{Status: send.ItemFailed, Outcome: send.OutcomeFailed, ErrorCode: send.CodeHashNotFound}}
-	srv.render(rec, "queue_items", map[string]any{"Items": items, "MonbooruURL": "http://mb", "ImageID": int64(42), "Kind": queue.KindLookup})
+	srv.RenderTemplate(rec, "queue_items", map[string]any{"Items": items, "MonbooruURL": "http://mb", "ImageID": int64(42), "Kind": queue.KindLookup})
 	body := rec.Body.String()
 	if !strings.Contains(body, `href="http://mb/images/42"`) || !strings.Contains(body, ">monbooru</a>") {
 		t.Errorf("failed lookup should link to its monbooru image, got %q", body)

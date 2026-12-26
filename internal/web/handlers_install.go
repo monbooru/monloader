@@ -274,15 +274,15 @@ func rowNames[T any](entries map[string]T, v registry.View, kind string) []strin
 // themeTargets are the apps a theme installs into: monbooru only while
 // installs into it are offered and no banner says why they cannot go there.
 func (s *Server) themeTargets(banner string) []string {
-	if s.cfg.Current().Registry.Install && banner == "" {
+	if s.Conf.Current().Registry.Install && banner == "" {
 		return []string{targetMonloader, targetMonbooru}
 	}
 	return []string{targetMonloader}
 }
 
 func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner string) []installRow {
-	local, _ := theme.List(builtinThemes, s.themesDir())
-	active := s.themes.ActiveIn(local).Name
+	local, _ := theme.List(s.Themes.Builtin, s.ThemesDir())
+	active := s.Themes.ActiveIn(local).Name
 	var rows []installRow
 	for _, name := range rowNames(v.Copy.Themes, v, registry.KindThemes) {
 		t := v.Copy.Themes[name]
@@ -316,10 +316,10 @@ func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner str
 			var edited []string
 			switch target {
 			case targetMonloader:
-				builtin = slices.ContainsFunc(builtinThemes, func(b theme.Theme) bool { return b.Name == name })
-				if data, err := os.ReadFile(filepath.Join(s.themesDir(), name, "theme.css")); err == nil {
+				builtin = slices.ContainsFunc(s.Themes.Builtin, func(b theme.Theme) bool { return b.Name == name })
+				if data, err := os.ReadFile(filepath.Join(s.ThemesDir(), name, "theme.css")); err == nil {
 					have = cssSum(data)
-					edited = theme.Edited(filepath.Join(s.themesDir(), name))
+					edited = theme.Edited(filepath.Join(s.ThemesDir(), name))
 				}
 				inUse = active == name
 			case targetMonbooru:
@@ -458,7 +458,7 @@ func (s *Server) CheckManifestDaily(ctx context.Context) {
 }
 
 func (s *Server) checkManifest(ctx context.Context) {
-	if !s.cfg.Current().Registry.CheckDaily || !s.hasPairedToken(monwire.AppMonbooru) || !s.reg.ManifestDue(manifestEvery) {
+	if !s.Conf.Current().Registry.CheckDaily || !s.hasPairedToken(monwire.AppMonbooru) || !s.reg.ManifestDue(manifestEvery) {
 		return
 	}
 	askCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -588,7 +588,7 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 		switch {
 		case !ok || vouched == nil || !registryChanged(e, name, vouched) && len(e.Differs) == 0 && !e.Legacy:
 		case w.State == install.WorkerOffline || w.State == install.WorkerPaused || !w.Writable && w.State != install.WorkerAsleep:
-		case signed.Gated && len(missingFiles(e, *signed)) > 0 && s.cfg.Current().Registry.HFToken == "":
+		case signed.Gated && len(missingFiles(e, *signed)) > 0 && s.Conf.Current().Registry.HFToken == "":
 			c.State, c.Options = c.State+"; its update needs a Hugging Face token", true
 		default:
 			c.Action, c.ActionLabel = installAction(registry.KindTaggers, name, w.Name, "Update")
@@ -622,7 +622,7 @@ func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worke
 		c.State, c.Warn = "read-only", true
 		return c
 	}
-	if entry.Gated && s.cfg.Current().Registry.HFToken == "" {
+	if entry.Gated && s.Conf.Current().Registry.HFToken == "" {
 		c.State, c.Options = "needs a Hugging Face token", true
 		return c
 	}
@@ -723,7 +723,7 @@ func (s *Server) installTheme(ctx context.Context, name string, t registry.Theme
 	files := themeFiles(t)
 	if target == targetMonloader {
 		report("writing", 50)
-		return writeFolder(s.themesDir(), name, files)
+		return writeFolder(s.ThemesDir(), name, files)
 	}
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
@@ -880,7 +880,7 @@ func missingFiles(running, next worker.CatalogEntry) []worker.CatalogFile {
 // canFetch refuses files the work folder has no room for, or that are not
 // Hugging Face files, and a gated model's while no token is set.
 func (s *Server) canFetch(gated bool, files []worker.CatalogFile) error {
-	if len(files) > 0 && gated && s.cfg.Current().Registry.HFToken == "" {
+	if len(files) > 0 && gated && s.Conf.Current().Registry.HFToken == "" {
 		return errors.New("it needs a Hugging Face token: set one in the options")
 	}
 	var size int64
@@ -902,7 +902,7 @@ func (s *Server) canFetch(gated bool, files []worker.CatalogFile) error {
 func (s *Server) fetchModelFile(ctx context.Context, gated bool, files []worker.CatalogFile, k int, report registry.Report) (string, error) {
 	d := registry.Download{Dir: s.downloadDir(), Client: s.fetches}
 	if gated {
-		d.Token = s.cfg.Current().Registry.HFToken
+		d.Token = s.Conf.Current().Registry.HFToken
 	}
 	f := files[k]
 	path, err := d.Fetch(ctx, f.URL, f.Size, f.SHA256, func(_ string, pct int) {
@@ -967,10 +967,10 @@ func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
 	kept := ""
 	switch {
 	case kind == registry.KindThemes && target == targetMonloader:
-		if err = s.themes.Remove(name); err != nil {
+		if err = s.Themes.Remove(name); err != nil {
 			err = fmt.Errorf("could not remove %s: %w", name, err)
 		}
-	case kind == registry.KindThemes && target == targetMonbooru && s.cfg.Current().Registry.Install:
+	case kind == registry.KindThemes && target == targetMonbooru && s.Conf.Current().Registry.Install:
 		err = s.client.RemoveTheme(ctx, name)
 	case kind == registry.KindTaggers || kind == jobModel:
 		err = s.client.RemoveModel(ctx, target, name)
@@ -1040,7 +1040,7 @@ func (s *Server) registryStatus(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	s.render(w, "registry_jobs", map[string]any{"Jobs": s.transfers.Jobs(), "Busy": s.transfers.Busy(), "Place": s.registryPlace(r, r.FormValue("view")), "Cells": true})
+	s.RenderTemplate(w, "registry_jobs", map[string]any{"Jobs": s.transfers.Jobs(), "Busy": s.transfers.Busy(), "Place": s.registryPlace(r, r.FormValue("view")), "Cells": true})
 }
 
 // writeFolder puts files in dir/name, a reader never seeing half of it.

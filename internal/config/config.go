@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -16,8 +15,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/monbooru/moncore/apitoken"
-	"github.com/monbooru/moncore/fsx"
-	"github.com/monbooru/moncore/logx"
+	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/session"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
@@ -26,23 +24,36 @@ import (
 type Config struct {
 	// SetupDone gates the desktop first-run wizard; a file without the
 	// key loads as true, so an upgrade skips it.
-	SetupDone       bool             `toml:"setup_done"`
-	Server          ServerConfig     `toml:"server"`
-	Monbooru        MonbooruConfig   `toml:"monbooru"`
-	Downloader      DownloaderConfig `toml:"downloader"`
-	Tags            TagsConfig       `toml:"tags"`
-	GalleryDL       GalleryDLConfig  `toml:"gallerydl"`
-	Auth            AuthConfig       `toml:"auth"`
-	Log             LogConfig        `toml:"log"`
-	PTR             PTRConfig        `toml:"ptr"`
-	Lookup          LookupConfig     `toml:"lookup"`
-	Desktop         DesktopConfig    `toml:"desktop"`
-	Sites           []Site           `toml:"sites"`
-	TagOverrides    []TagOverride    `toml:"tag_overrides"`
-	RatingOverrides []RatingOverride `toml:"rating_overrides"`
-	HostLabels      []HostLabel      `toml:"host_labels"`
-	RuleSets        []RuleSet        `toml:"rule_sets,omitempty"`
-	Registry        RegistryConfig   `toml:"registry"`
+	SetupDone       bool              `toml:"setup_done"`
+	Server          appconfig.Server  `toml:"server"`
+	Monbooru        MonbooruConfig    `toml:"monbooru"`
+	Downloader      DownloaderConfig  `toml:"downloader"`
+	Tags            TagsConfig        `toml:"tags"`
+	GalleryDL       GalleryDLConfig   `toml:"gallerydl"`
+	Auth            appconfig.Auth    `toml:"auth"`
+	Log             appconfig.Log     `toml:"log"`
+	PTR             PTRConfig         `toml:"ptr"`
+	Lookup          LookupConfig      `toml:"lookup"`
+	Desktop         appconfig.Desktop `toml:"desktop"`
+	Sites           []Site            `toml:"sites"`
+	TagOverrides    []TagOverride     `toml:"tag_overrides"`
+	RatingOverrides []RatingOverride  `toml:"rating_overrides"`
+	HostLabels      []HostLabel       `toml:"host_labels"`
+	RuleSets        []RuleSet         `toml:"rule_sets,omitempty"`
+	Registry        RegistryConfig    `toml:"registry"`
+
+	loaded appconfig.Loaded
+}
+
+func (cfg *Config) shared() appconfig.Shared {
+	return appconfig.Shared{
+		SetupDone: &cfg.SetupDone,
+		Server:    &cfg.Server,
+		Auth:      &cfg.Auth,
+		Log:       &cfg.Log,
+		Desktop:   &cfg.Desktop,
+		Loaded:    &cfg.loaded,
+	}
 }
 
 // A rule set added from the registry: its rules are read from its copy in
@@ -76,13 +87,6 @@ type RegistryConfig struct {
 	Credit            string   `toml:"credit,omitempty"`
 	HFToken           string   `toml:"hf_token,omitempty"`
 	DismissedDefaults []string `toml:"dismissed_defaults,omitempty"`
-}
-
-type ServerConfig struct {
-	BindAddress string `toml:"bind_address"`
-	BaseURL     string `toml:"base_url"`
-	BooruName   string `toml:"name"`
-	Theme       string `toml:"theme"`
 }
 
 type MonbooruConfig struct {
@@ -163,13 +167,6 @@ type GalleryDLConfig struct {
 	SupportedSitesPath string `toml:"supportedsites_path"`
 }
 
-type AuthConfig struct {
-	EnablePassword      bool          `toml:"enable_password"`
-	PasswordHash        string        `toml:"password_hash"`
-	SessionLifetimeDays int           `toml:"session_lifetime_days"`
-	Tokens              apitoken.List `toml:"tokens,omitempty"`
-}
-
 var AllScopes = []string{monwire.ScopeRead, monwire.ScopeWrite}
 
 func IsHexHash(s string, n int) bool {
@@ -200,16 +197,6 @@ func NormalizeURL(s string) string {
 
 func IsRelativeFolder(s string) bool {
 	return !strings.HasPrefix(s, "/") && !slices.Contains(strings.Split(s, "/"), "..")
-}
-
-type LogConfig struct {
-	Level string `toml:"level"`
-}
-
-// DesktopConfig holds only the tray switch: start-at-login and the menu
-// entry live where the platform reads them.
-type DesktopConfig struct {
-	Tray bool `toml:"tray"`
 }
 
 type PTRConfig struct {
@@ -342,7 +329,7 @@ type HostLabel struct {
 
 func Default() *Config {
 	return &Config{
-		Server: ServerConfig{
+		Server: appconfig.Server{
 			BindAddress: "0.0.0.0:" + monwire.PortMonloader,
 			BaseURL:     "http://localhost:" + monwire.PortMonloader,
 		},
@@ -362,12 +349,8 @@ func Default() *Config {
 			CookiesDir:   "/config/cookies",
 			SleepRequest: 1.0,
 		},
-		Auth: AuthConfig{
-			SessionLifetimeDays: 7,
-		},
-		Log: LogConfig{
-			Level: "warn",
-		},
+		Auth: appconfig.DefaultAuth(),
+		Log:  appconfig.DefaultLog(),
 		PTR: PTRConfig{
 			DataPath:    "/ptr",
 			Address:     "https://ptr.hydrus.network:45871",
@@ -381,9 +364,7 @@ func Default() *Config {
 			Saucenao:             LookupService{Order: 3},
 			ScheduledDailyBudget: defaultScheduledDailyBudget,
 		},
-		Desktop: DesktopConfig{
-			Tray: true,
-		},
+		Desktop:  appconfig.DefaultDesktop(),
 		Sites:    append([]Site(nil), defaultLookupSites...),
 		Registry: RegistryConfig{CheckOnOpen: true, CheckDaily: true, Install: true},
 	}
@@ -431,67 +412,45 @@ func portableDefaults(cfg *Config) {
 	cfg.PTR.DataPath = ""
 }
 
-// An empty file counts only for a portable install: the archives ship one
-// as their marker.
-func absent(path string, portable bool) (bool, error) {
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return true, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("reading config file: %w", err)
-	}
-	return portable && len(strings.TrimSpace(string(b))) == 0, nil
-}
-
 // binary_path is left alone: it names a command on PATH as often as a file.
-func mapPaths(cfg *Config, base string, f func(path, base string) string) {
-	cfg.GalleryDL.ConfigPath = f(cfg.GalleryDL.ConfigPath, base)
-	cfg.GalleryDL.ArchivePath = f(cfg.GalleryDL.ArchivePath, base)
-	cfg.GalleryDL.CookiesDir = f(cfg.GalleryDL.CookiesDir, base)
-	cfg.GalleryDL.SupportedSitesPath = f(cfg.GalleryDL.SupportedSitesPath, base)
-	cfg.PTR.DataPath = f(cfg.PTR.DataPath, base)
+func mapPaths(cfg *Config, f func(string) string) {
+	cfg.GalleryDL.ConfigPath = f(cfg.GalleryDL.ConfigPath)
+	cfg.GalleryDL.ArchivePath = f(cfg.GalleryDL.ArchivePath)
+	cfg.GalleryDL.CookiesDir = f(cfg.GalleryDL.CookiesDir)
+	cfg.GalleryDL.SupportedSitesPath = f(cfg.GalleryDL.SupportedSitesPath)
+	cfg.PTR.DataPath = f(cfg.PTR.DataPath)
 	for i := range cfg.Sites {
-		cfg.Sites[i].Cookies = f(cfg.Sites[i].Cookies, base)
+		cfg.Sites[i].Cookies = f(cfg.Sites[i].Cookies)
 	}
 }
 
-func RelativizeIn(cfg *Config, base string) { mapPaths(cfg, base, fsx.RelIn) }
-
-// Load applies seed only to a config it creates, so a container's volume layout
-// is never rewritten. A non-empty base resolves the file's relative paths against
-// it, so a portable install can move.
-func Load(path, base string, seed func(*Config)) (*Config, error) {
-	fresh, err := absent(path, base != "")
-	if err != nil {
-		return nil, err
-	}
-	if fresh {
+var file = appconfig.Loader[Config]{
+	App: "monloader",
+	Defaults: func(portable bool) *Config {
 		cfg := Default()
-		if base != "" {
+		if portable {
 			portableDefaults(cfg)
 		}
-		if seed != nil {
-			seed(cfg)
-		}
-		if writeErr := Save(cfg, path); writeErr != nil {
-			return nil, fmt.Errorf("creating default config: %w", writeErr)
-		}
-	}
-
-	cfg, unknown, err := decodeFile(path, base)
-	if err != nil {
-		return nil, err
-	}
-	if len(unknown) > 0 {
-		logx.Warnf("config: ignoring unknown key(s) in %s, which the next settings save drops: %v", path, unknown)
-	}
-	applyEnvOverrides(cfg)
-	if err := validate(cfg); err != nil {
-		return nil, err
-	}
-	return cfg, nil
+		return cfg
+	},
+	Shared: (*Config).shared,
+	Clone:  (*Config).Clone,
+	// The file's entries replace the defaults rather than merge into them.
+	Prepare: func(cfg *Config) {
+		cfg.Sites = nil
+		cfg.TagOverrides = nil
+		cfg.RatingOverrides = nil
+		cfg.HostLabels = nil
+		cfg.Lookup = LookupConfig{}
+	},
+	Decoded:  seedLookupDefaults,
+	Sections: []appconfig.Section[Config]{{Env: applyEnvOverrides, Check: validate, Paths: mapPaths}},
 }
+
+func NewProvider(cfg *Config) *appconfig.Provider[Config] { return file.Provider(cfg) }
+
+// File reads and writes monloader.toml.
+func File() *appconfig.Loader[Config] { return &file }
 
 // A file predating scheduled_daily_budget gets the default: 0 refuses
 // every scheduled lookup. One with no [lookup] predates the similarity
@@ -527,57 +486,6 @@ func seedLookupDefaults(cfg *Config, md toml.MetaData) {
 	}
 	cfg.Lookup.Iqdb.Order = highest + 1
 	cfg.Lookup.Saucenao.Order = highest + 2
-}
-
-// LoadFromFileIn skips the MONLOADER_* overrides: a save writes this layer,
-// so an env value never lands in the file. Nor is it validated, since a key
-// the environment supplies can be empty here. A caller must pass the base it
-// loaded with, or a key the file omits takes the container default and a
-// save writes it into the file.
-func LoadFromFileIn(path, base string) (*Config, error) {
-	cfg, _, err := decodeFile(path, base)
-	return cfg, err
-}
-
-func decodeFile(path, base string) (*Config, []toml.Key, error) {
-	var unknown []toml.Key
-	cfg := Default()
-	if base != "" {
-		portableDefaults(cfg)
-	}
-	if _, err := os.Stat(path); err == nil {
-		// Cleared so the file's entries replace the defaults rather than
-		// merge into them.
-		cfg.Sites = nil
-		cfg.TagOverrides = nil
-		cfg.RatingOverrides = nil
-		cfg.HostLabels = nil
-		cfg.Lookup = LookupConfig{}
-		cfg.SetupDone = true
-		md, err := toml.DecodeFile(path, cfg)
-		if err != nil {
-			return nil, nil, fmt.Errorf("parsing config file %q: %w", path, err)
-		}
-		seedLookupDefaults(cfg, md)
-		unknown = md.Undecoded()
-	} else if !os.IsNotExist(err) {
-		return nil, nil, fmt.Errorf("checking config file: %w", err)
-	}
-	if base != "" {
-		mapPaths(cfg, base, fsx.AbsIn)
-	} else if wd, err := os.Getwd(); err == nil {
-		mapPaths(cfg, wd, fsx.AbsIn)
-	}
-	return cfg, unknown, nil
-}
-
-func Save(cfg *Config, path string) error {
-	return fsx.WriteDurable(path, func(f *os.File) error {
-		if err := toml.NewEncoder(f).Encode(cfg); err != nil {
-			return fmt.Errorf("encoding config: %w", err)
-		}
-		return nil
-	})
 }
 
 // Every element type is a plain value except the lists and maps cloned below; a new
@@ -746,88 +654,38 @@ func ValidateSiteAgent(s string) error {
 	return nil
 }
 
-const bindAddressEnv = "MONLOADER_SERVER_BIND_ADDRESS"
-
-// BindPinned names the variable that sets server.bind_address, while it is
-// set.
-func BindPinned() string {
-	if os.Getenv(bindAddressEnv) == "" {
-		return ""
-	}
-	return bindAddressEnv
+func applyEnvOverrides(e *appconfig.Env[Config]) {
+	appconfig.Var(e, "monbooru.api_url", func(c *Config) *string { return &c.Monbooru.APIURL }, appconfig.String)
+	appconfig.Var(e, "monbooru.api_token", func(c *Config) *string { return &c.Monbooru.APIToken }, appconfig.String)
+	appconfig.Var(e, "monbooru.web_url", func(c *Config) *string { return &c.Monbooru.WebURL }, appconfig.String)
+	appconfig.Var(e, "monbooru.default_gallery", func(c *Config) *string { return &c.Monbooru.DefaultGallery }, appconfig.String)
+	appconfig.Var(e, "downloader.default_folder", func(c *Config) *string { return &c.Downloader.DefaultFolder }, appconfig.String)
+	appconfig.Var(e, "gallerydl.binary_path", func(c *Config) *string { return &c.GalleryDL.BinaryPath }, appconfig.String)
+	appconfig.Var(e, "gallerydl.config_path", func(c *Config) *string { return &c.GalleryDL.ConfigPath }, appconfig.String)
+	appconfig.Var(e, "gallerydl.archive_path", func(c *Config) *string { return &c.GalleryDL.ArchivePath }, appconfig.String)
+	appconfig.Var(e, "gallerydl.cookies_dir", func(c *Config) *string { return &c.GalleryDL.CookiesDir }, appconfig.String)
+	appconfig.Var(e, "gallerydl.supportedsites_path", func(c *Config) *string { return &c.GalleryDL.SupportedSitesPath }, appconfig.String)
+	appconfig.Var(e, "ptr.data_path", func(c *Config) *string { return &c.PTR.DataPath }, appconfig.String)
+	appconfig.Var(e, "ptr.address", func(c *Config) *string { return &c.PTR.Address }, appconfig.String)
+	appconfig.Var(e, "ptr.access_key", func(c *Config) *string { return &c.PTR.AccessKey }, appconfig.String)
+	appconfig.Var(e, "lookup.saucenao.api_key", func(c *Config) *string { return &c.Lookup.Saucenao.APIKey }, appconfig.String)
+	appconfig.Var(e, "lookup.iqdb.url", func(c *Config) *string { return &c.Lookup.Iqdb.URL }, appconfig.String)
+	appconfig.Var(e, "lookup.saucenao.url", func(c *Config) *string { return &c.Lookup.Saucenao.URL }, appconfig.String)
+	appconfig.Var(e, "downloader.concurrency", func(c *Config) *int { return &c.Downloader.Concurrency }, strconv.Atoi)
+	appconfig.Var(e, "downloader.max_items_per_job", func(c *Config) *int { return &c.Downloader.MaxItemsPerJob }, strconv.Atoi)
+	appconfig.Var(e, "downloader.history_retention_days", func(c *Config) *int { return &c.Downloader.HistoryRetentionDays }, strconv.Atoi)
+	appconfig.Var(e, "downloader.success_retention_days", func(c *Config) *int { return &c.Downloader.SuccessRetentionDays }, strconv.Atoi)
+	appconfig.Var(e, "ptr.min_free_gb", func(c *Config) *int { return &c.PTR.MinFreeGB }, strconv.Atoi)
+	appconfig.Var(e, "lookup.min_similarity", func(c *Config) *int { return &c.Lookup.MinSimilarity }, strconv.Atoi)
+	appconfig.Var(e, "gallerydl.sleep_request", func(c *Config) *float64 { return &c.GalleryDL.SleepRequest }, parseFloat)
+	appconfig.Var(e, "ptr.fetch_sleep", func(c *Config) *float64 { return &c.PTR.FetchSleep }, parseFloat)
+	appconfig.Var(e, "ptr.commit_sleep", func(c *Config) *float64 { return &c.PTR.CommitSleep }, parseFloat)
+	appconfig.Var(e, "ptr.enabled", func(c *Config) *bool { return &c.PTR.Enabled }, strconv.ParseBool)
 }
-
-func applyEnvOverrides(cfg *Config) {
-	envOverride(bindAddressEnv, &cfg.Server.BindAddress, parseString)
-	envOverride("MONLOADER_SERVER_BASE_URL", &cfg.Server.BaseURL, parseString)
-	envOverride("MONLOADER_MONBOORU_API_URL", &cfg.Monbooru.APIURL, parseString)
-	envOverride("MONLOADER_MONBOORU_API_TOKEN", &cfg.Monbooru.APIToken, parseString)
-	envOverride("MONLOADER_MONBOORU_WEB_URL", &cfg.Monbooru.WebURL, parseString)
-	envOverride("MONLOADER_MONBOORU_DEFAULT_GALLERY", &cfg.Monbooru.DefaultGallery, parseString)
-	envOverride("MONLOADER_DOWNLOADER_DEFAULT_FOLDER", &cfg.Downloader.DefaultFolder, parseString)
-	envOverride("MONLOADER_GALLERYDL_BINARY_PATH", &cfg.GalleryDL.BinaryPath, parseString)
-	envOverride("MONLOADER_GALLERYDL_CONFIG_PATH", &cfg.GalleryDL.ConfigPath, parseString)
-	envOverride("MONLOADER_GALLERYDL_ARCHIVE_PATH", &cfg.GalleryDL.ArchivePath, parseString)
-	envOverride("MONLOADER_GALLERYDL_COOKIES_DIR", &cfg.GalleryDL.CookiesDir, parseString)
-	envOverride("MONLOADER_GALLERYDL_SUPPORTEDSITES_PATH", &cfg.GalleryDL.SupportedSitesPath, parseString)
-	envOverride("MONLOADER_AUTH_PASSWORD_HASH", &cfg.Auth.PasswordHash, parseString)
-	envOverride("MONLOADER_LOG_LEVEL", &cfg.Log.Level, parseString)
-	envOverride("MONLOADER_PTR_DATA_PATH", &cfg.PTR.DataPath, parseString)
-	envOverride("MONLOADER_PTR_ADDRESS", &cfg.PTR.Address, parseString)
-	envOverride("MONLOADER_PTR_ACCESS_KEY", &cfg.PTR.AccessKey, parseString)
-	envOverride("MONLOADER_LOOKUP_SAUCENAO_API_KEY", &cfg.Lookup.Saucenao.APIKey, parseString)
-	envOverride("MONLOADER_LOOKUP_IQDB_URL", &cfg.Lookup.Iqdb.URL, parseString)
-	envOverride("MONLOADER_LOOKUP_SAUCENAO_URL", &cfg.Lookup.Saucenao.URL, parseString)
-	envOverride("MONLOADER_DOWNLOADER_CONCURRENCY", &cfg.Downloader.Concurrency, strconv.Atoi)
-	envOverride("MONLOADER_DOWNLOADER_MAX_ITEMS_PER_JOB", &cfg.Downloader.MaxItemsPerJob, strconv.Atoi)
-	envOverride("MONLOADER_DOWNLOADER_HISTORY_RETENTION_DAYS", &cfg.Downloader.HistoryRetentionDays, strconv.Atoi)
-	envOverride("MONLOADER_DOWNLOADER_SUCCESS_RETENTION_DAYS", &cfg.Downloader.SuccessRetentionDays, strconv.Atoi)
-	envOverride("MONLOADER_PTR_MIN_FREE_GB", &cfg.PTR.MinFreeGB, strconv.Atoi)
-	envOverride("MONLOADER_LOOKUP_MIN_SIMILARITY", &cfg.Lookup.MinSimilarity, strconv.Atoi)
-	envOverride("MONLOADER_GALLERYDL_SLEEP_REQUEST", &cfg.GalleryDL.SleepRequest, parseFloat)
-	envOverride("MONLOADER_PTR_FETCH_SLEEP", &cfg.PTR.FetchSleep, parseFloat)
-	envOverride("MONLOADER_PTR_COMMIT_SLEEP", &cfg.PTR.CommitSleep, parseFloat)
-	envOverride("MONLOADER_AUTH_ENABLE_PASSWORD", &cfg.Auth.EnablePassword, strconv.ParseBool)
-	envOverride("MONLOADER_PTR_ENABLED", &cfg.PTR.Enabled, strconv.ParseBool)
-}
-
-func envOverride[T any](env string, dst *T, parse func(string) (T, error)) {
-	raw := os.Getenv(env)
-	if raw == "" {
-		return
-	}
-	v, err := parse(raw)
-	if err != nil {
-		logx.Warnf("config: ignoring %s=%q: %v", env, raw, err)
-		return
-	}
-	*dst = v
-}
-
-func parseString(v string) (string, error) { return v, nil }
 
 func parseFloat(v string) (float64, error) { return strconv.ParseFloat(v, 64) }
 
 func validate(cfg *Config) error {
-	if cfg.Server.BindAddress == "" {
-		return fmt.Errorf("server.bind_address must not be empty")
-	}
-	if !strings.Contains(cfg.Server.BindAddress, ":") {
-		return fmt.Errorf("server.bind_address %q is not a valid host:port", cfg.Server.BindAddress)
-	}
-	// An empty hash would let the password-update handler skip its
-	// current-password check.
-	if cfg.Auth.EnablePassword && strings.TrimSpace(cfg.Auth.PasswordHash) == "" {
-		return fmt.Errorf("auth.enable_password is true but auth.password_hash is empty - " +
-			"run `monloader -hash-password 'your-password'` and paste the result into monloader.toml")
-	}
-	if cfg.Auth.EnablePassword {
-		h := strings.TrimSpace(cfg.Auth.PasswordHash)
-		if !strings.HasPrefix(h, "$2a$") && !strings.HasPrefix(h, "$2b$") && !strings.HasPrefix(h, "$2y$") {
-			return fmt.Errorf("auth.password_hash does not look like a bcrypt hash - " +
-				"run `monloader -hash-password 'your-password'` and paste the result into monloader.toml")
-		}
-	}
 	cfg.Downloader.Concurrency = max(cfg.Downloader.Concurrency, 1)
 	if cfg.Downloader.MaxItemsPerJob <= 0 {
 		cfg.Downloader.MaxItemsPerJob = 200
@@ -835,12 +693,6 @@ func validate(cfg *Config) error {
 	cfg.Downloader.HistoryRetentionDays = max(cfg.Downloader.HistoryRetentionDays, 0)
 	cfg.Downloader.SuccessRetentionDays = max(cfg.Downloader.SuccessRetentionDays, 0)
 	cfg.GalleryDL.SleepRequest = max(cfg.GalleryDL.SleepRequest, 0)
-	if cfg.Auth.SessionLifetimeDays <= 0 {
-		cfg.Auth.SessionLifetimeDays = 7
-	}
-	if cfg.Log.Level == "" {
-		cfg.Log.Level = "warn"
-	}
 	cfg.PTR.CommitSleep = max(cfg.PTR.CommitSleep, 0)
 	cfg.PTR.FetchSleep = max(cfg.PTR.FetchSleep, 0)
 	if cfg.PTR.Enabled && strings.TrimSpace(cfg.PTR.DataPath) == "" {

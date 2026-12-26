@@ -19,13 +19,13 @@ func onQueueScreen(r *http.Request) bool {
 }
 
 func (s *Server) queueScreen(w http.ResponseWriter, r *http.Request) {
-	data := s.base(r, "queue", "Queue - "+s.titleName())
+	data := s.base(r, "queue", "Queue - "+s.TitleName())
 	s.fillQueue(r, data)
 	data["ItemChoices"] = s.itemsChoices(0)
 	data["Actions"] = s.queueActions()
 	data["MD5LookupOff"] = s.md5LookupOff()
 	data["SetLines"] = s.setLines(s.reg.View())
-	s.render(w, "queue", data)
+	s.RenderTemplate(w, "queue", data)
 }
 
 type queueActionsView struct {
@@ -63,13 +63,13 @@ func (s *Server) queueCounts() queueStats {
 }
 
 func (s *Server) queueActionsFragment(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "queue_actions", s.queueActions())
+	s.RenderTemplate(w, "queue_actions", s.queueActions())
 }
 
 func (s *Server) queueRows(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{}
 	s.fillQueue(r, data)
-	s.render(w, "queue_rows", data)
+	s.RenderTemplate(w, "queue_rows", data)
 }
 
 func (s *Server) queueRowItems(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +82,7 @@ func (s *Server) queueRowItems(w http.ResponseWriter, r *http.Request) {
 	for _, g := range groupJobs(jobs) {
 		if g.Root == root {
 			s.fillItems(&g)
-			s.render(w, "queue_items_capped", map[string]any{"Items": g.Items, "MonbooruURL": s.monbooruWebBase(), "Site": g.Lead.Site, "ImageID": g.Lead.ImageID, "Kind": g.Lead.Kind, "JobURL": g.Lead.URL, "PageURL": g.Lead.PageURL})
+			s.RenderTemplate(w, "queue_items_capped", map[string]any{"Items": g.Items, "MonbooruURL": s.monbooruWebBase(), "Site": g.Lead.Site, "ImageID": g.Lead.ImageID, "Kind": g.Lead.Kind, "JobURL": g.Lead.URL, "PageURL": g.Lead.PageURL})
 			return
 		}
 	}
@@ -238,13 +238,13 @@ func (s *Server) fillHead(g *jobGroup) {
 
 func (s *Server) fillQueue(r *http.Request, data map[string]any) {
 	expanded := strings.Split(r.FormValue("more"), ",")
-	data["Mascot"] = s.themes.Mascots(s.themes.Active())
+	data["Mascot"] = s.Themes.Mascots(s.Themes.Active())
 	jobs, _ := s.queue.List(queue.ListOptions{OmitItems: true})
 	groups := groupJobs(jobs)
 	page, totalPages := pageWindow(r, len(groups))
 	lo := (page - 1) * pageSize
 	shown := groups[lo:min(lo+pageSize, len(groups))]
-	configured := s.cfg.Current().Downloader.MaxItemsPerJob
+	configured := s.Conf.Current().Downloader.MaxItemsPerJob
 	watched := s.watchedURLs()
 	for i := range shown {
 		shown[i].Watched = watched[shown[i].Lead.URL]
@@ -340,7 +340,7 @@ func (s *Server) then(op func(), render http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) renderPauseToggle(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "pause_toggle", map[string]any{
+	s.RenderTemplate(w, "pause_toggle", map[string]any{
 		"Paused": s.queue.Paused(),
 	})
 }

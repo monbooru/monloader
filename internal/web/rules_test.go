@@ -1,7 +1,6 @@
 package web
 
 import (
-	"github.com/monbooru/monloader/internal/groups"
 	"html"
 	"maps"
 	"net/http"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/monbooru/monloader/internal/groups"
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
@@ -102,7 +103,7 @@ func TestRulesSaveWritesEachRowWhereItLived(t *testing.T) {
 	if got := resp.Header.Get("Location"); got != "/rules?kind=ok&section=rules&msg="+url.QueryEscape(rulesSaved+" 1 row without a tag was left out.")+"#rules" {
 		t.Fatalf("save went to %q", got)
 	}
-	cfg := srv.cfg.Current()
+	cfg := srv.Conf.Current()
 	if want := map[string]string{"*_(va)": "va:*", "tagme": ""}; !maps.Equal(cfg.Tags.Rules, want) {
 		t.Errorf("rules = %q, want %q", cfg.Tags.Rules, want)
 	}
@@ -124,7 +125,7 @@ func TestRulesSaveWritesEachRowWhereItLived(t *testing.T) {
 	}
 
 	postForm(t, ts, srv, "/rules", rulesForm()).Body.Close()
-	cfg = srv.cfg.Current()
+	cfg = srv.Conf.Current()
 	if len(cfg.Tags.Rules)+len(cfg.Tags.Blacklist)+len(cfg.Tags.DropCategories)+len(cfg.FindSite("e621").Blacklist)+len(srv.mapper.SiteTagRules("e621")) != 0 {
 		t.Errorf("removing every row should clear every list: %+v %q", cfg.Tags, srv.mapper.SiteTagRules("e621"))
 	}
@@ -161,7 +162,7 @@ func TestRulesSaveRefusesARowAndKeepsWhatWasTyped(t *testing.T) {
 		if tc.row[0] != "category" && !strings.Contains(body, `value="`+html.EscapeString(tc.row[1])+`"`) {
 			t.Errorf("%v: the typed row is not handed back", tc.row)
 		}
-		if got := srv.cfg.Current().Tags; len(got.Rules) != 0 || !slices.Equal(got.Blacklist, []string{"guro"}) {
+		if got := srv.Conf.Current().Tags; len(got.Rules) != 0 || !slices.Equal(got.Blacklist, []string{"guro"}) {
 			t.Errorf("%v: a refused save changed the config: %+v", tc.row, got)
 		}
 	}
@@ -188,7 +189,7 @@ func TestRulesSaveKeepsANotUsedRowLeftAsItWas(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("an untouched page was refused: %d", resp.StatusCode)
 	}
-	cfg := srv.cfg.Current()
+	cfg := srv.Conf.Current()
 	if !slices.Equal(cfg.Tags.Blacklist, []string{"gore", "score:<0"}) || !maps.Equal(cfg.Tags.Rules, map[string]string{"Bad Key": "x"}) {
 		t.Errorf("the untouched rows changed: %+v", cfg.Tags)
 	}
@@ -352,7 +353,7 @@ func TestASkipLineOfOnlyExclusionsIsRefusedUnlessStored(t *testing.T) {
 		t.Errorf("a new -solo: %q", truncate(body))
 	}
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "-solo rating:e", "", ""}))
-	if got := srv.cfg.Current().Tags.Blacklist; !slices.Equal(got, []string{"-solo rating:e"}) {
+	if got := srv.Conf.Current().Tags.Blacklist; !slices.Equal(got, []string{"-solo rating:e"}) {
 		t.Errorf("a line with a tag it needs: %v", got)
 	}
 	mustUpdate(t, srv, func(c *config.Config) { c.Tags.Blacklist = []string{"-solo"} })
@@ -360,10 +361,10 @@ func TestASkipLineOfOnlyExclusionsIsRefusedUnlessStored(t *testing.T) {
 		t.Errorf("a stored -solo has no warning: %q", truncate(body))
 	}
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "-solo", "", ""}, [4]string{"drop", "tagme", "", ""}))
-	if _, ok := srv.cfg.Current().Tags.Rules["tagme"]; !ok {
+	if _, ok := srv.Conf.Current().Tags.Rules["tagme"]; !ok {
 		t.Error("the save beside a stored -solo was refused")
 	}
-	if got := srv.cfg.Current().Tags.Blacklist; !slices.Equal(got, []string{"-solo"}) {
+	if got := srv.Conf.Current().Tags.Blacklist; !slices.Equal(got, []string{"-solo"}) {
 		t.Errorf("a stored -solo should save as it was: %v", got)
 	}
 	if _, hit := srv.mapper.Blacklisted(map[string]any{"category": "danbooru", "id": float64(1), "tags_general": []any{"1girl"}}); !hit {
@@ -466,7 +467,7 @@ func TestDropEveryCategoryOfASite(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	row := [4]string{"category", "*", "", "pixiv"}
 	postClosed(t, ts, srv, "/rules", rulesForm(row))
-	if got := srv.cfg.Current().FindSite("pixiv"); got == nil || !slices.Equal(got.DropCategories, []string{"*"}) {
+	if got := srv.Conf.Current().FindSite("pixiv"); got == nil || !slices.Equal(got.DropCategories, []string{"*"}) {
 		t.Fatalf("site = %+v, want every category dropped", got)
 	}
 	if _, body := get(t, ts, "/rules"); !strings.Contains(body, `<option value="*" selected>every category</option>`) {
@@ -617,7 +618,7 @@ func TestTheSameRuleTwiceIsSavedOnce(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("save answered %d", resp.StatusCode)
 	}
-	if got := srv.cfg.Current().Tags.Rules; !reflect.DeepEqual(got, map[string]string{"reimu": "hakurei_reimu"}) {
+	if got := srv.Conf.Current().Tags.Rules; !reflect.DeepEqual(got, map[string]string{"reimu": "hakurei_reimu"}) {
 		t.Errorf("rules %v", got)
 	}
 	want := []groups.Rule{{Kind: "rename", Key: "reimu"}}
@@ -681,7 +682,7 @@ func TestAGroupTurnedOffKeepsItsRulesOutOfWhatJobsRead(t *testing.T) {
 		if resp := save(true, rows); resp.StatusCode != http.StatusSeeOther {
 			t.Fatalf("off, save %d: %d %q", i+1, resp.StatusCode, truncate(readBody(t, resp)))
 		}
-		cfg := srv.cfg.Current()
+		cfg := srv.Conf.Current()
 		if len(cfg.Tags.Rules) != 0 || !reflect.DeepEqual(cfg.Tags.Blacklist, []string{"guro"}) || len(srv.mapper.SiteTagRules("gelbooru")) != 0 {
 			t.Fatalf("an off group's rules are still read: %v %v %v", cfg.Tags.Rules, cfg.Tags.Blacklist, srv.mapper.SiteTagRules("gelbooru"))
 		}
@@ -712,7 +713,7 @@ func TestAGroupTurnedOffKeepsItsRulesOutOfWhatJobsRead(t *testing.T) {
 	if resp := save(false, rows); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("back on: %d %q", resp.StatusCode, truncate(readBody(t, resp)))
 	}
-	cfg := srv.cfg.Current()
+	cfg := srv.Conf.Current()
 	if !reflect.DeepEqual(cfg.Tags.Rules, map[string]string{"reimu": "hakurei_reimu", "a*b*c": "x"}) || !reflect.DeepEqual(cfg.Tags.Blacklist, []string{"-solo", "guro"}) || srv.mapper.SiteTagRules("gelbooru")["tagme"] != "" || len(srv.mapper.SiteTagRules("gelbooru")) != 1 {
 		t.Errorf("back on: %v %v %v", cfg.Tags.Rules, cfg.Tags.Blacklist, srv.mapper.SiteTagRules("gelbooru"))
 	}
@@ -727,7 +728,7 @@ func TestTurningAGroupOnStopsOnARuleOfYoursForTheSameTag(t *testing.T) {
 	live := [6]string{"drop", "reimu", "", "", "", ""}
 	grouped := [6]string{"rename", "reimu", "hakurei_reimu", "", "touhou-names", ""}
 	postClosed(t, ts, srv, "/rules", offForm(true, [][6]string{live, grouped}, [3]string{"touhou-names", "touhou-names", ""}))
-	if got := srv.cfg.Current().Tags.Rules; !reflect.DeepEqual(got, map[string]string{"reimu": ""}) {
+	if got := srv.Conf.Current().Tags.Rules; !reflect.DeepEqual(got, map[string]string{"reimu": ""}) {
 		t.Fatalf("a live rule beside the off group: %v", got)
 	}
 	body := refusedSave(t, postForm(t, ts, srv, "/rules", offForm(false, [][6]string{live, grouped}, [3]string{"touhou-names", "touhou-names", ""})))
@@ -747,7 +748,7 @@ func TestTurningAGroupOnStopsOnARuleOfYoursForTheSameTag(t *testing.T) {
 	}
 	live = [6]string{"rename", "reimu", "hakurei_reimu", "", "", ""}
 	postClosed(t, ts, srv, "/rules", offForm(false, [][6]string{live, grouped}, [3]string{"touhou-names", "touhou-names", ""}))
-	if got := srv.cfg.Current().Tags.Rules; !reflect.DeepEqual(got, map[string]string{"reimu": "hakurei_reimu"}) {
+	if got := srv.Conf.Current().Tags.Rules; !reflect.DeepEqual(got, map[string]string{"reimu": "hakurei_reimu"}) {
 		t.Errorf("the same rule live and in the group: %v", got)
 	}
 }

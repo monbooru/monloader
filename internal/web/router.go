@@ -1,8 +1,6 @@
 package web
 
 import (
-	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,13 +12,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
+	appconfig "github.com/monbooru/moncore/app/config"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
-	"github.com/monbooru/moncore/pairing"
 	"github.com/monbooru/moncore/session"
-	"github.com/monbooru/moncore/theme"
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monloader/internal/api"
 	"github.com/monbooru/monloader/internal/config"
@@ -49,32 +47,17 @@ var (
 // -ldflags -X.
 var Package = "source"
 
-func BuildLabel() string {
-	if Package == "" || Package == "source" {
-		return ""
-	}
-	return Package
-}
-
-// LogDir comes from the command, which resolves the layout before the
-// config loads.
-type Desktop struct {
-	Active bool
-	LogDir string
-}
-
 type Server struct {
-	cfg        *config.Provider
-	configPath string
+	*shell.Server[config.Config]
+
 	// Not derived from configPath: the desktop profile keeps state apart
 	// from the config.
 	stateDir string
 	workRoot string
 
-	pairMu      sync.Mutex
-	pairAttempt *outboundPair
-	offerDone   atomic.Bool
-	pairs       *pairing.Basic
+	ask    *link.Ask
+	answer *link.Answer
+	watch  *link.Watch
 
 	queue     *queue.Queue
 	client    *monbooru.Client
@@ -93,51 +76,13 @@ type Server struct {
 	gdlJob       *gdlJob
 	gdlSwitching bool
 
-	statusMu          sync.Mutex
-	monbooruConn      string
-	monbooruVersion   string
-	monbooruMismatch  string
-	monbooruCheckedAt time.Time
-
-	sessions *session.Store
-	loginRL  *session.Backoff
-	tmpl     *template.Template
-	staticFS fs.FS
-
-	desktop        bool
-	desktopApp     string
-	themes         *theme.Set
-	logDir         string
 	tagSuggestWarn suggestWarning
-	// Closed so a UI stop takes the same shutdown path as SIGTERM.
-	quit     chan struct{}
-	quitOnce sync.Once
-	restart  atomic.Bool
 }
 
-func (s *Server) QuitRequested() <-chan struct{} { return s.quit }
-
-func (s *Server) RequestQuit() {
-	s.quitOnce.Do(func() { close(s.quit) })
-}
-
-func (s *Server) RestartRequested() bool { return s.restart.Load() }
-
-func (s *Server) RequestRestart() {
-	s.restart.Store(true)
-	s.RequestQuit()
-}
-
-func NewServer(cfg *config.Provider, configPath, stateDir, workRoot string, q *queue.Queue, client *monbooru.Client, runner gdl.Runner, mapper *mapping.Mapper, catalog *gdl.Catalog, siteState *sitestate.Tracker, ptrEngine *ptr.Engine, sim *similarity.Client, dk Desktop) (*Server, error) {
+func NewServer(cfg *appconfig.Provider[config.Config], configPath, stateDir, workRoot string, q *queue.Queue, client *monbooru.Client, runner gdl.Runner, mapper *mapping.Mapper, catalog *gdl.Catalog, siteState *sitestate.Tracker, ptrEngine *ptr.Engine, sim *similarity.Client, dk shell.Desktop, build string) (*Server, error) {
 	funcs := templateFuncs()
 	maps.Copy(funcs, webui.Funcs(assetVersion))
-	tmpl, err := template.New("").Funcs(funcs).ParseFS(webFS.FS, "templates/*.html", "templates/partials/*.html")
-	if err == nil {
-		tmpl, err = tmpl.ParseFS(webui.Templates, "*.html")
-	}
-	if err == nil {
-		tmpl, err = tmpl.ParseFS(theme.Templates, "*.html")
-	}
+	tmpl, err := shell.Parse(funcs, webFS.FS, "templates/*.html", "templates/partials/*.html")
 	if err != nil {
 		return nil, err
 	}
@@ -146,51 +91,29 @@ func NewServer(cfg *config.Provider, configPath, stateDir, workRoot string, q *q
 		return nil, err
 	}
 	s := &Server{
-		cfg:        cfg,
-		configPath: configPath,
-		stateDir:   stateDir,
-		workRoot:   workRoot,
-		queue:      q,
-		client:     client,
-		pairs:      pairing.NewStore[pairing.Request](),
-		runner:     runner,
-		mapper:     mapper,
-		catalog:    catalog,
-		siteState:  siteState,
-		ptr:        ptrEngine,
-		sim:        sim,
-		sessions:   session.New(),
-		loginRL:    session.NewBackoff(),
-		tmpl:       tmpl,
-		staticFS:   staticFS,
-		desktop:    dk.Active,
-		desktopApp: "monloader",
-		logDir:     dk.LogDir,
-		quit:       make(chan struct{}),
+		stateDir:  stateDir,
+		workRoot:  workRoot,
+		queue:     q,
+		client:    client,
+		runner:    runner,
+		mapper:    mapper,
+		catalog:   catalog,
+		siteState: siteState,
+		ptr:       ptrEngine,
+		sim:       sim,
 	}
-	s.themes = s.newThemes()
-	s.seedThemesDir()
+	s.Server = shell.New(s.shellOptions(cfg, configPath, dk, tmpl, staticFS, build))
+	s.ask, s.answer = s.newAsk(), s.newAnswer()
+	s.watch = &link.Watch{Peer: monwire.AppMonbooru, TTL: monbooruStatusTTL, Key: s.monbooruKey, Probe: s.probeMonbooru}
 	s.openRegistry()
 	cfg.OnSave(s.applySaved)
 	return s, nil
 }
 
 func (s *Server) Handler() http.Handler {
-	mux := http.NewServeMux()
-
-	mux.Handle("GET /static/", http.StripPrefix("/static/", webui.StaticHandler(s.staticFS, assetVersion)))
-	mux.Handle("GET /static/shared/", http.StripPrefix("/static/shared/", webui.StaticHandler(webui.Static, assetVersion)))
-	mux.HandleFunc("GET /theme.css", s.themes.ServeCSS)
-	mux.HandleFunc("GET /theme.logo", s.themes.ServeLogo)
-	mux.HandleFunc("GET /theme.favicon", s.themes.ServeFavicon)
-	mux.HandleFunc("GET /theme.mascot/{face}", s.themes.ServeMascot)
-	mux.HandleFunc("GET /settings/themes/{name}/{file}", s.installedThemePreview)
-	mux.HandleFunc("POST /settings/theme", s.settingsThemePost)
-	mux.HandleFunc("POST /settings/theme/remove", s.settingsThemeRemovePost)
-	// Browsers request /favicon.ico whatever the page links.
-	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, s.themes.FaviconURL(s.themes.Active()), http.StatusFound)
-	})
+	rt := s.NewRoutes()
+	s.Register(rt)
+	mux := rt.Mux()
 
 	mux.HandleFunc("GET /{$}", s.addScreen)
 	mux.HandleFunc("POST /{$}", flashForm(s.enqueueForm))
@@ -291,26 +214,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /settings/gallerydl/install", s.gdlInstall)
 	mux.HandleFunc("POST /settings/gallerydl/revert", s.gdlRevert)
 	mux.HandleFunc("GET /internal/gallerydl-status", s.gdlStatusFragment)
-	mux.HandleFunc("GET /setup", s.setupPage)
-	mux.HandleFunc("POST /setup", s.setupPost)
-	mux.HandleFunc("GET /internal/browse", s.localOnly(s.browseDirs))
-	mux.HandleFunc("POST /internal/open-folder", s.localOnly(flashForm(s.openFolder)))
-	mux.HandleFunc("GET /internal/desktop-power", s.localOnly(s.desktopPowerFragment))
-	mux.HandleFunc("POST /settings/desktop", s.localOnly(flashForm(s.settingsDesktopPost)))
-	mux.HandleFunc("POST /settings/quit", s.localOnly(s.settingsQuit))
-	mux.HandleFunc("POST /settings/restart", s.localOnly(s.settingsRestart))
 	mux.HandleFunc("GET /settings/raw", s.revealRaw)
 	mux.HandleFunc("POST /settings/raw", s.settingsForm(s.saveRaw))
 	mux.HandleFunc("POST /settings/ptr", s.settingsForm(s.savePTR))
 	mux.HandleFunc("POST /settings/ptr/delete", s.ptrDelete)
 	mux.HandleFunc("POST /settings/ptr/clear-key", s.ptrClearKey)
 
-	mux.HandleFunc("POST /settings/auth/password", flashForm(s.settingsPasswordPost))
-	mux.HandleFunc("POST /settings/auth/remove-password", flashForm(s.settingsRemovePasswordPost))
-	mux.HandleFunc("POST /settings/auth/tokens", flashForm(s.settingsTokenCreate))
-	mux.HandleFunc("DELETE /settings/auth/tokens/{id}", s.settingsTokenRevoke)
-	mux.HandleFunc("GET /settings/auth/tokens/{id}/privileges", s.settingsTokenPrivilegesGet)
-	mux.HandleFunc("POST /settings/auth/tokens/{id}/privileges", flashForm(s.settingsTokenPrivilegesPost))
 	mux.HandleFunc("POST /settings/monbooru/pair/connect", s.monbooruPairConnect)
 	mux.HandleFunc("POST /settings/monbooru/pair/poll", s.monbooruPairPoll)
 	mux.HandleFunc("POST /settings/monbooru/pair/cancel", s.monbooruPairCancel)
@@ -319,47 +228,69 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /settings/auth/pair/{id}/approve", s.monsenderPairApprove)
 	mux.HandleFunc("POST /settings/auth/pair/{id}/deny", s.monsenderPairDeny)
 
-	mux.HandleFunc("GET /login", s.loginPage)
-	mux.HandleFunc("POST /login", s.loginPost)
-	mux.HandleFunc("POST /logout", s.logoutPost)
+	mux.HandleFunc("GET /", s.NotFoundHandler)
 
-	mux.HandleFunc("GET /", s.notFound)
-
+	s.answer.Register(rt)
 	host := api.Host{
-		Pair:       api.PairHandlers{Request: s.extPairRequest, Status: s.extPairStatus, Teardown: s.extPairTeardown},
 		SimMissing: s.sim.Missing,
 		Monbooru:   s.client,
 	}
-	api.New(s.queue, s.runner, s.mapper, s.cfg, s.catalog, Version, s.siteState, s.ptr, host).Mount(mux)
-
-	var h http.Handler = mux
-	h = limitFormBody(s.sessions.Guard(h, nil))
-	h = s.SetupMiddleware(h)
-	h = s.sessions.Gate(h, sessionCookie, func() bool { return s.cfg.Current().Auth.EnablePassword }, isOpenPath)
-	h = s.hostMiddleware(h)
-	h = sameOriginFrames(h)
-	h = loggingMiddleware(h)
-	return h
+	api.New(s.queue, s.runner, s.mapper, s.Conf, s.catalog, Version, s.siteState, s.ptr, host).Mount(mux)
+	return s.Wrap(mux)
 }
 
-func (s *Server) hostMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cfg := s.cfg.Current()
-		if session.ForeignHost(r, cfg.Server.BindAddress, cfg.Server.BaseURL) {
-			http.Error(w, "monloader does not answer to this host name: set server.base_url to it (MONLOADER_SERVER_BASE_URL)", http.StatusMisdirectedRequest)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+func (s *Server) shellOptions(conf *appconfig.Provider[config.Config], configPath string, dk shell.Desktop, tmpl *template.Template, staticFS fs.FS, build string) shell.Options[config.Config] {
+	return shell.Options[config.Config]{
+		App: "monloader", Name: "monloader", Title: "Monloader",
+		Frame: shell.Frame{
+			Version: Version, RepoURL: RepoURL, DocURL: DocURL, Build: build,
+			LogoChord: "g g", SettingsChord: "g s",
+			StartHint: "Retries and nightly lookups only run while monloader is open.",
+			NotFound: shell.NotFoundText{
+				Hint: "The page you asked for doesn't exist (anymore). It may have been removed, or it never existed in the first place.",
+				Back: "monloader", Chord: "g q", ChordFor: "for the queue",
+			},
+		},
+		Settings: config.File(), Conf: conf, ConfigPath: configPath, Profile: dk,
+		Templates: tmpl, Static: staticFS, Assets: assetVersion,
+		Themes: shell.Themes{
+			Faces: mascotFaces, FS: webFS.FS,
+			Cache: cacheThemeFile,
+			Route: "/settings/theme",
+		},
+		SetupExempt: setupExempt,
+		// The extension reads why it was refused.
+		SetupRefusal: "monloader has not been set up yet - finish the first-run setup in its window",
+		CORS:         api.SetCORS,
+		MaxFormBytes: maxFormBytes,
+		Noisy:        isNoisyPath,
+		NotFound:     shell.NotFound{Data: s.notFoundData, API: api.NotFound},
+		FirstRun:     s.firstRun(),
+		Health: func(h monwire.Health) any {
+			h.GalleryDLVersion, h.API, h.MinPeerAPI = s.catalog.Version(), api.APIVersion, api.MinPeerAPI
+			return h
+		},
+		Tokens: shell.Tokens[config.Config]{
+			Scopes: config.AllScopes,
+			ScopeNotes: map[string]string{
+				monwire.ScopeRead:  "read - queue and sites",
+				monwire.ScopeWrite: "write - enqueue and manage jobs",
+			},
+			Owned: s.revokeMonbooruToken,
+		},
+		DesktopComment:    "Downloader for monbooru",
+		DesktopCategories: "Graphics;Photography;",
+		FolderKinds:       openFolderKinds,
+		Folder:            s.desktopFolder,
+		StopWarning:       s.desktopStopWarning,
+		Stopping:          s.stopping,
+	}
 }
 
-func sameOriginFrames(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
-		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
-		next.ServeHTTP(w, r)
-	})
-}
+// No browser form here is large.
+const maxFormBytes = 8 << 20
+
+func (s *Server) notFoundData(r *http.Request) any { return s.base(r, "", "not found") }
 
 func templateFuncs() template.FuncMap {
 	return template.FuncMap{
@@ -391,7 +322,7 @@ func draft(form map[string]string, name string, stored any) any {
 	return stored
 }
 
-// The light's own words beyond webui's, which it reads as still checking.
+// The light's own words beyond link's, which it reads as still checking.
 const (
 	connChecking = "checking"
 	connUnpaired = "unpaired"
@@ -399,9 +330,9 @@ const (
 
 func landingFace(conn string) string {
 	switch conn {
-	case webui.ConnOK, connChecking:
+	case link.ConnOK, connChecking:
 		return "sparkle"
-	case webui.ConnUnconfigured, connUnpaired, webui.ConnPaused:
+	case link.ConnUnconfigured, connUnpaired, link.ConnPaused:
 		return "sleep"
 	}
 	return "panic"
@@ -410,15 +341,15 @@ func landingFace(conn string) string {
 // Empty while the first probe is pending, so a page does not flash disabled.
 func monbooruOffReason(conn string) string {
 	switch conn {
-	case webui.ConnOK, connChecking:
+	case link.ConnOK, connChecking:
 		return ""
-	case webui.ConnRejected:
+	case link.ConnRejected:
 		return "monbooru refused monloader's token, so downloads are off."
 	case connUnpaired:
 		return "Not paired with monbooru, so downloads are off."
-	case webui.ConnUnconfigured:
+	case link.ConnUnconfigured:
 		return "No monbooru address set, so downloads are off."
-	case webui.ConnPaused:
+	case link.ConnPaused:
 		return "The monbooru connection is paused, so downloads are off. Click the dot in the footer to resume."
 	}
 	return "Can't reach monbooru, so downloads are off."
@@ -483,17 +414,6 @@ func stampLocal(t time.Time) string {
 	return t.In(time.Local).Format("2006-01-02 15:04 MST")
 }
 
-func loggingMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isNoisyPath(r) {
-			logx.Debugf("%s %s", r.Method, r.URL.Path)
-		} else {
-			logx.Infof("%s %s", r.Method, r.URL.Path)
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 // The polls and the assets, which at info would bury the operator's own
 // actions in the desktop log.
 func isNoisyPath(r *http.Request) bool {
@@ -509,62 +429,26 @@ func isNoisyPath(r *http.Request) bool {
 
 func (s *Server) base(r *http.Request, nav, title string) map[string]any {
 	conn, connVer := s.monbooruStatusSeed()
-	theme := s.themes.Active()
-	return map[string]any{
-		"Title":              title,
-		"ActiveNav":          nav,
-		"CSRFToken":          s.csrf(r),
-		"AuthEnabled":        s.cfg.Current().Auth.EnablePassword,
-		"Version":            Version,
-		"Build":              BuildLabel(),
-		"GalleryDLVersion":   s.catalog.Version(),
-		"RepoURL":            RepoURL,
-		"DocURL":             DocURL,
-		"Theme":              theme.Path != "",
-		"ColorScheme":        s.themes.Scheme(theme),
-		"AppName":            s.booruName(),
-		"BooruLogo":          s.themes.LogoURL(theme),
-		"AppFavicon":         s.themes.FaviconURL(theme),
-		"Mascot":             s.themes.Mascots(theme),
-		"LandingFace":        landingFace(conn),
-		"MonbooruLight":      s.monbooruLight(conn, connVer),
-		"Paused":             s.queue.Paused(),
-		"MonbooruPaired":     s.hasPairedToken(monwire.AppMonbooru),
-		"MonbooruConfigured": s.monbooruConfigured(),
-		"MonbooruWebURL":     s.monbooruWebBase(),
-		"PairNotice":         s.pairNotice(),
-	}
-}
-
-func (s *Server) render(w http.ResponseWriter, name string, data any) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	var buf bytes.Buffer
-	if err := s.tmpl.ExecuteTemplate(&buf, name, data); err != nil {
-		logx.Errorf("template %q: %v", name, err)
-		http.Error(w, "template error", http.StatusInternalServerError)
-		return
-	}
-	_, _ = buf.WriteTo(w)
+	data := s.Page(r, nav, title).Map()
+	data["GalleryDLVersion"] = s.catalog.Version()
+	data["LandingFace"] = landingFace(conn)
+	data["MonbooruLight"] = s.monbooruLight(conn, connVer)
+	data["Paused"] = s.queue.Paused()
+	data["MonbooruPaired"] = s.hasPairedToken(monwire.AppMonbooru)
+	data["MonbooruConfigured"] = s.monbooruConfigured()
+	data["MonbooruWebURL"] = s.monbooruWebBase()
+	data["PairNotice"] = s.pairNotice()
+	return data
 }
 
 func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, name string, data map[string]any) {
 	if lines, _ := data["Flash"].([]flashLine); len(lines) > 0 && inPlace(r) {
 		cornerFlash(w, lines, nil)
 	}
-	s.render(w, name, data)
+	s.RenderTemplate(w, name, data)
 }
 
 func inPlace(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
-
-func (s *Server) booruName() string {
-	return cmp.Or(s.cfg.Current().Server.BooruName, "monloader")
-}
-
-// The stock name is capitalized only in the browser tab; a configured
-// name is verbatim.
-func (s *Server) titleName() string {
-	return cmp.Or(s.cfg.Current().Server.BooruName, "Monloader")
-}
 
 // One line here per setting something holds its own copy of, so a save reaches
 // them whichever screen made it.
@@ -587,9 +471,7 @@ func (s *Server) applySaved(prev, next *config.Config) {
 		s.ptr.SetAddress(next.PTR.Address)
 	}
 	if prev.Monbooru.APIURL != next.Monbooru.APIURL || prev.Monbooru.APIToken != next.Monbooru.APIToken {
-		s.statusMu.Lock()
-		s.monbooruConn = ""
-		s.statusMu.Unlock()
+		s.watch.Forget()
 	}
 	if !reflect.DeepEqual(prev.GalleryDL, next.GalleryDL) || !reflect.DeepEqual(prev.Sites, next.Sites) {
 		s.rewriteGDLConfig()
@@ -597,114 +479,78 @@ func (s *Server) applySaved(prev, next *config.Config) {
 }
 
 func (s *Server) csrf(r *http.Request) string {
-	return s.sessions.CSRFToken(session.FromContext(r.Context()))
+	return s.Sessions.CSRFToken(session.FromContext(r.Context()))
 }
 
 func (s *Server) rewriteGDLConfig() {
-	if err := gdl.WriteManagedConfig(s.cfg.Current(), gdl.ListsFrom(s.mapper)); err != nil {
+	if err := gdl.WriteManagedConfig(s.Conf.Current(), gdl.ListsFrom(s.mapper)); err != nil {
 		logx.Warnf("rewriting managed gallery-dl config: %v", err)
 	}
 }
 
 func (s *Server) monbooruConfigured() bool {
-	return s.cfg.Current().Monbooru.APIURL != ""
+	return s.Conf.Current().Monbooru.APIURL != ""
 }
 
 // unpaired and rejected stay apart from each other and from down: a first
 // run must not read as a refused token, nor a refusal as an outage.
 func (s *Server) checkMonbooru(ctx context.Context) (status, version string) {
 	if !s.monbooruConfigured() {
-		return webui.ConnUnconfigured, ""
+		return link.ConnUnconfigured, ""
 	}
-	if s.cfg.Current().Monbooru.APIToken == "" {
+	if s.Conf.Current().Monbooru.APIToken == "" {
 		return connUnpaired, ""
 	}
 	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	version, err := s.client.TestConnection(cctx)
 	if err == nil {
-		return webui.ConnOK, version
+		return link.ConnOK, version
 	}
 	var ce *outcome.CodedError
 	if errors.As(err, &ce) && ce.Code == send.CodeMonbooruRejected {
-		return webui.ConnRejected, ""
+		return link.ConnRejected, ""
 	}
-	return webui.ConnDown, ""
+	return link.ConnDown, ""
 }
 
 // Under the light's 15s poll, so an open page still refreshes on schedule.
 const monbooruStatusTTL = 10 * time.Second
 
 func (s *Server) monbooruPaused() bool {
-	return s.cfg.Current().Monbooru.Paused
+	return s.Conf.Current().Monbooru.Paused
 }
 
 func (s *Server) monbooruStatusSeed() (status, version string) {
 	if !s.monbooruConfigured() {
-		return webui.ConnUnconfigured, ""
+		return link.ConnUnconfigured, ""
 	}
 	if s.monbooruPaused() {
-		return webui.ConnPaused, ""
+		return link.ConnPaused, ""
 	}
-	s.statusMu.Lock()
-	defer s.statusMu.Unlock()
-	if s.monbooruConn == "" {
+	if status, version = s.watch.Seed(); status == "" {
 		return connChecking, ""
 	}
-	return s.monbooruConn, s.monbooruVersion
-}
-
-// The probe runs unlocked so a slow monbooru never serializes page renders.
-func (s *Server) monbooruStatusCached(ctx context.Context) (status, version string) {
-	// A paused link is never probed: that is the kill switch.
-	if s.monbooruPaused() {
-		return webui.ConnPaused, ""
-	}
-	s.statusMu.Lock()
-	if s.monbooruConn != "" && time.Since(s.monbooruCheckedAt) < monbooruStatusTTL {
-		status, version = s.monbooruConn, s.monbooruVersion
-		s.statusMu.Unlock()
-		return status, version
-	}
-	s.statusMu.Unlock()
-
-	link := s.cfg.Current().Monbooru
-	status, version = s.checkMonbooru(ctx)
-	mismatch := ""
-	if status == webui.ConnOK {
-		mismatch = api.PeerMismatch(s.client.Health(ctx))
-	}
-
-	s.statusMu.Lock()
-	// A save stores the config before it forgets this cache, so an answer
-	// about the link it replaced cannot land after the forget.
-	if now := s.cfg.Current().Monbooru; now.APIURL != link.APIURL || now.APIToken != link.APIToken {
-		s.statusMu.Unlock()
-		return s.monbooruStatusCached(ctx)
-	}
-	if mismatch != "" && mismatch != s.monbooruMismatch {
-		logx.Warnf("monbooru: %s", mismatch)
-	}
-	s.monbooruConn, s.monbooruVersion, s.monbooruMismatch, s.monbooruCheckedAt = status, version, mismatch, time.Now()
-	s.statusMu.Unlock()
 	return status, version
 }
 
-func (s *Server) monbooruAPIMismatch() string {
-	s.statusMu.Lock()
-	defer s.statusMu.Unlock()
-	return s.monbooruMismatch
+// A paused link is never probed: that is the kill switch.
+func (s *Server) monbooruStatusCached(ctx context.Context) (status, version string) {
+	if s.monbooruPaused() {
+		return link.ConnPaused, ""
+	}
+	return s.watch.Status(ctx)
 }
 
-const maxFormBytes = 8 << 20
+func (s *Server) monbooruKey() string {
+	m := s.Conf.Current().Monbooru
+	return m.APIURL + "\x00" + m.APIToken
+}
 
-// The form parse in the CSRF check reads the body before the token is
-// checked, and /login reaches it signed out; no browser form here is large.
-func limitFormBody(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/v1/") {
-			r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-		}
-		next.ServeHTTP(w, r)
-	})
+func (s *Server) probeMonbooru(ctx context.Context) (status, version, mismatch string) {
+	status, version = s.checkMonbooru(ctx)
+	if status == link.ConnOK {
+		mismatch = api.PeerMismatch(s.client.Health(ctx))
+	}
+	return status, version, mismatch
 }

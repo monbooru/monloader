@@ -10,14 +10,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/theme"
-	"github.com/monbooru/moncore/webui"
 )
 
 func installTheme(t *testing.T, srv *Server, files map[string]string) {
 	t.Helper()
 	for name, body := range files {
-		path := filepath.Join(srv.themesDir(), name)
+		path := filepath.Join(srv.ThemesDir(), name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -39,7 +39,7 @@ func TestThemeRoutesFollowTheActiveTheme(t *testing.T) {
 		"aurora/logo.png":    "LOGOBYTES",
 		"aurora/favicon.png": "ICONBYTES",
 	})
-	srv.cfg.Current().Server.Theme = "aurora"
+	srv.Conf.Current().Server.Theme = "aurora"
 	for route, want := range map[string]string{"/theme.css": "--accent:#abc", "/theme.logo": "LOGOBYTES", "/theme.favicon": "ICONBYTES"} {
 		if code, body := get(t, ts, route); code != 200 || !strings.Contains(body, want) {
 			t.Errorf("%s = %d %q", route, code, body)
@@ -52,7 +52,7 @@ func TestThemeRoutesFollowTheActiveTheme(t *testing.T) {
 		}
 	}
 
-	srv.cfg.Current().Server.Theme = "../aurora/theme.css"
+	srv.Conf.Current().Server.Theme = "../aurora/theme.css"
 	if code, _ := get(t, ts, "/theme.css"); code != 404 {
 		t.Errorf("a theme name that is a path served %d, want the shipped look", code)
 	}
@@ -66,18 +66,18 @@ func TestThemePickerListsAndSwitches(t *testing.T) {
 		t.Errorf("settings should offer midnight beside the active dark theme")
 	}
 	resp := postClosed(t, ts, srv, "/settings/theme", url.Values{"theme": {"midnight"}})
-	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("HX-Refresh") != "true" || !strings.Contains(cornerOf(resp.Header), "Theme set to midnight.") || srv.cfg.Current().Server.Theme != "midnight" {
-		t.Errorf("switch = %d, refresh %q, theme %q", resp.StatusCode, resp.Header.Get("HX-Refresh"), srv.cfg.Current().Server.Theme)
+	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("HX-Refresh") != "true" || !strings.Contains(cornerOf(resp.Header), "Theme set to midnight.") || srv.Conf.Current().Server.Theme != "midnight" {
+		t.Errorf("switch = %d, refresh %q, theme %q", resp.StatusCode, resp.Header.Get("HX-Refresh"), srv.Conf.Current().Server.Theme)
 	}
 	resp = postForm(t, ts, srv, "/settings/theme", url.Values{"theme": {"gone"}})
 	if body := readAnswer(t, resp); resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Refresh") != "" ||
-		!strings.Contains(body, `<div class="flash flash-err">No theme named gone.</div>`) || srv.cfg.Current().Server.Theme != "midnight" {
+		!strings.Contains(body, `<div class="flash flash-err">No theme named gone.</div>`) || srv.Conf.Current().Server.Theme != "midnight" {
 		t.Errorf("an unknown theme = %d, body %q, theme %q",
-			resp.StatusCode, body, srv.cfg.Current().Server.Theme)
+			resp.StatusCode, body, srv.Conf.Current().Server.Theme)
 	}
 	resp = postClosed(t, ts, srv, "/settings/theme", url.Values{"theme": {""}})
-	if got := cornerOf(resp.Header); !strings.Contains(got, "Theme set to dark.") || srv.cfg.Current().Server.Theme != "" {
-		t.Errorf("back to the first theme: corner %q, theme %q", got, srv.cfg.Current().Server.Theme)
+	if got := cornerOf(resp.Header); !strings.Contains(got, "Theme set to dark.") || srv.Conf.Current().Server.Theme != "" {
+		t.Errorf("back to the first theme: corner %q, theme %q", got, srv.Conf.Current().Server.Theme)
 	}
 }
 
@@ -85,17 +85,17 @@ func TestThemeSaveFailureShowsItsFlash(t *testing.T) {
 	srv := serverWith(t, noopProc{})
 	installTheme(t, srv, map[string]string{"midnight.css": ":root{--bg:#000}"})
 	ts := newTestServer(t, srv)
-	if err := os.WriteFile(srv.configPath, []byte("not toml ["), 0o644); err != nil {
+	if err := os.WriteFile(srv.ConfigPath, []byte("not toml ["), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	resp := postForm(t, ts, srv, "/settings/theme", url.Values{"theme": {"midnight"}})
 	body := readAnswer(t, resp)
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Reswap") != "none" || !strings.Contains(body, `class="flash flash-err">Could not save:`) {
-		t.Errorf("a failed save = %d, reswap %q, body %q", resp.StatusCode, resp.Header.Get("HX-Reswap"), body)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Retarget") != "#action-flash" || !strings.Contains(body, `class="flash flash-err">Could not save:`) {
+		t.Errorf("a failed save = %d, retarget %q, body %q", resp.StatusCode, resp.Header.Get("HX-Retarget"), body)
 	}
-	if resp.Header.Get("HX-Refresh") != "" || srv.cfg.Current().Server.Theme != "" {
-		t.Errorf("a failed save refreshed (%q) or switched the theme to %q", resp.Header.Get("HX-Refresh"), srv.cfg.Current().Server.Theme)
+	if resp.Header.Get("HX-Refresh") != "" || srv.Conf.Current().Server.Theme != "" {
+		t.Errorf("a failed save refreshed (%q) or switched the theme to %q", resp.Header.Get("HX-Refresh"), srv.Conf.Current().Server.Theme)
 	}
 }
 
@@ -107,7 +107,7 @@ func TestListThemesLogsARepeatedNoteOnce(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
 	for range 3 {
-		srv.themes.List()
+		srv.Themes.List()
 	}
 	if n := strings.Count(buf.String(), "WARN"); n != 1 {
 		t.Errorf("three listings logged %d warning(s), want one:\n%s", n, buf.String())
@@ -116,7 +116,7 @@ func TestListThemesLogsARepeatedNoteOnce(t *testing.T) {
 
 func TestBuiltinLightThemeIsSeededAndServed(t *testing.T) {
 	srv, ts := serveProc(t, noopProc{})
-	seeded := filepath.Join(srv.themesDir(), "light")
+	seeded := filepath.Join(srv.ThemesDir(), "light")
 	for _, file := range []string{"theme.css", theme.SeedFile} {
 		if _, err := os.Stat(filepath.Join(seeded, file)); err != nil {
 			t.Errorf("seeded light copy: %v", err)
@@ -132,11 +132,7 @@ func TestBuiltinLightThemeIsSeededAndServed(t *testing.T) {
 	if err := os.RemoveAll(seeded); err != nil {
 		t.Fatal(err)
 	}
-	srv.seedThemesDir()
-	if _, err := os.Stat(seeded); err == nil {
-		t.Errorf("a deleted light copy was rebuilt")
-	}
-	srv.cfg.Current().Server.Theme = "light"
+	srv.Conf.Current().Server.Theme = "light"
 	if code, css := get(t, ts, "/theme.css"); code != 200 || !strings.Contains(css, `:root[data-app="monloader"]`) {
 		t.Errorf("built-in light: /theme.css = %d, want the sheet with the monloader block", code)
 	}
@@ -152,7 +148,7 @@ func TestAThemeWithoutDrawingsShowsNone(t *testing.T) {
 	srv, ts := serveProc(t, noopProc{})
 	installTheme(t, srv, map[string]string{"plain/theme.css": ":root{--bg:#222}", "plain/logo.png": "png", "plain/favicon.png": "png"})
 	for _, name := range []string{"plain"} {
-		srv.cfg.Current().Server.Theme = name
+		srv.Conf.Current().Server.Theme = name
 		for _, route := range []string{"/theme.css", "/theme.logo", "/theme.favicon"} {
 			if code, _ := get(t, ts, route); code != 200 {
 				t.Errorf("%s: %s = %d, want 200", name, route, code)
@@ -170,9 +166,9 @@ func TestAThemeWithoutDrawingsShowsNone(t *testing.T) {
 
 func TestLandingFaceFollowsTheMonbooruLink(t *testing.T) {
 	for conn, want := range map[string]string{
-		webui.ConnOK: "sparkle", connChecking: "sparkle",
-		webui.ConnUnconfigured: "sleep", connUnpaired: "sleep", webui.ConnPaused: "sleep",
-		webui.ConnDown: "panic", webui.ConnRejected: "panic",
+		link.ConnOK: "sparkle", connChecking: "sparkle",
+		link.ConnUnconfigured: "sleep", connUnpaired: "sleep", link.ConnPaused: "sleep",
+		link.ConnDown: "panic", link.ConnRejected: "panic",
 	} {
 		if got := landingFace(conn); got != want {
 			t.Errorf("landingFace(%q) = %q, want %q", conn, got, want)
@@ -183,7 +179,7 @@ func TestLandingFaceFollowsTheMonbooruLink(t *testing.T) {
 func TestThemeMascotServesOnlyTheFoldersOwnDrawings(t *testing.T) {
 	srv, ts := serveProc(t, noopProc{})
 	installTheme(t, srv, map[string]string{"aurora/theme.css": ":root{}", "aurora/mascot-sleep.png": "sleep-bytes"})
-	srv.cfg.Current().Server.Theme = "aurora"
+	srv.Conf.Current().Server.Theme = "aurora"
 	if code, body := get(t, ts, "/theme.mascot/sleep"); code != 200 || body != "sleep-bytes" {
 		t.Errorf("/theme.mascot/sleep = %d %q", code, body)
 	}
@@ -216,7 +212,7 @@ func TestBrandingDefaults(t *testing.T) {
 
 func TestBrandingOverride(t *testing.T) {
 	srv := serverWith(t, noopProc{})
-	srv.cfg.Current().Server.BooruName = "Privloader"
+	srv.Conf.Current().Server.Name = "Privloader"
 	ts := newTestServer(t, srv)
 	_, landing := get(t, ts, "/")
 	for _, want := range []string{`<h1>Privloader</h1>`, `<title>Privloader</title>`} {
@@ -232,7 +228,7 @@ func TestBrandingOverride(t *testing.T) {
 	}
 
 	authed := stubbedServer(t, "secret")
-	authed.cfg.Current().Server.BooruName = "Privloader"
+	authed.Conf.Current().Server.Name = "Privloader"
 	lts := newTestServer(t, authed)
 	_, login := get(t, lts, "/login")
 	if !strings.Contains(login, "<h1>Privloader</h1>") {
@@ -243,7 +239,7 @@ func TestBrandingOverride(t *testing.T) {
 func TestMonbooruLink(t *testing.T) {
 	srv := serverWith(t, noopProc{})
 	pairMB(t, srv)
-	srv.cfg.Current().Monbooru.WebURL = "http://booru.example.com/"
+	srv.Conf.Current().Monbooru.WebURL = "http://booru.example.com/"
 	ts := newTestServer(t, srv)
 
 	_, light := get(t, ts, "/internal/monbooru-status")
@@ -251,7 +247,7 @@ func TestMonbooruLink(t *testing.T) {
 		t.Errorf("connection light should read 'connected to' and link only the word monbooru, got %q", light)
 	}
 
-	srv.cfg.Current().Monbooru.WebURL = ""
+	srv.Conf.Current().Monbooru.WebURL = ""
 	_, plainLight := get(t, ts, "/internal/monbooru-status")
 	if strings.Contains(plainLight, "<a href=") {
 		t.Error("connection light should not be linked without web_url")
@@ -265,7 +261,7 @@ func TestTheHeadDeclaresTheActiveThemesColorScheme(t *testing.T) {
 	srv, ts := serveProc(t, noopProc{})
 	installTheme(t, srv, map[string]string{"plain.css": ":root{--bg:#222}", "paper.css": ":root{color-scheme:light;--bg:#fff}"})
 	for theme, want := range map[string]string{"": "dark", "light": "light", "paper": "light", "plain": "dark"} {
-		srv.cfg.Current().Server.Theme = theme
+		srv.Conf.Current().Server.Theme = theme
 		if _, queue := get(t, ts, "/queue"); !strings.Contains(queue, `<meta name="color-scheme" content="`+want+`">`) {
 			t.Errorf("%q: the head does not declare %s", theme, want)
 		}
@@ -275,7 +271,7 @@ func TestTheHeadDeclaresTheActiveThemesColorScheme(t *testing.T) {
 func TestThePickerRemovesAnInstalledThemeButNotTheBundledOrTheOneInUse(t *testing.T) {
 	srv := serverWith(t, noopProc{})
 	installTheme(t, srv, map[string]string{"midnight.css": ":root{--bg:#000}", "dusk.css": ":root{--bg:#111}"})
-	srv.cfg.Current().Server.Theme = "dusk"
+	srv.Conf.Current().Server.Theme = "dusk"
 	ts := newTestServer(t, srv)
 	_, body := get(t, ts, "/settings")
 	if !strings.Contains(body, `title="Remove theme midnight"`) {
@@ -287,16 +283,16 @@ func TestThePickerRemovesAnInstalledThemeButNotTheBundledOrTheOneInUse(t *testin
 		}
 	}
 	resp := postClosed(t, ts, srv, "/settings/theme/remove", url.Values{"theme": {"midnight"}})
-	if said := cornerOf(resp.Header); resp.StatusCode != http.StatusNoContent || resp.Header.Get("HX-Refresh") != "true" || said != `<div class="flash flash-ok">Removed theme midnight.</div>` {
+	if said := cornerOf(resp.Header); resp.StatusCode != http.StatusNoContent || resp.Header.Get("HX-Refresh") != "true" || said != "Removed theme midnight." {
 		t.Fatalf("remove = %d, says %q", resp.StatusCode, said)
 	}
-	if _, err := os.Stat(filepath.Join(srv.themesDir(), "midnight.css")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(srv.ThemesDir(), "midnight.css")); !os.IsNotExist(err) {
 		t.Errorf("midnight.css is still there: %v", err)
 	}
 	for _, name := range []string{"dusk", "dark"} {
 		resp := postForm(t, ts, srv, "/settings/theme/remove", url.Values{"theme": {name}})
-		if body := readAnswer(t, resp); resp.Header.Get("HX-Reswap") != "none" || !strings.Contains(body, "Could not remove "+name) {
-			t.Errorf("removing %s: reswap %q, body %q", name, resp.Header.Get("HX-Reswap"), body)
+		if body := readAnswer(t, resp); resp.Header.Get("HX-Retarget") != "#action-flash" || !strings.Contains(body, "Could not remove "+name) {
+			t.Errorf("removing %s: retarget %q, body %q", name, resp.Header.Get("HX-Retarget"), body)
 		}
 	}
 }
@@ -319,7 +315,7 @@ func TestSettingsShowsEachInstalledThemeInItsPreview(t *testing.T) {
 			t.Errorf("no preview of %s", name)
 		}
 	}
-	if code, body := get(t, ts, "/settings/themes/midnight/preview"); code != http.StatusOK || !strings.Contains(body, `<html lang="en" data-app="monloader">`) || !strings.Contains(body, `href="theme.css"`) || !strings.Contains(body, "/static/shared/preview.css") {
+	if code, body := get(t, ts, "/settings/themes/midnight/preview"); code != http.StatusOK || !strings.Contains(body, `<html lang="en" data-app="monloader">`) || !strings.Contains(body, `href="theme.css"`) || !strings.Contains(body, "/static/shell/preview.css") {
 		t.Errorf("preview = %d %s", code, body)
 	}
 	if code, body := get(t, ts, "/settings/themes/midnight/theme.css"); code != http.StatusOK || !strings.Contains(body, "--bg:#000") {

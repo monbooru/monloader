@@ -100,24 +100,13 @@ func TestHostSeedPutsEverythingBesideTheConfig(t *testing.T) {
 	}
 }
 
-func TestInContainerReadsTheImagesOwnVariable(t *testing.T) {
-	t.Setenv("MONLOADER_CONTAINER", "")
-	if inContainer() {
-		t.Error("inContainer = true with the variable unset")
-	}
-	t.Setenv("MONLOADER_CONTAINER", "1")
-	if !inContainer() {
-		t.Error("inContainer = false with the variable set")
-	}
-}
-
 func TestPTRFolderRecordsARelativePathWhenPortable(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "monloader.toml")
 	if err := os.WriteFile(configPath, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := config.Load(configPath, filepath.Dir(configPath), nil)
+	cfg, err := config.File().Load(configPath, filepath.Dir(configPath), nil)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -147,7 +136,7 @@ func TestPTRFolderDefaultsUnderTheDataDir(t *testing.T) {
 	configPath := filepath.Join(dir, "monloader.toml")
 	cfg := config.Default()
 	cfg.PTR.DataPath = ""
-	if err := config.Save(cfg, configPath); err != nil {
+	if err := config.File().Save(cfg, configPath); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
@@ -163,9 +152,9 @@ func TestPTRFolderDefaultsUnderTheDataDir(t *testing.T) {
 	if fi, err := os.Stat(want); err != nil || !fi.IsDir() {
 		t.Errorf("the ptr folder should exist: %v", err)
 	}
-	saved, err := config.LoadFromFileIn(configPath, "")
+	saved, err := config.File().Load(configPath, "", nil)
 	if err != nil {
-		t.Fatalf("LoadFromFileIn: %v", err)
+		t.Fatalf("Load: %v", err)
 	}
 	if saved.PTR.DataPath != want {
 		t.Errorf("saved ptr.data_path = %q, want %q", saved.PTR.DataPath, want)
@@ -177,7 +166,7 @@ func TestPTRFolderKeepsAConfiguredPath(t *testing.T) {
 	configPath := filepath.Join(dir, "monloader.toml")
 	cfg := config.Default()
 	cfg.PTR.DataPath = filepath.Join(dir, "elsewhere")
-	if err := config.Save(cfg, configPath); err != nil {
+	if err := config.File().Save(cfg, configPath); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 

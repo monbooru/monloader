@@ -95,12 +95,11 @@ func TestPortableSaveKeepsTheStoredPathsAsWritten(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	persist, err := LoadFromFileIn(path, dir)
+	persist, err := file.Read(path, dir)
 	if err != nil {
-		t.Fatalf("LoadFromFileIn: %v", err)
+		t.Fatalf("Read: %v", err)
 	}
 	persist.Downloader.Concurrency = 2
-	RelativizeIn(persist, dir)
 	mustSave(t, persist, path)
 	written, err := os.ReadFile(path)
 	if err != nil {
@@ -114,15 +113,14 @@ func TestPortableSaveKeepsTheStoredPathsAsWritten(t *testing.T) {
 func TestPortablePersistKeepsTheLayoutForWhatTheFileOmits(t *testing.T) {
 	dir, path := portableDir(t, "[server]\nbind_address = \"127.0.0.1:9100\"\n")
 
-	persist, err := LoadFromFileIn(path, dir)
+	persist, err := file.Read(path, dir)
 	if err != nil {
-		t.Fatalf("LoadFromFileIn: %v", err)
+		t.Fatalf("Read: %v", err)
 	}
 	if want := filepath.Join(dir, "data", "cookies"); persist.GalleryDL.CookiesDir != want {
 		t.Errorf("cookies_dir = %q, want %q", persist.GalleryDL.CookiesDir, want)
 	}
 	persist.Downloader.Concurrency = 2
-	RelativizeIn(persist, dir)
 	mustSave(t, persist, path)
 	written, err := os.ReadFile(path)
 	if err != nil {
@@ -149,15 +147,14 @@ func TestEmptyConfigKeepsTheDefaultsWithoutPortable(t *testing.T) {
 
 func TestPortableSiteCookiesFollowTheFolder(t *testing.T) {
 	dir, path := portableDir(t, "")
-	persist, err := LoadFromFileIn(path, dir)
+	persist, err := file.Read(path, dir)
 	if err != nil {
-		t.Fatalf("LoadFromFileIn: %v", err)
+		t.Fatalf("Read: %v", err)
 	}
 	persist.Sites = []Site{
 		{Name: "pixiv", Cookies: filepath.Join(dir, "data", "cookies", "pixiv.txt")},
 		{Name: "other", Cookies: "/elsewhere/other.txt"},
 	}
-	RelativizeIn(persist, dir)
 	mustSave(t, persist, path)
 
 	moved := filepath.Join(filepath.Dir(dir), "moved")

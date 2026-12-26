@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/kwdict"
@@ -41,7 +42,7 @@ type PushFields struct {
 type Mapper struct {
 	builtin map[string]Profile
 	userDir string
-	cfg     *config.Provider
+	cfg     *appconfig.Provider[config.Config]
 	// Swapped whole on a profile save, so a reader never sees a
 	// half-rebuilt map.
 	ps atomic.Pointer[profileSet]
@@ -66,7 +67,7 @@ type profileSet struct {
 // A lookup order on a site with no md5 template only warns: profiles are
 // editable at runtime, so a stale order degrades the chain rather than
 // failing the boot.
-func New(cfg *config.Provider, profilesDir string) (*Mapper, error) {
+func New(cfg *appconfig.Provider[config.Config], profilesDir string) (*Mapper, error) {
 	builtin, err := loadProfiles()
 	if err != nil {
 		return nil, err

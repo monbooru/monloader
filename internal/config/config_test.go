@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	appconfig "github.com/monbooru/moncore/app/config"
 	"log"
 	"os"
 	"path/filepath"
@@ -21,7 +22,7 @@ import (
 
 func fullConfig() *Config {
 	return &Config{
-		Server: ServerConfig{
+		Server: appconfig.Server{
 			BindAddress: "0.0.0.0:9000",
 			BaseURL:     "http://example:9000",
 			Theme:       "light",
@@ -44,14 +45,14 @@ func fullConfig() *Config {
 			SleepRequest: 2.5,
 			RawConfig:    `{"extractor":{"timeout":30}}`,
 		},
-		Auth: AuthConfig{
+		Auth: appconfig.Auth{
 			EnablePassword:      false,
 			SessionLifetimeDays: 14,
 			Tokens: apitoken.List{
 				{ID: "tok1", Name: "default", TokenHash: "abc123", Scopes: []string{monwire.ScopeRead, monwire.ScopeWrite}, CreatedAt: "2026-06-29T00:00:00Z"},
 			},
 		},
-		Log: LogConfig{Level: "debug"},
+		Log: appconfig.Log{Level: "debug"},
 		PTR: PTRConfig{
 			Enabled: true, DataPath: "/data/ptr", Address: "https://ptr.example:45871",
 			AccessKey: "deadbeef", FetchSleep: 2.0, MinFreeGB: 40,
@@ -330,7 +331,7 @@ func TestValidateSnapsAndRejects(t *testing.T) {
 	cfg.Downloader.SuccessRetentionDays = -1
 	cfg.GalleryDL.SleepRequest = -1
 	cfg.Auth.SessionLifetimeDays = 0
-	if err := validate(cfg); err != nil {
+	if err := file.Check(cfg); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
 	if cfg.Downloader.Concurrency != 1 {
@@ -350,7 +351,7 @@ func TestValidateSnapsAndRejects(t *testing.T) {
 	}
 	cfg.Lookup.MinSimilarity = 150
 	cfg.Lookup.Iqdb.Order = -1
-	if err := validate(cfg); err != nil {
+	if err := file.Check(cfg); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
 	if cfg.Lookup.MinSimilarity != 80 {
@@ -362,28 +363,28 @@ func TestValidateSnapsAndRejects(t *testing.T) {
 
 	bad := Default()
 	bad.Server.BindAddress = "noport"
-	if err := validate(bad); err == nil {
+	if err := file.Check(bad); err == nil {
 		t.Error("expected error for bind_address without a colon")
 	}
 	bad = Default()
 	bad.Auth.EnablePassword = true
-	if err := validate(bad); err == nil {
+	if err := file.Check(bad); err == nil {
 		t.Error("expected error for enable_password with empty hash")
 	}
 	bad.Auth.PasswordHash = "$2a$10$abcdefghijklmnopqrstuv"
-	if err := validate(bad); err != nil {
+	if err := file.Check(bad); err != nil {
 		t.Errorf("a bcrypt-shaped hash should pass: %v", err)
 	}
 	for _, raw := range []string{"http://iqdb.test/q", "/iqdb", "https://"} {
 		bad = Default()
 		bad.Lookup.Iqdb.URL = raw
-		if err := validate(bad); err == nil || !strings.Contains(err.Error(), "lookup.iqdb.url") {
+		if err := file.Check(bad); err == nil || !strings.Contains(err.Error(), "lookup.iqdb.url") {
 			t.Errorf("lookup.iqdb.url %q: err = %v, want a refusal naming the key", raw, err)
 		}
 	}
 	bad = Default()
 	bad.Sites = []Site{{Name: "rule34", Agent: "browser"}}
-	if err := validate(bad); err == nil || !strings.Contains(err.Error(), "sites.rule34.user_agent") {
+	if err := file.Check(bad); err == nil || !strings.Contains(err.Error(), "sites.rule34.user_agent") {
 		t.Errorf("a browser agent: err = %v, want a refusal naming the key", err)
 	}
 }
@@ -603,21 +604,21 @@ func TestLoadFromFileIgnoresEnvAndSavePreservesIt(t *testing.T) {
 	if cfg.Monbooru.APIToken != "env-secret" {
 		t.Fatalf("effective config should carry the env token, got %q", cfg.Monbooru.APIToken)
 	}
-	if fileCfg, err := LoadFromFileIn(path, ""); err != nil {
-		t.Fatalf("LoadFromFileIn: %v", err)
+	if fileCfg, err := file.Read(path, ""); err != nil {
+		t.Fatalf("Read: %v", err)
 	} else if fileCfg.Monbooru.APIToken != "" {
-		t.Errorf("LoadFromFileIn should not apply the env token, got %q", fileCfg.Monbooru.APIToken)
+		t.Errorf("the file layer should not apply the env token, got %q", fileCfg.Monbooru.APIToken)
 	}
 
-	persist, err := LoadFromFileIn(path, "")
+	persist, err := file.Read(path, "")
 	if err != nil {
-		t.Fatalf("LoadFromFileIn: %v", err)
+		t.Fatalf("Read: %v", err)
 	}
 	persist.Monbooru.DefaultGallery = "newgallery"
 	mustSave(t, persist, path)
-	onDisk, err := LoadFromFileIn(path, "")
+	onDisk, err := file.Read(path, "")
 	if err != nil {
-		t.Fatalf("LoadFromFileIn: %v", err)
+		t.Fatalf("Read: %v", err)
 	}
 	if onDisk.Monbooru.APIToken != "" {
 		t.Errorf("env token leaked to disk: %q", onDisk.Monbooru.APIToken)
@@ -645,7 +646,7 @@ func TestValidateRejectsNonBcryptHash(t *testing.T) {
 	cfg := Default()
 	cfg.Auth.EnablePassword = true
 	cfg.Auth.PasswordHash = "plaintext-not-bcrypt"
-	if err := validate(cfg); err == nil {
+	if err := file.Check(cfg); err == nil {
 		t.Error("expected error for a non-bcrypt password_hash")
 	}
 }
@@ -719,7 +720,7 @@ func TestPureHelpers(t *testing.T) {
 			{"", "http://monbooru:8455", "127.0.0.1:8456", "", ""},
 		} {
 			cfg := Config{
-				Server:   ServerConfig{BindAddress: tc.bind, BaseURL: tc.base},
+				Server:   appconfig.Server{BindAddress: tc.bind, BaseURL: tc.base},
 				Monbooru: MonbooruConfig{WebURL: tc.web, APIURL: tc.api},
 			}
 			if got := cfg.MonbooruWebBase(); got != tc.want {
@@ -865,7 +866,7 @@ func TestLoadTakesWhatTheFileNeedsFromTheEnvironment(t *testing.T) {
 	if got.Auth.PasswordHash != hash || got.PTR.DataPath != "/ptr" {
 		t.Errorf("hash %q, ptr data path %q, want the environment's", got.Auth.PasswordHash, got.PTR.DataPath)
 	}
-	if _, err := LoadFromFileIn(path, ""); err != nil {
+	if _, err := file.Read(path, ""); err != nil {
 		t.Errorf("the file layer refused to load: %v", err)
 	}
 }
@@ -929,7 +930,7 @@ func TestLoadWarnsOnAnUnknownKey(t *testing.T) {
 	}
 
 	buf.Reset()
-	if _, err := LoadFromFileIn(typo, ""); err != nil {
+	if _, err := file.Read(typo, ""); err != nil {
 		t.Fatal(err)
 	}
 	if buf.Len() != 0 {
@@ -946,7 +947,7 @@ func TestLoadAnchorsRelativePathsToTheStartingFolder(t *testing.T) {
 	}
 	for name, load := range map[string]func() (*Config, error){
 		"startup":    func() (*Config, error) { return Load(path, "", nil) },
-		"file layer": func() (*Config, error) { return LoadFromFileIn(path, "") },
+		"file layer": func() (*Config, error) { return file.Read(path, "") },
 	} {
 		cfg, err := load()
 		if err != nil {

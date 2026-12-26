@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/fsx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
@@ -56,7 +57,7 @@ type Processor struct {
 	runner    gdl.Runner
 	mapper    *mapping.Mapper
 	client    *monbooru.Client
-	cfg       *config.Provider
+	cfg       *appconfig.Provider[config.Config]
 	workRoot  string
 	siteState *sitestate.Tracker
 	ptr       PTRService
@@ -64,7 +65,7 @@ type Processor struct {
 	books     BookLedger
 }
 
-func New(runner gdl.Runner, mapper *mapping.Mapper, client *monbooru.Client, cfg *config.Provider, workRoot string, siteState *sitestate.Tracker, ptr PTRService, sim SimilarityService) *Processor {
+func New(runner gdl.Runner, mapper *mapping.Mapper, client *monbooru.Client, cfg *appconfig.Provider[config.Config], workRoot string, siteState *sitestate.Tracker, ptr PTRService, sim SimilarityService) *Processor {
 	return &Processor{runner: runner, mapper: mapper, client: client, cfg: cfg, workRoot: workRoot, siteState: siteState, ptr: ptr, sim: sim}
 }
 

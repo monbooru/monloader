@@ -26,7 +26,7 @@ type lookupPanelView struct {
 }
 
 func (s *Server) lookupPanel() lookupPanelView {
-	cfg := s.cfg.Current()
+	cfg := s.Conf.Current()
 	budget, left, resets := s.queue.LookupBudget()
 	return lookupPanelView{
 		MinSimilarity:   cfg.Lookup.MinSimilarity,
@@ -59,7 +59,7 @@ func (s *Server) saveLookup(w http.ResponseWriter, r *http.Request) {
 		}
 		budget = n
 	}
-	err := s.cfg.Update(func(c *config.Config) error {
+	err := s.Conf.Update(func(c *config.Config) error {
 		if minSim > 0 {
 			c.Lookup.MinSimilarity = minSim
 		}
@@ -75,7 +75,7 @@ func (s *Server) saveLookup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) clearSaucenaoKey(w http.ResponseWriter, r *http.Request) {
-	err := s.cfg.Update(func(c *config.Config) error { c.Lookup.Saucenao.APIKey = ""; return nil })
+	err := s.Conf.Update(func(c *config.Config) error { c.Lookup.Saucenao.APIKey = ""; return nil })
 	s.saveFlash(w, r, err, "SauceNAO key cleared.")
 }
 

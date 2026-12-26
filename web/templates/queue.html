@@ -1,5 +1,4 @@
-{{define "queue"}}{{template "doc_head" .}}
-{{template "topbar" .}}
+{{define "queue"}}{{template "shell/layout_head" .}}
 {{template "monbooru_banner" .}}
 {{template "queue_paused" .}}
 <div class="content-scroll">
@@ -54,5 +53,4 @@
     htmx.ajax('GET', '/internal/queue-rows', { target: '#queue-rows', swap: 'innerHTML', values: { page: n } });
   }
 </script>
-{{template "footer" .}}
-{{template "doc_foot" .}}{{end}}
+{{template "shell/layout_end" .}}{{end}}

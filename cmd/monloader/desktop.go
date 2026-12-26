@@ -1,17 +1,13 @@
 package main
 
 import (
-	"context"
-	"flag"
-	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
+	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/desktop"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
-	internalweb "github.com/monbooru/monloader/internal/web"
 	"github.com/monbooru/monwire"
 )
 
@@ -19,9 +15,6 @@ const appName = "monloader"
 
 // Stamped "true" at link time (-X) by the desktop artifacts.
 var defaultDesktop string
-
-// The winner's gallery-dl probe alone may hold its answer back for 30 s.
-const bindWait = 45 * time.Second
 
 func desktopSeed(l desktop.Layout) func(*config.Config) {
 	return func(cfg *config.Config) {
@@ -71,14 +64,9 @@ func hostSeed(configPath string) func(*config.Config) {
 	}
 }
 
-// The image bakes MONLOADER_CONTAINER and nothing else sets it.
-func inContainer() bool {
-	return os.Getenv("MONLOADER_CONTAINER") != ""
-}
-
 // Created, not only named: the sync refuses a missing folder. Saved too:
 // a start refuses a config with the sync on and no path.
-func ptrFolder(cfg *config.Provider, configPath, dataDir string) {
+func ptrFolder(cfg *appconfig.Provider[config.Config], configPath, dataDir string) {
 	if cfg.Current().PTR.DataPath != "" {
 		return
 	}
@@ -89,58 +77,5 @@ func ptrFolder(cfg *config.Provider, configPath, dataDir string) {
 	}
 	if err := cfg.Update(func(c *config.Config) error { c.PTR.DataPath = dir; return nil }); err != nil {
 		logx.Warnf("could not record the ptr folder in %s: %v", configPath, err)
-	}
-}
-
-// A shortcut launch on Windows has no console, so a startup failure must
-// reach a message box.
-var dialogOnFatal bool
-
-func reportFatal(msg string) {
-	logx.Errorf("FATAL %s", msg)
-	if dialogOnFatal {
-		desktop.ShowError(appName, msg)
-	}
-}
-
-func fatalf(format string, a ...any) {
-	reportFatal(fmt.Sprintf(format, a...))
-	os.Exit(1)
-}
-
-func explicitFlag(name, value string) string {
-	passed := ""
-	flag.Visit(func(f *flag.Flag) {
-		if f.Name == name {
-			passed = value
-		}
-	})
-	return passed
-}
-
-func versionLine() string {
-	line := appName + " " + internalweb.Version
-	if label := internalweb.BuildLabel(); label != "" {
-		line += " (" + label + ")"
-	}
-	return line
-}
-
-func runTray(ctx context.Context, srv *internalweb.Server, bindAddr string) {
-	local := desktop.LoopbackAddr(bindAddr)
-	hook := srv.DesktopHook()
-	err := desktop.RunTray(ctx, desktop.TrayMenu{
-		Title:    hook.Name,
-		IconPath: desktop.TrayIcon(appName),
-		Open: func() {
-			if err := desktop.OpenBrowser("http://" + local); err != nil {
-				logx.Warnf("could not open a browser: %v", err)
-			}
-		},
-		Quit:      srv.RequestQuit,
-		Autostart: hook,
-	})
-	if err != nil {
-		logx.Infof("tray: %v", err)
 	}
 }

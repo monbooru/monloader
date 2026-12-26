@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/desktop"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
@@ -107,13 +108,13 @@ type Runner interface {
 // Tool resolves the binary on every run, so a managed install takes over
 // without a restart.
 type Tool struct {
-	cfg         *config.Provider
+	cfg         *appconfig.Provider[config.Config]
 	mu          sync.RWMutex
 	managedRoot string
 	lists       SiteLists
 }
 
-func New(cfg *config.Provider, lists SiteLists) *Tool {
+func New(cfg *appconfig.Provider[config.Config], lists SiteLists) *Tool {
 	return &Tool{cfg: cfg, lists: lists}
 }
 

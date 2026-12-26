@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/monbooru/moncore/apitoken"
-	"github.com/monbooru/moncore/httpx"
+	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
@@ -186,19 +186,7 @@ func serveProfiles(t *testing.T, cfg *config.Config, ptrService PTRService, proc
 	}
 	siteState := sitestate.New()
 	supported := map[string]gdl.SupportedSite{"weirdsite": {Category: "weirdsite", Name: "Weird Site", URL: "https://weird.example/", Auth: "Supported"}}
-
-	pair := PairHandlers{
-		Request: func(w http.ResponseWriter, r *http.Request) {
-			httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "pending"})
-		},
-		Status: func(w http.ResponseWriter, r *http.Request) {
-			httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "pending"})
-		},
-		Teardown: func(w http.ResponseWriter, r *http.Request) {
-			httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "removed"})
-		},
-	}
-	h := New(q, fakeRunner{probe: gdl.ProbeResult{Status: gdl.ProbeOK}}, mapper, config.NewProvider(cfg), gdl.NewCatalog("1.32.1", "1.32.1", false, extractors, supported), "v1.2.3", siteState, ptrService, Host{SimMissing: noSimMissing, Pair: pair, Monbooru: mb})
+	h := New(q, fakeRunner{probe: gdl.ProbeResult{Status: gdl.ProbeOK}}, mapper, config.NewProvider(cfg), gdl.NewCatalog("1.32.1", "1.32.1", false, extractors, supported), "v1.2.3", siteState, ptrService, Host{SimMissing: noSimMissing, Monbooru: mb})
 	mux := http.NewServeMux()
 	h.Mount(mux)
 	srv := httptest.NewServer(mux)
@@ -274,12 +262,10 @@ func postOK(t *testing.T, url, body, what string) map[string]any {
 	return out
 }
 
-func serveSavingConfig(t *testing.T, cfg *config.Config, ptrSvc PTRService) (*httptest.Server, *config.Provider) {
+func serveSavingConfig(t *testing.T, cfg *config.Config, ptrSvc PTRService) (*httptest.Server, *appconfig.Provider[config.Config]) {
 	t.Helper()
 	provider := config.NewProvider(cfg)
-	h := New(queue.New(fakeProc{}, 1, 100), nil, nil, provider, nil, "", nil, ptrSvc, Host{
-		Pair: PairHandlers{Request: http.NotFound, Status: http.NotFound, Teardown: http.NotFound},
-	})
+	h := New(queue.New(fakeProc{}, 1, 100), nil, nil, provider, nil, "", nil, ptrSvc, Host{})
 	mux := http.NewServeMux()
 	h.Mount(mux)
 	srv := httptest.NewServer(mux)
@@ -444,15 +430,6 @@ func TestDefaultsNameTheSiteOfAURL(t *testing.T) {
 	}
 }
 
-func TestHealthNoAuth(t *testing.T) {
-	srv := newTestServer(t, "secret")
-	body := wantJSON(t, "GET", srv.URL+"/health", "", 200)
-	if body["status"] != "ok" || body["version"] != "v1.2.3" || body["gallerydl_version"] != "1.32.1" ||
-		body["api"] != float64(APIVersion) || body["min_peer_api"] != float64(MinPeerAPI) {
-		t.Errorf("health body = %v", body)
-	}
-}
-
 func TestPeerMismatch(t *testing.T) {
 	for _, c := range []struct {
 		api, min int
@@ -466,23 +443,6 @@ func TestPeerMismatch(t *testing.T) {
 		if got := PeerMismatch(monwire.Health{API: c.api, MinPeerAPI: c.min}) != ""; got != c.mismatch {
 			t.Errorf("PeerMismatch(%d, %d): mismatch %v, want %v", c.api, c.min, got, c.mismatch)
 		}
-	}
-}
-
-func TestHealthCORS(t *testing.T) {
-	srv := newTestServer(t, "secret")
-	req, err := http.NewRequest("GET", srv.URL+"/health", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Origin", "https://booru.example")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "https://booru.example" {
-		t.Errorf("Access-Control-Allow-Origin = %q, want the reflected origin", got)
 	}
 }
 
@@ -901,7 +861,6 @@ func TestBearerAuth(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Errorf("good-token status = %d, want 200", resp.StatusCode)
 	}
-	wantCode(t, "GET", srv.URL+"/health", "", 200, "")
 }
 
 func TestAPIDisabledWithoutTokens(t *testing.T) {

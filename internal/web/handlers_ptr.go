@@ -55,7 +55,7 @@ type ptrView struct {
 }
 
 func (s *Server) ptrData(r *http.Request) ptrView {
-	cfg := s.cfg.Current().PTR
+	cfg := s.Conf.Current().PTR
 	st := s.ptr.Status()
 	// From the engine, not the config: a path saved but not yet restarted
 	// into is not the index the state, size and delete act on.
@@ -83,7 +83,7 @@ func (s *Server) ptrData(r *http.Request) ptrView {
 }
 
 func (s *Server) ptrScreen(w http.ResponseWriter, r *http.Request) {
-	data := s.base(r, "ptr", "Public Tag Repository - "+s.titleName())
+	data := s.base(r, "ptr", "Public Tag Repository - "+s.TitleName())
 	data["PTR"] = s.ptrData(r)
 	if msg := r.URL.Query().Get("msg"); msg != "" {
 		addFlash(data, flashLine{Kind: cmp.Or(r.URL.Query().Get("kind"), "ok"), Msg: msg})
@@ -93,7 +93,7 @@ func (s *Server) ptrScreen(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) ptrStatusFragment(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "ptr_body", map[string]any{"PTR": s.ptrData(r)})
+	s.RenderTemplate(w, "ptr_body", map[string]any{"PTR": s.ptrData(r)})
 }
 
 func (s *Server) ptrEnable(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +106,7 @@ func (s *Server) ptrEnable(w http.ResponseWriter, r *http.Request) {
 
 // A persist failure is only logged: the engine did change.
 func (s *Server) applyPTREnabled(on bool) error {
-	saved := s.cfg.Current().PTR
+	saved := s.Conf.Current().PTR
 	if on == s.ptr.Enabled() && on == saved.Enabled {
 		return nil
 	}
@@ -122,7 +122,7 @@ func (s *Server) applyPTREnabled(on bool) error {
 	} else {
 		s.ptr.Disable()
 	}
-	err := s.cfg.Update(func(c *config.Config) error {
+	err := s.Conf.Update(func(c *config.Config) error {
 		c.PTR.Enabled = on
 		if resume {
 			c.PTR.Paused = false
@@ -138,7 +138,7 @@ func (s *Server) applyPTREnabled(on bool) error {
 func (s *Server) ptrHold(act func(), paused bool, msg string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		act()
-		if err := s.cfg.Update(func(c *config.Config) error { c.PTR.Paused = paused; return nil }); err != nil {
+		if err := s.Conf.Update(func(c *config.Config) error { c.PTR.Paused = paused; return nil }); err != nil {
 			logx.Warnf("ptr: could not persist the pause: %v", err)
 		}
 		s.ptrRedirect(w, r, "ok", msg)
@@ -148,7 +148,7 @@ func (s *Server) ptrHold(act func(), paused bool, msg string) http.HandlerFunc {
 // The button shows only in the error state, so a stale tab can reach this after
 // a disable or a delete, where a retry would sync from zero.
 func (s *Server) ptrRetry(w http.ResponseWriter, r *http.Request) {
-	if !s.cfg.Current().PTR.Enabled {
+	if !s.Conf.Current().PTR.Enabled {
 		s.ptrRedirect(w, r, "err", "The PTR lookup is off - enable it to sync.")
 		return
 	}
@@ -180,7 +180,7 @@ func (s *Server) savePTR(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	err := s.cfg.Update(func(c *config.Config) error {
+	err := s.Conf.Update(func(c *config.Config) error {
 		c.PTR.DataPath = path
 		if v := strings.TrimSpace(r.FormValue("access_key")); v != "" {
 			c.PTR.AccessKey = v
@@ -196,7 +196,7 @@ func (s *Server) savePTR(w http.ResponseWriter, r *http.Request) {
 	if s.ptr.DataPath() != path {
 		later = append(later, "data path")
 	}
-	if s.ptr.Address() != s.cfg.Current().PTR.Address {
+	if s.ptr.Address() != s.Conf.Current().PTR.Address {
 		later = append(later, "address")
 	}
 	if err := s.applyPTREnabled(enabled); err != nil {
@@ -215,7 +215,7 @@ func (s *Server) savePTR(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) ptrClearKey(w http.ResponseWriter, r *http.Request) {
-	err := s.cfg.Update(func(c *config.Config) error { c.PTR.AccessKey = ""; return nil })
+	err := s.Conf.Update(func(c *config.Config) error { c.PTR.AccessKey = ""; return nil })
 	s.saveFlash(w, r, err, "PTR access key cleared.")
 }
 
@@ -225,7 +225,7 @@ func (s *Server) ptrDelete(w http.ResponseWriter, r *http.Request) {
 		s.redirectFlash(w, r, "err", "Could not delete: "+err.Error())
 		return
 	}
-	if err := s.cfg.Update(func(c *config.Config) error { c.PTR.Enabled = false; return nil }); err != nil {
+	if err := s.Conf.Update(func(c *config.Config) error { c.PTR.Enabled = false; return nil }); err != nil {
 		logx.Warnf("ptr: deleted but could not persist the flag: %v", err)
 	}
 	s.redirectFlash(w, r, "ok", "PTR index deleted.")
@@ -281,7 +281,7 @@ func (s *Server) ptrAccountFragment(w http.ResponseWriter, r *http.Request) {
 	if !s.ptr.Enabled() {
 		return
 	}
-	s.render(w, "ptr_account", s.ptrAccountData(r))
+	s.RenderTemplate(w, "ptr_account", s.ptrAccountData(r))
 }
 
 func (s *Server) ptrAccountCreate(w http.ResponseWriter, r *http.Request) {
@@ -292,22 +292,22 @@ func (s *Server) ptrAccountCreate(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	failure := contrib.CreateAccount(ctx, s.ptr, func(key string) error {
-		return s.cfg.Update(func(c *config.Config) error {
+		return s.Conf.Update(func(c *config.Config) error {
 			c.PTR.AccessKey = key
 			return nil
 		})
 	})
 	if failure != nil {
 		cornerSaid(w, "err", sentence(failure.Msg))
-		s.render(w, "ptr_account", s.ptrAccountData(r))
+		s.RenderTemplate(w, "ptr_account", s.ptrAccountData(r))
 		return
 	}
-	s.render(w, "ptr_account", s.ptrAccountData(r))
+	s.RenderTemplate(w, "ptr_account", s.ptrAccountData(r))
 	// The contributions card gates on this account, so it is refreshed
 	// out of band now.
 	contrib := s.ptrContribData(r)
 	contrib.OOB = true
-	s.render(w, "ptr_contrib", contrib)
+	s.RenderTemplate(w, "ptr_contrib", contrib)
 }
 
 // The one place the personal key renders; settings shows only set / not set.
@@ -318,7 +318,7 @@ func (s *Server) ptrRevealKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, "ptr_account_key", key)
+	s.RenderTemplate(w, "ptr_account_key", key)
 }
 
 type ptrContribItemView struct {
@@ -482,7 +482,7 @@ func (s *Server) ptrContribFragment(w http.ResponseWriter, r *http.Request) {
 	if !s.ptr.Enabled() {
 		return
 	}
-	s.render(w, "ptr_contrib", s.ptrContribData(r))
+	s.RenderTemplate(w, "ptr_contrib", s.ptrContribData(r))
 }
 
 func (s *Server) ptrContribRetry(w http.ResponseWriter, r *http.Request) {
@@ -495,7 +495,7 @@ func (s *Server) ptrContribRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.queue.EnqueueContrib(nil, true)
-	s.render(w, "ptr_contrib", s.ptrContribData(r))
+	s.RenderTemplate(w, "ptr_contrib", s.ptrContribData(r))
 }
 
 func (s *Server) ptrContribRescindUnsent(w http.ResponseWriter, r *http.Request) {
@@ -517,7 +517,7 @@ func (s *Server) ptrContribRescindUnsent(w http.ResponseWriter, r *http.Request)
 	if msg != "" {
 		cornerSaid(w, "err", msg)
 	}
-	s.render(w, "ptr_contrib", s.ptrContribData(r))
+	s.RenderTemplate(w, "ptr_contrib", s.ptrContribData(r))
 }
 
 func (s *Server) ptrContribLogRescind(w http.ResponseWriter, r *http.Request) {
@@ -531,7 +531,7 @@ func (s *Server) ptrContribLogRescind(w http.ResponseWriter, r *http.Request) {
 			cornerSaid(w, "err", sentence(msg))
 		}
 	}
-	s.render(w, "ptr_contrib", s.ptrContribData(r))
+	s.RenderTemplate(w, "ptr_contrib", s.ptrContribData(r))
 }
 
 func (s *Server) rescindCommittedAdd(ctx context.Context, store *ptr.ContribStore, logID int64) string {

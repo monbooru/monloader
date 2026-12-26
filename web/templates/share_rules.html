@@ -1,5 +1,4 @@
-{{define "share_rules"}}{{template "doc_head" .}}
-{{template "topbar" .}}
+{{define "share_rules"}}{{template "shell/layout_head" .}}
 <div class="content-scroll">
 <main id="content" class="content-wide share-page">
   <h2 class="share-title">{{if .Set}}Share set {{.Set}}{{else if and .Group (ne .Group "-")}}Share group {{.Group}}{{else}}Share your rules{{end}}</h2>
@@ -27,5 +26,4 @@
   {{with .TaggerNote}}<p class="field-hint">{{.}}</p>{{end}}{{end}}
 </main>
 </div>
-{{template "footer" .}}
-{{template "doc_foot" .}}{{end}}
+{{template "shell/layout_end" .}}{{end}}

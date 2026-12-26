@@ -34,7 +34,7 @@ func (r ruleRow) key() string {
 // Your rules as rows, grouped by site with the site's own first: inside a
 // list a rule for the site wins over one for all sites.
 func (s *Server) ruleRows() []ruleRow {
-	cfg := s.cfg.Current()
+	cfg := s.Conf.Current()
 	bySite := map[string][]ruleRow{}
 	add := func(site string, r ruleRow) {
 		r.Site = site
@@ -520,7 +520,7 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 		}
 		s.finishSave(w, r, err)
 	}
-	err = s.cfg.Update(func(c *config.Config) error {
+	err = s.Conf.Update(func(c *config.Config) error {
 		c.Tags.Rules = save.globalRules
 		c.Tags.DropCategories = save.globalDrop
 		c.Tags.Blacklist = save.globalSkip
@@ -591,7 +591,7 @@ func (s *Server) ruleSiteOptions() []string {
 	for _, name := range s.mapper.CustomCategories() {
 		names[name] = true
 	}
-	for _, site := range s.cfg.Current().Sites {
+	for _, site := range s.Conf.Current().Sites {
 		names[site.Name] = true
 	}
 	return slices.Sorted(maps.Keys(names))
@@ -670,7 +670,7 @@ func (s *Server) testRules(w http.ResponseWriter, r *http.Request) {
 		site = ""
 	}
 	if q == "" {
-		s.render(w, "tag_trace", map[string]any{"Failure": traceFailure{Kind: "warn", Msg: "Paste a post address or type a tag."}})
+		s.RenderTemplate(w, "tag_trace", map[string]any{"Failure": traceFailure{Kind: "warn", Msg: "Paste a post address or type a tag."}})
 		return
 	}
 	s.customCategories(r)
@@ -681,7 +681,7 @@ func (s *Server) testRules(w http.ResponseWriter, r *http.Request) {
 			Link: s.taggerLink(f.Tagger, f.Label), NotUsed: f.NotUsed,
 		})
 	}
-	s.render(w, "rules_found", map[string]any{
+	s.RenderTemplate(w, "rules_found", map[string]any{
 		"Found":   s.mapper.FindRules(q, site),
 		"Taggers": taggers, "Paired": s.hasPairedToken(monwire.AppMonbooru),
 	})
@@ -702,7 +702,7 @@ func skipRule(note string) string {
 
 func (s *Server) groupStates(gs []ruleGroup) {
 	v := s.reg.View()
-	cfg := s.cfg.Current()
+	cfg := s.Conf.Current()
 	for i := range gs {
 		g := &gs[i]
 		if g.Key != g.Name || g.Name == "" {
