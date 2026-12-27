@@ -19,6 +19,7 @@
     {{with $.Sites.Own}}<optgroup label="With rules">{{range .}}<option{{if eq .Name $r.Site}} selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{end}}
     <optgroup label="Other sites">{{range $.Sites.Other}}<option{{if eq . $r.Site}} selected{{end}}>{{.}}</option>{{end}}</optgroup>
   </select>
+  <select class="ur-g" aria-label="Group"></select>
   <input type="hidden" name="r_orig" value="{{$r.Orig}}"><input type="hidden" name="r_group" value="{{$r.Group}}">
   <button type="button" class="rm ur-del" title="Remove this rule">[x]</button>
   {{with $r.NotUsed}}<span class="ur-why">not used: {{.}}</span>{{end}}{{with $r.Warn}}<span class="ur-why ur-warn">{{.}}</span>{{end}}{{with $r.Refused}}<span class="ur-why">not saved: {{.}}</span>{{end}}

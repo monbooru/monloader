@@ -130,7 +130,7 @@ func (s *Server) rulesData(r *http.Request) map[string]any {
 }
 
 // rulesPageData marks the row a save refused, when there is one.
-func (s *Server) rulesPageData(r *http.Request, refused *rowError) map[string]any {
+func (s *Server) rulesPageData(r *http.Request, refused *rowError, in ...*groupError) map[string]any {
 	data := s.base(r, pageRules, "Rules - "+s.TitleName())
 	data["Cfg"] = s.Conf.Current()
 	rows := s.ruleRows()
@@ -150,13 +150,26 @@ func (s *Server) rulesPageData(r *http.Request, refused *rowError) map[string]an
 			rows[i].Off = slices.ContainsFunc(gs, func(g ruleGroup) bool { return g.Key == rows[i].Group && !g.On })
 		}
 	}
+	for _, ge := range in {
+		for i := range gs {
+			if ge != nil && gs[i].Key == ge.key {
+				gs[i].Problem = capital(ge.msg)
+			}
+		}
+	}
+	cats, known := s.ruleCategoryOptions(r, rows)
+	for i := range rows {
+		if known && rows[i].Warn == "" {
+			rows[i].Warn = strangeCategory(rows[i], cats)
+		}
+	}
 	chooser := s.ruleChooser(rows)
 	gs, rest := placeRows(rows, gs)
 	s.groupStates(gs)
 	data["RuleGroups"] = gs
 	data["Rules"] = rest
 	data["RuleChooser"] = chooser
-	data["RuleCategories"] = s.ruleCategoryOptions(r, rows)
+	data["RuleCategories"] = cats
 	if site := r.FormValue("site"); chooser.has(site) {
 		data["RulesFor"] = site
 	}

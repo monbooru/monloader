@@ -157,6 +157,22 @@ type ruleGroup struct {
 	On                     bool
 	Rows                   []ruleRow
 	State, SetAdded        string
+	Problem                string
+}
+
+// groupError is a refused group, named by the key its block posts.
+type groupError struct {
+	key string
+	msg string
+}
+
+func (e *groupError) Error() string { return e.msg }
+
+// untouchedGroup is a new group left as [+ new group] made it: no name, no
+// description and no rule. Save leaves it out, as it does a row with no tag.
+func untouchedGroup(g ruleGroup, rows []ruleRow) bool {
+	return strings.HasPrefix(g.Key, "+") && g.Name == "" && g.Description == "" &&
+		!slices.ContainsFunc(rows, func(row ruleRow) bool { return row.Group == g.Key })
 }
 
 func savedGroups(f groups.File) []ruleGroup {
@@ -418,11 +434,14 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 func checkGroups(gs []ruleGroup) error {
 	seen := map[string]string{}
 	for _, g := range gs {
+		if g.Name == "" {
+			return &groupError{key: g.Key, msg: "a group needs a name"}
+		}
 		if problem := registry.NameProblem(registry.KindRules, g.Name); problem != "" {
-			return fmt.Errorf("group %s", problem)
+			return &groupError{key: g.Key, msg: "group " + problem}
 		}
 		if other, ok := seen[registry.Folded(g.Name)]; ok {
-			return fmt.Errorf("the groups %q and %q read as one name", other, g.Name)
+			return &groupError{key: g.Key, msg: fmt.Sprintf("the groups %q and %q read as one name", other, g.Name)}
 		}
 		seen[registry.Folded(g.Name)] = g.Name
 	}
@@ -463,9 +482,12 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 		s.refuseRules(w, r, "could not read the groups: "+err.Error()+" - nothing was saved.", nil)
 		return
 	}
-	gs := postedGroups(r)
+	posted := postedRuleRows(r)
+	gs := slices.DeleteFunc(postedGroups(r), func(g ruleGroup) bool { return untouchedGroup(g, posted) })
 	if err := checkGroups(gs); err != nil {
-		s.refuseRules(w, r, err.Error()+" - nothing was saved.", nil)
+		ge := (*groupError)(nil)
+		errors.As(err, &ge)
+		s.refuseRules(w, r, err.Error()+" - nothing was saved.", nil, ge)
 		return
 	}
 	notUsed, stored := map[string]bool{}, map[string]bool{}
@@ -476,7 +498,6 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 		stored[row.key()] = true
 	}
 	s.customCategories(r)
-	posted := postedRuleRows(r)
 	for i := range posted {
 		posted[i].Off = slices.ContainsFunc(gs, func(g ruleGroup) bool { return g.Key == posted[i].Group && !g.On })
 	}
@@ -591,8 +612,8 @@ func (s *Server) rulesSavedAt(w http.ResponseWriter, r *http.Request, msg string
 	http.Redirect(w, r, loc+"#rules", http.StatusSeeOther)
 }
 
-func (s *Server) refuseRules(w http.ResponseWriter, r *http.Request, msg string, at *rowError) {
-	data := s.rulesPageData(r, at)
+func (s *Server) refuseRules(w http.ResponseWriter, r *http.Request, msg string, at *rowError, in ...*groupError) {
+	data := s.rulesPageData(r, at, in...)
 	data["RulesSaid"] = flashLine{Kind: "err", Msg: capital(msg)}
 	data["CanonicalURL"] = "/" + pageRules + "#rules"
 	keepRulesFor(data)
@@ -669,9 +690,11 @@ func (c ruleChooser) has(site string) bool {
 	return slices.Contains(c.Other, site) || slices.ContainsFunc(c.Own, func(o siteChoice) bool { return o.Name == site })
 }
 
-func (s *Server) ruleCategoryOptions(r *http.Request, rows []ruleRow) []string {
+// ruleCategoryOptions also says whether monbooru answered with its own
+// categories: without them a category the page does not know may still exist.
+func (s *Server) ruleCategoryOptions(r *http.Request, rows []ruleRow) ([]string, bool) {
 	names := slices.Clone(mapping.TagCategories)
-	custom, _ := s.customCategories(r)
+	custom, known := s.customCategories(r)
 	for _, name := range custom {
 		names = appendNew(names, name)
 	}
@@ -680,7 +703,17 @@ func (s *Server) ruleCategoryOptions(r *http.Request, rows []ruleRow) []string {
 			names = appendNew(names, row.Match)
 		}
 	}
-	return append(names, mapping.EveryCategory)
+	return append(names, mapping.EveryCategory), known
+}
+
+// strangeCategory warns on a new name whose prefix reads as a category
+// monbooru does not have: it is sent as a general tag with a colon in it.
+func strangeCategory(row ruleRow, cats []string) string {
+	prefix, _, found := strings.Cut(row.Target, ":")
+	if row.Action != mapping.RuleKindRename || !found || prefix == "" || strings.Contains(prefix, "*") || slices.Contains(cats, prefix) {
+		return ""
+	}
+	return prefix + " is not a category in monbooru: sent as a general tag"
 }
 
 func (s *Server) testRules(w http.ResponseWriter, r *http.Request) {

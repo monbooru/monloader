@@ -384,7 +384,7 @@ document.addEventListener("keydown", function (e) {
   if (!document.getElementById("rules-rows")) {
     return;
   }
-  var rows, holder, form, pick, pop, find, saved, said, sent;
+  var rows, holder, form, pick, pop, find, saved, said, sent, helped;
   var touched = false;
   function skipRow(row) {
     return row.classList.contains("ur-comment") || row.querySelector('select[name="r_action"]').value === "skip";
@@ -411,13 +411,17 @@ document.addEventListener("keydown", function (e) {
       }
     });
     var named = rows.querySelectorAll(".ug:not(.ug-none)");
+    var held = {};
+    rows.querySelectorAll(".ur:not([hidden]):not(.ur-comment):not(.gone)").forEach(function (row) {
+      var group = row.querySelector('[name="r_group"]').value;
+      held[group] = (held[group] || 0) + 1;
+    });
     rows.querySelectorAll(".ug").forEach(function (block) {
-      var n = block.querySelectorAll(".ur:not([hidden]):not(.ur-comment):not(.gone)").length;
-      block.querySelector(".ug-count").textContent = rulesText(n);
+      block.querySelector(".ug-count").textContent = rulesText(held[block.dataset.group] || 0);
       if (block.classList.contains("ug-none")) {
         block.querySelector(".ug-h").hidden = named.length === 0;
       } else {
-        block.hidden = site !== "" && !block.querySelector(".ur:not([hidden])");
+        block.hidden = site !== "" && block.dataset.group[0] !== "+" && !block.querySelector(".ur:not([hidden])");
       }
     });
     var text = rulesText(own + global);
@@ -485,7 +489,10 @@ document.addEventListener("keydown", function (e) {
       var g = fields(block, ["g_key", "g_name", "g_desc", "g_off"]);
       var old = was[g[0]];
       delete was[g[0]];
-      if (!old || JSON.stringify(old) !== JSON.stringify(g)) {
+      var untouched = !old && g[1] === "" && g[2] === "" && !Array.prototype.some.call(form.querySelectorAll('.ur:not(.gone) [name="r_group"]'), function (field) {
+        return field.value === g[0];
+      });
+      if (old ? JSON.stringify(old) !== JSON.stringify(g) : !untouched) {
         n++;
       }
       var waits = old ? old[3] !== g[3] : g[3] !== "";
@@ -549,6 +556,31 @@ document.addEventListener("keydown", function (e) {
   function place(row, block) {
     block.insertBefore(row, block.querySelector(":scope > .ug-add"));
     row.querySelector('[name="r_group"]').value = block.dataset.group;
+    groupChoices();
+  }
+  function groupName(block) {
+    return block.querySelector('[name="g_name"]').value || "new group";
+  }
+  // Every row's Group select offers the groups as they are named now.
+  function groupChoices() {
+    var named = rows.querySelectorAll(".ug:not(.ug-none)");
+    rows.classList.toggle("grouped", named.length > 0);
+    rows.querySelectorAll(".ur-g, .ur-grp select").forEach(function (choice) {
+      choice.replaceChildren();
+      named.forEach(function (block) {
+        choice.add(new Option(groupName(block), block.dataset.group));
+      });
+      choice.add(new Option("no group", ""));
+      choice.add(new Option("a new group", "+new"));
+      choice.value = choice.closest(".ur").querySelector('[name="r_group"]').value;
+    });
+  }
+  function nameGroup(block) {
+    var name = block.querySelector('[name="g_name"]').value;
+    [block.querySelector(".ug-name"), block.querySelector(".ug-to")].forEach(function (el) {
+      el.textContent = name || "new group";
+      el.classList.toggle("ug-unnamed", name === "");
+    });
   }
   var groupSeq = 0;
   function newGroup() {
@@ -566,42 +598,45 @@ document.addEventListener("keydown", function (e) {
     add.append("[+ add rule to ", Object.assign(document.createElement("span"), { className: "ug-to" }), "]");
     block.appendChild(add);
     rows.insertBefore(block, rows.querySelector(".ug-none"));
+    block.querySelector(".ug-fields").dataset.was = '["",""]';
+    nameGroup(block);
+    groupChoices();
     block.querySelector('[name="g_name"]').focus();
     filter();
     return block;
   }
-  function groupPick(row) {
-    var label = document.createElement("label");
-    label.className = "ur-grp";
-    var choice = document.createElement("select");
-    rows.querySelectorAll(".ug:not(.ug-none)").forEach(function (block) {
-      choice.add(new Option(block.querySelector('[name="g_name"]').value || "new group", block.dataset.group));
-    });
-    choice.add(new Option("no group", ""));
-    choice.add(new Option("a new group", "+new"));
-    choice.value = row.querySelector('[name="r_group"]').value;
-    label.append("Group ", choice);
-    return label;
-  }
-  // The help follows the row last focused, not the [x] or the focus leaving,
-  // so the rows below never move under a click.
+  // The help is for the row last focused. On a desktop it shows in the last
+  // line, so no row grows; on a phone it shows under the row, with the Group
+  // select the row has no column for.
   function showHint(row) {
+    helped = row;
     var old = rows.querySelector(".ur > .ur-hint");
     if (old) {
       old.remove();
     }
+    var help = document.getElementById("rules-help");
+    help.replaceChildren();
     var action = row.querySelector('select[name="r_action"]').value;
     var hint = document.getElementById("rules-hints").content.querySelector('[data-action="' + action + '"]');
-    if (hint) {
-      hint = hint.cloneNode(true);
-      hint.append(groupPick(row));
-      row.appendChild(hint);
+    if (!hint) {
+      return;
     }
+    hint = hint.cloneNode(true);
+    if (!window.matchMedia("(max-width: 840px)").matches) {
+      help.append.apply(help, Array.prototype.slice.call(hint.childNodes));
+      return;
+    }
+    var label = document.createElement("label");
+    label.className = "ur-grp";
+    label.append("Group ", document.createElement("select"));
+    hint.append(label);
+    row.appendChild(hint);
+    groupChoices();
   }
   function bindRows() {
     rows.addEventListener("focusin", function (e) {
       var row = e.target.closest(".ur");
-      if (row && !row.classList.contains("ur-comment") && !e.target.closest(".ur-del, .ur-undo") && !row.querySelector(":scope > .ur-hint")) {
+      if (row && row !== helped && !row.classList.contains("ur-comment") && !e.target.closest(".ur-del, .ur-undo")) {
         showHint(row);
       }
     });
@@ -621,13 +656,16 @@ document.addEventListener("keydown", function (e) {
           showHint(row);
           row.querySelector(".ur-grp select").focus();
         }
+      } else if (e.target.classList.contains("ur-g")) {
+        row.querySelector('[name="r_group"]').value = e.target.value === "+new" ? newGroup().dataset.group : e.target.value;
+        groupChoices();
+        filter();
       }
     });
     rows.addEventListener("input", function (e) {
       if (e.target.name === "g_name") {
-        var block = e.target.closest(".ug");
-        block.querySelector(".ug-name").textContent = e.target.value;
-        block.querySelector(".ug-to").textContent = e.target.value;
+        nameGroup(e.target.closest(".ug"));
+        groupChoices();
       } else if (e.target.name === "g_desc") {
         e.target.closest(".ug").querySelector(".ug-desc").textContent = e.target.value;
       }
@@ -660,11 +698,12 @@ document.addEventListener("keydown", function (e) {
         e.target.setAttribute("aria-pressed", String(on));
         filter();
       } else if (e.target.closest(".ug-edit")) {
-        var fields = block.querySelector(".ug-fields");
-        fields.hidden = !fields.hidden;
-        e.target.setAttribute("aria-expanded", String(!fields.hidden));
-        if (!fields.hidden) {
-          fields.querySelector("input").focus();
+        var line = block.querySelector(".ug-fields");
+        line.hidden = !line.hidden;
+        e.target.setAttribute("aria-expanded", String(!line.hidden));
+        if (!line.hidden) {
+          line.dataset.was = JSON.stringify(fields(block, ["g_name", "g_desc"]));
+          line.querySelector("input").focus();
         }
       } else if (e.target.closest(".ug-del")) {
         var name = block.querySelector('[name="g_name"]').value;
@@ -674,12 +713,40 @@ document.addEventListener("keydown", function (e) {
           block.querySelectorAll(".ur").forEach(function (row) {
             place(row, rows.querySelector(".ug-none"));
           });
+          rows.querySelectorAll('.ur [name="r_group"]').forEach(function (field) {
+            if (field.value === block.dataset.group) {
+              field.value = "";
+            }
+          });
           block.remove();
+          groupChoices();
           filter();
+          document.getElementById("rules-add").focus();
         }, undefined, "Remove", null, false, note);
       }
     });
     rows.addEventListener("keydown", function (e) {
+      var line = e.target.closest(".ug-fields");
+      if (line && e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        var block = line.closest(".ug");
+        if (line.dataset.was) {
+          var was = JSON.parse(line.dataset.was);
+          block.querySelector('[name="g_name"]').value = was[0];
+          block.querySelector('[name="g_desc"]').value = was[1];
+          block.querySelector(".ug-desc").textContent = was[1];
+        }
+        nameGroup(block);
+        groupChoices();
+        line.hidden = true;
+        var edit = block.querySelector(".ug-edit");
+        edit.setAttribute("aria-expanded", "false");
+        edit.focus();
+        touch();
+        filter();
+        return;
+      }
       var row = e.target.closest(".ur");
       if (!row || e.target.tagName !== "INPUT" || e.isComposing) {
         return;
@@ -866,6 +933,12 @@ document.addEventListener("keydown", function (e) {
   function landed() {
     var was = sent;
     sent = null;
+    var named = rows.querySelector(".ug-fields .ur-why");
+    if (named) {
+      show(named.parentElement);
+      named.parentElement.querySelector('[name="g_name"]').focus({ preventScroll: true });
+      return;
+    }
     var bad = rows.querySelector(".ur.bad");
     if (bad) {
       var target = bad.querySelector('input[name="r_target"][type="text"]');
@@ -914,9 +987,11 @@ document.addEventListener("keydown", function (e) {
     find = pop.querySelector('input[type="search"]');
     said = document.getElementById("rules-state");
     touched = false;
+    helped = null;
     saved = form.dataset.saved ? JSON.stringify(JSON.parse(form.dataset.saved)) : state();
     bindRows();
     bindPick();
+    groupChoices();
     filter();
   }
   setUp();

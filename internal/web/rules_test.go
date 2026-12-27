@@ -609,6 +609,45 @@ func TestAGroupNamesItsRulesAndFollowsThemWhenEdited(t *testing.T) {
 	}
 }
 
+func TestANewNameWithAStrangeCategoryIsWarnedOnItsRow(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	resp := postForm(t, ts, srv, "/rules", rulesForm(
+		[4]string{"rename", "touhou_project", "copyrigth:touhou", ""},
+		[4]string{"rename", "voice_actor", "va:someone", ""},
+		[4]string{"rename", "reimu", "character:hakurei_reimu", ""},
+	))
+	resp.Body.Close()
+	const warn = "copyrigth is not a category in monbooru: sent as a general tag"
+	_, body := get(t, ts, "/rules")
+	if strings.Count(body, "is not a category in monbooru") != 1 || !strings.Contains(body, `<span class="ur-why ur-warn">`+warn+`</span>`) {
+		t.Errorf("only the strange category should be warned: %q", truncate(body))
+	}
+}
+
+func TestAnUntouchedNewGroupIsLeftOutAndAGroupWithNoNameIsRefusedOnIt(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	resp := postForm(t, ts, srv, "/rules", groupForm([][5]string{{"drop", "tagme", "", "", ""}}, [3]string{"+1", "", ""}))
+	resp.Body.Close()
+	if got := resp.Header.Get("Location"); got != "/rules?saved="+url.QueryEscape(rulesSaved)+"#rules" {
+		t.Fatalf("a save with an untouched new group went to %q", got)
+	}
+	if f, _, _ := srv.readGroups(); len(f.Groups) != 0 {
+		t.Errorf("the untouched group was saved: %+v", f.Groups)
+	}
+	for _, form := range []url.Values{
+		groupForm([][5]string{{"drop", "tagme", "", "", "+1"}}, [3]string{"+1", "", ""}),
+		groupForm([][5]string{{"drop", "tagme", "", "", ""}}, [3]string{"+1", "", "described"}),
+	} {
+		body := refusedSave(t, postForm(t, ts, srv, "/rules", form))
+		if !strings.Contains(body, "A group needs a name - nothing was saved.") || !strings.Contains(body, `<span class="ur-why">A group needs a name</span>`) {
+			t.Errorf("a group with a rule or a description and no name: %q", truncate(body))
+		}
+		if strings.Contains(body, `<div class="ug-fields" hidden>`) {
+			t.Error("the refused group's line should come back open")
+		}
+	}
+}
+
 func TestGroupsAreCheckedAndAnUnreadableFileStopsTheSave(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	for _, c := range []struct {
