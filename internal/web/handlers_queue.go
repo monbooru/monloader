@@ -112,11 +112,12 @@ type jobGroup struct {
 	pushing    bool
 	NextWindow int
 	widest     int
+	Stopped    bool
 	Watchable  bool
 	Watched    bool
 }
 
-var rowStatusOrder = []send.JobState{send.JobRunning, send.JobQueued, send.JobFailed, send.JobPartial, send.JobInterrupted, send.JobCanceled}
+var rowStatusOrder = []send.JobState{send.JobRunning, send.JobQueued, send.JobFailed, send.JobInterrupted, send.JobCanceled, send.JobPartial}
 
 func rowStatusRank(s send.JobState) int {
 	if i := slices.Index(rowStatusOrder, s); i >= 0 {
@@ -127,6 +128,10 @@ func rowStatusRank(s send.JobState) int {
 
 func continuable(j *queue.Job) bool {
 	return j.Capped && j.Status != send.JobCanceled && j.Status != send.JobFailed
+}
+
+func stopped(j *queue.Job) bool {
+	return j.Status == send.JobFailed || j.Status == send.JobInterrupted || j.Status == send.JobCanceled
 }
 
 var (
@@ -191,6 +196,7 @@ func groupJobs(jobs []*queue.Job) []jobGroup {
 				g.Worst = j
 			}
 			g.widest = max(g.widest, j.Cap)
+			g.Stopped = g.Stopped || stopped(j)
 			if continuable(j) && (g.Continue == nil || j.ID > g.Continue.ID) {
 				g.Continue = j
 			}
@@ -206,6 +212,7 @@ func groupJobs(jobs []*queue.Job) []jobGroup {
 			Items:   j.Items,
 			Count:   j.ItemCount(),
 			widest:  j.Cap,
+			Stopped: stopped(j),
 		}
 		if continuable(j) {
 			g.Continue = j

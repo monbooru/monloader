@@ -34,7 +34,7 @@
       {{if .Live}}
         <button hx-post="/queue/{{.Worst.ID}}/cancel">Cancel</button>
       {{else}}
-        {{$next := .NextWindow}}{{with .Continue}}
+        {{$next := .NextWindow}}{{if not .Stopped}}{{with .Continue}}
         <button data-peer-title="" hx-post="/queue/{{.ID}}/continue"
                 title="Download the next {{$next}} posts">Get next {{$next}}</button>
         <button data-peer-title="" hx-post="/queue/{{.ID}}/continue-all"
@@ -42,7 +42,7 @@
                 data-confirm-ok="Get all"
                 data-confirm-note="This can take a while."
                 title="Keep fetching until the search runs out">Get all</button>
-        {{end}}
+        {{end}}{{end}}
         {{if ne .Worst.Status "succeeded"}}
         <button data-peer-title="" hx-post="/queue/{{.Worst.ID}}/retry">Retry</button>
         {{end}}

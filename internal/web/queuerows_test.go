@@ -266,7 +266,7 @@ func TestQueueSeriesRowReportsTheWorstWindow(t *testing.T) {
 	}
 }
 
-func TestQueueSeriesKeepsContinueAfterACancel(t *testing.T) {
+func TestQueueSeriesOffersRetryAloneAfterACancel(t *testing.T) {
 	srv, ts := serveProc(t, cappedProc{})
 	id := finishJob(t, srv, "http://danbooru/posts?tags=x")
 	srv.queue.Pause()
@@ -279,14 +279,77 @@ func TestQueueSeriesKeepsContinueAfterACancel(t *testing.T) {
 	}
 
 	_, body := get(t, ts, "/internal/queue-rows")
-	if !strings.Contains(body, `/queue/`+itoa(id)+`/continue"`) {
-		t.Errorf("continue should fall back to the capped window %d, got %q", id, body)
+	if strings.Contains(body, "/continue") {
+		t.Errorf("a continue would start past the canceled window, got %q", body)
 	}
 	if !strings.Contains(body, "more available") {
 		t.Error("the row should still say more is available")
 	}
-	if !strings.Contains(body, "Get next 8") {
-		t.Errorf("the continue label should carry the window size, got %q", body)
+	if !strings.Contains(body, `/queue/`+itoa(next)+`/retry"`) {
+		t.Errorf("retry should be offered on the canceled window %d, got %q", next, body)
+	}
+
+	srv.queue.Resume()
+	if err := srv.queue.Retry(next, false); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	waitJob(t, srv, next)
+	_, body = get(t, ts, "/internal/queue-rows")
+	if !strings.Contains(body, `/queue/`+itoa(next)+`/continue"`) || !strings.Contains(body, "Get next 8") {
+		t.Errorf("continue should come back once the canceled window ran, got %q", body)
+	}
+}
+
+type partialCappedProc struct{}
+
+func (partialCappedProc) Process(_ context.Context, job *queue.Job) error {
+	job.SetItems([]queue.Item{{PostID: "1"}, {PostID: "2"}})
+	finishItem(job, 0, send.OutcomeCreated)
+	job.UpdateItem(1, func(it *queue.Item) {
+		it.Status = send.ItemFailed
+		it.Outcome = send.OutcomeFailed
+	})
+	job.SetCapped(8)
+	return nil
+}
+
+func TestQueueSeriesRetryTakesACanceledWindowBeforeAPartialOne(t *testing.T) {
+	srv, ts := serveProc(t, partialCappedProc{})
+	id := finishJob(t, srv, "http://danbooru/posts?tags=x")
+	srv.queue.Pause()
+	canceled, err := srv.queue.Continue(id)
+	if err != nil {
+		t.Fatalf("continue: %v", err)
+	}
+	if err := srv.queue.CancelLive(canceled); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+
+	_, body := get(t, ts, "/internal/queue-rows")
+	if !strings.Contains(body, `class="st-canceled">canceled`) {
+		t.Errorf("row should report the canceled window over the partial one, got %q", body)
+	}
+	if !strings.Contains(body, `/queue/`+itoa(canceled)+`/retry"`) {
+		t.Errorf("retry should be offered on the canceled window %d, got %q", canceled, body)
+	}
+}
+
+func TestAStoppedWindowLeadsItsSeriesAndHoldsContinue(t *testing.T) {
+	for _, st := range []send.JobState{send.JobFailed, send.JobInterrupted, send.JobCanceled} {
+		partial, capped, stoppedJob := leadJob(3, send.JobPartial, "u"), leadJob(2, send.JobSucceeded, "u"), leadJob(1, st, "u")
+		partial.Root, capped.Root, capped.Capped = 1, 1, true
+		g := groupJobs([]*queue.Job{partial, capped, stoppedJob})[0]
+		if g.Worst.Status != st {
+			t.Errorf("worst = %s, want the %s window", g.Worst.Status, st)
+		}
+		if !g.Stopped {
+			t.Errorf("a %s window should hold the series' continue", st)
+		}
+	}
+	clean := leadJob(2, send.JobPartial, "u")
+	clean.Root = 1
+	if g := groupJobs([]*queue.Job{clean, leadJob(1, send.JobSucceeded, "u")})[0]; g.Stopped {
+		t.Error("a partial window ran to its end and should not hold the continue")
 	}
 }
 
