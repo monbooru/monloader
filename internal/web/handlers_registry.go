@@ -15,7 +15,6 @@ import (
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
-	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monloader/internal/sets"
 	"github.com/monbooru/monwire/install"
@@ -573,7 +572,7 @@ func fieldText(p mapping.Profile, field string) string {
 
 func (s *Server) fillInstall(r *http.Request, data map[string]any, place registryPlace) {
 	v, view := s.reg.View(), place.View
-	var st monbooru.InstallState
+	var st install.View
 	banner := ""
 	switch {
 	case s.Conf.Current().Registry.Install:

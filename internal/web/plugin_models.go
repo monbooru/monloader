@@ -15,7 +15,6 @@ import (
 
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
-	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monwire/install"
 	wireregistry "github.com/monbooru/monwire/registry"
@@ -39,7 +38,7 @@ type pluginModel struct {
 	// on are the workers that hold it, free the ones that could take it while
 	// none does.
 	on   []string
-	free []monbooru.InstallWorker
+	free []install.Worker
 }
 
 type modelRow struct {
@@ -70,7 +69,7 @@ func declaredModels(p registry.Plugin) []pluginModel {
 
 // refusesModel says why the worker cannot be sent size bytes of a model now,
 // empty when it can.
-func refusesModel(w monbooru.InstallWorker, size int64) string {
+func refusesModel(w install.Worker, size int64) string {
 	switch {
 	case w.State == install.WorkerOffline:
 		return "is offline"
@@ -104,7 +103,7 @@ func carries(running worker.CatalogEntry, files map[string][]byte) bool {
 	return true
 }
 
-func holdsModel(w monbooru.InstallWorker, declared worker.CatalogEntry) bool {
+func holdsModel(w install.Worker, declared worker.CatalogEntry) bool {
 	return slices.ContainsFunc(w.Models, func(m install.Model) bool {
 		return m.Name == declared.Name && worker.Kind(m.Kind) == declared.Kind && m.State == install.Installed
 	})
@@ -113,7 +112,7 @@ func holdsModel(w monbooru.InstallWorker, declared worker.CatalogEntry) bool {
 // passToHolders gives a plugin's file to the workers that run one of its models
 // without it, so they keep the model once another plugin that declares it is withdrawn.
 // A changed model, or one on a worker that would have to start, waits for its update.
-func (s *Server) passToHolders(ctx context.Context, plugin registry.Plugin, st monbooru.InstallState, files map[string][]byte) {
+func (s *Server) passToHolders(ctx context.Context, plugin registry.Plugin, st install.View, files map[string][]byte) {
 	for _, w := range st.Workers {
 		if w.State != install.WorkerOnline {
 			continue
@@ -131,7 +130,7 @@ func (s *Server) passToHolders(ctx context.Context, plugin registry.Plugin, st m
 	}
 }
 
-func (s *Server) pluginModels(v registry.View, st monbooru.InstallState, name string) []pluginModel {
+func (s *Server) pluginModels(v registry.View, st install.View, name string) []pluginModel {
 	models := declaredModels(v.Copy.Plugins[name])
 	taggers := map[string]string{}
 	for _, w := range st.Workers {
@@ -145,7 +144,7 @@ func (s *Server) pluginModels(v registry.View, st monbooru.InstallState, name st
 
 // taggerNamed is the first of a plugin's models whose name a tagger has on
 // the worker, which then refuses the plugin's file whole.
-func taggerNamed(w monbooru.InstallWorker, models []pluginModel) string {
+func taggerNamed(w install.Worker, models []pluginModel) string {
 	for _, m := range models {
 		if slices.ContainsFunc(w.Models, func(x install.Model) bool { return x.Name == m.Name && worker.Kind(x.Kind) != m.entry.Kind }) {
 			return m.Name
@@ -159,16 +158,16 @@ func taggerNamed(w monbooru.InstallWorker, models []pluginModel) string {
 
 // placeModel reads what m is on each worker, taggers naming by worker the
 // model whose name a tagger has there.
-func (s *Server) placeModel(m *pluginModel, v registry.View, st monbooru.InstallState, plugin string, taggers map[string]string) {
+func (s *Server) placeModel(m *pluginModel, v registry.View, st install.View, plugin string, taggers map[string]string) {
 	unsigned := ""
 	if _, held := v.Bundle(registry.KindPlugins, plugin); !held || !st.Signed {
 		unsigned = unsignedState(v, registry.KindPlugins, plugin)
 	}
 	token := m.entry.Gated && s.Conf.Current().Registry.HFToken == ""
 	action := "/registry/models?" + url.Values{"plugin": {plugin}, "model": {m.Name}}.Encode()
-	act := func(w monbooru.InstallWorker, label, verb string) *appCell {
+	act := func(w install.Worker, label, verb string) *appCell {
 		c := &appCell{Action: action, ActionLabel: label, Confirm: verb + " " + m.Name + " on " + w.Name + "?",
-			ConfirmNote: webui.HumanBytes(m.Size) + ", fetched from Hugging Face.", Workers: []monbooru.InstallWorker{w}}
+			ConfirmNote: webui.HumanBytes(m.Size) + ", fetched from Hugging Face.", Workers: []install.Worker{w}}
 		if w.State == install.WorkerAsleep {
 			c.noteBilled(w.Name)
 		}
@@ -284,11 +283,11 @@ func cannotRun(plugin string, models []pluginModel) string {
 	return strings.Join(out, " ")
 }
 
-func takers(models []pluginModel) []monbooru.InstallWorker {
-	var out []monbooru.InstallWorker
+func takers(models []pluginModel) []install.Worker {
+	var out []install.Worker
 	for _, m := range models {
 		for _, w := range m.free {
-			if !slices.ContainsFunc(out, func(o monbooru.InstallWorker) bool { return o.Name == w.Name }) {
+			if !slices.ContainsFunc(out, func(o install.Worker) bool { return o.Name == w.Name }) {
 				out = append(out, w)
 			}
 		}
@@ -311,7 +310,7 @@ func (c *appCell) askWorkers(models []pluginModel) {
 
 // runsText is the models of a plugin in its install dialog: how large each
 // is, and where it is or goes.
-func runsText(models []pluginModel, to []monbooru.InstallWorker) string {
+func runsText(models []pluginModel, to []install.Worker) string {
 	var out []string
 	for _, m := range models {
 		text := m.Name + " (" + webui.HumanBytes(m.Size) + ")"
@@ -376,7 +375,7 @@ func (s *Server) sendPluginModel(ctx context.Context, plugin, name, workerName s
 	if banner != "" {
 		return errors.New(banner)
 	}
-	wi := slices.IndexFunc(st.Workers, func(w monbooru.InstallWorker) bool { return w.Name == workerName })
+	wi := slices.IndexFunc(st.Workers, func(w install.Worker) bool { return w.Name == workerName })
 	if wi < 0 {
 		return fmt.Errorf("monbooru has no worker %s", workerName)
 	}
@@ -418,7 +417,7 @@ func (s *Server) sendPluginModel(ctx context.Context, plugin, name, workerName s
 		if st, banner = s.installState(ctx, registry.KindPlugins); banner != "" {
 			return errors.New(banner)
 		}
-		if wi = slices.IndexFunc(st.Workers, func(w monbooru.InstallWorker) bool { return w.Name == workerName }); wi < 0 {
+		if wi = slices.IndexFunc(st.Workers, func(w install.Worker) bool { return w.Name == workerName }); wi < 0 {
 			return fmt.Errorf("monbooru has no worker %s", workerName)
 		}
 		running, _ = catalogEntry(st.Workers[wi], name)

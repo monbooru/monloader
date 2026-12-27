@@ -14,7 +14,6 @@ import (
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/install"
 	"github.com/monbooru/monwire/registry"
-	"github.com/monbooru/monwire/worker"
 )
 
 // ErrNoInstall is a monbooru released before installs: its answer to
@@ -43,29 +42,6 @@ func (e *InstallError) Error() string {
 	return e.Msg
 }
 
-type InstallWorker struct {
-	Name      string                `json:"name"`
-	State     install.WorkerState   `json:"state"`
-	Version   string                `json:"version"`
-	FreeBytes *int64                `json:"free_bytes"`
-	Writable  bool                  `json:"writable"`
-	Catalog   []worker.CatalogEntry `json:"catalog"`
-	Models    []install.Model       `json:"models"`
-}
-
-// InstallState is monbooru's GET /api/v1/install.
-type InstallState struct {
-	Allowed bool `json:"allowed"`
-	// Signed is a monbooru that installs what the registry's signed
-	// manifest lists.
-	Signed   bool             `json:"signed"`
-	Version  string           `json:"version"`
-	Platform string           `json:"platform"`
-	Themes   []install.Theme  `json:"themes"`
-	Plugins  []install.Plugin `json:"plugins"`
-	Workers  []InstallWorker  `json:"workers"`
-}
-
 func installError(resp *http.Response, body []byte) error {
 	if resp.StatusCode/100 == 2 {
 		return nil
@@ -83,8 +59,8 @@ func (c *Client) installURL(parts ...string) string {
 	return u
 }
 
-func (c *Client) Install(ctx context.Context) (InstallState, error) {
-	var st InstallState
+func (c *Client) Install(ctx context.Context) (install.View, error) {
+	var st install.View
 	resp, body, err := c.do(ctx, http.MethodGet, c.installURL(), "", nil, c.token())
 	if err != nil {
 		return st, err

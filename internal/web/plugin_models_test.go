@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
 	wireinstall "github.com/monbooru/monwire/install"
 	wireregistry "github.com/monbooru/monwire/registry"
@@ -41,18 +40,18 @@ func x4Entry(t *testing.T, plugin []byte) worker.CatalogEntry {
 
 var taggerList = []worker.CatalogEntry{{Name: "joytag", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("c", 64)}}}}
 
-func taking(name string) monbooru.InstallWorker {
-	return monbooru.InstallWorker{Name: name, State: wireinstall.WorkerOnline, Writable: true, Catalog: taggerList}
+func taking(name string) wireinstall.Worker {
+	return wireinstall.Worker{Name: name, State: wireinstall.WorkerOnline, Writable: true, Catalog: taggerList}
 }
 
-func holding(name string, state wireinstall.State, e worker.CatalogEntry) monbooru.InstallWorker {
+func holding(name string, state wireinstall.State, e worker.CatalogEntry) wireinstall.Worker {
 	w := taking(name)
 	w.Catalog = append(slices.Clone(w.Catalog), e)
 	w.Models = []wireinstall.Model{{Name: e.Name, Kind: string(worker.KindUpscaler), State: state}}
 	return w
 }
 
-func upscaleWeb(t *testing.T, lang string, plugins []wireinstall.Plugin, workers ...monbooru.InstallWorker) (*Server, *httptest.Server, *installMonbooru, []byte) {
+func upscaleWeb(t *testing.T, lang string, plugins []wireinstall.Plugin, workers ...wireinstall.Worker) (*Server, *httptest.Server, *installMonbooru, []byte) {
 	t.Helper()
 	plugin := pluginFile2("upscale", lang, "v2.0.0")
 	if lang != "go" {
@@ -60,7 +59,7 @@ func upscaleWeb(t *testing.T, lang string, plugins []wireinstall.Plugin, workers
 	}
 	tree := installTree(t)
 	tree["plugins/upscale.json"] = &fstest.MapFile{Data: plugin}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Version: "v1.25.1", Platform: "linux_amd64", Plugins: plugins, Workers: workers}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Version: "v1.25.1", Platform: "linux_amd64", Plugins: plugins, Workers: workers}}
 	srv, ts := signedWeb(t, fake, tree)
 	holdManifest(t, srv, map[string][]byte{"plugins/upscale.json": plugin})
 	return srv, ts, fake, plugin
@@ -101,49 +100,49 @@ func TestAPluginsRowSaysWhichModelItRunsAndWhereItIs(t *testing.T) {
 	byHand.Registry = nil
 	cut := entry
 	cut.Differs = []string{"model.onnx"}
-	unlisted := func(w *monbooru.InstallWorker) { w.Catalog = taggerList }
-	with := func(w monbooru.InstallWorker, f func(*monbooru.InstallWorker)) monbooru.InstallWorker {
+	unlisted := func(w *wireinstall.Worker) { w.Catalog = taggerList }
+	with := func(w wireinstall.Worker, f func(*wireinstall.Worker)) wireinstall.Worker {
 		f(&w)
 		return w
 	}
-	offline := func(w *monbooru.InstallWorker) { w.State = wireinstall.WorkerOffline }
-	full := func(w *monbooru.InstallWorker) { w.FreeBytes = new(int64) }
-	tagger := with(taking("box"), func(w *monbooru.InstallWorker) {
+	offline := func(w *wireinstall.Worker) { w.State = wireinstall.WorkerOffline }
+	full := func(w *wireinstall.Worker) { w.FreeBytes = new(int64) }
+	tagger := with(taking("box"), func(w *wireinstall.Worker) {
 		w.Models = []wireinstall.Model{{Name: "realesrgan-x4", State: wireinstall.Installed}}
 	})
-	listsTagger := with(taking("box"), func(w *monbooru.InstallWorker) {
+	listsTagger := with(taking("box"), func(w *wireinstall.Worker) {
 		w.Catalog = append(slices.Clone(taggerList), worker.CatalogEntry{Name: "realesrgan-x4"})
 	})
 	for name, c := range map[string]struct {
-		workers []monbooru.InstallWorker
+		workers []wireinstall.Worker
 		line    string
 	}{
 		"none":                  {nil, " · monbooru has no worker"},
-		"one that can":          {[]monbooru.InstallWorker{taking("box")}, ", on: box not installed Install"},
-		"on one":                {[]monbooru.InstallWorker{taking("attic"), holding("box", wireinstall.Installed, entry)}, ", on one of: attic not installed Install box installed Remove"},
-		"on two":                {[]monbooru.InstallWorker{holding("attic", wireinstall.Installed, entry), holding("box", wireinstall.Installed, entry)}, ", on one of: attic installed Remove box installed Remove"},
-		"on one offline":        {[]monbooru.InstallWorker{with(holding("box", wireinstall.Installed, entry), offline)}, ", on: box installed, offline"},
-		"on one read-only":      {[]monbooru.InstallWorker{with(holding("box", wireinstall.Installed, entry), func(w *monbooru.InstallWorker) { w.Writable = false })}, ", on: box installed, read-only"},
-		"put there by hand":     {[]monbooru.InstallWorker{holding("box", wireinstall.Installed, byHand)}, ", on: box installed Remove"},
-		"another file":          {[]monbooru.InstallWorker{holding("box", wireinstall.Installed, old)}, ", on: box installed; changed in the registry Update Remove"},
-		"another scale":         {[]monbooru.InstallWorker{holding("box", wireinstall.Installed, scale)}, ", on: box installed; changed in the registry Update Remove"},
-		"an update cut short":   {[]monbooru.InstallWorker{holding("box", wireinstall.Installed, cut)}, ", on: box installed; changed in the registry Update Remove"},
-		"its plugin withdrawn":  {[]monbooru.InstallWorker{with(holding("box", wireinstall.Installed, entry), unlisted)}, ", on: box installed; the plugin it came with was withdrawn Update Remove"},
-		"another file, offline": {[]monbooru.InstallWorker{with(holding("box", wireinstall.Installed, old), offline)}, ", on: box installed, offline"},
-		"another file, full":    {[]monbooru.InstallWorker{with(holding("box", wireinstall.Installed, old), full)}, ", on: box installed; changed in the registry, no space Remove"},
-		"a tagger's name":       {[]monbooru.InstallWorker{tagger, taking("attic")}, ", on one of: box has a tagger named realesrgan-x4 attic not installed Install"},
-		"a listed tagger's":     {[]monbooru.InstallWorker{listsTagger}, ", on: box has a tagger named realesrgan-x4"},
-		"a tagger's and on one": {[]monbooru.InstallWorker{tagger, holding("attic", wireinstall.Installed, entry)}, ", on one of: box has a tagger named realesrgan-x4 attic installed Remove"},
-		"failing":               {[]monbooru.InstallWorker{holding("box", wireinstall.Failing, entry)}, ", on: box failing Retry"},
-		"failing and full":      {[]monbooru.InstallWorker{with(holding("box", wireinstall.Failing, entry), full)}, ", on: box failing, no space"},
-		"partly sent":           {[]monbooru.InstallWorker{holding("box", wireinstall.Partial, entry)}, ", on: box partial Retry"},
-		"offline":               {[]monbooru.InstallWorker{with(taking("box"), offline)}, ", on: box offline"},
-		"paused and on one": {[]monbooru.InstallWorker{with(taking("box"), func(w *monbooru.InstallWorker) { w.State = wireinstall.WorkerPaused }), holding("attic", wireinstall.Installed, entry)},
+		"one that can":          {[]wireinstall.Worker{taking("box")}, ", on: box not installed Install"},
+		"on one":                {[]wireinstall.Worker{taking("attic"), holding("box", wireinstall.Installed, entry)}, ", on one of: attic not installed Install box installed Remove"},
+		"on two":                {[]wireinstall.Worker{holding("attic", wireinstall.Installed, entry), holding("box", wireinstall.Installed, entry)}, ", on one of: attic installed Remove box installed Remove"},
+		"on one offline":        {[]wireinstall.Worker{with(holding("box", wireinstall.Installed, entry), offline)}, ", on: box installed, offline"},
+		"on one read-only":      {[]wireinstall.Worker{with(holding("box", wireinstall.Installed, entry), func(w *wireinstall.Worker) { w.Writable = false })}, ", on: box installed, read-only"},
+		"put there by hand":     {[]wireinstall.Worker{holding("box", wireinstall.Installed, byHand)}, ", on: box installed Remove"},
+		"another file":          {[]wireinstall.Worker{holding("box", wireinstall.Installed, old)}, ", on: box installed; changed in the registry Update Remove"},
+		"another scale":         {[]wireinstall.Worker{holding("box", wireinstall.Installed, scale)}, ", on: box installed; changed in the registry Update Remove"},
+		"an update cut short":   {[]wireinstall.Worker{holding("box", wireinstall.Installed, cut)}, ", on: box installed; changed in the registry Update Remove"},
+		"its plugin withdrawn":  {[]wireinstall.Worker{with(holding("box", wireinstall.Installed, entry), unlisted)}, ", on: box installed; the plugin it came with was withdrawn Update Remove"},
+		"another file, offline": {[]wireinstall.Worker{with(holding("box", wireinstall.Installed, old), offline)}, ", on: box installed, offline"},
+		"another file, full":    {[]wireinstall.Worker{with(holding("box", wireinstall.Installed, old), full)}, ", on: box installed; changed in the registry, no space Remove"},
+		"a tagger's name":       {[]wireinstall.Worker{tagger, taking("attic")}, ", on one of: box has a tagger named realesrgan-x4 attic not installed Install"},
+		"a listed tagger's":     {[]wireinstall.Worker{listsTagger}, ", on: box has a tagger named realesrgan-x4"},
+		"a tagger's and on one": {[]wireinstall.Worker{tagger, holding("attic", wireinstall.Installed, entry)}, ", on one of: box has a tagger named realesrgan-x4 attic installed Remove"},
+		"failing":               {[]wireinstall.Worker{holding("box", wireinstall.Failing, entry)}, ", on: box failing Retry"},
+		"failing and full":      {[]wireinstall.Worker{with(holding("box", wireinstall.Failing, entry), full)}, ", on: box failing, no space"},
+		"partly sent":           {[]wireinstall.Worker{holding("box", wireinstall.Partial, entry)}, ", on: box partial Retry"},
+		"offline":               {[]wireinstall.Worker{with(taking("box"), offline)}, ", on: box offline"},
+		"paused and on one": {[]wireinstall.Worker{with(taking("box"), func(w *wireinstall.Worker) { w.State = wireinstall.WorkerPaused }), holding("attic", wireinstall.Installed, entry)},
 			", on one of: box paused in monbooru attic installed Remove"},
-		"too old": {[]monbooru.InstallWorker{with(taking("box"), func(w *monbooru.InstallWorker) {
+		"too old": {[]wireinstall.Worker{with(taking("box"), func(w *wireinstall.Worker) {
 			w.Catalog = []worker.CatalogEntry{{Name: "joytag", Files: []worker.CatalogFile{{Filename: "m"}}}}
 		})}, ", on: box needs monworker v1.1.0"},
-		"read-only and full": {[]monbooru.InstallWorker{with(taking("attic"), func(w *monbooru.InstallWorker) { w.Writable = false }), with(taking("box"), full)}, ", on one of: attic read-only box no space"},
+		"read-only and full": {[]wireinstall.Worker{with(taking("attic"), func(w *wireinstall.Worker) { w.Writable = false }), with(taking("box"), full)}, ", on one of: attic read-only box no space"},
 	} {
 		for _, lang := range []string{"go", "python"} {
 			t.Run(name+" "+lang, func(t *testing.T) {
@@ -177,17 +176,17 @@ func TestAnInstallAsksWhichWorkerGetsTheModel(t *testing.T) {
 	const choice = `<select id="reg-install-upscale-worker" name="worker" autocomplete="off">`
 	const billed = `<div class="field-hint" data-worker-note="attic"`
 	for name, c := range map[string]struct {
-		workers []monbooru.InstallWorker
+		workers []wireinstall.Worker
 		has     []string
 		lacks   []string
 	}{
-		"one":             {[]monbooru.InstallWorker{taking("box"), off}, []string{"runs: realesrgan-x4 (5 B), sent to box\n", `name="worker" value="box"`}, []string{choice, "billed"}},
-		"one on demand":   {[]monbooru.InstallWorker{asleep}, []string{"sent to attic\n", "attic is started for it and billed while it runs."}, []string{choice}},
-		"on demand first": {[]monbooru.InstallWorker{asleep, taking("box")}, []string{billed + `>attic is started for it and billed while it runs.</div>`}, []string{"sent to"}},
-		"two": {[]monbooru.InstallWorker{taking("box"), asleep, off}, []string{choice + `<option value="box">box</option><option value="attic">attic</option></select>`, `<label for="reg-install-upscale-worker">Worker</label>`,
+		"one":             {[]wireinstall.Worker{taking("box"), off}, []string{"runs: realesrgan-x4 (5 B), sent to box\n", `name="worker" value="box"`}, []string{choice, "billed"}},
+		"one on demand":   {[]wireinstall.Worker{asleep}, []string{"sent to attic\n", "attic is started for it and billed while it runs."}, []string{choice}},
+		"on demand first": {[]wireinstall.Worker{asleep, taking("box")}, []string{billed + `>attic is started for it and billed while it runs.</div>`}, []string{"sent to"}},
+		"two": {[]wireinstall.Worker{taking("box"), asleep, off}, []string{choice + `<option value="box">box</option><option value="attic">attic</option></select>`, `<label for="reg-install-upscale-worker">Worker</label>`,
 			"runs: realesrgan-x4 (5 B)\n", billed + ` hidden>attic is started for it and billed while it runs.</div>`}, []string{"sent to"}},
-		"none that can": {[]monbooru.InstallWorker{off}, []string{"runs: realesrgan-x4 (5 B)\n", "realesrgan-x4 cannot be installed now: cellar is offline. upscale will not run until a worker has it."}, []string{choice, `name="worker"`}},
-		"held by one":   {[]monbooru.InstallWorker{taking("attic"), holding("box", wireinstall.Installed, entry)}, []string{"runs: realesrgan-x4 (5 B), on box\n"}, []string{choice, `name="worker"`}},
+		"none that can": {[]wireinstall.Worker{off}, []string{"runs: realesrgan-x4 (5 B)\n", "realesrgan-x4 cannot be installed now: cellar is offline. upscale will not run until a worker has it."}, []string{choice, `name="worker"`}},
+		"held by one":   {[]wireinstall.Worker{taking("attic"), holding("box", wireinstall.Installed, entry)}, []string{"runs: realesrgan-x4 (5 B), on box\n"}, []string{choice, `name="worker"`}},
 	} {
 		_, ts, _, _ := upscaleWeb(t, "go", nil, c.workers...)
 		row := upscaleRow(t, ts)
@@ -447,7 +446,7 @@ func TestAFailureIsForgottenOnceItsWorkerHeldTheModelOrALaterSendWentWell(t *tes
 	if row := upscaleRow(t, ts); !strings.Contains(row, "failed: model.onnx: checksum mismatch") {
 		t.Fatalf("after it failed: %s", row)
 	}
-	for _, w := range []monbooru.InstallWorker{holding("box", wireinstall.Installed, entry), taking("box")} {
+	for _, w := range []wireinstall.Worker{holding("box", wireinstall.Installed, entry), taking("box")} {
 		fake.mu.Lock()
 		fake.st.Workers[0] = w
 		fake.mu.Unlock()
@@ -494,7 +493,7 @@ func TestAGatedModelWaitsForAToken(t *testing.T) {
 	plugin := bytes.Replace(pluginFile2("upscale", "go", "v2.0.0"), []byte(`"gated": false`), []byte(`"gated": true`), 1)
 	tree := installTree(t)
 	tree["plugins/upscale.json"] = &fstest.MapFile{Data: plugin}
-	srv, ts := signedWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64", Workers: []monbooru.InstallWorker{taking("box")}}}, tree)
+	srv, ts := signedWeb(t, &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Platform: "linux_amd64", Workers: []wireinstall.Worker{taking("box")}}}, tree)
 	holdManifest(t, srv, map[string][]byte{"plugins/upscale.json": plugin})
 	if row := upscaleRow(t, ts); !strings.HasSuffix(modelLine(row), "box needs a Hugging Face token Set token") || strings.Contains(row, "/registry/models") || !strings.Contains(row, ">Set token<") || !strings.Contains(row, ">Install<") {
 		t.Errorf("without a token: %s", row)
@@ -562,7 +561,7 @@ func TestAModelWhosePluginWasWithdrawnGetsTheFileAlone(t *testing.T) {
 		srv, ts, fake, _ := upscaleWeb(t, "python", nil, w)
 		srv.fetches = served(t, []byte("hello"))
 		fake.mu.Lock()
-		fake.onRegistry = func(st *monbooru.InstallState) {
+		fake.onRegistry = func(st *wireinstall.View) {
 			e := entry
 			e.Differs = c.differs
 			st.Workers[0] = holding("box", wireinstall.Installed, e)
@@ -622,7 +621,7 @@ func TestAWorkerThatRefusesThePluginsFileIsOfferedForNoneOfItsModels(t *testing.
 	box.Models = []wireinstall.Model{{Name: "another-x2", State: wireinstall.Installed}}
 	tree := installTree(t)
 	tree["plugins/upscale.json"] = &fstest.MapFile{Data: plugin}
-	srv, ts := signedWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64", Workers: []monbooru.InstallWorker{box, taking("attic")}}}, tree)
+	srv, ts := signedWeb(t, &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Platform: "linux_amd64", Workers: []wireinstall.Worker{box, taking("attic")}}}, tree)
 	holdManifest(t, srv, map[string][]byte{"plugins/upscale.json": plugin})
 	row := upscaleRow(t, ts)
 	if !strings.Contains(row, `name="worker" value="attic"`) || strings.Contains(row, `value="box"`) || strings.Count(row, `title="has a tagger named another-x2"`) != 2 {
@@ -639,7 +638,7 @@ func TestAWorkerThatIsAwaySaysSoOverAnOldFailure(t *testing.T) {
 		t.Errorf("after it failed: %s", row)
 	}
 	failing := holding("box", wireinstall.Failing, x4Entry(t, pluginFile2("upscale", "go", "v2.0.0")))
-	for _, w := range []monbooru.InstallWorker{taking("box"), failing} {
+	for _, w := range []wireinstall.Worker{taking("box"), failing} {
 		for _, state := range []wireinstall.WorkerState{wireinstall.WorkerOffline, wireinstall.WorkerPaused} {
 			w.State = state
 			fake.mu.Lock()
@@ -678,15 +677,15 @@ func TestAnAsleepWorkerLastSeenOldIsOfferedTheModel(t *testing.T) {
 
 func TestAWorkerThatCannotTakeAModelAnotherHoldsSaysWhy(t *testing.T) {
 	entry := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
-	for why, f := range map[string]func(*monbooru.InstallWorker){
-		"offline":            func(w *monbooru.InstallWorker) { w.State = wireinstall.WorkerOffline },
-		"paused in monbooru": func(w *monbooru.InstallWorker) { w.State = wireinstall.WorkerPaused },
-		"read-only":          func(w *monbooru.InstallWorker) { w.Writable = false },
-		"no space":           func(w *monbooru.InstallWorker) { w.FreeBytes = new(int64) },
-		"needs monworker v1.1.0": func(w *monbooru.InstallWorker) {
+	for why, f := range map[string]func(*wireinstall.Worker){
+		"offline":            func(w *wireinstall.Worker) { w.State = wireinstall.WorkerOffline },
+		"paused in monbooru": func(w *wireinstall.Worker) { w.State = wireinstall.WorkerPaused },
+		"read-only":          func(w *wireinstall.Worker) { w.Writable = false },
+		"no space":           func(w *wireinstall.Worker) { w.FreeBytes = new(int64) },
+		"needs monworker v1.1.0": func(w *wireinstall.Worker) {
 			w.Catalog = []worker.CatalogEntry{{Name: "joytag", Files: []worker.CatalogFile{{Filename: "m"}}}}
 		},
-		"a tagger named realesrgan-x4": func(w *monbooru.InstallWorker) {
+		"a tagger named realesrgan-x4": func(w *wireinstall.Worker) {
 			w.Models = []wireinstall.Model{{Name: "realesrgan-x4", State: wireinstall.Installed}}
 		},
 	} {

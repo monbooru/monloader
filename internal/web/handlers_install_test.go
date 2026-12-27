@@ -28,7 +28,6 @@ import (
 	"time"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
 	wireinstall "github.com/monbooru/monwire/install"
 	wireregistry "github.com/monbooru/monwire/registry"
@@ -49,7 +48,7 @@ func installTree(t *testing.T) fstest.MapFS {
 
 type installMonbooru struct {
 	mu             sync.Mutex
-	st             monbooru.InstallState
+	st             wireinstall.View
 	status         int
 	got            []string
 	body           map[string][]byte
@@ -59,8 +58,8 @@ type installMonbooru struct {
 	registryStatus int
 	registryAnswer string
 	stopStatus     int
-	onRegistry     func(st *monbooru.InstallState)
-	onState        func(st *monbooru.InstallState)
+	onRegistry     func(st *wireinstall.View)
+	onState        func(st *wireinstall.View)
 }
 
 func (f *installMonbooru) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +135,7 @@ func cellOf(body, row string) string {
 }
 
 func TestThemesInstallIntoMonloaderAndShowEachAppsState(t *testing.T) {
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []wireinstall.Theme{{Name: "dark", Builtin: true}}}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Themes: []wireinstall.Theme{{Name: "dark", Builtin: true}}}}
 	srv, ts := installWeb(t, fake)
 	_, body := get(t, ts, "/registry?view=themes")
 	if row := cellOf(body, "mine"); strings.Count(row, ">Install<") != 2 {
@@ -174,7 +173,7 @@ func TestATaggersCellReadsEveryStateOfTheWorker(t *testing.T) {
 		return []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: "https://huggingface.co/x/model.onnx", Filename: "model.onnx", Size: 5, SHA256: hash}}}}
 	}
 	small := int64(1)
-	workers := []monbooru.InstallWorker{
+	workers := []wireinstall.Worker{
 		{Name: "installed", State: "online", Writable: true, Catalog: cat(sum), Models: []wireinstall.Model{{Name: "wd-swinv2", State: "installed", Enabled: true}}},
 		{Name: "partial", State: "online", Writable: true, Catalog: cat(sum), Models: []wireinstall.Model{{Name: "wd-swinv2", State: "partial"}}},
 		{Name: "failing", State: "online", Writable: true, Catalog: cat(sum), Models: []wireinstall.Model{{Name: "wd-swinv2", State: "failing", Reason: "tagged nothing"}}},
@@ -189,7 +188,7 @@ func TestATaggersCellReadsEveryStateOfTheWorker(t *testing.T) {
 		{Name: "oldkept", State: "online", Writable: true, Catalog: cat(""), Models: []wireinstall.Model{{Name: "wd-swinv2", State: "installed"}}},
 		{Name: "other", State: "online", Writable: true},
 	}
-	srv, ts := installWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: workers}})
+	srv, ts := installWeb(t, &installMonbooru{st: wireinstall.View{Allowed: true, Workers: workers}})
 	_, body := get(t, ts, "/registry?view=taggers")
 	row := cellOf(body, "wd-swinv2")
 	if !strings.Contains(row, `WD <span class="status-dim reg-size">· 5 B</span>`) {
@@ -226,8 +225,8 @@ func TestATaggersCellReadsEveryStateOfTheWorker(t *testing.T) {
 func TestTheBannersSayWhyNothingInstalls(t *testing.T) {
 	for want, fake := range map[string]*installMonbooru{
 		"Installing into monbooru needs monbooru v2.0.0": {status: http.StatusNotFound},
-		"The installs switch is off":                     {st: monbooru.InstallState{Allowed: false}},
-		"monbooru has no worker":                         {st: monbooru.InstallState{Allowed: true}},
+		"The installs switch is off":                     {st: wireinstall.View{Allowed: false}},
+		"monbooru has no worker":                         {st: wireinstall.View{Allowed: true}},
 	} {
 		srv, ts := installWeb(t, fake)
 		mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "http://booru.lan" })
@@ -264,7 +263,7 @@ func TestATaggerIsDownloadedSentAndChecked(t *testing.T) {
 	sum := hexSum(weights)
 	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(weights) }))
 	t.Cleanup(files.Close)
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: sum}}}}}}}}
 	srv, ts := installWeb(t, fake)
 	srv.fetches = toLocal(files)
@@ -302,7 +301,7 @@ func TestAPluginsCellReadsEveryState(t *testing.T) {
 	for _, n := range names[:6] {
 		held["plugins/"+n+".json"] = tree["plugins/"+n+".json"].Data
 	}
-	st := monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64", Plugins: []wireinstall.Plugin{
+	st := wireinstall.View{Allowed: true, Signed: true, Platform: "linux_amd64", Plugins: []wireinstall.Plugin{
 		{Name: "idle", State: "installed"}, {Name: "busy", State: "running"}, {Name: "halted", State: "stopped"},
 		{Name: "broken", State: "failing", Reason: "exits at once"}, {Name: "pending", State: "waiting"},
 	}}
@@ -344,7 +343,7 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 	script := strings.Split(string(pluginFile2("scripted", "python", "v2.0.0")), `, "repo"`)[0] + "}"
 	tree["plugins/scripted.json"] = &fstest.MapFile{Data: []byte(script)}
 	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", `{"kind": "plugins", "name": "gone", "reason": "malware", "since": "2026-12-01"}`, "NOTICE", "").Replace(regIndex))}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64", Version: "v1.25.1", Plugins: []wireinstall.Plugin{
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Platform: "linux_amd64", Version: "v1.25.1", Plugins: []wireinstall.Plugin{
 		{Name: "idle", State: wireinstall.Installed}, {Name: "hello", State: wireinstall.Starting}, {Name: "busy", State: wireinstall.Running},
 		{Name: "halted", State: wireinstall.Stopped}, {Name: "broken", State: wireinstall.Failing, Reason: "exits at once"},
 		{Name: "more", State: wireinstall.AsksMore, Reason: "infer, realesrgan-x4"}, {Name: "mute", State: wireinstall.AsksMore},
@@ -441,7 +440,7 @@ func TestAnInstalledPluginIsUpdatedToTheRegistrysBuild(t *testing.T) {
 			held[path] = data
 		}
 	}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Version: "v2.0.0", Platform: "linux_amd64", Plugins: installed}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Version: "v2.0.0", Platform: "linux_amd64", Plugins: installed}}
 	srv, ts := signedWeb(t, fake, tree)
 	srv.fetches = toLocal(files)
 	holdManifest(t, srv, held)
@@ -499,7 +498,7 @@ func TestAPluginIsFetchedAndSent(t *testing.T) {
 	t.Cleanup(files.Close)
 	tree := installTree(t)
 	tree["plugins/simple-edit.json"] = &fstest.MapFile{Data: pluginBuilt("simple-edit", asset)}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64"}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Platform: "linux_amd64"}}
 	srv, ts := signedWeb(t, fake, tree)
 	holdManifest(t, srv, map[string][]byte{"plugins/simple-edit.json": tree["plugins/simple-edit.json"].Data})
 	srv.fetches = toLocal(files)
@@ -513,7 +512,7 @@ func TestAPluginIsFetchedAndSent(t *testing.T) {
 }
 
 func TestAnInstalledThemeCanBeRemovedFromEachApp(t *testing.T) {
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []wireinstall.Theme{{Name: "dark", Builtin: true}, {Name: "mine", SHA256: cssSum([]byte(okCSS))}}}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Themes: []wireinstall.Theme{{Name: "dark", Builtin: true}, {Name: "mine", SHA256: cssSum([]byte(okCSS))}}}}
 	srv, ts := installWeb(t, fake)
 	postClosed(t, ts, srv, "/registry/install?kind=themes&name=mine&target=monloader", url.Values{})
 	waitJobs(t, srv)
@@ -584,7 +583,7 @@ func TestTheShareFromMonbooruTicksOnlyItsMappings(t *testing.T) {
 
 func TestACanceledInstallGoesBackToItsPlainCell(t *testing.T) {
 	sum := strings.Repeat("a", 64)
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: "https://huggingface.co/x/model.onnx", Filename: "model.onnx", Size: 5, SHA256: sum}}}}}}}}
 	srv, ts := installWeb(t, fake)
 	job, _ := srv.transfers.Add(registry.KindTaggers, "wd-swinv2", "local", func(ctx context.Context, report registry.Report) error {
@@ -612,7 +611,7 @@ func TestACanceledInstallGoesBackToItsPlainCell(t *testing.T) {
 }
 
 func TestAnEndedInstallAndARemoveSayHowTheyWent(t *testing.T) {
-	srv, ts := installWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true}})
+	srv, ts := installWeb(t, &installMonbooru{st: wireinstall.View{Allowed: true}})
 	postClosed(t, ts, srv, "/registry/install?kind=themes&name=mine&target=monloader", url.Values{})
 	srv.transfers.Add(registry.KindThemes, "elsewhere", targetMonbooru, func(context.Context, registry.Report) error { return errors.New("monbooru said no.") })
 	waitJobs(t, srv)
@@ -637,14 +636,14 @@ func TestAnEndedInstallAndARemoveSayHowTheyWent(t *testing.T) {
 }
 
 func TestAJobThatEndsWhileMonbooruAnswersIsNotToldOverTheOldCells(t *testing.T) {
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true}}
 	srv, ts := installWeb(t, fake)
 	release := make(chan struct{})
 	srv.transfers.Add(registry.KindThemes, "mine", targetMonbooru, func(context.Context, registry.Report) error {
 		<-release
 		return nil
 	})
-	fake.onState = func(st *monbooru.InstallState) {
+	fake.onState = func(st *wireinstall.View) {
 		close(release)
 		waitJobs(t, srv)
 		st.Themes = []wireinstall.Theme{{Name: "mine", SHA256: cssSum([]byte(okCSS))}}
@@ -684,8 +683,8 @@ func TestAnInstallFetchesOnlyFromTheHostsItExpects(t *testing.T) {
 	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked.Add(1) }))
 	t.Cleanup(files.Close)
 	sum := strings.Repeat("a", 64)
-	tagger := func(u string) monbooru.InstallState {
-		return monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+	tagger := func(u string) wireinstall.View {
+		return wireinstall.View{Allowed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 			Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: u, Filename: "model.onnx", Size: 5, SHA256: sum}}}}}}}
 	}
 	for _, u := range []string{files.URL + "/model.onnx", "http://huggingface.co/x/y/resolve/0123456789abcdef0123456789abcdef01234567/model.onnx", "https://evil.example/x/y/resolve/0123456789abcdef0123456789abcdef01234567/model.onnx"} {
@@ -707,7 +706,7 @@ func TestAnInstallFetchesOnlyFromTheHostsItExpects(t *testing.T) {
 }
 
 func TestWithInstallsNotOfferedATaggerOrAPluginPostIsRefused(t *testing.T) {
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 		Models: []wireinstall.Model{{Name: "wd-swinv2", State: "installed"}}}}}}
 	srv, ts := installWeb(t, fake)
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Install = false })
@@ -732,7 +731,7 @@ func TestWithInstallsNotOfferedATaggerOrAPluginPostIsRefused(t *testing.T) {
 }
 
 func TestAThemeInUseIsOfferedItsUpdateAndNoRemove(t *testing.T) {
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []wireinstall.Theme{{Name: "mine", SHA256: cssSum([]byte("old")), Active: true}}}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Themes: []wireinstall.Theme{{Name: "mine", SHA256: cssSum([]byte("old")), Active: true}}}}
 	srv, ts := installWeb(t, fake)
 	if err := writeFolder(srv.ThemesDir(), "mine", map[string][]byte{"theme.css": []byte(":root { --bg: #000000; }\n")}); err != nil {
 		t.Fatal(err)
@@ -750,7 +749,7 @@ func TestAnEndedUpdateSaysUpdated(t *testing.T) {
 	for _, name := range []string{"idle", "busy"} {
 		tree["plugins/"+name+".json"] = &fstest.MapFile{Data: pluginFile(name, "go")}
 	}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Version: "v1.26.0",
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Version: "v1.26.0",
 		Themes:  []wireinstall.Theme{{Name: "mine", SHA256: cssSum([]byte("old"))}},
 		Plugins: []wireinstall.Plugin{{Name: "idle", State: wireinstall.Installed}, {Name: "busy", State: wireinstall.Running}}}}
 	srv, ts := signedWeb(t, fake, tree)
@@ -789,7 +788,7 @@ func TestTheBuiltInLightThemeOffersUseAndDisable(t *testing.T) {
 	for _, f := range []string{"theme.json", "theme.css", "LICENSE"} {
 		tree["themes/light/"+f] = tree["themes/mine/"+f]
 	}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []wireinstall.Theme{{Name: "light", Builtin: true}}}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Themes: []wireinstall.Theme{{Name: "light", Builtin: true}}}}
 	srv, ts := signedWeb(t, fake, tree)
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "http://booru.lan/" })
 	_, body := get(t, ts, "/registry?view=themes")
@@ -814,7 +813,7 @@ func TestTheBuiltInLightThemeOffersUseAndDisable(t *testing.T) {
 
 func TestAnAsleepWorkersInstallNamesWhatItInstalls(t *testing.T) {
 	sum := strings.Repeat("a", 64)
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "sleepy", State: wireinstall.WorkerAsleep, Writable: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Workers: []wireinstall.Worker{{Name: "sleepy", State: wireinstall.WorkerAsleep, Writable: true,
 		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: sum}}}}}}}}
 	_, ts := installWeb(t, fake)
 	_, body := get(t, ts, "/registry?view=taggers")
@@ -824,7 +823,7 @@ func TestAnAsleepWorkersInstallNamesWhatItInstalls(t *testing.T) {
 }
 
 func TestAnOutdatedThemeSaysItIsInstalled(t *testing.T) {
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []wireinstall.Theme{{Name: "mine", SHA256: cssSum([]byte("old"))}}}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Themes: []wireinstall.Theme{{Name: "mine", SHA256: cssSum([]byte("old"))}}}}
 	_, ts := installWeb(t, fake)
 	_, body := get(t, ts, "/registry?view=themes")
 	cell := cellFor(cellOf(body, "mine"), "monbooru")
@@ -835,7 +834,7 @@ func TestAnOutdatedThemeSaysItIsInstalled(t *testing.T) {
 }
 
 func TestAnUpdateOverAThemeFolderEditedByHandAsksFirst(t *testing.T) {
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []wireinstall.Theme{{Name: "mine", SHA256: cssSum([]byte("old"))}}}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Themes: []wireinstall.Theme{{Name: "mine", SHA256: cssSum([]byte("old"))}}}}
 	srv, ts := installWeb(t, fake)
 	dir := filepath.Join(srv.ThemesDir(), "mine")
 	if err := writeFolder(srv.ThemesDir(), "mine", map[string][]byte{"theme.css": []byte(":root { --bg: #000000; }\n")}); err != nil {
@@ -913,8 +912,8 @@ func TestASignedEntryIsOfferedBeyondMonboorusOwnLists(t *testing.T) {
 	tree := installTree(t)
 	tree["plugins/extra.json"] = &fstest.MapFile{Data: pluginFile("extra", "go")}
 	other := []worker.CatalogEntry{{Name: "joytag", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("c", 64)}}}}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Platform: "linux_amd64",
-		Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true, Catalog: other}}}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Platform: "linux_amd64",
+		Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true, Catalog: other}}}}
 	srv, ts := signedWeb(t, fake, tree)
 	signedTo := func(on bool, platform string) {
 		fake.mu.Lock()
@@ -999,8 +998,8 @@ func TestTheBundleGoesBeforeAPluginAndBeforeATaggersFirstFile(t *testing.T) {
 	tree["plugins/extra.json"] = &fstest.MapFile{Data: pluginBuilt("extra", asset)}
 	tree["taggers/wd-swinv2/model.json"] = &fstest.MapFile{Data: []byte(`{"version": 1, "description": "WD", "by": "someone", "files": [{"url": "` + hfFile + `", "filename": "model.onnx", "size": 5, "sha256": "` + hexSum(weights) + `"}], "gated": false, "default_threshold": 0.35}`)}
 	tree["taggers/wd-swinv2/dispatch_default.json"] = &fstest.MapFile{Data: []byte("{}\n")}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64",
-		Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true}}}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Platform: "linux_amd64",
+		Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true}}}}
 	srv, ts := signedWeb(t, fake, tree)
 	srv.fetches = toLocal(files)
 	listed := map[string][]byte{
@@ -1047,7 +1046,7 @@ func TestAMonbooruWithoutTheRouteInstallsAndARefusalFailsTheJob(t *testing.T) {
 	t.Cleanup(files.Close)
 	tree := installTree(t)
 	tree["plugins/simple-edit.json"] = &fstest.MapFile{Data: pluginBuilt("simple-edit", asset)}
-	fake := &installMonbooru{manifestStatus: http.StatusNotFound, st: monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64"}}
+	fake := &installMonbooru{manifestStatus: http.StatusNotFound, st: wireinstall.View{Allowed: true, Signed: true, Platform: "linux_amd64"}}
 	srv, ts := signedWeb(t, fake, tree)
 	srv.fetches = toLocal(files)
 	holdManifest(t, srv, map[string][]byte{"plugins/simple-edit.json": tree["plugins/simple-edit.json"].Data})
@@ -1079,7 +1078,7 @@ func TestAMonbooruWithoutTheRouteInstallsAndARefusalFailsTheJob(t *testing.T) {
 func TestAVoteLinkShowsEvenAtZero(t *testing.T) {
 	tree := installTree(t)
 	tree["plugins/extra.json"] = &fstest.MapFile{Data: pluginFile("extra", "go")}
-	mb := httptest.NewServer(&installMonbooru{st: monbooru.InstallState{Allowed: true}})
+	mb := httptest.NewServer(&installMonbooru{st: wireinstall.View{Allowed: true}})
 	t.Cleanup(mb.Close)
 	srv := newWebServer(t, mb.URL, "")
 	pairMB(t, srv)
@@ -1134,10 +1133,10 @@ func TestAWithdrawnEntryStaysWhereItIsInstalledWithItsRemove(t *testing.T) {
 		withdrawn = append(withdrawn, `{"kind": "`+w[0]+`", "name": "`+w[1]+`", "reason": "`+w[2]+`", "since": "2026-12-01"}`)
 	}
 	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", strings.Join(withdrawn, ", "), "NOTICE", "").Replace(regIndex))}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true,
 		Themes:  []wireinstall.Theme{{Name: "mine", SHA256: cssSum([]byte(okCSS))}},
 		Plugins: []wireinstall.Plugin{{Name: "simple-edit", State: "installed"}, {Name: "ghost", State: "stopped"}},
-		Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true, Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}},
+		Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true, Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}},
 			Models: []wireinstall.Model{{Name: "wd-swinv2", State: "installed"}}}}}}
 	srv, ts := signedWeb(t, fake, tree)
 	if err := writeFolder(srv.ThemesDir(), "mine", map[string][]byte{"theme.css": []byte(okCSS)}); err != nil {
@@ -1176,7 +1175,7 @@ func TestAWithdrawnPluginThatRunsKeepsItsDisable(t *testing.T) {
 	tree := installTree(t)
 	tree["plugins/simple-edit.json"] = &fstest.MapFile{Data: pluginFile("simple-edit", "go")}
 	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", `{"kind": "plugins", "name": "simple-edit", "reason": "malware", "since": "2026-12-01"}`, "NOTICE", "").Replace(regIndex))}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Plugins: []wireinstall.Plugin{{Name: "simple-edit", State: wireinstall.Running}}}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Plugins: []wireinstall.Plugin{{Name: "simple-edit", State: wireinstall.Running}}}}
 	srv, ts := signedWeb(t, fake, tree)
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "http://booru.lan/" })
 	_, body := get(t, ts, "/registry?view=plugins")
@@ -1194,7 +1193,7 @@ func TestAWithdrawnPluginThatRunsKeepsItsDisable(t *testing.T) {
 func TestWithInstallsNotOfferedTaggersAndPluginsAreStillListed(t *testing.T) {
 	tree := installTree(t)
 	tree["plugins/linked.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "linked", "by": "someone", "source": "https://github.com/x/linked", "language": "python", "contract": 1, "monbooru": "v1.22.1", "asks": ["read"], "adds": "a tag cloud"}`)}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true}}}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true}}}}
 	srv, ts := signedWeb(t, fake, tree)
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Install = false })
 	for view, name := range map[string]string{"taggers": "wd-swinv2", "plugins": "linked"} {
@@ -1222,9 +1221,9 @@ func TestAWithdrawnEntryInstalledSaysMonbooruTurnsItOff(t *testing.T) {
 		withdrawn = append(withdrawn, `{"kind": "`+w[0]+`", "name": "`+w[1]+`", "reason": "`+w[2]+`", "since": "2026-12-01"}`)
 	}
 	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", strings.Join(withdrawn, ", "), "NOTICE", "").Replace(regIndex))}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true,
 		Plugins: []wireinstall.Plugin{{Name: "simple-edit", State: "running"}, {Name: "ghost", State: "stopped"}},
-		Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true, Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}},
+		Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true, Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}},
 			Models: []wireinstall.Model{{Name: "wd-swinv2", State: "installed", Enabled: true}}}}}}
 	srv, ts := signedWeb(t, fake, tree)
 	holdManifest(t, srv, nil, wireregistry.Withdrawn{Kind: registry.KindPlugins, Name: "simple-edit"}, wireregistry.Withdrawn{Kind: registry.KindTaggers, Name: "wd-swinv2"})
@@ -1272,7 +1271,7 @@ func TestAnEntryOfANewerFormatIsGreyedInEveryInstallView(t *testing.T) {
 	tree["themes/future/theme.json"] = &fstest.MapFile{Data: []byte(`{"format": 2, "description": "Later", "by": "someone"}`)}
 	tree["taggers/future/model.json"] = &fstest.MapFile{Data: []byte(`{"version": 2, "description": "Later", "by": "someone", "files": []}`)}
 	tree["plugins/future.json"] = &fstest.MapFile{Data: []byte(`{"format": 3, "description": "Later", "by": "someone"}`)}
-	_, ts := signedWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true}}}}, tree)
+	_, ts := signedWeb(t, &installMonbooru{st: wireinstall.View{Allowed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true}}}}, tree)
 	for _, view := range []string{"themes", "taggers", "plugins"} {
 		_, body := get(t, ts, "/registry?view="+view)
 		if row := cellOf(body, "future"); !strings.Contains(row, "lk-off") || !strings.Contains(row, "needs a newer monloader") || strings.Contains(row, ">Install<") {
@@ -1282,7 +1281,7 @@ func TestAnEntryOfANewerFormatIsGreyedInEveryInstallView(t *testing.T) {
 }
 
 func TestWithInstallsNotOfferedThemesInstallIntoMonloaderAlone(t *testing.T) {
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Themes: []wireinstall.Theme{{Name: "mine", SHA256: cssSum([]byte(okCSS))}}}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Themes: []wireinstall.Theme{{Name: "mine", SHA256: cssSum([]byte(okCSS))}}}}
 	srv, ts := installWeb(t, fake)
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Install = false })
 	_, body := get(t, ts, "/registry?view=themes")
@@ -1319,7 +1318,7 @@ func TestAnEndedInstallSaysHowItWentOnAnyView(t *testing.T) {
 func TestAPluginNotInGoIsItsRepositoryLink(t *testing.T) {
 	tree := installTree(t)
 	tree["plugins/scripted.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "scripted", "by": "someone", "source": "https://github.com/x/scripted", "language": "python", "contract": 1, "monbooru": "v1.22.1", "asks": ["read"], "adds": "a tag cloud"}`)}
-	_, ts := signedWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true}}, tree)
+	_, ts := signedWeb(t, &installMonbooru{st: wireinstall.View{Allowed: true}}, tree)
 	_, body := get(t, ts, "/registry?view=plugins")
 	row := cellOf(body, "scripted")
 	cell := row[strings.Index(row, `class="reg-cell"`):]
@@ -1334,7 +1333,7 @@ func TestAPluginNotInGoIsItsRepositoryLink(t *testing.T) {
 func TestAPluginMonloaderInstallsLinksItsSource(t *testing.T) {
 	tree := installTree(t)
 	tree["plugins/simple-edit.json"] = &fstest.MapFile{Data: pluginFile("simple-edit", "go")}
-	_, ts := signedWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true}}, tree)
+	_, ts := signedWeb(t, &installMonbooru{st: wireinstall.View{Allowed: true}}, tree)
 	_, body := get(t, ts, "/registry?view=plugins")
 	row := cellOf(body, "simple-edit")
 	cell := row[strings.Index(row, `class="reg-cell"`):]
@@ -1383,7 +1382,7 @@ func TestSendingATaggersFileReportsItsProgress(t *testing.T) {
 	sum := hexSum(weights)
 	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(weights) }))
 	t.Cleanup(files.Close)
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: int64(len(weights)), SHA256: sum}}}}}}}}
 	srv, _ := installWeb(t, fake)
 	srv.fetches = toLocal(files)
@@ -1402,7 +1401,7 @@ func TestSendingATaggersFileReportsItsProgress(t *testing.T) {
 }
 
 func TestARunningJobsCellMovesWithTheJobLine(t *testing.T) {
-	srv, ts := installWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true}})
+	srv, ts := installWeb(t, &installMonbooru{st: wireinstall.View{Allowed: true}})
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	srv.transfers.Add(registry.KindThemes, "mine", targetMonloader, func(ctx context.Context, report registry.Report) error {
@@ -1428,7 +1427,7 @@ func TestARunningJobsCellMovesWithTheJobLine(t *testing.T) {
 }
 
 func TestThePollRedrawsTheTabWhenAJobEndsWithOthersQueued(t *testing.T) {
-	srv, ts := installWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true}})
+	srv, ts := installWeb(t, &installMonbooru{st: wireinstall.View{Allowed: true}})
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	srv.transfers.Add(registry.KindThemes, "mine", targetMonloader, func(context.Context, registry.Report) error { return nil })
@@ -1462,7 +1461,7 @@ func TestThePollRedrawsTheTabWhenAJobEndsWithOthersQueued(t *testing.T) {
 }
 
 func TestACancelComesBackOnceTheJobHasEnded(t *testing.T) {
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true}}
 	srv, ts := installWeb(t, fake)
 	job, _ := srv.transfers.Add(registry.KindThemes, "mine", targetMonbooru, func(ctx context.Context, report registry.Report) error {
 		report("sending", 10)
@@ -1499,7 +1498,7 @@ func TestAnInstallOfATaggerAlreadyUpToDateEndsDone(t *testing.T) {
 	model := []byte(`{"version": 1, "description": "WD", "by": "someone", "files": [{"url": "` + hfFile + `", "filename": "model.onnx", "size": 5, "sha256": "` + strings.Repeat("a", 64) + `"}], "gated": false, "default_threshold": 0.35}`)
 	tree := installTree(t)
 	tree["taggers/wd-swinv2/model.json"] = &fstest.MapFile{Data: model}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 		Models:  []wireinstall.Model{{Name: "wd-swinv2", State: wireinstall.Installed}},
 		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Registry: map[string]string{"model.json": hexSum(model)}, Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}}}}}}
 	srv, ts := signedWeb(t, fake, tree)
@@ -1516,7 +1515,7 @@ func TestAnInstallOfATaggerAlreadyUpToDateEndsDone(t *testing.T) {
 }
 
 func TestACheckingJobSaysNoPercentage(t *testing.T) {
-	srv, ts := installWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true}})
+	srv, ts := installWeb(t, &installMonbooru{st: wireinstall.View{Allowed: true}})
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	srv.transfers.Add(registry.KindThemes, "mine", targetMonloader, func(ctx context.Context, report registry.Report) error {
@@ -1541,7 +1540,7 @@ func TestACheckingJobSaysNoPercentage(t *testing.T) {
 }
 
 func TestAGatedTaggerAsksForATokenBeforeItsInstall(t *testing.T) {
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Gated: true, Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}}}}}}
 	srv, ts := installWeb(t, fake)
 	_, body := get(t, ts, "/registry?view=taggers")
@@ -1583,7 +1582,7 @@ func signedBranch(t *testing.T, srv *Server) (archive string, sign func(at time.
 }
 
 func TestARefreshPassesANewerManifestToMonbooruWithNoFiles(t *testing.T) {
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true}}
 	srv, ts := signedWeb(t, fake, installTree(t))
 	archive, sign := signedBranch(t, srv)
 	var logs bytes.Buffer
@@ -1643,7 +1642,7 @@ func TestARefreshPassesANewerManifestToMonbooruWithNoFiles(t *testing.T) {
 
 func TestTheManifestHeldIsPassedAtStartToASignedMonbooru(t *testing.T) {
 	fastOffer(t)
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true}}
 	var cut atomic.Int32
 	cut.Store(1)
 	mb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1701,8 +1700,8 @@ func TestTheManifestHeldIsPassedAtStartToASignedMonbooru(t *testing.T) {
 func TestAStaleManifestHeldOffersNothingAndSendsNoBundle(t *testing.T) {
 	tree := installTree(t)
 	tree["plugins/extra.json"] = &fstest.MapFile{Data: pluginFile("extra", "go")}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64",
-		Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true}}}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Platform: "linux_amd64",
+		Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true}}}}
 	srv, ts := signedWeb(t, fake, tree)
 	holdManifestAt(t, srv, time.Now().Add(-8*24*time.Hour), map[string][]byte{"plugins/extra.json": tree["plugins/extra.json"].Data, "taggers/wd-swinv2/model.json": tree["taggers/wd-swinv2/model.json"].Data})
 	const outOfDate = "the registry&#39;s signed list is out of date"
@@ -1728,7 +1727,7 @@ func TestAStaleManifestHeldOffersNothingAndSendsNoBundle(t *testing.T) {
 func TestAnEntryTheManifestDoesNotListYetSaysSo(t *testing.T) {
 	tree := installTree(t)
 	tree["plugins/fresh.json"] = &fstest.MapFile{Data: pluginFile("fresh", "go")}
-	st := monbooru.InstallState{Allowed: true, Signed: true, Platform: "linux_amd64", Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+	st := wireinstall.View{Allowed: true, Signed: true, Platform: "linux_amd64", Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 		Catalog: []worker.CatalogEntry{{Name: "joytag", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}}}}}
 	_, ts := signedWeb(t, &installMonbooru{st: st}, tree)
 	if _, body := get(t, ts, "/registry?view=plugins"); !strings.Contains(cellOf(body, "fresh"), "not yet signed by the registry") {
@@ -1801,10 +1800,10 @@ func TestAnInstalledTaggerOffersItsUpdateWhenItsRegistryFilesDiffer(t *testing.T
 	legacy := same
 	legacy.Legacy = true
 	installed := []wireinstall.Model{{Name: "wd-swinv2", State: wireinstall.Installed, Enabled: true}}
-	at := func(name string, state wireinstall.WorkerState, writable bool, e worker.CatalogEntry) monbooru.InstallWorker {
-		return monbooru.InstallWorker{Name: name, State: state, Writable: writable, Catalog: []worker.CatalogEntry{e}, Models: installed}
+	at := func(name string, state wireinstall.WorkerState, writable bool, e worker.CatalogEntry) wireinstall.Worker {
+		return wireinstall.Worker{Name: name, State: state, Writable: writable, Catalog: []worker.CatalogEntry{e}, Models: installed}
 	}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Workers: []wireinstall.Worker{
 		at("changed", "online", true, old), at("lacking", "online", true, lacking), at("same", "online", true, same),
 		at("older", "online", true, older), at("off", "offline", false, old), at("held", "paused", true, old),
 		at("readonly", "online", false, old), at("sleepy", "asleep", false, old), at("cut", "online", true, cut),
@@ -1880,7 +1879,7 @@ func TestATaggersUpdateSendsTheBundleThenOnlyTheChangedModelFiles(t *testing.T) 
 		_, _ = w.Write(served[name])
 	}))
 	t.Cleanup(files.Close)
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 		Catalog: []worker.CatalogEntry{old}, Models: []wireinstall.Model{{Name: "wd-swinv2", State: wireinstall.Installed}}}}}}
 	srv, ts := signedWeb(t, fake, tree)
 	srv.fetches = toLocal(files)
@@ -1912,7 +1911,7 @@ func TestATaggersUpdateSendsTheBundleThenOnlyTheChangedModelFiles(t *testing.T) 
 func TestATaggersUpdateRefusedByMonbooruFailsWithItsReason(t *testing.T) {
 	tree, old := editedTagger(t, []byte("hello"), []byte("a,b"), []byte("x"))
 	fake := &installMonbooru{registryStatus: http.StatusConflict, registryAnswer: `{"error": "no signed bundle kept for wd-swinv2", "code": "not_kept"}`,
-		st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+		st: wireinstall.View{Allowed: true, Signed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 			Catalog: []worker.CatalogEntry{old}, Models: []wireinstall.Model{{Name: "wd-swinv2", State: wireinstall.Installed}}}}}}
 	srv, ts := signedWeb(t, fake, tree)
 	served := map[string]string{"tags.csv": "a,b", "extra.bin": "x"}
@@ -1944,7 +1943,7 @@ func TestATaggersUpdateRefusedByMonbooruFailsWithItsReason(t *testing.T) {
 
 func TestATaggersUpdateThatCannotBeFetchedLeavesTheWorkerAsItIs(t *testing.T) {
 	tree, old := editedTagger(t, []byte("hello"), []byte("a,b"), []byte("x"))
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 		Catalog: []worker.CatalogEntry{old}, Models: []wireinstall.Model{{Name: "wd-swinv2", State: wireinstall.Installed}}}}}}
 	srv, ts := signedWeb(t, fake, tree)
 	gone := httptest.NewServer(http.NotFoundHandler())
@@ -1972,7 +1971,7 @@ func TestATaggersUpdateCutShortSendsWhatTheWorkerLacks(t *testing.T) {
 	for p, data := range taggerFiles(tree) {
 		e.Registry[strings.TrimPrefix(p, "taggers/wd-swinv2/")] = hexSum(data)
 	}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 		Catalog: []worker.CatalogEntry{e}, Models: []wireinstall.Model{{Name: "wd-swinv2", State: wireinstall.Installed}}}}}}
 	srv, ts := signedWeb(t, fake, tree)
 	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("a,b")) }))
@@ -1996,10 +1995,10 @@ func TestEveryStateOfAnInstallHasItsWayBackFromTheTab(t *testing.T) {
 	for _, name := range []string{"idle", "busy", "pending"} {
 		tree["plugins/"+name+".json"] = &fstest.MapFile{Data: pluginFile(name, "go")}
 	}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Version: "v2.0.0",
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Version: "v2.0.0",
 		Themes:  []wireinstall.Theme{{Name: "mine", SHA256: cssSum([]byte(okCSS)), Active: true}},
 		Plugins: []wireinstall.Plugin{{Name: "idle", State: wireinstall.Installed}, {Name: "busy", State: wireinstall.Starting}, {Name: "pending", State: wireinstall.Waiting}},
-		Workers: []monbooru.InstallWorker{{Name: "local", State: wireinstall.WorkerOnline, Writable: true,
+		Workers: []wireinstall.Worker{{Name: "local", State: wireinstall.WorkerOnline, Writable: true,
 			Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("a", 64)}}}},
 			Models:  []wireinstall.Model{{Name: "wd-swinv2", State: wireinstall.Installed}}}}}}
 	srv, ts := signedWeb(t, fake, tree)
@@ -2058,7 +2057,7 @@ func TestEveryStateOfAnInstallHasItsWayBackFromTheTab(t *testing.T) {
 }
 
 func TestAThemeInMonloaderIsUsedAndDisabledFromItsRow(t *testing.T) {
-	srv, ts := installWeb(t, &installMonbooru{st: monbooru.InstallState{Allowed: true}})
+	srv, ts := installWeb(t, &installMonbooru{st: wireinstall.View{Allowed: true}})
 	if err := writeFolder(srv.ThemesDir(), "mine", map[string][]byte{"theme.css": []byte(okCSS)}); err != nil {
 		t.Fatal(err)
 	}
@@ -2083,7 +2082,7 @@ func TestAThemeInMonloaderIsUsedAndDisabledFromItsRow(t *testing.T) {
 }
 
 func TestAThemeIsPreviewedFromItsOwnFiles(t *testing.T) {
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true}}
 	srv, ts := installWeb(t, fake)
 	logo := []byte("\x89PNG\r\n\x1a\nlogo")
 	tree := installTree(t)
@@ -2137,7 +2136,7 @@ func TestTheDailyCheckPassesOnAWithdrawalWhileAPluginIsInstalled(t *testing.T) {
 		_, _ = w.Write(body)
 	}))
 	t.Cleanup(gh.Close)
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Plugins: []wireinstall.Plugin{{Name: "byhand", State: "running"}}}}
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Plugins: []wireinstall.Plugin{{Name: "byhand", State: "running"}}}}
 	mb := httptest.NewServer(fake)
 	t.Cleanup(mb.Close)
 	srv := newWebServer(t, mb.URL, "")
@@ -2187,7 +2186,7 @@ func TestALegacyTaggersUpdateHandsTheWorkerTheRegistrysFiles(t *testing.T) {
 		legacy.Registry[strings.TrimPrefix(p, "taggers/wd-swinv2/")] = hexSum(data)
 	}
 	legacy.Legacy = true
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 		Catalog: []worker.CatalogEntry{legacy}, Models: []wireinstall.Model{{Name: "wd-swinv2", State: wireinstall.Installed}}}}}}
 	srv, ts := signedWeb(t, fake, tree)
 	served := map[string]string{"tags.csv": "a,b", "extra.bin": "x"}
@@ -2220,9 +2219,9 @@ func TestAnInstallOnAFolderTheWorkerListsSendsOnlyWhatItLacks(t *testing.T) {
 	if err := json.Unmarshal(tree["taggers/wd-swinv2/model.json"].Data, &doc); err != nil {
 		t.Fatal(err)
 	}
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 		Catalog: []worker.CatalogEntry{legacy}, Models: []wireinstall.Model{{Name: "wd-swinv2", State: wireinstall.Partial}}}}}}
-	fake.onRegistry = func(st *monbooru.InstallState) {
+	fake.onRegistry = func(st *wireinstall.View) {
 		received := doc.Entry("wd-swinv2")
 		received.Registry = map[string]string{}
 		for p, data := range taggerFiles(tree) {
@@ -2265,7 +2264,7 @@ func TestAnInstallOnAFolderTheWorkerListsSendsOnlyWhatItLacks(t *testing.T) {
 func TestAnInstallOnAFolderThatNamesNoFileSendsAllOnlyWhenTheWorkerMissesSome(t *testing.T) {
 	tree, legacy := editedTagger(t, []byte("hello"), []byte("a,b"), []byte("x"))
 	legacy.Registry, legacy.Legacy = nil, true
-	fake := &installMonbooru{st: monbooru.InstallState{Allowed: true, Signed: true, Workers: []monbooru.InstallWorker{{Name: "local", State: "online", Writable: true,
+	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Signed: true, Workers: []wireinstall.Worker{{Name: "local", State: "online", Writable: true,
 		Catalog: []worker.CatalogEntry{legacy}, Models: []wireinstall.Model{{Name: "wd-swinv2", State: wireinstall.Failing, Reason: "no labels"}}}}}}
 	var doc worker.ModelFile
 	if err := json.Unmarshal(tree["taggers/wd-swinv2/model.json"].Data, &doc); err != nil {
@@ -2290,7 +2289,7 @@ func TestAnInstallOnAFolderThatNamesNoFileSendsAllOnlyWhenTheWorkerMissesSome(t 
 		fake.mu.Lock()
 		fake.got = nil
 		fake.st.Workers[0].Catalog = []worker.CatalogEntry{legacy}
-		fake.onRegistry = func(st *monbooru.InstallState) {
+		fake.onRegistry = func(st *wireinstall.View) {
 			e := doc.Entry("wd-swinv2")
 			e.Command = c.command
 			st.Workers[0].Catalog = []worker.CatalogEntry{e}

@@ -50,7 +50,7 @@ const (
 
 // tooOld says whether the plugin needs a later monbooru than the one that
 // answered.
-func tooOld(p registry.Plugin, st monbooru.InstallState) bool {
+func tooOld(p registry.Plugin, st install.View) bool {
 	return registry.Older(st.Version, p.Monbooru) && registry.Older(installsSince, p.Monbooru)
 }
 
@@ -58,15 +58,15 @@ func (s *Server) downloadDir() string { return filepath.Join(s.workRoot, "regist
 
 // installState asks the paired monbooru what it holds; banner says why
 // installs of the view's kind cannot go there, empty when they can.
-func (s *Server) installState(ctx context.Context, view string) (monbooru.InstallState, string) {
+func (s *Server) installState(ctx context.Context, view string) (install.View, string) {
 	if !s.hasPairedToken(monwire.AppMonbooru) {
 		switch view {
 		case registry.KindThemes:
-			return monbooru.InstallState{}, "No monbooru is paired: themes install into monloader only."
+			return install.View{}, "No monbooru is paired: themes install into monloader only."
 		case registry.KindTaggers:
-			return monbooru.InstallState{}, "Pair a monbooru to install taggers into its workers."
+			return install.View{}, "Pair a monbooru to install taggers into its workers."
 		}
-		return monbooru.InstallState{}, "Pair a monbooru to install plugins."
+		return install.View{}, "Pair a monbooru to install plugins."
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
@@ -115,7 +115,7 @@ type appCell struct {
 	Use string
 	// Workers are those that can take the models an install brings: its dialog
 	// names the one there is, or asks which.
-	Workers []monbooru.InstallWorker
+	Workers []install.Worker
 }
 
 func (c appCell) Acts() bool {
@@ -280,7 +280,7 @@ func (s *Server) themeTargets(banner string) []string {
 	return []string{targetMonloader}
 }
 
-func (s *Server) themeRows(v registry.View, st monbooru.InstallState, banner string) []installRow {
+func (s *Server) themeRows(v registry.View, st install.View, banner string) []installRow {
 	local, _ := theme.List(s.Themes.Builtin, s.ThemesDir())
 	active := s.Themes.ActiveIn(local).Name
 	var rows []installRow
@@ -470,7 +470,7 @@ func (s *Server) checkManifest(ctx context.Context) {
 	s.reg.RefreshManifest(askCtx)
 }
 
-func catalogEntry(w monbooru.InstallWorker, name string) (worker.CatalogEntry, bool) {
+func catalogEntry(w install.Worker, name string) (worker.CatalogEntry, bool) {
 	i := slices.IndexFunc(w.Catalog, func(e worker.CatalogEntry) bool { return e.Name == name })
 	if i < 0 {
 		return worker.CatalogEntry{}, false
@@ -478,7 +478,7 @@ func catalogEntry(w monbooru.InstallWorker, name string) (worker.CatalogEntry, b
 	return w.Catalog[i], true
 }
 
-func (s *Server) taggerRows(v registry.View, st monbooru.InstallState, banner string) []installRow {
+func (s *Server) taggerRows(v registry.View, st install.View, banner string) []installRow {
 	var rows []installRow
 	for _, name := range rowNames(v.Copy.Taggers, v, registry.KindTaggers) {
 		t := v.Copy.Taggers[name]
@@ -541,7 +541,7 @@ func registryChanged(e worker.CatalogEntry, name string, files map[string][]byte
 // oldWorker says whether the worker takes no model file: its list gives none a
 // sha256. An asleep worker's list may be out of date, so the install wakes it and
 // monbooru refuses one that is still old.
-func oldWorker(w monbooru.InstallWorker) bool {
+func oldWorker(w install.Worker) bool {
 	return w.State != install.WorkerAsleep && len(w.Catalog) > 0 && !slices.ContainsFunc(w.Catalog, func(e worker.CatalogEntry) bool {
 		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
 	})
@@ -550,7 +550,7 @@ func oldWorker(w monbooru.InstallWorker) bool {
 // taggerCell reads the worker's own list, or signed when the manifest vouches for
 // the registry's entry; unsigned says why it does not. A withdrawn tagger, gone,
 // shows only where it is installed.
-func (s *Server) taggerCell(w monbooru.InstallWorker, name string, signed *worker.CatalogEntry, vouched map[string][]byte, unsigned, gone string, off bool) appCell {
+func (s *Server) taggerCell(w install.Worker, name string, signed *worker.CatalogEntry, vouched map[string][]byte, unsigned, gone string, off bool) appCell {
 	c := appCell{Target: w.Name}
 	old := oldWorker(w)
 	i := slices.IndexFunc(w.Models, func(m install.Model) bool { return m.Name == name })
@@ -681,7 +681,7 @@ func (s *Server) installPost(w http.ResponseWriter, r *http.Request) {
 		if to := r.FormValue("worker"); to != "" {
 			if st, banner := s.installState(r.Context(), kind); banner == "" {
 				for _, m := range s.pluginModels(v, st, name) {
-					if slices.ContainsFunc(m.free, func(w monbooru.InstallWorker) bool { return w.Name == to }) {
+					if slices.ContainsFunc(m.free, func(w install.Worker) bool { return w.Name == to }) {
 						s.queueModel(name, m.Name, to)
 					}
 				}
@@ -749,7 +749,7 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 	if banner != "" {
 		return errors.New(banner)
 	}
-	i := slices.IndexFunc(st.Workers, func(w monbooru.InstallWorker) bool { return w.Name == workerName })
+	i := slices.IndexFunc(st.Workers, func(w install.Worker) bool { return w.Name == workerName })
 	if i < 0 {
 		return fmt.Errorf("monbooru has no worker %s", workerName)
 	}
@@ -798,7 +798,7 @@ func (s *Server) installTagger(ctx context.Context, name, workerName string, rep
 // lackedFiles sends the registry's files to a worker that already lists the tagger,
 // then names the model files it lacks or holds with other bytes: all of them when
 // the worker names none but still misses some.
-func (s *Server) lackedFiles(ctx context.Context, w monbooru.InstallWorker, name string, entry worker.CatalogEntry, report registry.Report) ([]worker.CatalogFile, error) {
+func (s *Server) lackedFiles(ctx context.Context, w install.Worker, name string, entry worker.CatalogEntry, report registry.Report) ([]worker.CatalogFile, error) {
 	if w.State == install.WorkerAsleep {
 		report("waking "+w.Name, 0)
 	}
@@ -810,7 +810,7 @@ func (s *Server) lackedFiles(ctx context.Context, w monbooru.InstallWorker, name
 	if banner != "" {
 		return nil, errors.New(banner)
 	}
-	i := slices.IndexFunc(st.Workers, func(x monbooru.InstallWorker) bool { return x.Name == w.Name })
+	i := slices.IndexFunc(st.Workers, func(x install.Worker) bool { return x.Name == w.Name })
 	if i < 0 {
 		return nil, fmt.Errorf("monbooru has no worker %s", w.Name)
 	}
@@ -824,7 +824,7 @@ func (s *Server) lackedFiles(ctx context.Context, w monbooru.InstallWorker, name
 // updateTagger brings an installed tagger to the copy's registry files:
 // monbooru sends the worker the bundle it is given, then the model files
 // the new model.json lists that the worker does not hold go as an install's.
-func (s *Server) updateTagger(ctx context.Context, v registry.View, st monbooru.InstallState, w monbooru.InstallWorker, name string, bundle wireregistry.Bundle, held bool, report registry.Report) error {
+func (s *Server) updateTagger(ctx context.Context, v registry.View, st install.View, w install.Worker, name string, bundle wireregistry.Bundle, held bool, report registry.Report) error {
 	t, inCopy := v.Copy.Taggers[name]
 	if !inCopy || !held || !st.Signed {
 		if st.Signed && v.OutOfDate(registry.KindTaggers, name) {
@@ -914,7 +914,7 @@ func (s *Server) fetchModelFile(ctx context.Context, gated bool, files []worker.
 	return path, nil
 }
 
-func (s *Server) sendModelFiles(ctx context.Context, w monbooru.InstallWorker, name string, gated bool, files []worker.CatalogFile, report registry.Report) error {
+func (s *Server) sendModelFiles(ctx context.Context, w install.Worker, name string, gated bool, files []worker.CatalogFile, report registry.Report) error {
 	for k, f := range files {
 		path, err := s.fetchModelFile(ctx, gated, files, k, report)
 		if err != nil {
@@ -1060,7 +1060,7 @@ func writeFolder(dir, name string, files map[string][]byte) error {
 
 // pluginRows are the copy's plugins against what monbooru holds and what its
 // release lists: a plugin not in Go, or not built, is its repository link.
-func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner string) []installRow {
+func (s *Server) pluginRows(v registry.View, st install.View, banner string) []installRow {
 	var rows []installRow
 	for _, name := range rowNames(v.Copy.Plugins, v, registry.KindPlugins) {
 		p := v.Copy.Plugins[name]
@@ -1186,7 +1186,7 @@ func (s *Server) pluginRows(v registry.View, st monbooru.InstallState, banner st
 
 // registryBuild is the registry's build of a plugin for monbooru's platform,
 // when monbooru takes what the manifest held lists.
-func registryBuild(v registry.View, st monbooru.InstallState, name string) (install.PluginAsset, bool) {
+func registryBuild(v registry.View, st install.View, name string) (install.PluginAsset, bool) {
 	a, built := v.Copy.Plugins[name].Assets[st.Platform]
 	_, held := v.Bundle(registry.KindPlugins, name)
 	return install.PluginAsset(a), built && held && st.Signed
