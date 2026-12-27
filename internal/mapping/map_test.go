@@ -1152,6 +1152,20 @@ func TestMetadataSites(t *testing.T) {
 	}
 }
 
+func TestKeyLoginSites(t *testing.T) {
+	got := newMapper(t, nil).KeyLoginSites()
+	for _, want := range []string{"danbooru", "e621", "gelbooru"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("KeyLoginSites missing %q: %v", want, got)
+		}
+	}
+	for _, notWanted := range []string{"newgrounds", "twitter", "konachan"} {
+		if slices.Contains(got, notWanted) {
+			t.Errorf("KeyLoginSites should not include %q: %v", notWanted, got)
+		}
+	}
+}
+
 func TestUserAgentSites(t *testing.T) {
 	got := newMapper(t, nil).UserAgentSites()
 	if !slices.Contains(got["danbooru"], "danbooru.donmai.us") || !slices.Contains(got["danbooru"], "donmai.us") {

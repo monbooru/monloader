@@ -368,6 +368,10 @@ func (m *Mapper) MetadataSites() []string {
 	return m.curatedWhere(func(p Profile) bool { return p.Family == FamilyDanbooru || p.Family == FamilyE621 })
 }
 
+func (m *Mapper) KeyLoginSites() []string {
+	return m.curatedWhere(func(p Profile) bool { return p.Auth == AuthAPIOptional || p.Auth == AuthAPIRequired })
+}
+
 func (m *Mapper) UserAgentSites() map[string][]string {
 	out := map[string][]string{}
 	for category, p := range m.view().profiles {

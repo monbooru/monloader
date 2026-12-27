@@ -1231,3 +1231,21 @@ func TestCatalogExampleHosts(t *testing.T) {
 		t.Errorf("ExampleHosts = %v, want %v", got, want)
 	}
 }
+
+func TestManagedConfigSendsTheKeyOnAKeyLogin(t *testing.T) {
+	cfg := config.Default()
+	cfg.GalleryDL.ConfigPath = filepath.Join(t.TempDir(), "gallery-dl.json")
+	cfg.Sites = []config.Site{
+		{Name: "danbooru", Username: "u", Password: "stale", APIKey: "key"},
+		{Name: "e621", Username: "u", Password: "handwritten"},
+		{Name: "newgrounds", Username: "u", Password: "pass", APIKey: "key"},
+	}
+	var doc map[string]any
+	readManagedJSON(t, cfg, WriteManagedConfig(cfg, SiteLists{KeyLogin: []string{"danbooru", "e621"}}), &doc)
+	extractor := doc["extractor"].(map[string]any)
+	for site, want := range map[string]string{"danbooru": "key", "e621": "handwritten", "newgrounds": "pass"} {
+		if got := extractor[site].(map[string]any)["password"]; got != want {
+			t.Errorf("%s password = %v, want %q", site, got, want)
+		}
+	}
+}
