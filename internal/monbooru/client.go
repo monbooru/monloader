@@ -712,10 +712,7 @@ func (c *Client) galleryCategories(ctx context.Context, gallery string) ([]strin
 	if err != nil {
 		return nil, err
 	}
-	var categories []struct {
-		Name      string `json:"name"`
-		IsBuiltin bool   `json:"is_builtin"`
-	}
+	var categories []loader.Category
 	if err := json.Unmarshal(body, &categories); err != nil {
 		return nil, fmt.Errorf("decoding categories: %w", err)
 	}

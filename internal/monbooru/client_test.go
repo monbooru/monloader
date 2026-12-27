@@ -1045,6 +1045,7 @@ func TestOpenAPIContract(t *testing.T) {
 		}
 	}
 	for schema, typ := range map[string]reflect.Type{
+		"Category":      reflect.TypeFor[loader.Category](),
 		"InstallState":  reflect.TypeFor[InstallState](),
 		"InstallWorker": reflect.TypeFor[InstallWorker](),
 		"InstallTheme":  reflect.TypeFor[install.Theme](),
@@ -1060,7 +1061,7 @@ func TestOpenAPIContract(t *testing.T) {
 		}
 		for _, name := range jsonNames(typ) {
 			if _, ok := s.Properties[name]; !ok {
-				t.Errorf("openapi %s.%s missing - the install view reads it", schema, name)
+				t.Errorf("openapi %s.%s missing - the client reads it", schema, name)
 			}
 		}
 	}
