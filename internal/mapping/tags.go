@@ -354,6 +354,25 @@ func (r tagRules) apply(tag string) string {
 	return after
 }
 
+func (r tagRules) through(key, list, set string) bool {
+	if key == "" || set != "" {
+		return false
+	}
+	to := r.yours().global[key]
+	if list == loader.ListSite {
+		to = r.yours().site[key]
+	}
+	category, name, found := strings.Cut(to, ":")
+	return found && isTagCategory(category) && name != ""
+}
+
+func (r tagRules) left(drop []string, key, list, set string) []string {
+	if r.through(key, list, set) {
+		return nil
+	}
+	return drop
+}
+
 // matchSet also names the set whose rule matched, empty for yours. A rating
 // is matched against your rules only: a set could otherwise unrate what the
 // PTR sends.

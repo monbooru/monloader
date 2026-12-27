@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
@@ -115,6 +116,23 @@ func TestASetsCategoryDropWithholdsForItsSitesAndIsNamedToMonbooru(t *testing.T)
 	tags, _ := m.MapPTRWithheld([]string{"meta:highres", "year:2024"})
 	assertTags(t, tags, "meta:highres")
 	assertNoTags(t, tags, "year:2024")
+}
+
+func TestASetsRuleNeverGetsThroughACategoryDropAndYoursGetsThroughASets(t *testing.T) {
+	cfg := config.Default()
+	cfg.Tags.Rules = map[string]string{"old": "year:old"}
+	cfg.Tags.DropCategories = []string{"meta"}
+	m := setsMapper(t, cfg, testSet{name: "s", rules: []SetRule{{Tag: "highres", Rename: "meta:highres"}, {Category: "year", Drop: true}}})
+	post := danbooruPost("highres", "old")
+	tags := m.Map(post).Tags
+	assertTags(t, tags, "year:old")
+	assertNoTags(t, tags, "meta:highres", "highres")
+	if warnings := m.Trace(post).Warnings; len(warnings) != 1 || !strings.Contains(warnings[0], "highres -> meta:highres") {
+		t.Errorf("warnings = %q, want the set's rule into meta named", warnings)
+	}
+	if found := m.FindRules("old", "danbooru"); found.Sent != "year:old" || found.Rules[1].Set != "s" || found.Rules[1].NotUsed != "your rule names year" {
+		t.Errorf("old = %+v, want the set's drop of year not used", found)
+	}
 }
 
 func TestASetNeverTouchesARating(t *testing.T) {

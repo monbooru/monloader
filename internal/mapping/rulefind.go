@@ -1,6 +1,7 @@
 package mapping
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -105,19 +106,27 @@ func (m *Mapper) FindRules(tag, site string) RulesFound {
 		}
 	}
 	cfg := m.cfg.Current()
-	dropped := ""
+	dropped, passed := "", ""
 	if after != "" {
-		dropped = droppedCategory(m.DropCategoriesFor(site), after)
+		rules := m.rulesFor(site, m.profileFor(site))
+		_, key, list, set := rules.matchSet(tag)
+		all := m.DropCategoriesFor(site)
+		if dropped = droppedCategory(rules.left(all, key, list, set), after); dropped == "" {
+			passed = droppedCategory(all, after)
+		}
 	}
-	if dropped != "" {
-		r := RuleFound{Kind: RuleKindCategory, Key: dropped, Used: true}
+	if category := cmp.Or(dropped, passed); category != "" {
+		r := RuleFound{Kind: RuleKindCategory, Key: category, Used: dropped != ""}
+		if passed != "" {
+			r.NotUsed = "your rule names " + splitPostTag(after).category
+		}
 		switch {
-		case slices.Contains(cfg.Tags.DropCategories, dropped):
-		case slices.Contains(cfg.DropCategoriesFor(site), dropped):
+		case slices.Contains(cfg.Tags.DropCategories, category):
+		case slices.Contains(cfg.DropCategoriesFor(site), category):
 			r.Site = site
 		default:
 			_, from := m.setDrops(site)
-			r.Set, r.Site = from[dropped].set, from[dropped].site
+			r.Set, r.Site = from[category].set, from[category].site
 		}
 		out.Rules = append(out.Rules, r)
 	}

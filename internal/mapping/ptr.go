@@ -26,10 +26,10 @@ func (m *Mapper) MapPTRWithheld(raw []string) (tags, withheld []string) {
 	rules := m.rulesFor(config.SitePTR, profile)
 	for _, tag := range raw {
 		mapped := m.ptrMapped(profile, tag)
-		s := rules.apply(mapped)
+		s, key, list, set := rules.matchSet(mapped)
 		switch {
 		case s != "":
-			if !categoryDropped(drop, s) {
+			if !categoryDropped(rules.left(drop, key, list, set), s) {
 				tags = append(tags, s)
 			}
 		case cmp.Or(mapped, MapPTRTag(tag)) != "":

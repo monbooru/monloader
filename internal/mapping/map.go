@@ -467,12 +467,12 @@ func (m *Mapper) Map(meta map[string]any) PushFields {
 	rules := m.rulesFor(category, profile)
 	add := func(_, s string) {
 		listed := normalizeTag(s)
-		s = rules.apply(listed)
-		if s == "" && listed != "" {
+		after, key, list, set := rules.matchSet(listed)
+		if after == "" && listed != "" {
 			withheld = append(withheld, listed)
 		}
-		if sentTag(drop, s) {
-			tags = append(tags, s)
+		if sentTag(rules.left(drop, key, list, set), after) {
+			tags = append(tags, after)
 		}
 	}
 	dropped := func(_, s string) { withheld = append(withheld, normalizeTag(s)) }

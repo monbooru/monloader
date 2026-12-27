@@ -22,7 +22,7 @@
       <div class="rl-body" id="rules-rows">
         <template id="rules-new">{{template "rule_row" (dict "Row" newRuleRow "Sites" .RuleChooser "Cats" .RuleCategories)}}</template>
         <template id="rules-hints">
-          <span class="ur-hint" data-action="rename">A <code>*</code> matches any text, and puts it back in the new name. <code>meta:*</code> moves the tag to meta.</span>
+          <span class="ur-hint" data-action="rename">A <code>*</code> matches any text, and puts it back in the new name. <code>meta:*</code> moves the tag to meta, and keeps it when meta is dropped.</span>
           <span class="ur-hint" data-action="drop">A <code>*</code> matches any text.</span>
           <span class="ur-hint" data-action="category">With every category, only the rating is left.</span>
           <span class="ur-hint" data-action="skip">Skips a post that has all these tags. <code>-tag</code> means it does not have it.</span>

@@ -333,6 +333,17 @@ func TestMapPTRDropsUncheckedCategoriesButNeverTheRating(t *testing.T) {
 	}
 }
 
+func TestAPTRRuleNamingACategoryGetsThroughItsDrop(t *testing.T) {
+	cfg := config.Default()
+	cfg.Tags.DropCategories = []string{"general", "va"}
+	withCustomCategories(t, "va")
+	m := ptrMapper(t, cfg, Profile{TagRules: map[string]string{"*_(va)": "va:*", "renamed": "other_name"}})
+	got := m.MapPTR([]string{"1girl", "renamed", "someone_(va)"})
+	if want := []string{"va:someone"}; !slices.Equal(got, want) {
+		t.Errorf("MapPTR = %v, want %v", got, want)
+	}
+}
+
 func TestMapPTRTomlOverridesWinOverThePTRProfile(t *testing.T) {
 	cfg := config.Default()
 	cfg.TagOverrides = []config.TagOverride{{Site: config.SitePTR, From: "studio", To: "meta"}}

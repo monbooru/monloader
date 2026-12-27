@@ -1731,6 +1731,46 @@ func TestMapDropRunsAfterTagRules(t *testing.T) {
 	assertNoTags(t, pf.Tags, "other", "keep_me")
 }
 
+func TestARuleOfYoursNamingACategoryGetsThroughItsDrop(t *testing.T) {
+	dir := t.TempDir()
+	writeProfile(t, dir, "danbooru.json", `{"family":"danbooru","auth":"none",
+		"tag_rules":{"site_rule":"meta:site_rule"}}`)
+	cfg := config.Default()
+	cfg.Sites = nil
+	cfg.Tags.Rules = map[string]string{"*_(va)": "va:*", "solo": "general:solo", "renamed": "other_name"}
+	cfg.Tags.DropCategories = []string{"general", "meta", "va"}
+	withCustomCategories(t, "va")
+	m := newMapperDir(t, cfg, dir)
+	post := map[string]any{"category": "danbooru", "id": float64(1),
+		"tags_general": []any{"solo", "1girl", "renamed", "site_rule"},
+		"tags_artist":  []any{"someone_(va)"},
+		"tags_meta":    []any{"highres"},
+	}
+	pf := m.Map(post)
+	assertTags(t, pf.Tags, "va:someone", "solo", "meta:site_rule")
+	assertNoTags(t, pf.Tags, "1girl", "other_name", "renamed", "meta:highres")
+	if !slices.Contains(pf.WithheldCategories, "va") {
+		t.Errorf("withheld categories = %v, want va still named", pf.WithheldCategories)
+	}
+
+	found := m.FindRules("someone_(va)", "danbooru")
+	if found.Sent != "va:someone" || len(found.Rules) != 2 || found.Rules[1].Key != "va" || found.Rules[1].Used || found.Rules[1].NotUsed != "your rule names va" {
+		t.Errorf("someone_(va) = %+v, want it sent and va's drop not used", found)
+	}
+	if found := m.FindRules("solo", ""); found.Sent != "solo" || found.Rules[1].NotUsed != "your rule names general" {
+		t.Errorf("solo = %+v, want it sent and general's drop not used", found)
+	}
+	if found := m.FindRules("renamed", "danbooru"); found.Sent != "" || !found.Rules[1].Used {
+		t.Errorf("renamed = %+v, want a rename with no category dropped with general", found)
+	}
+	if r := m.TagRules("general", "solo", []string{"danbooru"}).Sites[0]; !r.Kept {
+		t.Errorf("solo on danbooru = %+v, want kept", r)
+	}
+
+	cfg.Tags.DropCategories = []string{"*"}
+	assertTags(t, newMapperDir(t, cfg, dir).Map(post).Tags, "va:someone", "solo", "meta:site_rule")
+}
+
 func TestDropEveryCategoryNamesTheCustomOnes(t *testing.T) {
 	cfg := config.Default()
 	cfg.Tags.DropCategories = []string{"meta"}

@@ -76,10 +76,10 @@ func TestTraceFollowsATagThroughTheSteps(t *testing.T) {
 	if r := traceRow(t, tr, "original"); r.Field != "copyright" || r.Category != "general" {
 		t.Errorf("a remapped category: %+v", r)
 	}
-	if r := traceRow(t, tr, "sketch"); r.Unchecked != "meta" || r.Sent != "" {
-		t.Errorf("a rule into an unchecked category: %+v", r)
+	if r := traceRow(t, tr, "sketch"); r.Unchecked != "" || r.Sent != "meta:sketch" {
+		t.Errorf("a rule naming a dropped category: %+v", r)
 	}
-	if len(tr.Warnings) != 1 || !strings.Contains(tr.Warnings[0], "sketch -> meta:sketch") {
+	if len(tr.Warnings) != 0 {
 		t.Errorf("warnings = %q", tr.Warnings)
 	}
 }

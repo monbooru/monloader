@@ -59,7 +59,7 @@ type PostTrace struct {
 func (m *Mapper) Trace(meta map[string]any) PostTrace {
 	category := kwdict.String(meta, "category")
 	profile := m.profileFor(category)
-	drop := m.DropCategoriesFor(category)
+	drops := m.DropCategoriesFor(category)
 	mapped := m.Map(meta)
 	t := PostTrace{Site: category, PostURL: m.tracePostURL(meta), RatingListed: listedRating(profile, meta), Tags: mapped.Tags, Warnings: mapped.UnknownTargets}
 
@@ -78,7 +78,8 @@ func (m *Mapper) Trace(meta map[string]any) PostTrace {
 	_, dropSets := m.setDrops(category)
 	m.eachTag(category, profile, meta, func(field, s string) {
 		source := normalizeTag(s)
-		after, _, list, set := tagRules.matchSet(source)
+		after, key, list, set := tagRules.matchSet(source)
+		drop := tagRules.left(drops, key, list, set)
 		mapped := splitPostTag(source)
 		r := TraceRow{Field: field, Listed: mapped.name, Category: mapped.category, Mapped: source, Ruled: after, RuleDropped: after == "" && source != "", RuleSet: set}
 		if list == loader.ListSite {

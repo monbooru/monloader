@@ -235,6 +235,16 @@ func TestTheRulesBoxNamesEveryRuleForATag(t *testing.T) {
 	if !strings.Contains(body, "not used: e621&#39;s own rule is above it") {
 		t.Errorf("e621: the rule for all sites should read as not used, got %q", truncate(body))
 	}
+	postForm(t, ts, srv, "/rules", rulesForm(
+		[4]string{"rename", "hair", "meta:hair", ""},
+		[4]string{"category", "meta", "", ""},
+	)).Body.Close()
+	body = box("hair", "")
+	for _, want := range []string{"<b>hair</b> is sent as <b>meta:hair</b>", "not used: your rule names meta"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("a rule naming a dropped category: lacks %q in %q", want, truncate(body))
+		}
+	}
 	body = box("Blue Eyes", "danbooru")
 	if !strings.Contains(body, "<b>blue_eyes</b> is sent as <b>blue_eyes</b> from danbooru") || !strings.Contains(body, `data-rule-for="blue_eyes" data-rule-site="danbooru"`) {
 		t.Errorf("a tag no rule names: %q", truncate(body))

@@ -19,8 +19,8 @@ func TestTagRulesNameWhatEachSiteDoesWithATag(t *testing.T) {
 	if r := m.TagRules("general", "smile", sites).Sites[0]; r.Rule != "rename" || r.Target != "smiling" {
 		t.Errorf("smile on danbooru = %+v, want a rename to smiling", r)
 	}
-	if r := m.TagRules("general", "sketch", sites).Sites[0]; r.Rule != "move" || r.Target != "meta:sketch" || r.Kept {
-		t.Errorf("sketch on danbooru = %+v, want a move to meta:sketch that meta's drop then loses", r)
+	if r := m.TagRules("general", "sketch", sites).Sites[0]; r.Rule != "move" || r.Target != "meta:sketch" || !r.Kept {
+		t.Errorf("sketch on danbooru = %+v, want a move to meta:sketch that gets through meta's drop", r)
 	}
 	if r := m.TagRules("general", "smile", sites).Sites[1]; !r.Kept {
 		t.Errorf("smile on gelbooru = %+v, want kept", r)
