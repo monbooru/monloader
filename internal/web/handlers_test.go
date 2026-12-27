@@ -96,7 +96,7 @@ func refusedSave(t *testing.T, resp *http.Response) string {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("a refused save answered %d, want the page back", resp.StatusCode)
 	}
-	if !strings.Contains(body, "flash-err") {
+	if !strings.Contains(body, "flash-err") && !strings.Contains(body, `class="ur-state err"`) {
 		t.Fatalf("a refused save should carry the error flash, got %q", truncate(body))
 	}
 	return body

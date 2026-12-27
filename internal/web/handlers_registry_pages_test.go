@@ -454,7 +454,7 @@ func TestASectionsSaveSpeaksInTheHeader(t *testing.T) {
 		{"/sites/-/lookup", url.Values{"min_similarity": {"70"}}, `flash-ok">Saved.`, `name="min_similarity" min="1" max="100" step="1" value="70"`},
 		{"/sites/danbooru", url.Values{"label": {"Dan"}}, `flash-ok">Site danbooru saved.`, `<div id="site-dialog-body"></div>`},
 		{"/sites/onlyhere/update", url.Values{}, "", `action="/sites/onlyhere"`},
-		{"/rules", rulesForm([4]string{"drop", "tagme", "", "danbooru"}), `flash-ok">Saved.`, `id="rules-for" value="danbooru"`},
+		{"/rules", rulesForm([4]string{"drop", "tagme", "", "danbooru"}), "", `id="rules-for" value="danbooru"`},
 		{"/rules/sets/names/add", url.Values{"from": {"registry"}}, `flash-ok">Added names.`, `<div id="reg-body"`},
 		{"/ptr/pause", url.Values{}, `flash-ok">PTR sync paused.`, `<main id="content"`},
 	} {

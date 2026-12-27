@@ -126,6 +126,11 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 }
 
 func (s *Server) rulesData(r *http.Request) map[string]any {
+	return s.rulesPageData(r, nil)
+}
+
+// rulesPageData marks the row a save refused, when there is one.
+func (s *Server) rulesPageData(r *http.Request, refused *rowError) map[string]any {
 	data := s.base(r, pageRules, "Rules - "+s.TitleName())
 	data["Cfg"] = s.Conf.Current()
 	rows := s.ruleRows()
@@ -138,6 +143,9 @@ func (s *Server) rulesData(r *http.Request) map[string]any {
 		data["RulesSaved"] = savedRowsState(placeRows(rows, savedGroups(file)))
 		rows = postedRuleRows(r)
 		gs = postedGroups(r)
+		if refused != nil && refused.index < len(rows) {
+			rows[refused.index].Refused = refused.msg
+		}
 		for i := range rows {
 			rows[i].Off = slices.ContainsFunc(gs, func(g ruleGroup) bool { return g.Key == rows[i].Group && !g.On })
 		}
@@ -153,6 +161,11 @@ func (s *Server) rulesData(r *http.Request) map[string]any {
 		data["RulesFor"] = site
 	}
 	data["RulesQ"] = r.URL.Query().Get("q")
+	if said := r.URL.Query().Get("saved"); said != "" && r.Method == http.MethodGet {
+		data["RulesSaid"] = flashLine{Kind: "ok", Msg: said}
+		data["CanonicalURL"] = "/" + pageRules
+		keepRulesFor(data)
+	}
 	if set := r.URL.Query().Get("set"); set != "" {
 		if slices.ContainsFunc(s.Conf.Current().RuleSets, func(rs config.RuleSet) bool { return rs.Name == set }) {
 			data["OpenSet"] = set

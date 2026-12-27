@@ -1,5 +1,5 @@
 {{define "rules"}}{{template "shell/layout_head" .}}
-<div class="content-scroll">
+<div class="content-scroll rules-scroll">
 <main id="content" class="content-wide rules-page">
   {{template "set_lines" .}}
   <div id="your-rules">
@@ -18,7 +18,7 @@
     <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     <input type="hidden" name="site" value="{{.RulesFor}}">
     <div class="rlist">
-      <div class="rl-h"><span class="ord">1</span><span class="nm"><b>Your rules</b><span class="sub" id="rules-count"></span><a class="rl-share" href="/rules/share">Share your rules</a></span></div>
+      <div class="rl-h"><span class="ord">1</span><span class="nm"><b>Your rules</b><span class="sub" id="rules-count"></span><a class="rl-share" href="/rules/share" data-label="Share your rules" data-wait="Share your rules (save first)">Share your rules</a></span></div>
       <div class="rl-body" id="rules-rows">
         <template id="rules-new">{{template "rule_row" (dict "Row" newRuleRow "Sites" .RuleChooser "Cats" .RuleCategories)}}</template>
         <template id="rules-hints">
@@ -42,6 +42,7 @@
         <div class="ur-foot">
           <button type="button" class="btn-link-accent" id="rules-add">[+ add rule]</button>
           <button type="button" class="btn-link-accent" id="rules-group-add">[+ new group]</button>
+          <span class="ur-state{{with .RulesSaid}} {{.Kind}}{{end}}" id="rules-state" role="status">{{with .RulesSaid}}{{.Msg}}{{end}}</span>
           <button type="submit">Save</button>
         </div>
       </div>

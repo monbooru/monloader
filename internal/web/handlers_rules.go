@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -22,6 +23,7 @@ type ruleRow struct {
 	Comment                     bool
 	NotUsed                     string
 	Warn                        string
+	Refused                     string
 	Orig                        string
 	Group                       string
 	Off                         bool
@@ -268,6 +270,7 @@ const skipNeedsATag = "a skip rule needs at least one tag the post must have"
 // is a row that list does not show, numbered among every site's.
 type rowError struct {
 	row    int
+	index  int
 	hidden bool
 	group  string
 	msg    string
@@ -293,17 +296,20 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 		if visible {
 			shown++
 		}
-		at := rowError{row: i + 1, hidden: true, group: row.Group}
+		at := rowError{row: i + 1, index: i, hidden: true, group: row.Group}
 		if visible {
-			at = rowError{row: shown, group: row.Group}
+			at = rowError{row: shown, index: i, group: row.Group}
 		}
 		refuse := func(format string, args ...any) error {
-			return &rowError{row: at.row, hidden: at.hidden, msg: fmt.Sprintf(format, args...)}
+			return &rowError{row: at.row, index: at.index, hidden: at.hidden, msg: fmt.Sprintf(format, args...)}
 		}
 		if row.Comment {
 			row.Action = mapping.RuleKindSkip
 		}
 		if row.Match == "" && !row.Comment {
+			if row.Action == mapping.RuleKindRename && row.Target != "" {
+				return out, refuse("rename what to %s?", row.Target)
+			}
 			out.untagged++
 			continue
 		}
@@ -349,7 +355,7 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 					if group == "" {
 						group, other = turnedOn[p.group], at
 					}
-					return out, &rowError{row: other.row, hidden: other.hidden, group: group, msg: fmt.Sprintf("a rule for %s is already in your rules, row %d", from, other.row)}
+					return out, &rowError{row: other.row, index: other.index, hidden: other.hidden, group: group, msg: fmt.Sprintf("a rule for %s is already in your rules, row %d", from, other.row)}
 				}
 				return out, refuse("a rule for %s is already above it", from)
 			}
@@ -454,12 +460,12 @@ func appendNew(list []string, name string) []string {
 func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 	saved, before, err := s.readGroups()
 	if err != nil {
-		s.refuseSave(w, r, "could not read the groups: "+err.Error()+" - nothing was saved.")
+		s.refuseRules(w, r, "could not read the groups: "+err.Error()+" - nothing was saved.", nil)
 		return
 	}
 	gs := postedGroups(r)
 	if err := checkGroups(gs); err != nil {
-		s.refuseSave(w, r, err.Error()+" - nothing was saved.")
+		s.refuseRules(w, r, err.Error()+" - nothing was saved.", nil)
 		return
 	}
 	notUsed, stored := map[string]bool{}, map[string]bool{}
@@ -489,10 +495,11 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		if re := (*rowError)(nil); errors.As(err, &re) && re.hidden {
+		re := (*rowError)(nil)
+		if errors.As(err, &re) && re.hidden {
 			r.Form.Set("site", "")
 		}
-		s.refuseSave(w, r, err.Error()+" - nothing was saved.")
+		s.refuseRules(w, r, err.Error()+" - nothing was saved.", re)
 		return
 	}
 	sites := map[string]bool{}
@@ -506,19 +513,19 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 		p := s.profileForRules(site)
 		p.TagRules = save.siteRules[site]
 		if err := s.mapper.CheckUserProfile(site, p); err != nil {
-			s.refuseSave(w, r, site+": "+err.Error()+" - nothing was saved.")
+			s.refuseRules(w, r, site+": "+err.Error()+" - nothing was saved.", nil)
 			return
 		}
 	}
 	if err := groups.Write(s.groupsPath(), groupsFile(gs, save.rows)); err != nil {
-		s.finishSave(w, r, err)
+		s.refuseRules(w, r, "could not save: "+err.Error(), nil)
 		return
 	}
 	undo := func(err error) {
 		if back := groups.Restore(s.groupsPath(), before); back != nil {
 			err = fmt.Errorf("%w; the groups could not be put back: %v", err, back)
 		}
-		s.finishSave(w, r, err)
+		s.refuseRules(w, r, "could not save: "+err.Error(), nil)
 	}
 	err = s.Conf.Update(func(c *config.Config) error {
 		c.Tags.Rules = save.globalRules
@@ -564,15 +571,33 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 	s.refreshSiteLists()
 	switch save.untagged {
 	case 0:
-		s.redirectFlash(w, r, "ok", rulesSaved)
+		s.rulesSavedAt(w, r, rulesSaved)
 	case 1:
-		s.redirectFlash(w, r, "ok", rulesSaved+" 1 row without a tag was left out.")
+		s.rulesSavedAt(w, r, rulesSaved+" 1 row without a tag was left out.")
 	default:
-		s.redirectFlash(w, r, "ok", fmt.Sprintf("%s %d rows without a tag were left out.", rulesSaved, save.untagged))
+		s.rulesSavedAt(w, r, fmt.Sprintf("%s %d rows without a tag were left out.", rulesSaved, save.untagged))
 	}
 }
 
 const rulesSaved = "Saved."
+
+// A save's answer shows beside Save, in the list it saved, so it comes back
+// in the page and not as the corner flash of the other screens.
+func (s *Server) rulesSavedAt(w http.ResponseWriter, r *http.Request, msg string) {
+	loc := "/" + pageRules + "?saved=" + url.QueryEscape(msg)
+	if site := r.FormValue("site"); site != "" {
+		loc += "&site=" + url.QueryEscape(site)
+	}
+	http.Redirect(w, r, loc+"#rules", http.StatusSeeOther)
+}
+
+func (s *Server) refuseRules(w http.ResponseWriter, r *http.Request, msg string, at *rowError) {
+	data := s.rulesPageData(r, at)
+	data["RulesSaid"] = flashLine{Kind: "err", Msg: capital(msg)}
+	data["CanonicalURL"] = "/" + pageRules + "#rules"
+	keepRulesFor(data)
+	s.renderPage(w, r, pageRules, data)
+}
 
 // A site's rules live in its profile file, so a rule for a site with none
 // starts one from the profile in use.

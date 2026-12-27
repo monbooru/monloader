@@ -77,7 +77,7 @@ func TestRulesSaveSaysHowManyRowsWithoutATagItLeftOut(t *testing.T) {
 		}
 		resp := postForm(t, ts, srv, "/rules", rulesForm(form...))
 		resp.Body.Close()
-		if got := resp.Header.Get("Location"); got != "/rules?kind=ok&section=rules&msg="+url.QueryEscape(want)+"#rules" {
+		if got := resp.Header.Get("Location"); got != "/rules?saved="+url.QueryEscape(want)+"#rules" {
 			t.Errorf("%d rows without a tag: save went to %q", rows, got)
 		}
 	}
@@ -97,10 +97,10 @@ func TestRulesSaveWritesEachRowWhereItLived(t *testing.T) {
 		[4]string{"category", "lore", "", "e621"},
 		[4]string{"skip", "feral", "", "e621"},
 		[4]string{"skip", "x", "", "ptr"},
-		[4]string{"rename", "", "orphan", ""},
+		[4]string{"drop", "", "", ""},
 	))
 	resp.Body.Close()
-	if got := resp.Header.Get("Location"); got != "/rules?kind=ok&section=rules&msg="+url.QueryEscape(rulesSaved+" 1 row without a tag was left out.")+"#rules" {
+	if got := resp.Header.Get("Location"); got != "/rules?saved="+url.QueryEscape(rulesSaved+" 1 row without a tag was left out.")+"#rules" {
 		t.Fatalf("save went to %q", got)
 	}
 	cfg := srv.Conf.Current()
@@ -341,14 +341,31 @@ func TestRulesHelpIsByActionAndTheOrderIsSaidOnce(t *testing.T) {
 	}
 }
 
-func TestASavedRuleSaysSoInTheCorner(t *testing.T) {
+func TestARenameWithANewNameAndNoTagIsRefusedOnItsRow(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	body := refusedSave(t, postForm(t, ts, srv, "/rules", rulesForm(
+		[4]string{"drop", "tagme", "", ""},
+		[4]string{"rename", "", "orphan", ""},
+	)))
+	if !strings.Contains(body, "Row 2: rename what to orphan? - nothing was saved.") {
+		t.Errorf("the refusal beside Save: %q", truncate(body))
+	}
+	if strings.Count(body, `<div class="ur bad"`) != 1 || !strings.Contains(body, `<span class="ur-why">not saved: rename what to orphan?</span>`) {
+		t.Errorf("the refused row is not marked: %q", truncate(body))
+	}
+	if strings.Contains(body, "flash-err") {
+		t.Error("a refused save should not also speak in the corner")
+	}
+}
+
+func TestASavedRuleSaysSoBesideSave(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)
 	resp := postForm(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
 	resp.Body.Close()
 	_, body := get(t, ts, resp.Header.Get("Location"))
-	if !strings.Contains(body, `<div id="action-flash" data-action-flash role="status"><div class="flash flash-ok">Saved.</div></div>`) {
-		t.Errorf("the flash after a save: %q", truncate(body))
+	if !strings.Contains(body, `<span class="ur-state ok" id="rules-state" role="status">Saved.</span>`) || strings.Contains(body, "flash-ok") {
+		t.Errorf("the line beside Save after a save: %q", truncate(body))
 	}
 	if strings.Contains(body, "rl-next") || strings.Contains(body, "implications") {
 		t.Error("the line about monbooru's tag pages is still there")

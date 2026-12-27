@@ -107,7 +107,7 @@ func TestASharedGroupStartsFromItsRulesAndKeepsItsDescription(t *testing.T) {
 	}, [3]string{"+1", "touhou-names", "Touhou characters"}))
 
 	_, rules := get(t, ts, "/rules")
-	if !strings.Contains(rules, `<a class="btn-link-accent ug-share" href="/rules/share?group=touhou-names">Share</a>`) {
+	if !strings.Contains(rules, `<a class="btn-link-accent ug-share" href="/rules/share?group=touhou-names" data-label="Share" data-wait="Share (save first)">Share</a>`) {
 		t.Errorf("no Share on the group: %q", truncate(rules))
 	}
 	_, page := get(t, ts, "/rules/share?group=touhou-names")
