@@ -63,11 +63,11 @@ type Store struct {
 }
 
 type Counts struct {
-	Hashes   int64 `json:"hashes"`
-	Tags     int64 `json:"tags"`
-	Mappings int64 `json:"mappings"`
-	Siblings int64 `json:"siblings"`
-	Parents  int64 `json:"parents"`
+	Hashes   int64
+	Tags     int64
+	Mappings int64
+	Siblings int64
+	Parents  int64
 }
 
 var errSchemaMismatch = fmt.Errorf("ptr index schema mismatch; rebuild required")

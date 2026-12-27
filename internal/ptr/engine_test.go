@@ -3,6 +3,7 @@ package ptr
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -951,5 +952,21 @@ func TestEngineEnableDisableAreSerialized(t *testing.T) {
 	}
 	if IndexExists(dir) {
 		t.Error("the index file should be gone")
+	}
+}
+
+func TestStatusWireCarriesEveryField(t *testing.T) {
+	st := Status{
+		Enabled: true, State: StateReady, Progress: Progress{UpdateIndex: 1}, Counts: Counts{Hashes: 1},
+		DiskBytes: 1, NextUpdateDue: 1, CoveredThrough: 1, Queryable: true, Error: "x", Contrib: &ContribStatus{Account: true},
+	}
+	wire := reflect.ValueOf(st.Wire())
+	if got, want := wire.NumField(), reflect.TypeFor[Status]().NumField(); got != want {
+		t.Fatalf("the wire status has %d fields, the engine's %d", got, want)
+	}
+	for i := range wire.NumField() {
+		if wire.Field(i).IsZero() {
+			t.Errorf("Wire leaves %s empty", wire.Type().Field(i).Name)
+		}
 	}
 }

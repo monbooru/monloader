@@ -26,7 +26,7 @@ const tagSearchScanCap = 200
 
 // No ptrReady gate: monbooru's capability check needs an answer in every state.
 func (h *Handler) ptrStatus(w http.ResponseWriter, r *http.Request) {
-	httpx.WriteJSON(w, http.StatusOK, h.ptr.Status())
+	httpx.WriteJSON(w, http.StatusOK, h.ptr.Status().Wire())
 }
 
 // Not caught up is refused too: a half-built index would hand over a

@@ -17,10 +17,10 @@ var ErrAccountExists = errors.New("a personal account key is already set")
 var errNoAutoCreation = errors.New("the repository offers no auto-creatable account type")
 
 type ContribStatus struct {
-	Account bool `json:"account"`
-	Banned  bool `json:"banned"`
-	Unsent  int  `json:"unsent"`
-	Failed  int  `json:"failed"`
+	Account bool
+	Banned  bool
+	Unsent  int
+	Failed  int
 }
 
 const accountCacheTTL = time.Minute
