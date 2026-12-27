@@ -21,6 +21,7 @@ import (
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/send"
 )
 
@@ -506,7 +507,7 @@ func (s *Server) tracePost(w http.ResponseWriter, r *http.Request) {
 // The gallery column: what the target gallery does with each tag the push
 // would send. Unpaired, the trace says it stops at the push.
 func (s *Server) traceGallery(ctx context.Context, trace mapping.PostTrace, data map[string]any) {
-	data["Resolved"] = map[string]monbooru.ResolvedTag{}
+	data["Resolved"] = map[string]loader.ResolvedTag{}
 	if s.Conf.Current().Monbooru.Unconfigured() {
 		data["Unpaired"] = true
 		return
@@ -526,7 +527,7 @@ func (s *Server) traceGallery(ctx context.Context, trace mapping.PostTrace, data
 		}
 		return
 	}
-	byName := make(map[string]monbooru.ResolvedTag, len(resolved))
+	byName := make(map[string]loader.ResolvedTag, len(resolved))
 	for _, r := range resolved {
 		byName[r.Name] = r
 	}

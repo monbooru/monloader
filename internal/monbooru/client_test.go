@@ -1146,7 +1146,7 @@ func TestOpenAPIContract(t *testing.T) {
 		t.Fatalf("decode the resolve path: %v", err)
 	}
 	row := resolve.Post.Responses["200"].Content["application/json"].Schema.Properties.Results.Items.Properties
-	for _, name := range jsonNames(reflect.TypeFor[ResolvedTag]()) {
+	for _, name := range jsonNames(reflect.TypeFor[loader.ResolvedTag]()) {
 		if _, ok := row[name]; !ok {
 			t.Errorf("openapi resolve result lacks %q - ResolveTags reads it", name)
 		}
