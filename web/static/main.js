@@ -379,12 +379,31 @@ document.addEventListener("keydown", function (e) {
   }
 })();
 
+document.addEventListener("keydown", function (e) {
+  var box = document.querySelector(".content-scroll");
+  var el = document.activeElement;
+  if (!box || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || (el && el !== document.body) || document.querySelector("dialog[open]")) {
+    return;
+  }
+  var page = box.clientHeight * 0.9;
+  var by = { PageDown: page, PageUp: -page, ArrowDown: 40, ArrowUp: -40, " ": e.shiftKey ? -page : page }[e.key];
+  if (e.key === "Home" || e.key === "End") {
+    box.scrollTop = e.key === "Home" ? 0 : box.scrollHeight;
+  } else if (by) {
+    box.scrollBy(0, by);
+  } else {
+    return;
+  }
+  e.preventDefault();
+});
+
 // The Rules page: one row per rule, its fields following its action.
 (function () {
   if (!document.getElementById("rules-rows")) {
     return;
   }
-  var rows, holder, form, pick, pop, find, saved, said, sent, helped;
+  var rows, holder, form, pick, pop, find, finder, saved, said, sent, helped;
+  var finding = "";
   var touched = false;
   function skipRow(row) {
     return row.classList.contains("ur-comment") || row.querySelector('select[name="r_action"]').value === "skip";
@@ -397,10 +416,18 @@ document.addEventListener("keydown", function (e) {
     var own = 0;
     var global = 0;
     var off = 0;
+    var all = 0;
+    finding = finder.value;
+    var q = finding.trim().toLowerCase();
     rows.querySelectorAll(".ur").forEach(function (row) {
-      var keep = !site || row.dataset.site === site || (!row.dataset.site && !(site === "ptr" && skipRow(row)));
+      var keep = !site || row.dataset.site === site || row.dataset.shown === "1" || (!row.dataset.site && !(site === "ptr" && skipRow(row)));
+      var counted = !row.classList.contains("ur-comment") && !row.classList.contains("gone");
+      if (keep && counted) {
+        all++;
+      }
+      keep = keep && (q === "" || fields(row, ["r_match", "r_target"]).join("\n").toLowerCase().indexOf(q) >= 0);
       row.hidden = !keep;
-      if (keep && !row.classList.contains("ur-comment") && !row.classList.contains("gone")) {
+      if (keep && counted) {
         if (row.closest(".ug-off")) {
           off++;
         } else if (row.dataset.site) {
@@ -421,16 +448,22 @@ document.addEventListener("keydown", function (e) {
       if (block.classList.contains("ug-none")) {
         block.querySelector(".ug-h").hidden = named.length === 0;
       } else {
-        block.hidden = site !== "" && block.dataset.group[0] !== "+" && !block.querySelector(".ur:not([hidden])");
+        block.hidden = (q !== "" || (site !== "" && block.dataset.group[0] !== "+")) && !block.querySelector(".ur:not([hidden])");
       }
     });
     var text = rulesText(own + global);
-    if (site) {
+    var sets = document.querySelectorAll("#rule-sets .rl-set").length;
+    var toSets = document.getElementById("rules-to-sets");
+    toSets.hidden = sets === 0;
+    toSets.textContent = sets + (sets === 1 ? " set" : " sets") + " ↓";
+    if (q) {
+      text = own + global + off + " of " + rulesText(all);
+    } else if (site) {
       var opt = document.querySelector('#rules-for-pop .rl-opt[data-site="' + CSS.escape(site) + '"]');
       var sets = opt && opt.dataset.sets ? Number(opt.dataset.sets) : 0;
       text = rulesText(own) + " for " + site + ", " + global + " for all sites" + (sets ? " · " + sets + " in sets" : "");
     }
-    if (off) {
+    if (off && !q) {
       text += " · " + off + " off";
     }
     document.getElementById("rules-count").textContent = text;
@@ -543,6 +576,7 @@ document.addEventListener("keydown", function (e) {
   }
   function addRow(tag, site, block) {
     touch();
+    finder.value = "";
     var row = document.getElementById("rules-new").content.firstElementChild.cloneNode(true);
     place(row, block || rows.querySelector(".ug-none"));
     var s = site || holder.value;
@@ -647,6 +681,7 @@ document.addEventListener("keydown", function (e) {
         showHint(row);
       } else if (e.target.name === "r_site") {
         row.dataset.site = e.target.value;
+        row.dataset.shown = "1";
         filter();
       } else if (e.target.closest(".ur-grp")) {
         var to = e.target.value;
@@ -725,6 +760,40 @@ document.addEventListener("keydown", function (e) {
         }, undefined, "Remove", null, false, note);
       }
     });
+    rows.addEventListener("paste", function (e) {
+      var row = e.target.closest(".ur");
+      var lines = e.clipboardData.getData("text").split(/\r?\n/).map(function (line) { return line.trim(); }).filter(Boolean);
+      if (!row || e.target.name !== "r_match" || e.target.tagName !== "INPUT" || lines.length < 2) {
+        return;
+      }
+      e.preventDefault();
+      touch();
+      e.target.setRangeText(lines[0], e.target.selectionStart, e.target.selectionEnd, "end");
+      var from = fields(row, ["r_action", "r_site", "r_group"]);
+      lines.slice(1).forEach(function (line) {
+        var next = document.getElementById("rules-new").content.firstElementChild.cloneNode(true);
+        row.after(next);
+        row = next;
+        row.querySelector('select[name="r_action"]').value = from[0];
+        setAction(row);
+        row.querySelector('select[name="r_site"]').value = from[1];
+        row.dataset.site = from[1];
+        row.dataset.shown = "1";
+        row.querySelector('[name="r_group"]').value = from[2];
+        row.querySelector('[name="r_match"]').value = line;
+      });
+      groupChoices();
+      filter();
+    });
+    finder.addEventListener("input", filter);
+    finder.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && finder.value !== "") {
+        e.preventDefault();
+        e.stopPropagation();
+        finder.value = "";
+        filter();
+      }
+    });
     rows.addEventListener("keydown", function (e) {
       var line = e.target.closest(".ug-fields");
       if (line && e.key === "Escape") {
@@ -792,6 +861,10 @@ document.addEventListener("keydown", function (e) {
     var btn = e.target.closest("[data-rule-for]");
     if (btn) {
       addRow(btn.dataset.ruleFor, btn.dataset.ruleSite);
+    } else if (e.target.closest("#rules-to-try")) {
+      e.preventDefault();
+      document.getElementById("trace").scrollIntoView();
+      document.getElementById("rules-q").focus({ preventScroll: true });
     }
   });
 
@@ -829,6 +902,9 @@ document.addEventListener("keydown", function (e) {
   }
   function choose(site) {
     holder.value = site;
+    rows.querySelectorAll(".ur[data-shown]").forEach(function (row) {
+      delete row.dataset.shown;
+    });
     pick.querySelector(".rl-pick-name").textContent = site || "every site";
     var url = new URL(location.href);
     if (site) {
@@ -986,6 +1062,8 @@ document.addEventListener("keydown", function (e) {
     pop = document.getElementById("rules-for-pop");
     find = pop.querySelector('input[type="search"]');
     said = document.getElementById("rules-state");
+    finder = document.getElementById("rules-find");
+    finder.value = finding;
     touched = false;
     helped = null;
     saved = form.dataset.saved ? JSON.stringify(JSON.parse(form.dataset.saved)) : state();

@@ -4,6 +4,7 @@
   {{template "set_lines" .}}
   <div id="your-rules">
   <div class="rl-bar">
+    <input type="search" class="rl-find" id="rules-find" aria-label="Find a rule" placeholder="Find a rule" autocomplete="off">
     <div class="rl-for"><span id="rules-for-label">Rules for</span>
       <input type="hidden" id="rules-for" value="{{.RulesFor}}">
       <button type="button" class="rl-pick" id="rules-for-pick" aria-labelledby="rules-for-label rules-for-pick" aria-haspopup="true" aria-expanded="false"><span class="rl-pick-name">{{with .RulesFor}}{{.}}{{else}}every site{{end}}</span></button>
@@ -12,7 +13,7 @@
         {{template "rule_opts" .}}
       </div>
     </div>
-    <span class="rl-links"><a href="/registry?view=rules">Get rules in monloader's Registry ↗</a></span>
+    <span class="rl-links"><a href="#trace" id="rules-to-try">Try a tag ↓</a><a href="#rule-sets" id="rules-to-sets"{{if not .SetBlocks}} hidden{{end}}>{{len .SetBlocks}} set{{if ne (len .SetBlocks) 1}}s{{end}} ↓</a><a href="/registry?view=rules">Get rules in monloader's Registry ↗</a></span>
   </div>
   <form method="POST" action="/rules" hx-post="/rules"{{template "in_place" "#your-rules"}} id="rules"{{with .RulesSaved}} data-saved="{{.}}"{{end}}>
     <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
