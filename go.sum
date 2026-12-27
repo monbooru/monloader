@@ -10,10 +10,10 @@ github.com/hashicorp/golang-lru/v2 v2.0.7 h1:a+bsQ5rvGLjzHuww6tVxozPZFVghXaHOwFs
 github.com/hashicorp/golang-lru/v2 v2.0.7/go.mod h1:QeFd9opnmA6QUJc5vARoKUSoFhyfM2/ZepoAG6RGpeM=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=
 github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
-github.com/monbooru/moncore v0.0.0-20261226182948-a23c2d9b65a7 h1:6KAqHU/feQUCsYryPlgM0HGQmfGC3Nm+J6RZycnFy5E=
-github.com/monbooru/moncore v0.0.0-20261226182948-a23c2d9b65a7/go.mod h1:BdsN0d9KZZ8NdOsOraYVN+jlPtqQsC/RV/xTz922j6E=
-github.com/monbooru/monwire v0.0.0-20261226174835-cfbfa6049d59 h1:Lxm5/qTMdUEG258xgj16rbH21ZkfByGsZHNN2GyFoP8=
-github.com/monbooru/monwire v0.0.0-20261226174835-cfbfa6049d59/go.mod h1:jaWd+YABf1Ua+m5yOeWZnXRRgIz5YDlJlN3Csr/ji1c=
+github.com/monbooru/moncore v0.0.0-20261226222049-9d2457dee270 h1:nTldL4HYP/6wbP8A8y9uUlD47frfW3fDrn6RPuyHqyU=
+github.com/monbooru/moncore v0.0.0-20261226222049-9d2457dee270/go.mod h1:nNEq7Eb/c6sktZo9V5IgN0fL+tJEG8KhWHA0u/SbXUc=
+github.com/monbooru/monwire v0.0.0-20261226221045-aae62778f290 h1:kpO+6UaBMZZb90rm3A2qt1lEdZKbqvHYi/S34tzvZj8=
+github.com/monbooru/monwire v0.0.0-20261226221045-aae62778f290/go.mod h1:jaWd+YABf1Ua+m5yOeWZnXRRgIz5YDlJlN3Csr/ji1c=
 github.com/ncruces/go-strftime v1.1.0 h1:vtPmPWMkb539RGV9WpWT9EwJGvrOCKvMNI4obWL47Hk=
 github.com/ncruces/go-strftime v1.1.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2KmZ9Fj7xeG/g=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
