@@ -464,7 +464,7 @@ document.addEventListener("keydown", function (e) {
       text = rulesText(own) + " for " + site + ", " + global + " for all sites" + (sets ? " · " + sets + " in sets" : "");
     }
     if (off && !q) {
-      text += " · " + off + " off";
+      text += " · " + off + " more off";
     }
     document.getElementById("rules-count").textContent = text;
     document.querySelector('#rules-box input[name="site"]').value = site;
@@ -531,7 +531,7 @@ document.addEventListener("keydown", function (e) {
       var waits = old ? old[3] !== g[3] : g[3] !== "";
       var note = block.querySelector(".ug-offnote");
       note.hidden = g[3] === "" && !waits;
-      note.textContent = waits ? (g[3] ? "off once saved" : "on once saved") : "off: kept here, not applied";
+      note.textContent = waits ? (g[3] ? "off once saved" : "on once saved") : "off: saved, not applied";
     });
     n += Object.keys(was).length;
     form.querySelector(".ur-foot").classList.toggle("dirty", n > 0);
@@ -569,6 +569,10 @@ document.addEventListener("keydown", function (e) {
         next.value = row.dataset.tag || "";
       }
       match.replaceWith(next);
+      match = next;
+    }
+    if (!category) {
+      match.placeholder = action.value === "skip" ? "tags" : "tag";
     }
     row.querySelector('[name="r_target"]').type = action.value === "rename" ? "text" : "hidden";
     row.classList.toggle("nt", action.value !== "rename");
@@ -731,6 +735,7 @@ document.addEventListener("keydown", function (e) {
         e.target.textContent = on ? "on" : "off";
         e.target.classList.toggle("ok", on);
         e.target.setAttribute("aria-pressed", String(on));
+        e.target.title = "Switch this group " + (on ? "off" : "on") + ". Applies when you save.";
         filter();
       } else if (e.target.closest(".ug-edit")) {
         var line = block.querySelector(".ug-fields");

@@ -157,6 +157,7 @@ type ruleGroup struct {
 	On                     bool
 	Rows                   []ruleRow
 	State, SetAdded        string
+	StateWarn              bool
 	Problem                string
 }
 
@@ -306,6 +307,7 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 	out := newRuleSave()
 	shown := 0
 	first := map[string]rowError{}
+	seen := map[string]int{}
 	for i, row := range rows {
 		ptrSkip := view == config.SitePTR && (row.Comment || row.Action == mapping.RuleKindSkip)
 		visible := view == "" || row.Site == view || (row.Site == "" && !ptrSkip)
@@ -354,6 +356,9 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 				} else if to == "" {
 					return out, refuse("rename %s to what?", row.Match)
 				}
+				if strings.Contains(to, "*") && !strings.Contains(from, "*") {
+					return out, refuse("%s: a * in Becomes needs a * in the tag", row.Match)
+				}
 				if err := mapping.CheckTagRules(map[string]string{from: to}); err != nil {
 					return out, refuse("%v", err)
 				}
@@ -361,6 +366,10 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 			rules := dst.globalRules
 			if row.Site != "" {
 				rules = dst.siteRules[row.Site]
+			}
+			where := row.Site + " " + from
+			if row.Off {
+				where = row.Group + " " + where
 			}
 			if prev, dup := rules[from]; dup {
 				if prev == to {
@@ -373,8 +382,9 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 					}
 					return out, &rowError{row: other.row, index: other.index, hidden: other.hidden, group: group, msg: fmt.Sprintf("a rule for %s is already in your rules, row %d", from, other.row)}
 				}
-				return out, refuse("a rule for %s is already above it", from)
+				return out, refuse("a rule for %s is already in row %d", from, seen[where])
 			}
+			seen[where] = at.row
 			if !row.Off {
 				first[row.Site+" "+from] = at
 			}
@@ -776,7 +786,7 @@ func (s *Server) groupStates(gs []ruleGroup) {
 				continue
 			}
 			if reason := v.Copy.Index.IsWithdrawn(registry.KindRules, name); reason != "" {
-				g.State = "withdrawn: " + reason
+				g.State, g.StateWarn = "withdrawn: "+reason, true
 				continue
 			}
 			var theirs, ours []registry.Rule
@@ -792,14 +802,14 @@ func (s *Server) groupStates(gs []ruleGroup) {
 			}
 			registry.SortRules(theirs)
 			registry.SortRules(ours)
-			g.State = "in the registry, yours differs"
+			g.State, g.StateWarn = "in the registry, yours differs", true
 			if slices.EqualFunc(theirs, ours, func(a, b registry.Rule) bool { return a == b }) {
-				g.State = "in the registry, same"
+				g.State, g.StateWarn = "in the registry, same", false
 			}
 		}
 		for _, w := range v.Copy.Index.Withdrawn {
 			if _, listed := v.Copy.Rules[w.Name]; g.State == "" && cfg.Registry.Credit != "" && w.Kind == registry.KindRules && !listed && registry.Folded(w.Name) == registry.Folded(g.Name) {
-				g.State = "withdrawn: " + w.Reason
+				g.State, g.StateWarn = "withdrawn: "+w.Reason, true
 			}
 		}
 	}

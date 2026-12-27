@@ -53,7 +53,7 @@ func TestRulesPageShowsEachRuleWhereItLives(t *testing.T) {
 
 	_, body := get(t, ts, "/rules")
 	for _, want := range []string{
-		`<div class="ur" data-site="newgrounds">`, `name="r_match" aria-label="Tag" value="x"`, `name="r_target" aria-label="New name" value="y"`,
+		`<div class="ur" data-site="newgrounds">`, `name="r_match" aria-label="Tag" value="x"`, `name="r_target" aria-label="Becomes" placeholder="new name, or category:name" value="y"`,
 		`<option selected>lore</option>`, `value="feral" placeholder="tags"`,
 		`value="1girl"`, `value="solo_female"`, `value="tagme"`, `<option selected>year</option>`, `value="gore" placeholder="tags"`,
 		`<span class="ur-note"># a note</span>`,
@@ -144,6 +144,7 @@ func TestRulesSaveRefusesARowAndKeepsWhatWasTyped(t *testing.T) {
 	}{
 		{[4]string{"rename", "a*b*c", "x", ""}, "Row 2: tag rule &#34;a*b*c&#34; has more than one *"},
 		{[4]string{"rename", "blonde", "", ""}, "Row 2: rename blonde to what?"},
+		{[4]string{"rename", "foo", "bar_*", ""}, "Row 2: foo: a * in Becomes needs a * in the tag"},
 		{[4]string{"skip", "score:<0", "", ""}, "Row 2: score:&lt;0 is not a tag"},
 		{[4]string{"category", "../x", "", ""}, "Row 2: &#34;../x&#34; names no tag category"},
 		{[4]string{"skip", "x", "", "../etc"}, "Row 2: &#34;../etc&#34; is not a site name"},
@@ -153,7 +154,7 @@ func TestRulesSaveRefusesARowAndKeepsWhatWasTyped(t *testing.T) {
 		form := rulesForm([4]string{"rename", "guro", "gore", ""}, tc.row)
 		if tc.want == "" {
 			form = rulesForm([4]string{"rename", "guro", "gore", ""}, [4]string{"drop", "guro", "", ""})
-			tc.want = "Row 2: a rule for guro is already above it"
+			tc.want = "Row 2: a rule for guro is already in row 1"
 		}
 		body := refusedSave(t, postForm(t, ts, srv, "/rules", form))
 		if !strings.Contains(body, tc.want) || !strings.Contains(body, "nothing was saved") {
@@ -311,7 +312,7 @@ func TestRulesForPutsTheSitesWithRulesFirstWithTheirCounts(t *testing.T) {
 		`<span class="n">4 rules</span>`, `With rules of their own`,
 		`data-site="e621" data-sets="0"><span>e621</span><span class="n">2 rules</span>`, `data-site="danbooru" data-sets="0"><span>danbooru</span><span class="n">1 rule</span>`,
 		`class="rl-opt other" data-site="gelbooru"`,
-		`<optgroup label="With rules"><option>danbooru</option><option selected>e621</option></optgroup>`,
+		`<optgroup label="With rules of their own"><option>danbooru</option><option selected>e621</option></optgroup>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
@@ -327,8 +328,8 @@ func TestRulesHelpIsByActionAndTheOrderIsSaidOnce(t *testing.T) {
 	_, body := get(t, ts, "/rules")
 	for _, want := range []string{
 		`data-action="rename">A <code>*</code> matches any text, and puts it back in the new name.`, `data-action="drop">A <code>*</code> matches any text.`,
-		`data-action="category">With every category, only the rating is left.`, `data-action="skip">Skips a post that has all these tags.`,
-		"an exact tag over one with a *, your rules over the sets.",
+		`data-action="category">Drops every tag of this category. With every category, only the rating is left.`, `data-action="skip">Skips a post that has all these tags.`,
+		`<p class="field-hint rl-order">Read in order, 1 first: the first list with a rule for a tag decides.`, "Sets change at once; your rules wait for Save.",
 	} {
 		if !strings.Contains(html.UnescapeString(body), want) {
 			t.Errorf("the page lacks %q", want)
@@ -702,7 +703,7 @@ func TestTheSameRuleTwiceIsSavedOnce(t *testing.T) {
 		t.Errorf("the group holds %+v", got)
 	}
 	body := refusedSave(t, postForm(t, ts, srv, "/rules", rulesForm([4]string{"rename", "reimu", "a", ""}, [4]string{"rename", "reimu", "b", ""})))
-	if !strings.Contains(body, "Row 2: a rule for reimu is already above it") {
+	if !strings.Contains(body, "Row 2: a rule for reimu is already in row 1") {
 		t.Errorf("two renames of one tag: %q", truncate(body))
 	}
 }
@@ -780,7 +781,7 @@ func TestAGroupTurnedOffKeepsItsRulesOutOfWhatJobsRead(t *testing.T) {
 		t.Errorf("the off rows read back as %+v", off)
 	}
 	_, body := get(t, ts, "/rules")
-	for _, want := range []string{`<div class="ug ug-off" data-group="gelbooru-cleanup">`, `aria-pressed="false" title="Apply this group's rules, once saved">off</button>`, `<input type="hidden" name="g_off" value="1">`} {
+	for _, want := range []string{`<div class="ug ug-off" data-group="gelbooru-cleanup">`, `aria-pressed="false" title="Switch this group on. Applies when you save.">off</button>`, `<input type="hidden" name="g_off" value="1">`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
 		}
@@ -816,7 +817,7 @@ func TestTurningAGroupOnStopsOnARuleOfYoursForTheSameTag(t *testing.T) {
 		t.Errorf("turning on a group listed first: %q", truncate(body))
 	}
 	body = refusedSave(t, postForm(t, ts, srv, "/rules", offForm(true, [][6]string{live, grouped, {"rename", "reimu", "x", "", "", ""}}, [3]string{"touhou-names", "touhou-names", ""})))
-	if !strings.Contains(body, "Row 3: a rule for reimu is already above it - nothing was saved.") {
+	if !strings.Contains(body, "Row 3: a rule for reimu is already in row 1 - nothing was saved.") {
 		t.Errorf("a row added over a rule of yours: %q", truncate(body))
 	}
 	if !readGroupsFile(t, srv).Groups[0].Off {

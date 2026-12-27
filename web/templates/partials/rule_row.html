@@ -13,10 +13,10 @@
     <option value="category"{{if eq $r.Action "category"}} selected{{end}}>drop category</option>
     <option value="skip"{{if eq $r.Action "skip"}} selected{{end}}>skip post</option>
   </select>
-  <span class="ur-target"><input type="{{if eq $r.Action "rename"}}text{{else}}hidden{{end}}" name="r_target" aria-label="New name" value="{{$r.Target}}"></span>
+  <span class="ur-target"><input type="{{if eq $r.Action "rename"}}text{{else}}hidden{{end}}" name="r_target" aria-label="Becomes" placeholder="new name, or category:name" value="{{$r.Target}}"></span>
   <select name="r_site" aria-label="Site">
     <option value=""{{if not $r.Site}} selected{{end}}>all sites</option>
-    {{with $.Sites.Own}}<optgroup label="With rules">{{range .}}<option{{if eq .Name $r.Site}} selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{end}}
+    {{with $.Sites.Own}}<optgroup label="With rules of their own">{{range .}}<option{{if eq .Name $r.Site}} selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{end}}
     <optgroup label="Other sites">{{range $.Sites.Other}}<option{{if eq . $r.Site}} selected{{end}}>{{.}}</option>{{end}}</optgroup>
   </select>
   <select class="ur-g" aria-label="Group"></select>

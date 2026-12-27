@@ -107,7 +107,7 @@ func TestASharedGroupStartsFromItsRulesAndKeepsItsDescription(t *testing.T) {
 	}, [3]string{"+1", "touhou-names", "Touhou characters"}))
 
 	_, rules := get(t, ts, "/rules")
-	if !strings.Contains(rules, `<a class="btn-link-accent ug-share" href="/rules/share?group=touhou-names" data-label="Share" data-wait="Share (save first)">Share</a>`) {
+	if !strings.Contains(rules, `<a class="btn-link-accent ug-share" href="/rules/share?group=touhou-names" title="Build a set file from this group" data-label="[share]" data-wait="[share (save first)]">[share]</a>`) {
 		t.Errorf("no Share on the group: %q", truncate(rules))
 	}
 	_, page := get(t, ts, "/rules/share?group=touhou-names")
@@ -167,7 +167,7 @@ func TestAGroupSaysWhetherTheRegistryHasItAsYourSet(t *testing.T) {
 	state := func() string {
 		_, body := get(t, ts, "/rules")
 		var out []string
-		for _, m := range regexp.MustCompile(`data-group="([^"]+)">[\s\S]*?<span class="sub ug-desc">[^<]*</span>((?:<span class="sub ug-state">[^<]*</span>)*)`).FindAllStringSubmatch(body, -1) {
+		for _, m := range regexp.MustCompile(`data-group="([^"]+)">[\s\S]*?<span class="sub ug-desc">[^<]*</span>((?:<span class="sub ug-state(?: o-warn)?">[^<]*</span>)*)`).FindAllStringSubmatch(body, -1) {
 			out = append(out, m[1]+": "+html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(strings.ReplaceAll(m[2], "</span><span", "</span>; <span"), "")))
 		}
 		return strings.Join(out, " | ")
@@ -200,7 +200,7 @@ func TestAGroupWhoseSetWasWithdrawnWithItsFileGoneSaysSo(t *testing.T) {
 		t.Error("a group says withdrawn with no credit set")
 	}
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Credit = "me" })
-	if _, body = get(t, ts, "/rules"); !strings.Contains(body, `<span class="sub ug-state">withdrawn: merged elsewhere</span>`) {
+	if _, body = get(t, ts, "/rules"); !strings.Contains(body, `<span class="sub ug-state o-warn">withdrawn: merged elsewhere</span>`) {
 		t.Errorf("the group's header: %s", truncate(body))
 	}
 }
