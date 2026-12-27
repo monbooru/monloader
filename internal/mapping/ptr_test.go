@@ -344,6 +344,18 @@ func TestAPTRRuleNamingACategoryGetsThroughItsDrop(t *testing.T) {
 	}
 }
 
+func TestThePTRsOwnDropStaysAboveARuleForAllSites(t *testing.T) {
+	cfg := config.Default()
+	cfg.Tags.Rules = map[string]string{"*_(va)": "va:*"}
+	cfg.Sites = []config.Site{{Name: config.SitePTR, DropCategories: []string{"va"}}}
+	withCustomCategories(t, "va")
+	m := ptrMapper(t, cfg, Profile{TagRules: map[string]string{"kept": "va:kept"}})
+	got := m.MapPTR([]string{"kept", "someone_(va)"})
+	if want := []string{"va:kept"}; !slices.Equal(got, want) {
+		t.Errorf("MapPTR = %v, want %v", got, want)
+	}
+}
+
 func TestMapPTRTomlOverridesWinOverThePTRProfile(t *testing.T) {
 	cfg := config.Default()
 	cfg.TagOverrides = []config.TagOverride{{Site: config.SitePTR, From: "studio", To: "meta"}}

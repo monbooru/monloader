@@ -122,6 +122,26 @@ func (m *Mapper) DropCategoriesFor(site string) []string {
 	return drop
 }
 
+type dropLists struct{ all, own []string }
+
+func (m *Mapper) dropLists(site string) dropLists {
+	d := dropLists{all: m.DropCategoriesFor(site)}
+	if site == "" {
+		return d
+	}
+	if s := m.cfg.Current().FindSite(site); s != nil {
+		d.own = slices.Clone(s.DropCategories)
+	}
+	for _, set := range m.ruleSets() {
+		for _, r := range set.rules {
+			if r.Category != "" && r.Site == site && !slices.Contains(d.own, r.Category) {
+				d.own = append(d.own, r.Category)
+			}
+		}
+	}
+	return d
+}
+
 func (m *Mapper) WithheldCategoriesFor(site string) []string {
 	return ExpandDrops(m.DropCategoriesFor(site))
 }
@@ -461,8 +481,8 @@ func (m *Mapper) Map(meta map[string]any) PushFields {
 	}
 
 	var tags []string
-	drop := m.DropCategoriesFor(category)
-	pf.WithheldCategories = ExpandDrops(drop)
+	drops := m.dropLists(category)
+	pf.WithheldCategories = ExpandDrops(drops.all)
 	var withheld []string
 	rules := m.rulesFor(category, profile)
 	add := func(_, s string) {
@@ -471,7 +491,7 @@ func (m *Mapper) Map(meta map[string]any) PushFields {
 		if after == "" && listed != "" {
 			withheld = append(withheld, listed)
 		}
-		if sentTag(rules.left(drop, key, list, set), after) {
+		if sentTag(rules.left(drops, key, list, set), after) {
 			tags = append(tags, after)
 		}
 	}

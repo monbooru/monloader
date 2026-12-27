@@ -110,9 +110,9 @@ func (m *Mapper) FindRules(tag, site string) RulesFound {
 	if after != "" {
 		rules := m.rulesFor(site, m.profileFor(site))
 		_, key, list, set := rules.matchSet(tag)
-		all := m.DropCategoriesFor(site)
-		if dropped = droppedCategory(rules.left(all, key, list, set), after); dropped == "" {
-			passed = droppedCategory(all, after)
+		drops := m.dropLists(site)
+		if dropped = droppedCategory(rules.left(drops, key, list, set), after); dropped == "" {
+			passed = droppedCategory(drops.all, after)
 		}
 	}
 	if category := cmp.Or(dropped, passed); category != "" {

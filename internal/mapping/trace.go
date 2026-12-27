@@ -59,7 +59,7 @@ type PostTrace struct {
 func (m *Mapper) Trace(meta map[string]any) PostTrace {
 	category := kwdict.String(meta, "category")
 	profile := m.profileFor(category)
-	drops := m.DropCategoriesFor(category)
+	drops := m.dropLists(category)
 	mapped := m.Map(meta)
 	t := PostTrace{Site: category, PostURL: m.tracePostURL(meta), RatingListed: listedRating(profile, meta), Tags: mapped.Tags, Warnings: mapped.UnknownTargets}
 
@@ -99,9 +99,12 @@ func (m *Mapper) Trace(meta map[string]any) PostTrace {
 			r.Sent = after
 		}
 		if r.Unchecked != "" && r.Unchecked != EveryCategory && r.Unchecked != mapped.category {
-			why := r.Unchecked + " is unchecked in Rules"
-			if r.UncheckedSet != "" {
+			why := r.Unchecked + " is dropped on Rules"
+			switch {
+			case r.UncheckedSet != "":
 				why = "set " + r.UncheckedSet + " drops " + r.Unchecked
+			case r.UncheckedSite != "":
+				why = r.UncheckedSite + " drops " + r.Unchecked
 			}
 			t.Warnings = append(t.Warnings, fmt.Sprintf("tag rule %s -> %s: %s, so this tag never reaches monbooru", source, after, why))
 		}

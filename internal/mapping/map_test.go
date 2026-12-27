@@ -1771,6 +1771,44 @@ func TestARuleOfYoursNamingACategoryGetsThroughItsDrop(t *testing.T) {
 	assertTags(t, newMapperDir(t, cfg, dir).Map(post).Tags, "va:someone", "solo", "meta:site_rule")
 }
 
+func TestADropForOneSiteStaysAboveARuleForAllSites(t *testing.T) {
+	dir := t.TempDir()
+	writeProfile(t, dir, "danbooru.json", `{"family":"danbooru","auth":"none",
+		"tag_rules":{"site_rule":"meta:site_rule"}}`)
+	cfg := config.Default()
+	cfg.Tags.Rules = map[string]string{"solo": "general:solo", "sketch": "meta:sketch"}
+	cfg.Tags.DropCategories = []string{"general"}
+	cfg.Sites = []config.Site{{Name: "danbooru", DropCategories: []string{"meta"}}, {Name: "e621", DropCategories: []string{"*"}}}
+	m := newMapperDir(t, cfg, dir)
+	post := func(site string) map[string]any {
+		return map[string]any{"category": site, "id": float64(1), "tags_general": []any{"solo", "sketch", "site_rule"}}
+	}
+
+	tags := m.Map(post("danbooru")).Tags
+	assertTags(t, tags, "solo", "meta:site_rule")
+	assertNoTags(t, tags, "meta:sketch")
+	assertTags(t, m.Map(post("gelbooru")).Tags, "solo", "meta:sketch")
+	assertNoTags(t, m.Map(post("e621")).Tags, "solo", "meta:sketch")
+
+	if found := m.FindRules("sketch", "danbooru"); found.Sent != "" || found.Rules[1].Key != "meta" || found.Rules[1].Site != "danbooru" || !found.Rules[1].Used {
+		t.Errorf("sketch on danbooru = %+v, want danbooru's drop of meta used", found)
+	}
+	if found := m.FindRules("sketch", ""); found.Sent != "meta:sketch" {
+		t.Errorf("sketch on every site = %+v, want it sent", found)
+	}
+	sites := m.TagRules("general", "sketch", []string{"danbooru", "gelbooru", "e621"}).Sites
+	if sites[0].Kept || !sites[1].Kept || sites[2].Kept {
+		t.Errorf("sketch = %+v, want it kept on gelbooru alone", sites)
+	}
+	tr := m.Trace(post("danbooru"))
+	if r := traceRow(t, tr, "sketch"); r.Unchecked != "meta" || r.UncheckedSite != "danbooru" || r.Sent != "" {
+		t.Errorf("sketch on danbooru: %+v", r)
+	}
+	if want := []string{"tag rule sketch -> meta:sketch: danbooru drops meta, so this tag never reaches monbooru"}; !slices.Equal(tr.Warnings, want) {
+		t.Errorf("warnings = %q, want %q", tr.Warnings, want)
+	}
+}
+
 func TestDropEveryCategoryNamesTheCustomOnes(t *testing.T) {
 	cfg := config.Default()
 	cfg.Tags.DropCategories = []string{"meta"}

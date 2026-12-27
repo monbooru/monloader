@@ -40,7 +40,7 @@ func (m *Mapper) TagRules(category, name string, sites []string) loader.TagRules
 				r.Rule = loader.RuleMove
 			}
 		}
-		siteDrops := rules.left(m.DropCategoriesFor(site), key, list, set)
+		siteDrops := rules.left(m.dropLists(site), key, list, set)
 		r.Kept = after != "" && !categoryDropped(siteDrops, after)
 		if cat := droppedCategory(siteDrops, after); cat != "" && after != "" && !slices.Contains(m.cfg.Current().DropCategoriesFor(site), cat) {
 			_, from := m.setDrops(site)
@@ -172,5 +172,5 @@ func (m *Mapper) keptForAllSites(tag string) bool {
 		}
 	}
 	after, key, list, set := r.matchSet(tag)
-	return after != "" && !categoryDropped(r.left(drop, key, list, set), after)
+	return after != "" && !categoryDropped(r.left(dropLists{all: drop}, key, list, set), after)
 }

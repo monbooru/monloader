@@ -245,6 +245,16 @@ func TestTheRulesBoxNamesEveryRuleForATag(t *testing.T) {
 			t.Errorf("a rule naming a dropped category: lacks %q in %q", want, truncate(body))
 		}
 	}
+	postForm(t, ts, srv, "/rules", rulesForm(
+		[4]string{"rename", "hair", "meta:hair", ""},
+		[4]string{"category", "meta", "", "e621"},
+	)).Body.Close()
+	if body = box("hair", "e621"); !strings.Contains(body, "<b>hair</b> is not sent from e621") {
+		t.Errorf("a site's own drop against a rule for all sites: %q", truncate(body))
+	}
+	if body = box("hair", "danbooru"); !strings.Contains(body, "<b>hair</b> is sent as <b>meta:hair</b> from danbooru") {
+		t.Errorf("the same rule on a site that does not drop meta: %q", truncate(body))
+	}
 	body = box("Blue Eyes", "danbooru")
 	if !strings.Contains(body, "<b>blue_eyes</b> is sent as <b>blue_eyes</b> from danbooru") || !strings.Contains(body, `data-rule-for="blue_eyes" data-rule-site="danbooru"`) {
 		t.Errorf("a tag no rule names: %q", truncate(body))

@@ -22,14 +22,14 @@ func (m *Mapper) MapPTR(raw []string) []string {
 // would otherwise land in. A namespace nothing routes was never going to land.
 func (m *Mapper) MapPTRWithheld(raw []string) (tags, withheld []string) {
 	profile := m.profileFor(config.SitePTR)
-	drop := m.DropCategoriesFor(config.SitePTR)
+	drops := m.dropLists(config.SitePTR)
 	rules := m.rulesFor(config.SitePTR, profile)
 	for _, tag := range raw {
 		mapped := m.ptrMapped(profile, tag)
 		s, key, list, set := rules.matchSet(mapped)
 		switch {
 		case s != "":
-			if !categoryDropped(rules.left(drop, key, list, set), s) {
+			if !categoryDropped(rules.left(drops, key, list, set), s) {
 				tags = append(tags, s)
 			}
 		case cmp.Or(mapped, MapPTRTag(tag)) != "":

@@ -135,6 +135,17 @@ func TestASetsRuleNeverGetsThroughACategoryDropAndYoursGetsThroughASets(t *testi
 	}
 }
 
+func TestASetsDropForOneSiteStaysAboveARuleForAllSites(t *testing.T) {
+	cfg := config.Default()
+	cfg.Tags.Rules = map[string]string{"old": "year:old"}
+	m := setsMapper(t, cfg, testSet{name: "s", rules: []SetRule{{Category: "year", Drop: true, Site: "danbooru"}}})
+	assertNoTags(t, m.Map(danbooruPost("old")).Tags, "year:old")
+	assertTags(t, m.Map(map[string]any{"category": "e621", "id": float64(1), "rating": "s", "tags_general": []any{"old"}}).Tags, "year:old")
+	if warnings := m.Trace(danbooruPost("old")).Warnings; len(warnings) != 1 || !strings.Contains(warnings[0], "set s drops year") {
+		t.Errorf("warnings = %q, want the set's drop named", warnings)
+	}
+}
+
 func TestASetNeverTouchesARating(t *testing.T) {
 	cfg := config.Default()
 	cfg.Tags.Rules = map[string]string{"rating:general": "rating:sensitive"}

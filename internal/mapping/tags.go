@@ -366,11 +366,14 @@ func (r tagRules) through(key, list, set string) bool {
 	return found && isTagCategory(category) && name != ""
 }
 
-func (r tagRules) left(drop []string, key, list, set string) []string {
-	if r.through(key, list, set) {
+func (r tagRules) left(d dropLists, key, list, set string) []string {
+	switch {
+	case !r.through(key, list, set):
+		return d.all
+	case list == loader.ListSite:
 		return nil
 	}
-	return drop
+	return d.own
 }
 
 // matchSet also names the set whose rule matched, empty for yours. A rating
