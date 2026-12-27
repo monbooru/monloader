@@ -529,6 +529,16 @@ func TestSiteDialogNamesTheDefaultAgent(t *testing.T) {
 	}
 }
 
+func TestSiteDialogSaysTheKeyNeedsAUsername(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	pairMB(t, srv)
+	_, body := get(t, ts, "/sites/danbooru/dialog")
+	if !strings.Contains(body, `name="username" value="">
+      <span class="field-hint auth-field auth-keyuser">The API key is only sent with a username.</span>`) {
+		t.Error("the username field does not say the key is only sent with it")
+	}
+}
+
 func TestSiteDialogHasNoTrace(t *testing.T) {
 	srv, ts := serveWeb(t, "")
 	pairMB(t, srv)

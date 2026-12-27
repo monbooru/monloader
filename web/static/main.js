@@ -271,6 +271,7 @@ function applyAuthFields(kind) {
     "auth-none": kind === "none",
     "auth-oauth": kind === "oauth",
     "auth-username": kind === "api_optional" || kind === "username_password",
+    "auth-keyuser": kind === "api_optional" && (family === "danbooru" || family === "e621"),
     "auth-password": kind === "username_password",
     "auth-apikey": kind === "api_optional" || kind === "api_required",
     "auth-userid": kind === "api_required" || family === "danbooru",

@@ -55,7 +55,8 @@
     </div>
     <p class="field-hint auth-field auth-none">This site needs no login.</p>
     <p class="field-hint auth-field auth-oauth">Run gallery-dl oauth:{{.Category}} once and put the tokens in the advanced tab's private options</p>
-    <div class="field auth-field auth-username"><label>Username</label><input type="text" name="username" value="{{.Username}}"></div>
+    <div class="field auth-field auth-username"><label>Username</label><input type="text" name="username" value="{{.Username}}">
+      <span class="field-hint auth-field auth-keyuser">The API key is only sent with a username.</span></div>
     <div class="field auth-field auth-password"><label>Password</label><input type="password" name="password" autocomplete="off" placeholder="{{if .HasPassword}}(set - leave blank to keep){{else}}(unset){{end}}">{{if .HasPassword}}<button type="submit" form="sd-clear-password" class="btn-link-accent">clear</button>{{end}}</div>
     <div class="field auth-field auth-userid"><label>User ID</label><input type="text" name="user_id" value="{{.UserID}}">
       <span class="field-hint">The number on your account's profile page.</span></div>
