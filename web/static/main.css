@@ -171,6 +171,7 @@
 .item-subj a { color: inherit; }
 .item-out { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item-view { white-space: nowrap; }
+.item-nobase { color: var(--fg-dim); }
 .item-debug { margin-left: 6px; font-size: 12px; color: var(--fg-dim); }
 .item-debug:hover { color: var(--link); }
 .job-items > .more-items { grid-column: 1 / -1; margin-left: 0; border-left: none; padding-left: 0; }

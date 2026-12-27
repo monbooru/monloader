@@ -393,6 +393,31 @@ func TestClearConfirmPopin(t *testing.T) {
 	}
 }
 
+func TestItemViewPointsAtTheWebURLSetting(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		it   queue.Item
+		ctx  map[string]any
+		want bool
+	}{
+		{"a lookup on an image", queue.Item{}, map[string]any{"Kind": queue.KindLookup, "ImageID": int64(3280)}, true},
+		{"a created post", queue.Item{PostID: "1", SHA256: "abc"}, map[string]any{}, true},
+		{"a duplicate known by id", queue.Item{PostID: "1", MonbooruID: 9}, map[string]any{}, true},
+		{"a post that never reached monbooru", queue.Item{PostID: "1", ErrorCode: send.CodeCanceled}, map[string]any{}, false},
+		{"a lookup with no image", queue.Item{}, map[string]any{"Kind": queue.KindLookup}, false},
+		{"a contribution", queue.Item{PostID: "tag solo", SHA256: "abc"}, map[string]any{"Kind": queue.KindContrib}, false},
+		{"an address known", queue.Item{SHA256: "abc"}, map[string]any{"MonbooruURL": "http://mb.example"}, false},
+	} {
+		d := itemView(tc.it, tc.ctx)
+		if d.NoBase != tc.want {
+			t.Errorf("%s: NoBase = %v, want %v", tc.name, d.NoBase, tc.want)
+		}
+		if d.NoBase && d.ViewURL != "" {
+			t.Errorf("%s: both a link %q and the pointer to the setting", tc.name, d.ViewURL)
+		}
+	}
+}
+
 func TestQueueRowsRendersItems(t *testing.T) {
 	srv, ts := serveProc(t, itemsProc{})
 
@@ -400,6 +425,9 @@ func TestQueueRowsRendersItems(t *testing.T) {
 	_, plain := get(t, ts, "/internal/queue-rows/"+itoa(id)+"/items")
 	if strings.Contains(plain, "/i/abc123") || strings.Contains(plain, "/images/9") {
 		t.Error("without web_url an item must not link monbooru through api_url")
+	}
+	if !strings.Contains(plain, `href="/settings#monbooru"`) {
+		t.Error("an item that cannot link monbooru must point at the web URL setting")
 	}
 	srv.Conf.Current().Monbooru.WebURL = "http://mb.example"
 	_, rows := get(t, ts, "/internal/queue-rows")

@@ -21,6 +21,7 @@ type itemDisplay struct {
 	OutcomeTitle string
 	Note         string
 	ViewURL      string
+	NoBase       bool
 	Warnings     []string
 	Sent         string
 	SentTitle    string
@@ -54,6 +55,8 @@ func itemView(it queue.Item, ctx map[string]any) itemDisplay {
 		d.ViewURL = it.URL
 	case base != "" && enrich && imageID != 0:
 		d.ViewURL = fmt.Sprintf("%s/images/%d", base, imageID)
+	case base == "" && kind != queue.KindContrib:
+		d.NoBase = it.SHA256 != "" || it.MonbooruID != 0 || (enrich && imageID != 0)
 	}
 
 	switch {
