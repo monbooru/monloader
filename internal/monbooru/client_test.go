@@ -1020,17 +1020,12 @@ func TestOpenAPIContract(t *testing.T) {
 		t.Fatalf("decode openapi: %v", err)
 	}
 	requireProps := map[string][]string{
-		"Image":                  {"id", "sha256", "source", "url", "collection", "collection_order", "tags"},
-		"CreateImageResponse":    {"image", "tag_warnings", "rejected_tags"},
-		"DuplicateImageResponse": {"image", "alias_added", "merge", "rejected_tags"},
-		"EnrichResponse":         {"merge", "tag_warnings"},
-		"ReplaceFileResponse":    {"replaced", "merge", "tag_warnings"},
-		"MergeSummary":           {"tags_added", "tags_retired", "rating_filled", "rejected_tags"},
-		"Gallery":                {"name", "images", "tags", "active"},
-		"APIInfo":                {"version"},
-		"Health":                 {"app", "version", "api", "min_peer_api"},
-		"PairAccepted":           {"request_id"},
-		"PairStatus":             {"status", "token"},
+		"Image":        {"id", "sha256", "source", "url", "collection", "collection_order", "tags"},
+		"Gallery":      {"name", "images", "tags", "active"},
+		"APIInfo":      {"version"},
+		"Health":       {"app", "version", "api", "min_peer_api"},
+		"PairAccepted": {"request_id"},
+		"PairStatus":   {"status", "token"},
 	}
 	for schema, props := range requireProps {
 		s, ok := spec.Components.Schemas[schema]
@@ -1045,14 +1040,19 @@ func TestOpenAPIContract(t *testing.T) {
 		}
 	}
 	for schema, typ := range map[string]reflect.Type{
-		"Category":      reflect.TypeFor[loader.Category](),
-		"InstallState":  reflect.TypeFor[InstallState](),
-		"InstallWorker": reflect.TypeFor[InstallWorker](),
-		"InstallTheme":  reflect.TypeFor[install.Theme](),
-		"InstallPlugin": reflect.TypeFor[install.Plugin](),
-		"PluginAsset":   reflect.TypeFor[install.PluginAsset](),
-		"InstallModel":  reflect.TypeFor[install.Model](),
-		"InstallCheck":  reflect.TypeFor[install.Result](),
+		"Category":               reflect.TypeFor[loader.Category](),
+		"CreateImageResponse":    reflect.TypeFor[loader.PushCreated](),
+		"DuplicateImageResponse": reflect.TypeFor[loader.PushDuplicate](),
+		"EnrichResponse":         reflect.TypeFor[loader.EnrichResponse](),
+		"ReplaceFileResponse":    reflect.TypeFor[loader.ReplaceResponse](),
+		"MergeSummary":           reflect.TypeFor[loader.MergeSummary](),
+		"InstallState":           reflect.TypeFor[InstallState](),
+		"InstallWorker":          reflect.TypeFor[InstallWorker](),
+		"InstallTheme":           reflect.TypeFor[install.Theme](),
+		"InstallPlugin":          reflect.TypeFor[install.Plugin](),
+		"PluginAsset":            reflect.TypeFor[install.PluginAsset](),
+		"InstallModel":           reflect.TypeFor[install.Model](),
+		"InstallCheck":           reflect.TypeFor[install.Result](),
 	} {
 		s, ok := spec.Components.Schemas[schema]
 		if !ok {

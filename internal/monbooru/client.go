@@ -253,14 +253,11 @@ func (c *Client) sendReplace(ctx context.Context, endpoint, contentType string, 
 }
 
 func replaceNote(data []byte) string {
-	var env struct {
-		Replaced bool            `json:"replaced"`
-		Merge    json.RawMessage `json:"merge"`
-	}
+	var env loader.ReplaceResponse
 	if json.Unmarshal(data, &env) != nil {
 		return ""
 	}
-	note := mergeNote(env.Merge)
+	note := mergeNote(env.Merge, data)
 	if !env.Replaced {
 		if note == "" {
 			return "file already matched"
@@ -316,18 +313,11 @@ func (c *Client) EnrichImage(ctx context.Context, imageID int64, gallery string,
 
 // The warnings are what tells a partly applied lookup from a full one.
 func enrichResult(data []byte) (note string, warnings, rejected []string) {
-	var env struct {
-		Merge       json.RawMessage `json:"merge"`
-		TagWarnings []string        `json:"tag_warnings"`
-	}
+	var env loader.EnrichResponse
 	if json.Unmarshal(data, &env) != nil {
 		return "", nil, nil
 	}
-	var merge struct {
-		RejectedTags []string `json:"rejected_tags"`
-	}
-	_ = json.Unmarshal(env.Merge, &merge)
-	return mergeNote(env.Merge), env.TagWarnings, merge.RejectedTags
+	return mergeNote(env.Merge, data), env.TagWarnings, env.Merge.RejectedTags
 }
 
 // For a fetch that failed before EnrichImage ran; without it monbooru's
@@ -546,17 +536,14 @@ func notJSON(status string) *outcome.CodedError {
 
 // The body is a bare image object or an envelope keyed by "image".
 func parseImageResult(data []byte) (id int64, sha string, warnings, rejected []string, merge string) {
-	var env map[string]json.RawMessage
-	if err := json.Unmarshal(data, &env); err != nil {
+	if !json.Valid(data) {
 		return 0, "", nil, nil, ""
 	}
-	imgRaw, enveloped := env["image"]
-	if enveloped {
-		// A missing key is a nil RawMessage, which fails to unmarshal and
-		// leaves both empty.
-		_ = json.Unmarshal(env["tag_warnings"], &warnings)
-		_ = json.Unmarshal(env["rejected_tags"], &rejected)
-		merge = mergeNote(env["merge"])
+	var env loader.PushDuplicate
+	_ = json.Unmarshal(data, &env)
+	imgRaw := env.Image
+	if imgRaw != nil {
+		warnings, rejected, merge = env.TagWarnings, env.RejectedTags, mergeNote(env.Merge, data)
 	} else {
 		imgRaw = data
 	}
@@ -569,22 +556,19 @@ func parseImageResult(data []byte) (id int64, sha string, warnings, rejected []s
 }
 
 // tags_removed is what an older monbooru sends for tags it deleted outright.
-func mergeNote(raw json.RawMessage) string {
-	var m struct {
-		TagsAdded    int  `json:"tags_added"`
-		TagsRemoved  int  `json:"tags_removed"`
-		TagsRetired  int  `json:"tags_retired"`
-		RatingFilled bool `json:"rating_filled"`
+func mergeNote(m loader.MergeSummary, answer []byte) string {
+	var older struct {
+		Merge struct {
+			TagsRemoved int `json:"tags_removed"`
+		} `json:"merge"`
 	}
-	if json.Unmarshal(raw, &m) != nil {
-		return ""
-	}
+	_ = json.Unmarshal(answer, &older)
 	var parts []string
 	if m.TagsAdded > 0 {
 		parts = append(parts, fmt.Sprintf("+%d tags", m.TagsAdded))
 	}
-	if m.TagsRemoved > 0 {
-		parts = append(parts, fmt.Sprintf("-%d tags", m.TagsRemoved))
+	if older.Merge.TagsRemoved > 0 {
+		parts = append(parts, fmt.Sprintf("-%d tags", older.Merge.TagsRemoved))
 	}
 	if m.TagsRetired > 0 {
 		parts = append(parts, fmt.Sprintf("%d no longer listed", m.TagsRetired))
