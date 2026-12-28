@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"fmt"
 	"html"
 	"io/fs"
@@ -216,6 +217,44 @@ func TestASiteIsUpdatedOrAddedFromTheCopy(t *testing.T) {
 		if row := cellOf(body, name); !strings.Contains(row, `<b><a href="/sites?site=`+name+`">`+name+`</a>`) || !strings.Contains(row, "up to date") || strings.Contains(row, "chip") {
 			t.Errorf("an added site does not link to its page: %s", row)
 		}
+	}
+}
+
+func TestARegistryChangeToASiteReachesGalleryDL(t *testing.T) {
+	tree := registryTree(t, "", "")
+	var site map[string]any
+	if err := json.Unmarshal(tree["sites/onlyhere.json"].Data, &site); err != nil {
+		t.Fatal(err)
+	}
+	site["needs_tags"] = true
+	tree["sites/onlyhere.json"].Data, _ = json.Marshal(site)
+	srv, ts := registryServer(t, tree)
+	asksTags := func() bool {
+		data, err := os.ReadFile(srv.Conf.Current().GalleryDL.ConfigPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Contains(string(data), "onlyhere")
+	}
+	postClosed(t, ts, srv, "/sites/onlyhere/update", url.Values{})
+	if !asksTags() {
+		t.Error("an added site's options are not in gallery-dl's config")
+	}
+	p, _ := srv.mapper.Lookup("onlyhere")
+	p.NeedsTags = false
+	if err := srv.mapper.SaveUserProfile("onlyhere", p); err != nil {
+		t.Fatal(err)
+	}
+	srv.refreshSiteLists()
+	postClosed(t, ts, srv, "/sites/onlyhere/use/needs_tags", url.Values{})
+	if !asksTags() {
+		t.Error("taking the registry's value leaves gallery-dl on the old one")
+	}
+	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", `{"kind": "sites", "name": "onlyhere", "reason": "gone", "since": "2026-12-01"}`, "NOTICE", "").Replace(regIndex))}
+	seedRegistry(t, srv, tree)
+	srv.registryArrived(srv.reg.View().Copy)
+	if asksTags() {
+		t.Error("a withdrawn site's options stay in gallery-dl's config")
 	}
 }
 

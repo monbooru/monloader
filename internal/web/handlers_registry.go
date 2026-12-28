@@ -102,6 +102,7 @@ func (s *Server) registryArrived(cp registry.Copy) {
 			if err := s.mapper.DropUpdated(name); err != nil {
 				logx.Warnf("registry: dropping withdrawn site %s: %v", name, err)
 			}
+			s.refreshSiteLists()
 		}
 	}
 }
@@ -532,6 +533,7 @@ func (s *Server) siteUpdate(w http.ResponseWriter, r *http.Request) {
 		s.redirectFlash(w, r, "err", err.Error())
 		return
 	}
+	s.refreshSiteLists()
 	s.reg.Reread()
 	if !shipped && inPlace(r) && r.FormValue("from") == "registry" {
 		w.Header().Set("HX-Redirect", "/sites?site="+url.QueryEscape(name))
@@ -558,6 +560,7 @@ func (s *Server) siteUseShipped(w http.ResponseWriter, r *http.Request) {
 		s.redirectFlash(w, r, "err", err.Error())
 		return
 	}
+	s.refreshSiteLists()
 	http.Redirect(w, r, "/sites?site="+url.QueryEscape(name)+"&update=1", http.StatusSeeOther)
 }
 
