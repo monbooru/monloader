@@ -225,7 +225,7 @@ func setRuleOf(row ruleRow) (registry.Rule, string) {
 	case row.NotUsed != "":
 		return rule, "not used: " + row.NotUsed
 	case rule.Category == mapping.EveryCategory:
-		return rule, "every category: a set names only the nine built-in categories"
+		return rule, "a set names only the nine built-in categories"
 	case row.Site == config.SitePTR && rule.Skip != "":
 		return rule, "a set holds no skip for the PTR"
 	}

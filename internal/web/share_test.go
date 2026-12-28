@@ -118,7 +118,7 @@ func TestASharedGroupStartsFromItsRulesAndKeepsItsDescription(t *testing.T) {
 		`value="Touhou characters" required><p class="field-hint">Build saves this description to the group. Rename the group on Rules.</p>`,
 		`<option value="touhou-names" selected>group touhou-names</option>`,
 		`<b>Rules</b> <span class="share-ticked">2</span> of 4 ticked`,
-		`not shareable: every category: a set names only the nine built-in categories`,
+		`not shareable: a set names only the nine built-in categories`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the group's share page lacks %q", want)
@@ -233,7 +233,7 @@ func TestAllYourRulesGreyWhatASetCannotHold(t *testing.T) {
 	for _, want := range []string{
 		`<b>Rules</b> <span class="share-ticked">1</span> of 3 ticked`,
 		`disabled><span class="what">*_(va) to artist:*<span class="share-why">not shareable: `,
-		`disabled><span class="what">drop category *<span class="share-why">not shareable: every category`,
+		`disabled><span class="what">drop category *<span class="share-why">not shareable: a set names only`,
 	} {
 		if !strings.Contains(html.UnescapeString(page), want) {
 			t.Errorf("all your rules lack %q", want)
