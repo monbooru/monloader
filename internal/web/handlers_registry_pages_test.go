@@ -235,7 +235,7 @@ func TestASetsTaggerRuleShowsItsTaggerAndTurnsOff(t *testing.T) {
 		t.Fatalf("after add: %+v", got)
 	}
 	_, body := get(t, ts, "/rules/sets/tg")
-	if got := setRuleLine(body, "monochrome"); got != "monochrome map medium wd-swinv2 on" || !strings.Contains(body, `name="site" value="wd-swinv2"`) {
+	if got := setRuleLine(body, "monochrome"); got != "monochrome rename to medium:monochrome wd-swinv2 on" || !strings.Contains(body, `name="site" value="wd-swinv2"`) {
 		t.Errorf("the rule reads %q", got)
 	}
 	postClosed(t, ts, srv, "/rules/sets/tg/edit", url.Values{"kind": {"tagger"}, "site": {"wd-swinv2"}, "key": {"monochrome"}, "do": {"off"}})

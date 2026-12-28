@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -19,7 +18,6 @@ import (
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/groups"
 	"github.com/monbooru/monloader/internal/mapping"
-	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monwire"
 )
@@ -257,19 +255,15 @@ func (s *Server) shareRows(rows []ruleRow, in func(ruleRow) bool, skips bool) []
 		if why == "" {
 			why = notShareable(rule, o)
 		}
-		where := ruleWhere(rule)
-		if rule.Tagger != "" {
-			where += ", from monbooru"
-		}
-		out = append(out, shareRule{Rule: rule, Text: ruleText(rule), Where: where, Checked: why == "" && (skips || rule.Skip == ""), Why: why})
+		out = append(out, shareRule{Rule: rule, Text: ruleText(rule), Where: ruleWhere(rule), Checked: why == "" && (skips || rule.Skip == ""), Why: why})
 	}
 	return out
 }
 
 const noGroup = "-"
 
-// yourShareRules are your rules, then your tagger mappings in monbooru;
-// note says why the mappings are missing, when they are.
+// yourShareRules are your rules, then your tagger rules in monbooru; note
+// says why those are missing, when they are.
 func (s *Server) yourShareRules(ctx context.Context) (rules []shareRule, note string) {
 	rules = s.yourSetRules()
 	taggers, note := s.taggerShareRows(ctx)
@@ -280,11 +274,8 @@ func (s *Server) taggerShareRows(ctx context.Context) ([]ruleRow, string) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	rows, err := s.yourTaggerRows(ctx)
-	if errors.Is(err, monbooru.ErrTokenRefused) {
-		return nil, "Your tagger mappings in monbooru are not listed: monbooru refused monloader's token. Pair again in Settings."
-	}
 	if err != nil {
-		return nil, "Your tagger mappings in monbooru are not listed: " + err.Error()
+		return nil, "Your tagger rules are not listed: " + taggerRulesWhy(err)
 	}
 	return rows, ""
 }
@@ -335,15 +326,15 @@ func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 	}
 	fromMonbooru := set == "" && groupName == "" && r.URL.Query().Get("from") == monwire.AppMonbooru
 	if fromMonbooru {
-		mappings := 0
+		taggers := 0
 		for i := range rules {
 			rules[i].Checked = rules[i].Tagger != "" && rules[i].Why == ""
 			if rules[i].Tagger != "" {
-				mappings++
+				taggers++
 			}
 		}
-		if mappings == 0 && note == "" {
-			note = "monbooru has no tagger mapping of yours to share."
+		if taggers == 0 && note == "" {
+			note = "monbooru has no tagger rule of yours to share."
 		}
 	}
 	if set != "" {

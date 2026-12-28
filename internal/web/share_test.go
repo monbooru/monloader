@@ -89,11 +89,11 @@ func TestTheShareOffersYourPTRRulesButNotItsSkips(t *testing.T) {
 	}
 }
 
-func TestAnEmptySharePageSaysWhenMonboorusMappingsWereNotRead(t *testing.T) {
+func TestAnEmptySharePageSaysWhenMonboorusTaggerRulesWereNotRead(t *testing.T) {
 	_, ts := installWeb(t, &installMonbooru{taggerRules: `{`})
 	_, body := get(t, ts, "/rules/share")
-	if !strings.Contains(body, "You have no rule to share yet.") || !strings.Contains(body, "Your tagger mappings in monbooru are not listed") {
-		t.Errorf("the empty page hides why the mappings are missing: %q", truncate(body))
+	if !strings.Contains(body, "You have no rule to share yet.") || !strings.Contains(body, "Your tagger rules are not listed") {
+		t.Errorf("the empty page hides why the tagger rules are missing: %q", truncate(body))
 	}
 }
 
@@ -302,10 +302,10 @@ func TestShareFromMonbooruSaysWhenItHasNoMapping(t *testing.T) {
 	srv, ts := installWeb(t, &installMonbooru{taggerRules: `{"rules":[]}`})
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
 	_, body := get(t, ts, "/rules/share?from=monbooru")
-	if !strings.Contains(body, "monbooru has no tagger mapping of yours to share.") {
-		t.Errorf("no word on monbooru's mappings: %q", truncate(body))
+	if !strings.Contains(body, "monbooru has no tagger rule of yours to share.") {
+		t.Errorf("no word on monbooru's tagger rules: %q", truncate(body))
 	}
-	if _, all := get(t, ts, "/rules/share"); strings.Contains(all, "no tagger mapping of yours") {
+	if _, all := get(t, ts, "/rules/share"); strings.Contains(all, "no tagger rule of yours") {
 		t.Error("all your rules say monbooru has no mapping")
 	}
 }
@@ -349,8 +349,8 @@ func TestAShareWithNoRuleSaysWhichRulesAreMissing(t *testing.T) {
 
 func TestTheSharePageSaysWhenMonbooruRefusesTheToken(t *testing.T) {
 	for status, want := range map[int]string{
-		http.StatusUnauthorized:        "Your tagger mappings in monbooru are not listed: monbooru refused monloader's token. Pair again in Settings.",
-		http.StatusInternalServerError: "Your tagger mappings in monbooru are not listed: monbooru_rejected: invalid bearer token",
+		http.StatusUnauthorized:        "Your tagger rules are not listed: monbooru refused monloader's token. Pair again in Settings.",
+		http.StatusInternalServerError: "Your tagger rules are not listed: monbooru answered invalid bearer token.",
 	} {
 		mb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(status)

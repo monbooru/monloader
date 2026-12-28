@@ -295,7 +295,7 @@ func (s *Server) setDialogData(r *http.Request, name string, posted setEditForm)
 		case now.Drop:
 			row.Act = "drop"
 		case rule.Tagger != "":
-			row.Act, row.To = "map", strings.TrimSuffix(rule.Category+":"+rule.Rename, ":")
+			row.To = rule.Category + ":" + cmp.Or(rule.Rename, rule.Label)
 		}
 		if ref.On && !row.Off {
 			row.Why = s.mapper.SetRuleUse(name, now)

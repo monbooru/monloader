@@ -707,8 +707,8 @@ func (h *Handler) endpoints() []endpoint {
 			Method: "GET", Path: "/api/v1/rules/taggers",
 			Summary: "The rule sets' rules for auto-taggers", OperationID: "taggerRules",
 			Description: "The tagger rules of the rule sets that are on, in the sets' order, your edits applied: " +
-				"monbooru applies the first rule for a tagger's label, between the tagger's stock rules and your mappings. " +
-				"off names the mappings of yours in monbooru that a group switched off on the Rules page: monbooru leaves them out.",
+				"monbooru applies the first rule for a tagger's label, between the tagger's stock rules and your own. " +
+				"off names your own tagger rules, kept in monbooru, that a group switched off on the Rules page: monbooru leaves them out.",
 			Responses: []response{
 				{Status: "200", Description: "Every tagger rule of the sets that are on", Ref: "TaggerRules"},
 			},

@@ -539,11 +539,11 @@ func TestAnInstalledThemeCanBeRemovedFromEachApp(t *testing.T) {
 	}
 }
 
-func TestTheShareListsYourTaggerMappingsFromMonbooru(t *testing.T) {
+func TestTheShareListsYourTaggerRulesFromMonbooru(t *testing.T) {
 	fake := &installMonbooru{taggerRules: `{"rules":[{"set":"","tagger":"wd-swinv2","label":"monochrome","category":"medium"},{"set":"","tagger":"wd-swinv2","label":"watermark"}]}`}
 	srv, ts := installWeb(t, fake)
 	_, body := get(t, ts, "/rules/share")
-	for _, want := range []string{"label monochrome to medium", "drop label watermark", "tagger wd-swinv2, from monbooru"} {
+	for _, want := range []string{"label monochrome to medium", "drop label watermark", `<span class="where">tagger wd-swinv2</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the share page lacks %q", want)
 		}
@@ -558,7 +558,7 @@ func TestTheShareListsYourTaggerMappingsFromMonbooru(t *testing.T) {
 	}
 }
 
-func TestTheShareFromMonbooruTicksOnlyItsMappings(t *testing.T) {
+func TestTheShareFromMonbooruTicksOnlyItsTaggerRules(t *testing.T) {
 	fake := &installMonbooru{taggerRules: `{"rules":[{"set":"","tagger":"wd-swinv2","label":"monochrome","category":"medium"}]}`}
 	srv, ts := installWeb(t, fake)
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))

@@ -357,7 +357,7 @@ func (c *Client) getOK(ctx context.Context, endpoint string) ([]byte, error) {
 // ErrTokenRefused: monbooru answered 401 to the token monloader holds.
 var ErrTokenRefused = errors.New("monbooru refused monloader's token")
 
-// TaggerRules are monbooru's tagger mappings as a rule set's tagger rules; none from
+// TaggerRules are monbooru's own tagger rules, as a rule set writes them; none from
 // a monbooru without the route.
 func (c *Client) TaggerRules(ctx context.Context) ([]loader.TaggerRule, error) {
 	resp, body, err := c.do(ctx, http.MethodGet, c.base()+"/api/v1/tagger/rules", "", nil, c.token())

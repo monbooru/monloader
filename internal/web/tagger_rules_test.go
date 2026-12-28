@@ -170,7 +170,7 @@ func TestAGroupHoldsTaggerRulesAndSharesThem(t *testing.T) {
 	if g := readGroupsFile(t, srv).Groups[0]; g.Name != "words" || !reflect.DeepEqual(g.Rules, want) {
 		t.Fatalf("saved while monbooru was away, the group keeps %+v", g)
 	}
-	wantAll(t, rulesBody(t, ts, "/rules/share?group=words"), "Your tagger mappings in monbooru are not listed")
+	wantAll(t, rulesBody(t, ts, "/rules/share?group=words"), "Your tagger rules are not listed")
 
 	fake.mu.Lock()
 	fake.taggerRules = `{"rules":[]}`

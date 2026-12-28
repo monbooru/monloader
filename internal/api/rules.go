@@ -50,8 +50,8 @@ func (h *Handler) tagRulesBatch(w http.ResponseWriter, r *http.Request) {
 }
 
 // taggerRules are the tagger rules of the rule sets that are on, for
-// monbooru to lay between a tagger's stock rules and your mappings, and your
-// mappings a group switched off, for it to leave out.
+// monbooru to lay between a tagger's stock rules and yours, and those of
+// yours a group switched off, for it to leave out.
 func (h *Handler) taggerRules(w http.ResponseWriter, r *http.Request) {
 	out := loader.TaggerRules{Rules: []loader.TaggerRule{}}
 	for _, t := range h.mapper.SetTaggerRules() {
