@@ -1075,7 +1075,7 @@ func (p *Processor) processCBZ(ctx context.Context, job *queue.Job, itemIdx int,
 
 func (p *Processor) aggregatePool(downloaded []gdl.Downloaded, poolURL, poolName, folder string, extras mapping.Extras) (monbooru.PushMeta, []string) {
 	tagSet := map[string]bool{}
-	var withheld, warnings []string
+	var withheld, dropped, warnings []string
 	strictest := ""
 	site, category := "", ""
 	for _, d := range downloaded {
@@ -1084,6 +1084,7 @@ func (p *Processor) aggregatePool(downloaded []gdl.Downloaded, poolURL, poolName
 		category = kwdict.String(d.Meta, "category")
 		strictest = mapping.Stricter(strictest, pf.Rating)
 		withheld = append(withheld, pf.WithheldTags...)
+		dropped = append(dropped, pf.WithheldCategories...)
 		warnings = append(warnings, pf.UnknownTargets...)
 		for _, tag := range pf.Tags {
 			if !strings.HasPrefix(tag, "rating:") {
@@ -1098,6 +1099,8 @@ func (p *Processor) aggregatePool(downloaded []gdl.Downloaded, poolURL, poolName
 	slices.Sort(tags)
 	slices.Sort(withheld)
 	withheld = slices.Compact(withheld)
+	slices.Sort(dropped)
+	dropped = slices.Compact(dropped)
 	slices.Sort(warnings)
 	warnings = slices.Compact(warnings)
 	bundle := p.withExtras(mapping.PushFields{PostFields: loader.PostFields{Tags: tags, Source: site}, Rating: strictest, Via: loader.Via}, extras, category)
@@ -1107,11 +1110,12 @@ func (p *Processor) aggregatePool(downloaded []gdl.Downloaded, poolURL, poolName
 	// collection member.
 	return monbooru.PushMeta{
 		PostFields: loader.PostFields{
-			Tags:         bundle.Tags,
-			WithheldTags: withheld,
-			Source:       bundle.Source,
-			URL:          poolURL,
-			Commentary:   bundle.Commentary,
+			Tags:               bundle.Tags,
+			WithheldTags:       withheld,
+			WithheldCategories: dropped,
+			Source:             bundle.Source,
+			URL:                poolURL,
+			Commentary:         bundle.Commentary,
 		},
 		Filename:   name + ".cbz",
 		Via:        bundle.Via,

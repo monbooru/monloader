@@ -2637,6 +2637,19 @@ func TestAnEnrichNamesWhatARuleWithheld(t *testing.T) {
 	}
 }
 
+func TestABookNamesItsSitesDroppedCategories(t *testing.T) {
+	fake := &fakeRunner{resolved: []gdl.Item{mangaPage("9", 1), mangaPage("9", 2)}, writeIdx: []int{0, 1}}
+	cfg := config.Default()
+	cfg.Tags.DropCategories = []string{"meta"}
+	cfg.Sites = append(cfg.Sites, config.Site{Name: "nhentai", DropCategories: []string{"artist"}})
+	var dropped string
+	q := lookupEnvCfg(t, fake, capturePush(1, map[string]*string{"withheld_categories": &dropped}), cfg, nil, nil)
+	waitJob(t, q, q.Enqueue("https://example.com/g/9/", queue.Options{}))
+	if dropped != `["artist","meta"]` {
+		t.Errorf("withheld_categories = %s, want the site's own beside the global one", dropped)
+	}
+}
+
 func TestABookNamesWhatARuleWithheldOnce(t *testing.T) {
 	page := func(num int) gdl.Item {
 		return gdl.Item{Category: "mybook", Subcategory: "gallery", ID: "9", Num: num,
