@@ -2162,6 +2162,14 @@ func TestLookupMoves(t *testing.T) {
 	if s := srv.Conf.Current().FindSite("nhentai"); s != nil && s.LookupOrder != 0 {
 		t.Errorf("nhentai should not have an order: %+v", s)
 	}
+	mustUpdate(t, srv, func(c *config.Config) {
+		c.Sites = []config.Site{{Name: "danbooru", LookupOrder: 1}, {Name: "gelbooru", LookupOrder: 1}, {Name: "yandere", LookupOrder: 1}}
+		c.Lookup.Iqdb.Order = 0
+	})
+	move("gelbooru", "up")
+	if got := order(); !slices.Equal(got, []string{"gelbooru", "danbooru", "yandere"}) {
+		t.Errorf("order = %v, want gelbooru up from a shared order, none lost", got)
+	}
 	if loc := move("danbooru", "sideways"); !strings.Contains(loc, "kind=err") {
 		t.Errorf("an unknown move = %q", loc)
 	}

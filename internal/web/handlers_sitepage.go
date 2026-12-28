@@ -242,15 +242,10 @@ func (s *Server) moveLookup(w http.ResponseWriter, r *http.Request) {
 			if at < 0 || other < 0 || other >= len(order) {
 				return nil
 			}
-			a, b := order[at], order[other]
-			if a.order == b.order {
-				b.order = a.order + 1
-				if dir == "up" {
-					b.order = a.order - 1
-				}
+			order[at], order[other] = order[other], order[at]
+			for i, e := range order {
+				set(e.name, i+1)
 			}
-			set(a.name, b.order)
-			set(b.name, a.order)
 		default:
 			return fmt.Errorf("unknown move %q", dir)
 		}
