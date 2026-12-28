@@ -459,6 +459,7 @@ document.addEventListener("keydown", function (e) {
     var toSets = document.getElementById("rules-to-sets");
     toSets.hidden = sets === 0;
     toSets.textContent = sets + (sets === 1 ? " set" : " sets") + " ↓";
+    document.getElementById("rules-order").hidden = sets === 0;
     if (q) {
       text = own + global + off + " of " + rulesText(all);
     } else if (taggerOf(site)) {

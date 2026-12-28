@@ -411,19 +411,19 @@ func TestRulesForPutsTheSitesWithRulesFirstWithTheirCounts(t *testing.T) {
 	}
 }
 
-func TestRulesHelpIsByActionAndTheOrderIsSaidOnce(t *testing.T) {
+func TestRulesHelpIsByActionAndTheOrderWaitsForASet(t *testing.T) {
 	_, ts := serveWeb(t, "")
 	_, body := get(t, ts, "/rules")
 	for _, want := range []string{
-		`data-action="rename">A <code>*</code> matches any text, and puts it back in the new name.`, `data-action="drop">A <code>*</code> matches any text.`,
+		`data-action="rename">A <code>*</code> matches any text: <code>*_(va)</code> becomes <code>va:*</code>.</span>`, `data-action="drop">A <code>*</code> matches any text.`,
 		`data-action="category">Drops every tag of this category. With every category, only the rating is left.`, `data-action="skip">Skips a post that has all these tags.`,
-		`<p class="field-hint rl-order">Read in order, 1 first: the first list with a rule for a tag decides.`, "Sets change at once; your rules wait for Save.",
+		`<p class="field-hint rl-order" id="rules-order" hidden>The first list with a rule for a tag wins.</p>`,
 	} {
 		if !strings.Contains(html.UnescapeString(body), want) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"The first rename or drop that matches a tag wins", "One * stands for any text"} {
+	for _, gone := range []string{"The first rename or drop that matches a tag wins", "One * stands for any text", "Read in order", "wait for Save", "puts it back", "when meta is dropped"} {
 		if strings.Contains(body, gone) {
 			t.Errorf("the page still says %q", gone)
 		}

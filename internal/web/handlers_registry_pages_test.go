@@ -206,6 +206,7 @@ func TestASetsLineSaysWhenItIsOff(t *testing.T) {
 	for _, want := range []string{
 		`<b role="heading" aria-level="3"><a href="/rules?set=names" class="set-open" data-set="names">set names</a></b>`,
 		`aria-label="Set names" aria-pressed="true" title="Switch this set off now.">on</button>`,
+		`<p class="field-hint rl-order" id="rules-order">The first list with a rule for a tag wins.</p>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("a set that is on lacks %q", want)

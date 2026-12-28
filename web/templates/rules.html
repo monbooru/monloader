@@ -15,7 +15,7 @@
     </div>
     <span class="rl-links"><a href="#trace" id="rules-to-try">Try a tag ↓</a><a href="#rule-sets" id="rules-to-sets"{{if not .SetBlocks}} hidden{{end}}>{{len .SetBlocks}} set{{if ne (len .SetBlocks) 1}}s{{end}} ↓</a><a href="/registry?view=rules">Get rules in the Registry</a></span>
   </div>
-  <p class="field-hint rl-order">Read in order, 1 first: the first list with a rule for a tag decides. Inside a list, a site's rule wins over one for all sites, an exact tag over one with a *. Sets change at once; your rules wait for Save. A tagger's rules are read by monbooru when it tags: yours, then the sets', then the tagger's own.</p>
+  <p class="field-hint rl-order" id="rules-order"{{if not .SetBlocks}} hidden{{end}}>The first list with a rule for a tag wins.</p>
   <form method="POST" action="/rules" hx-post="/rules"{{template "in_place" "#your-rules"}} id="rules"{{with .RulesSaved}} data-saved="{{.}}"{{end}}>
     <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     <input type="hidden" name="site" value="{{.RulesFor}}">
@@ -25,7 +25,7 @@
       <div class="rl-body{{if .RuleGroups}} grouped{{end}}" id="rules-rows">
         <template id="rules-new">{{template "rule_row" (dict "Row" newRuleRow "Sites" .RuleChooser "Cats" .RuleCategories)}}</template>
         <template id="rules-hints">
-          <span class="ur-hint" data-action="rename">A <code>*</code> matches any text, and puts it back in the new name. <code>meta:*</code> moves the tag to meta, and keeps it when meta is dropped.</span>
+          <span class="ur-hint" data-action="rename">A <code>*</code> matches any text: <code>*_(va)</code> becomes <code>va:*</code>.</span>
           <span class="ur-hint" data-action="drop">A <code>*</code> matches any text.</span>
           <span class="ur-hint" data-action="category">Drops every tag of this category. With every category, only the rating is left.</span>
           <span class="ur-hint" data-action="skip">Skips a post that has all these tags. <code>-tag</code> means it does not have it.</span>
