@@ -271,6 +271,10 @@ func TestCreateContribAccountWhilePaused(t *testing.T) {
 	if e.CachedAccount() == nil {
 		t.Error("the new account was not read back")
 	}
+	e.SetAccessKey(e.AccessKey())
+	if e.CachedAccount() == nil {
+		t.Error("saving the same key dropped the account")
+	}
 }
 
 func TestTrackContribOutcomes(t *testing.T) {

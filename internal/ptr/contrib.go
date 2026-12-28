@@ -47,6 +47,10 @@ func (e *Engine) AccessKey() string {
 
 func (e *Engine) SetAccessKey(key string) {
 	e.mu.Lock()
+	if key == e.cfg.AccessKey {
+		e.mu.Unlock()
+		return
+	}
 	e.cfg.AccessKey = key
 	e.account = nil
 	e.accountAt = time.Time{}
