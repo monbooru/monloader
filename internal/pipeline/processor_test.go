@@ -739,6 +739,30 @@ func TestFailedFileKeepsLaterOutcomesOnTheirPosts(t *testing.T) {
 	}
 }
 
+func TestEachFailedFileKeepsItsOwnReason(t *testing.T) {
+	gone := &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: "404"}
+	slow := &outcome.CodedError{Code: send.CodeRateLimited, Msg: "429"}
+	for name, c := range map[string]struct {
+		files []*outcome.CodedError
+		want  []string
+	}{
+		"one reason per failed row": {[]*outcome.CodedError{gone, slow}, []string{gone.Error(), slow.Error()}},
+		"counts that do not match":  {[]*outcome.CodedError{gone}, []string{"download_failed: the run", "download_failed: the run"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeRunner{
+				resolved: searchRows(4), writeIdx: []int{0, 1, 2, 3}, failIdx: []int{1, 3},
+				dlErr: &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: "the run", Files: c.files},
+			}
+			q := testEnv(t, fake, createdHandler)
+			job := waitJob(t, q, q.Enqueue("http://danbooru/posts?tags=x", queue.Options{}))
+			if got := []string{job.Items[1].Error, job.Items[3].Error}; !slices.Equal(got, c.want) {
+				t.Errorf("reasons = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestArchiveSkipsPairByPostAroundAFailedFile(t *testing.T) {
 	fake := &fakeRunner{
 		resolved: []gdl.Item{danbooruPost("4"), danbooruPost("3"), danbooruPost("2"), danbooruPost("1")},
@@ -1986,6 +2010,49 @@ func TestPipelinePool(t *testing.T) {
 		if c != "A Quiet Afternoon" {
 			t.Errorf("collection = %q, want the pool name", c)
 		}
+	}
+}
+
+func TestPipelinePoolNamesThePagesWithNoFile(t *testing.T) {
+	pages := func(count int, nums ...int) []gdl.Item {
+		var items []gdl.Item
+		for _, n := range nums {
+			it := poolPost(strconv.Itoa(100+n), n, "g")
+			if count > 0 {
+				it.Meta["pool"] = map[string]any{"name": "A Quiet Afternoon", "post_count": float64(count)}
+			}
+			items = append(items, it)
+		}
+		return items
+	}
+	for name, c := range map[string]struct {
+		pages   []gdl.Item
+		listErr error
+		watch   int64
+		missing []int
+		status  send.JobState
+	}{
+		"whole":                  {pages: pages(3, 1, 2, 3), status: send.JobSucceeded},
+		"first and middle":       {pages: pages(0, 2, 3, 5), missing: []int{1, 4}, status: send.JobPartial},
+		"last, from the count":   {pages: pages(4, 1, 2, 3), missing: []int{4}, status: send.JobPartial},
+		"a watch check":          {pages: pages(4, 1, 3), watch: 7, status: send.JobSucceeded},
+		"a listing cut short":    {pages: pages(4, 1, 3), listErr: listingAuth401, status: send.JobPartial},
+		"a site with no numbers": {pages: []gdl.Item{moebooruPoolPost("1"), moebooruPoolPost("3")}, status: send.JobSucceeded},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeRunner{resolved: c.pages, writeIdx: []int{0, 1, 2}, listErr: c.listErr, dlErr: c.listErr}
+			q := testEnv(t, fake, createdHandler)
+			job := waitJob(t, q, q.Enqueue("http://danbooru/pools/29906", queue.Options{Watch: c.watch}))
+			var missing []int
+			for _, it := range job.Items {
+				if it.Error == gdl.NoFileMsg {
+					missing = append(missing, it.Num)
+				}
+			}
+			if job.Status != c.status || !slices.Equal(missing, c.missing) || job.Summary.Created != len(c.pages) {
+				t.Errorf("status=%s missing=%v summary=%+v, want %s and %v", job.Status, missing, job.Summary, c.status, c.missing)
+			}
+		})
 	}
 }
 

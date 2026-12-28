@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/send"
 )
@@ -19,6 +19,7 @@ type itemDisplay struct {
 	Outcome      string
 	OutcomeCls   string
 	OutcomeTitle string
+	Reason       string
 	Note         string
 	ViewURL      string
 	NoBase       bool
@@ -91,7 +92,8 @@ func itemView(it queue.Item, ctx map[string]any) itemDisplay {
 	case it.ErrorCode == send.CodeCanceled:
 		d.Outcome, d.OutcomeCls = "canceled", "o-canceled"
 	case it.ErrorCode != "":
-		d.Outcome, d.OutcomeCls, d.OutcomeTitle = errorLabel(it.ErrorCode), "o-failed", it.Error
+		d.Outcome, d.OutcomeCls, d.OutcomeTitle = outcome.Label(it.ErrorCode), "o-failed", it.Error
+		d.Reason = shortReason(it.ErrorCode, it.Error)
 	case it.Outcome != "":
 		d.Outcome, d.OutcomeCls = cmp.Or(outcomeLabels[it.Outcome], string(it.Outcome)), "o-"+string(it.Outcome)
 	default:
@@ -114,31 +116,6 @@ var outcomeLabels = map[send.Outcome]string{
 	send.OutcomeSkippedBlacklist:   "blacklisted",
 	send.OutcomeSkippedArchive:     "already fetched",
 	send.OutcomeSkippedUnsupported: "file type not supported",
-}
-
-var errorLabels = map[string]string{
-	send.CodeDownloadFailed:      "download failed",
-	send.CodeUnsupportedURL:      "URL not supported",
-	send.CodeAuthRequired:        "login required",
-	send.CodeBlocked:             "blocked by the site",
-	send.CodeRateLimited:         "rate limited",
-	send.CodeNetworkUnreachable:  "site unreachable",
-	monwire.CodeFileTooLarge:     "file too large",
-	send.CodeMappingFailed:       "no usable file",
-	send.CodeMonbooruUnreachable: "monbooru unreachable",
-	send.CodeMonbooruRejected:    "refused by monbooru",
-	send.CodeHashMismatch:        "source file changed",
-	send.CodeAlreadyExists:       "already in monbooru",
-	send.CodeWrongType:           "not an image",
-	send.CodeHashNotFound:        "no match found",
-	send.CodePTRUnavailable:      "PTR is off",
-	send.CodePTRSyncing:          "PTR still syncing",
-	send.CodePTRAccountRequired:  "PTR account needed",
-	send.CodePTRBanned:           "PTR account banned",
-}
-
-func errorLabel(code string) string {
-	return cmp.Or(errorLabels[code], code)
 }
 
 // A metadata job is monbooru's refresh and a replace its upgrade, so the

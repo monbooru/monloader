@@ -724,3 +724,50 @@ func TestForcingAFirstWindowOfAFinishedChainClaimsNoMore(t *testing.T) {
 		t.Error("the forced first window still claims more is available")
 	}
 }
+
+func TestAWindowFetchedPastACutSettlesIt(t *testing.T) {
+	for name, c := range map[string]struct {
+		failed bool
+		next   string
+		first  send.JobState
+	}{
+		"the rest landed":          {first: send.JobSucceeded},
+		"the next window fails":    {next: send.CodeAuthRequired, first: send.JobPartial},
+		"a post of its own failed": {failed: true, first: send.JobPartial},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := New(procFunc(func(_ context.Context, j *Job) error {
+				createOne(j, 1)
+				if j.Offset == 0 {
+					if c.failed {
+						j.AddItems([]Item{{PostID: "2", Status: send.ItemFailed, Outcome: send.OutcomeFailed, ErrorCode: send.CodeDownloadFailed}})
+					}
+					j.CutShort(send.CodeAuthRequired, "401")
+					j.SetListedTo(5, 2)
+				} else if c.next != "" {
+					j.Fail(c.next, "401", time.Now())
+				}
+				return nil
+			}), 1, 100)
+			q.Start()
+			t.Cleanup(q.Close)
+			first := waitFor(t, q, q.Enqueue("https://x/posts?tags=a", Options{MaxItems: 5}))
+			if first.Status != send.JobPartial || first.ErrorCode == "" {
+				t.Fatalf("status=%s code=%q, want the cut window partial", first.Status, first.ErrorCode)
+			}
+			next, err := q.ContinueAll(first.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, q, next)
+			q.Close()
+			got, err := q.Get(first.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != c.first || (got.ErrorCode == "") != (c.next == "") {
+				t.Errorf("status=%s code=%q, want %s", got.Status, got.ErrorCode, c.first)
+			}
+		})
+	}
+}

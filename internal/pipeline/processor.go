@@ -558,6 +558,9 @@ func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, from listin
 	}
 	p.processItems(ctx, job, entries, blacklisted, gallery, snap.URL, snap.PageURL, dlErr, reached)
 	if ctx.Err() == nil {
+		if snap.Watch == 0 && snap.Offset == 0 && listErr == nil && !job.Snapshot().Capped {
+			job.AddItems(missingPages(resolved, snap.URL))
+		}
 		if cut := cutShort(listErr, dlErr, entries, blacklisted, reached); cut != nil {
 			listed := snap.Offset + len(entries)
 			if deep {
@@ -567,6 +570,31 @@ func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, from listin
 		}
 	}
 	return nil
+}
+
+const maxPoolPages = 10000
+
+func missingPages(resolved []gdl.Item, poolURL string) []queue.Item {
+	if resolved[0].Subcategory != "pool" {
+		return nil
+	}
+	pool, _ := resolved[0].Meta["pool"].(map[string]any)
+	last := kwdict.Int(pool, "post_count")
+	seen := make(map[int]bool, len(resolved))
+	for _, it := range resolved {
+		if it.Num <= 0 {
+			return nil
+		}
+		seen[it.Num] = true
+		last = max(last, it.Num)
+	}
+	var missing []queue.Item
+	for n := 1; n <= min(last, maxPoolPages); n++ {
+		if !seen[n] {
+			missing = append(missing, queue.Item{Num: n, URL: poolURL, Status: send.ItemFailed, Outcome: send.OutcomeFailed, ErrorCode: send.CodeDownloadFailed, Error: gdl.NoFileMsg})
+		}
+	}
+	return missing
 }
 
 func lastEntry(entries []*gdl.Downloaded) int {
@@ -770,6 +798,7 @@ func (p *Processor) rangeFrom(snap *queue.Job, skip int) (string, int) {
 
 func (p *Processor) processItems(ctx context.Context, job *queue.Job, entries []*gdl.Downloaded, blacklisted map[int]string, gallery, submittedURL, pageURL string, dlErr error, reached int) {
 	folder, extras := p.folder(job), p.extras(job)
+	fileErrs := errByRow(entries[:reached], blacklisted, dlErr)
 	for i, d := range entries {
 		if ctx.Err() != nil {
 			return // the worker marks the remaining pending items canceled
@@ -792,7 +821,7 @@ func (p *Processor) processItems(ctx context.Context, job *queue.Job, entries []
 				failItem(job, i, send.CodeDownloadFailed, "the listing moved between the two passes; retry to fetch it")
 				continue
 			}
-			p.markUndownloaded(job, i, dlErr)
+			p.markUndownloaded(job, i, cmp.Or(fileErrs[i], dlErr))
 			continue
 		}
 		// gallery-dl's non-zero exit covers any one failed file, not the
@@ -1122,6 +1151,27 @@ func (p *Processor) aggregatePool(downloaded []gdl.Downloaded, poolURL, poolName
 		Folder:     folder,
 		ClientTags: bundle.ClientTags,
 	}, warnings
+}
+
+func errByRow(entries []*gdl.Downloaded, blacklisted map[int]string, dlErr error) map[int]error {
+	var ce *outcome.CodedError
+	if !errors.As(dlErr, &ce) {
+		return nil
+	}
+	var missing []int
+	for i, d := range entries {
+		if _, out := blacklisted[i]; d == nil && !out {
+			missing = append(missing, i)
+		}
+	}
+	if len(missing) != len(ce.Files) {
+		return nil
+	}
+	errs := make(map[int]error, len(missing))
+	for n, i := range missing {
+		errs[i] = ce.Files[n]
+	}
+	return errs
 }
 
 func (p *Processor) markUndownloaded(job *queue.Job, i int, dlErr error) {

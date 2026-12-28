@@ -135,8 +135,8 @@ func stopped(j *queue.Job) bool {
 }
 
 var (
-	gdlLogPrefix = regexp.MustCompile(`^\[[^\]]+\]\[error\] `)
-	gdlHTTPError = regexp.MustCompile(`^HttpError '([^']+)' for `)
+	gdlLogPrefix = regexp.MustCompile(`^\[[^\]]+\]\[(?:error|warning)\] `)
+	gdlHTTPError = regexp.MustCompile(`^(?:HttpError )?'([^']+)' for `)
 )
 
 func (g jobGroup) Live() bool {
@@ -145,8 +145,10 @@ func (g jobGroup) Live() bool {
 
 // A coded error is stored as "<code>: <message>", and the code is
 // printed beside the reason already.
-func (g jobGroup) Reason() string {
-	reason := gdlLogPrefix.ReplaceAllString(strings.TrimPrefix(g.Lead.Error, g.Lead.ErrorCode+": "), "")
+func (g jobGroup) Reason() string { return shortReason(g.Lead.ErrorCode, g.Lead.Error) }
+
+func shortReason(code, msg string) string {
+	reason := gdlLogPrefix.ReplaceAllString(strings.TrimPrefix(msg, code+": "), "")
 	if m := gdlHTTPError.FindStringSubmatch(reason); m != nil {
 		return m[1]
 	}

@@ -130,7 +130,7 @@ func (p *Processor) lookupAll(ctx context.Context, job, snap *queue.Job) error {
 		// The PTR tags did land, so a PTR-led trail replaces the "no tags
 		// applied" monbooru recorded for the online failure.
 		p.markEnriched(job, snap, ptrOnly, "", ptrSent)
-		p.reportPTRTrail(ctx, snap, append(chainTrail, site+": "+errorCode(onlineErr)))
+		p.reportPTRTrail(ctx, snap, append(chainTrail, site+": "+outcome.Label(errorCode(onlineErr))))
 	default:
 		p.failOnline(ctx, job, snap, onlineErr)
 	}
@@ -432,7 +432,7 @@ func (p *Processor) walkSite(ctx context.Context, site, md5 string, trail *[]str
 		// here means no match.
 		*trail = append(*trail, site+": no match")
 	} else {
-		*trail = append(*trail, site+": "+code)
+		*trail = append(*trail, site+": "+outcome.Label(code))
 		logx.Warnf("queue: hash lookup on %s failed: %v", site, err)
 	}
 	return nil
@@ -446,7 +446,7 @@ func (p *Processor) similaritySource(ctx context.Context, service string, thumb 
 		if ctx.Err() != nil {
 			return nil, nil
 		}
-		*trail = append(*trail, service+": "+errorCode(err))
+		*trail = append(*trail, service+": "+outcome.Label(errorCode(err)))
 		logx.Warnf("queue: %s similarity lookup failed: %v", service, err)
 		return nil, nil
 	}
@@ -508,7 +508,7 @@ func (p *Processor) similaritySource(ctx context.Context, service string, thumb 
 		if ctx.Err() != nil {
 			return nil, nil
 		}
-		*trail = append(*trail, cand.Site+": "+errorCode(err))
+		*trail = append(*trail, cand.Site+": "+outcome.Label(errorCode(err)))
 		logx.Warnf("queue: %s candidate %s failed: %v", service, cand.Site, err)
 	}
 	if ctx.Err() != nil {

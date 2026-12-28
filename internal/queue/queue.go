@@ -655,6 +655,24 @@ func (q *Queue) settleEarlierWindow(j *Job) {
 
 // A short continuation means the source ran out; a canceled or failed one
 // proves nothing.
+func (q *Queue) settleCutWindow(j *Job) {
+	s := j.snapshot(false)
+	if s.Status != send.JobSucceeded && s.Status != send.JobPartial {
+		return
+	}
+	q.mu.Lock()
+	var settled []*Job
+	for _, o := range q.series[s.seriesKey()] {
+		if o.ID != s.ID && o.clearCut(s.Offset) {
+			settled = append(settled, o)
+		}
+	}
+	q.mu.Unlock()
+	for _, o := range settled {
+		q.persistKept(o)
+	}
+}
+
 func (q *Queue) reconcileSeries(j *Job) {
 	s := j.Snapshot()
 	if s.Capped || s.Root == 0 || s.Root == s.ID {

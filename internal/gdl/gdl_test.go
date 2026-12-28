@@ -1170,6 +1170,34 @@ func TestDownloadErrorIsTheLastErrorLineClipped(t *testing.T) {
 	}
 }
 
+func TestDownloadErrorNamesEachFailedFile(t *testing.T) {
+	dir := t.TempDir()
+	_, cfg := stubGDL(t, dir, "#!/bin/sh\n"+
+		"echo \"[downloader.http][warning] '404 Not Found' for 'https://x/p1.jpg'\" >&2\n"+
+		"echo '[download][error] Failed to download p1.jpg' >&2\n"+
+		"echo \"[downloader.http][warning] '429 Too Many Requests' for 'https://x/p2.jpg' (1/2)\" >&2\n"+
+		"echo '[download][error] Failed to download p2.jpg' >&2\n"+
+		"echo '[download][error] Failed to download p3.jpg' >&2\n"+
+		"exit 4\n")
+	_, err := New(config.NewProvider(cfg), SiteLists{}).Download(context.Background(), "https://example.com/x", "", filepath.Join(dir, "work"), nil, ArchiveRead, nil, false)
+	var ce *outcome.CodedError
+	if !errors.As(err, &ce) {
+		t.Fatalf("Download error = %v, want a coded error", err)
+	}
+	var got []string
+	for _, f := range ce.Files {
+		got = append(got, f.Error())
+	}
+	want := []string{
+		"download_failed: [downloader.http][warning] '404 Not Found' for 'https://x/p1.jpg'",
+		"rate_limited: [downloader.http][warning] '429 Too Many Requests' for 'https://x/p2.jpg' (1/2)",
+		"download_failed: [download][error] Failed to download p3.jpg",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("files = %q, want %q", got, want)
+	}
+}
+
 func TestGalleryDLErrorsCarryNoCredential(t *testing.T) {
 	dir := t.TempDir()
 	_, cfg := stubGDL(t, dir, "#!/bin/sh\necho \"[gelbooru][error] HttpError: '503 Service Unavailable' for 'https://gelbooru.com/index.php?page=dapi&api_key=SECRETKEY123456789&user_id=424242'\" >&2\nexit 4\n")

@@ -3,6 +3,7 @@ package gdl
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -144,7 +145,11 @@ func recoded(err error, msg func(string) string) error {
 	if !errors.As(err, &ce) {
 		return err
 	}
-	return &outcome.CodedError{Code: ce.Code, Msg: msg(ce.Msg)}
+	out := &outcome.CodedError{Code: ce.Code, Msg: msg(ce.Msg)}
+	for _, f := range ce.Files {
+		out.Files = append(out.Files, &outcome.CodedError{Code: f.Code, Msg: msg(f.Msg)})
+	}
+	return out
 }
 
 func (t *Tool) binary() string {
@@ -453,7 +458,9 @@ func (t *Tool) download(ctx context.Context, url, rng, workDir string, search *s
 	}
 	if caughtUp {
 		if stderr := strings.TrimSpace(errBuf.String()); strings.Contains(stderr, "[error]") {
-			return results, t.runError(exit, stderr)
+			cerr := t.runError(exit, stderr)
+			cerr.Files = t.failedFiles(exit, stderr)
+			return results, cerr
 		}
 		return results, nil
 	}
@@ -464,6 +471,7 @@ func (t *Tool) download(ctx context.Context, url, rng, workDir string, search *s
 	}
 	if exit != 0 {
 		cerr := t.runError(exit, strings.TrimSpace(errBuf.String()))
+		cerr.Files = t.failedFiles(exit, errBuf.String())
 		if cerr.Code == send.CodeUnsupportedURL {
 			if dls, ok, derr := directlinkDownload(ctx, url, workDir, onFile); ok {
 				return dls, derr
@@ -492,6 +500,27 @@ func (t *Tool) runError(exit int, stderr string) *outcome.CodedError {
 	cerr := classifyError(exit, stderr)
 	cerr.Msg = t.stderrSummary(cerr.Msg)
 	return cerr
+}
+
+func (t *Tool) failedFiles(exit int, stderr string) []*outcome.CodedError {
+	var files []*outcome.CodedError
+	var lines []string
+	reason := ""
+	for line := range strings.Lines(stderr) {
+		line = strings.TrimSpace(line)
+		lines = append(lines, line)
+		if strings.HasPrefix(line, "[downloader") {
+			reason = line
+		}
+		if !strings.Contains(line, "[error] Failed to download ") {
+			continue
+		}
+		cerr := classifyError(exit, strings.Join(lines, "\n"))
+		cerr.Msg = t.stderrSummary(cmp.Or(reason, line))
+		files = append(files, cerr)
+		lines, reason = nil, ""
+	}
+	return files
 }
 
 func (t *Tool) summarized(err error) error { return recoded(err, t.stderrSummary) }

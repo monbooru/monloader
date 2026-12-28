@@ -171,6 +171,8 @@
 .item-subj { color: var(--fg-dim); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 1px solid var(--border); padding: 2px 0 2px 12px; }
 .item-subj a { color: inherit; }
 .item-out { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item-out:has(.item-why) { white-space: normal; }
+.item-why { color: var(--fg-dim); font-size: 12px; overflow-wrap: anywhere; }
 .item-view { white-space: nowrap; }
 .item-nobase { color: var(--fg-dim); }
 .item-debug { margin-left: 6px; font-size: 12px; color: var(--fg-dim); }

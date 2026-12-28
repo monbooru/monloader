@@ -1080,7 +1080,7 @@ func TestLookupChainFallsBackToWalkAndMergesTrail(t *testing.T) {
 
 	job := waitJob(t, q, q.EnqueueLookup(9, "", loader.LookupBooru, testMD5, "", false, false))
 	wantHashNotFound(t, job)
-	want := `"message":"danbooru: no match; iqdb: skipped, needs danbooru api key; saucenao: rate_limited; gelbooru: no match"`
+	want := `"message":"danbooru: no match; iqdb: skipped, needs danbooru api key; saucenao: rate limited; gelbooru: no match"`
 	if !strings.Contains(reportBody, want) {
 		t.Errorf("fetch-status report = %q, want the chain-ordered trail", reportBody)
 	}

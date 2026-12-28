@@ -304,7 +304,7 @@ func templateFuncs() template.FuncMap {
 		"join":         strings.Join,
 		"itemCap":      func() int { return maxQueueItems },
 		"moreSummary":  moreSummary,
-		"errorLabel":   errorLabel,
+		"errorLabel":   outcome.Label,
 		"authLabel":    authLabel,
 		"itemView":     itemView,
 		"clientMeta":   clientMeta,

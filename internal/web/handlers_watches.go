@@ -12,6 +12,7 @@ import (
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/queue"
 	"github.com/monbooru/monwire/send"
 )
@@ -76,7 +77,7 @@ func newWatchRow(wt queue.Watch, held bool) watchRow {
 	case last.Status == send.JobQueued || last.Status == send.JobRunning:
 		row.Result = string(send.JobInterrupted)
 	case last.ErrorCode != "":
-		row.Result, row.ResultTitle = errorLabel(last.ErrorCode), last.Error
+		row.Result, row.ResultTitle = outcome.Label(last.ErrorCode), last.Error
 	case last.Status != send.JobSucceeded:
 		row.Result = string(last.Status)
 	case last.Total == 0:

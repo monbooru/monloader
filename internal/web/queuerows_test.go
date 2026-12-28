@@ -547,6 +547,27 @@ func TestQueueRowsShowWhyAJobFailed(t *testing.T) {
 	}
 }
 
+func TestAFailedItemShowsItsReason(t *testing.T) {
+	for _, tc := range []struct{ code, stored, label, want string }{
+		{send.CodeMonbooruRejected, "monbooru_rejected: unknown gallery: art", "refused by monbooru", "unknown gallery: art"},
+		{send.CodeDownloadFailed, "download_failed: [downloader.http][warning] '404 Not Found' for 'https://x/1.png' (1/3)", "download failed", "404 Not Found"},
+		{send.CodeMappingFailed, "mapping_failed: the post came with no per-category tags", "unusable metadata", "the post came with no per-category tags"},
+		{send.CodeCanceled, "job canceled", "canceled", ""},
+	} {
+		d := itemView(queue.Item{PostID: "1", ErrorCode: tc.code, Error: tc.stored}, nil)
+		if d.Outcome != tc.label || d.Reason != tc.want {
+			t.Errorf("%s: %q %q, want %q %q", tc.code, d.Outcome, d.Reason, tc.label, tc.want)
+		}
+	}
+	srv := serverWith(t, noopProc{})
+	rec := httptest.NewRecorder()
+	items := []queue.Item{{PostID: "1", ErrorCode: send.CodeMonbooruRejected, Error: "monbooru_rejected: unknown gallery: art"}}
+	srv.RenderTemplate(rec, "queue_items", map[string]any{"Items": items})
+	if !strings.Contains(rec.Body.String(), `<span class="item-why">unknown gallery: art</span>`) {
+		t.Errorf("the row hides its reason: %q", rec.Body.String())
+	}
+}
+
 func TestQueueRowDefaultOpenState(t *testing.T) {
 	srv := serverWith(t, noopProc{})
 	groups := []jobGroup{

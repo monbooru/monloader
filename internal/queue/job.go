@@ -311,6 +311,17 @@ func (j *Job) SetListedTo(cap, listedTo int) {
 	j.mu.Unlock()
 }
 
+func (j *Job) clearCut(next int) bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.Status != send.JobPartial || j.ErrorCode == "" || j.ListedTo == 0 || j.ListedTo != next {
+		return false
+	}
+	j.ErrorCode, j.Error = "", ""
+	j.Status = deriveStatus(j.Items)
+	return true
+}
+
 func (j *Job) capEndLocked() int {
 	if j.ListedTo > 0 {
 		return j.ListedTo

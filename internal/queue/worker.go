@@ -152,6 +152,7 @@ func (q *Queue) finish(j *Job) {
 	}
 	q.persistDelete(evicted)
 	j.signalDone()
+	q.settleCutWindow(j)
 	q.recordWatch(j)
 	q.autoContinue(j)
 	q.reconcileSeries(j)
