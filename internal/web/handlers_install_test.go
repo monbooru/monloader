@@ -1357,7 +1357,7 @@ func TestARefusedTokenIsNotAMonbooruThatIsDown(t *testing.T) {
 	seedRegistry(t, srv, installTree(t))
 	ts := newTestServer(t, srv)
 	for path, want := range map[string]string{
-		"/registry?view=themes":  "monbooru refused monloader's token. Pair again in Settings.</div>",
+		"/registry?view=themes":  "monbooru refused monloader's token. Pair again in Settings. Themes install into monloader only.</div>",
 		"/settings":              "(galleries unavailable; monbooru refused monloader's token)",
 		"/sites/danbooru/dialog": "(folders unavailable; monbooru refused monloader's token)",
 	} {
@@ -1381,14 +1381,27 @@ func TestEachViewsBannerSaysWhatItMeansThere(t *testing.T) {
 	ts := newTestServer(t, srv)
 	for _, view := range []string{"themes", "taggers", "plugins"} {
 		_, body := get(t, ts, "/registry?view="+view)
-		if !strings.Contains(body, "monbooru does not answer.</div>") || strings.Contains(body, "dial tcp") {
+		want := "monbooru does not answer.</div>"
+		if view == "themes" {
+			want = "monbooru does not answer. Themes install into monloader only.</div>"
+		}
+		if !strings.Contains(body, want) || strings.Contains(body, "dial tcp") {
 			t.Errorf("%s: the banner is not plain", view)
 		}
 		if strings.Contains(body, `<th class="c-target">monbooru</th>`) || strings.Contains(body, `data-label="monbooru"`) {
 			t.Errorf("%s keeps monbooru's column under the banner", view)
 		}
 	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Install = false })
+	const optionOff = "Installs into monbooru are turned off in the options."
+	if _, body := get(t, ts, "/registry?view=themes"); !strings.Contains(body, optionOff+" Themes install into monloader only.</div>") {
+		t.Error("the themes do not say the option keeps them out of monbooru")
+	}
 	mustUpdate(t, srv, func(c *config.Config) { c.Auth.Tokens = nil })
+	if _, body := get(t, ts, "/registry?view=themes"); strings.Contains(body, "reg-banner") {
+		t.Error("the option off warns on themes with no monbooru paired")
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Install = true })
 	for view, want := range map[string]string{
 		"themes":  "No monbooru is paired: themes install into monloader only.",
 		"taggers": "Pair a monbooru to install taggers into its workers.",

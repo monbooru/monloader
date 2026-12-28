@@ -587,7 +587,7 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, place registr
 	switch {
 	case s.Conf.Current().Registry.Install:
 		st, banner = s.Installs.State(r.Context(), view)
-	case view != registry.KindThemes:
+	case view != registry.KindThemes || s.hasPairedToken(monwire.AppMonbooru):
 		banner = installsOff
 	}
 	data["Install"] = true
@@ -596,6 +596,9 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, place registr
 	var rows []installRow
 	switch view {
 	case registry.KindThemes:
+		if banner != "" && s.hasPairedToken(monwire.AppMonbooru) {
+			data["InstallBanner"] = banner + " Themes install into monloader only."
+		}
 		data["AppHeads"] = s.themeTargets(banner)
 		rows = s.themeRows(v, st, banner)
 	case registry.KindTaggers:
