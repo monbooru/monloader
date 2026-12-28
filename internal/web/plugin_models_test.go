@@ -272,6 +272,7 @@ func TestAPluginInstallsAloneWhereNoWorkerTakesItsModel(t *testing.T) {
 	off.State = wireinstall.WorkerOffline
 	for name, to := range map[string][]string{"no worker named": nil, "one that went offline": {"box"}, "one that never was": {"nowhere"}} {
 		srv, ts, _, _ := upscaleWeb(t, "go", nil, off)
+		srv.Installs.Fetches = served(t, nil)
 		postClosed(t, ts, srv, "/registry/install?kind=plugins&name=upscale&target=monbooru", url.Values{"worker": to})
 		if jobs := waitJobs(t, srv); len(jobs) != 1 || jobs[0].Name != "upscale" {
 			t.Errorf("%s: jobs = %+v", name, jobs)

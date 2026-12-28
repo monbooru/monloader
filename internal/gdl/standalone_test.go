@@ -40,9 +40,9 @@ func stubRelease(t *testing.T, version string, corrupt bool) string {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	old := releaseBase
-	releaseBase = srv.URL + "/v"
-	t.Cleanup(func() { releaseBase = old })
+	oldRelease, oldSites := releaseBase, sitesBase
+	releaseBase, sitesBase = srv.URL+"/v", srv.URL+"/v"
+	t.Cleanup(func() { releaseBase, sitesBase = oldRelease, oldSites })
 	return srv.URL
 }
 

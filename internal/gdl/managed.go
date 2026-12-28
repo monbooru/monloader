@@ -180,7 +180,7 @@ func InstallManaged(ctx context.Context, stateDir, version string, progress Inst
 	report("resolving the release", 5)
 
 	installed := ""
-	sitesURL := "https://raw.githubusercontent.com/mikf/gallery-dl/v" + version + "/docs/supportedsites.md"
+	sitesURL := sitesBase + version + "/docs/supportedsites.md"
 	asset, ok := standaloneAssets[runtime.GOOS+"/"+runtime.GOARCH]
 	if IsNightly(version) {
 		nightly, err := nightlyAsset()
