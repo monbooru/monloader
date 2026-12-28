@@ -7,18 +7,19 @@
     <input type="search" class="rl-find" id="rules-find" aria-label="Find a rule" placeholder="Find a rule" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     <div class="rl-for"><span id="rules-for-label">Rules for</span>
       <input type="hidden" id="rules-for" value="{{.RulesFor}}">
-      <button type="button" class="rl-pick" id="rules-for-pick" aria-labelledby="rules-for-label rules-for-pick" aria-haspopup="true" aria-expanded="false"><span class="rl-pick-name">{{with .RulesFor}}{{.}}{{else}}every site{{end}}</span></button>
+      <button type="button" class="rl-pick" id="rules-for-pick" aria-labelledby="rules-for-label rules-for-pick" aria-haspopup="true" aria-expanded="false"><span class="rl-pick-name">{{with .RulesFor}}{{viewName .}}{{else}}every site{{end}}</span></button>
       <div class="rl-pop" id="rules-for-pop" hidden>
-        <input type="search" aria-label="Find a site" placeholder="Find a site" autocomplete="off">
+        <input type="search" aria-label="Find a site or a tagger" placeholder="Find a site or a tagger" autocomplete="off">
         {{template "rule_opts" .}}
       </div>
     </div>
     <span class="rl-links"><a href="#trace" id="rules-to-try">Try a tag ↓</a><a href="#rule-sets" id="rules-to-sets"{{if not .SetBlocks}} hidden{{end}}>{{len .SetBlocks}} set{{if ne (len .SetBlocks) 1}}s{{end}} ↓</a><a href="/registry?view=rules">Get rules in the Registry</a></span>
   </div>
-  <p class="field-hint rl-order">Read in order, 1 first: the first list with a rule for a tag decides. Inside a list, a site's rule wins over one for all sites, an exact tag over one with a *. Sets change at once; your rules wait for Save.</p>
+  <p class="field-hint rl-order">Read in order, 1 first: the first list with a rule for a tag decides. Inside a list, a site's rule wins over one for all sites, an exact tag over one with a *. Sets change at once; your rules wait for Save. A tagger's rules are read by monbooru when it tags: yours, then the sets', then the tagger's own.</p>
   <form method="POST" action="/rules" hx-post="/rules"{{template "in_place" "#your-rules"}} id="rules"{{with .RulesSaved}} data-saved="{{.}}"{{end}}>
     <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     <input type="hidden" name="site" value="{{.RulesFor}}">
+    {{if .TaggersListed}}<input type="hidden" name="taggers" value="1">{{end}}
     <div class="rlist">
       <div class="rl-h"><span class="ord">1</span><span class="nm"><b role="heading" aria-level="3">Your rules</b><span class="sub" id="rules-count"></span><a class="rl-share" href="/rules/share" data-label="Share your rules" data-wait="Share your rules (save first)">Share your rules</a></span></div>
       <div class="rl-body{{if .RuleGroups}} grouped{{end}}" id="rules-rows">
@@ -28,12 +29,14 @@
           <span class="ur-hint" data-action="drop">A <code>*</code> matches any text.</span>
           <span class="ur-hint" data-action="category">Drops every tag of this category. With every category, only the rating is left.</span>
           <span class="ur-hint" data-action="skip">Skips a post that has all these tags. <code>-tag</code> means it does not have it.</span>
+          <span class="ur-hint" data-action="tagger">A tagger's rule is kept in monbooru, which reads it when it tags. <a class="btn-link-accent" target="_blank" rel="noopener">Edit it there ↗</a></span>
         </template>
         <template id="rules-cats"><select name="r_match" aria-label="Category">{{range .RuleCategories}}<option{{if eq . "*"}} value="*"{{end}}>{{template "category_name" .}}</option>{{end}}</select></template>
         <template id="rules-group-new">{{template "rule_group_head" (dict "Key" "" "Name" "" "Description" "" "On" true)}}</template>
         {{with .GroupsProblem}}<p class="field-hint o-warn">{{.}}</p>{{end}}
         {{range .UnreadProfiles}}<p class="field-hint o-warn">{{.}}</p>{{end}}
-        <div class="ur-cols" aria-hidden="true"><span>Tag</span><span>Action</span><span>Becomes</span><span>Site</span><span>Group</span></div>
+        {{with .TaggerNote.Note}}<p class="field-hint{{if $.TaggerNote.Warn}} o-warn{{end}}">{{.}}</p>{{end}}
+        <div class="ur-cols" aria-hidden="true"><span>Tag</span><span>Action</span><span>Becomes</span><span>Where</span><span>Group</span></div>
         {{range .RuleGroups}}<div class="ug{{if not .On}} ug-off{{end}}" data-group="{{.Key}}" role="group" aria-label="Group {{.Name}}">{{template "rule_group_head" .}}
           {{range .Rows}}{{template "rule_row" (dict "Row" . "Sites" $.RuleChooser "Cats" $.RuleCategories)}}{{end}}
           <button type="button" class="btn-link-accent ug-add">[+ add rule to <span class="ug-to">{{with .Name}}{{.}}{{else}}new group{{end}}</span>]</button>

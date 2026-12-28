@@ -406,6 +406,12 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 @media (min-width: 841px) and (max-width: 900px) {
   .grouped :is(.ur, .ur-cols) { grid-template-columns: minmax(120px, 1fr) 124px minmax(120px, 1fr) 130px 120px var(--ur-x, 22px); }
 }
+.ur-tg:focus { outline: none; }
+.ur-tg > .ro { height: 24px; box-sizing: border-box; min-width: 0; padding: 0 9px; border-bottom: 1px dashed var(--border); font-size: 12px; line-height: 23px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ur-tg > .ro-m { grid-area: m; } .ur-tg > .ro-a { grid-area: a; } .ur-tg > .ro-t { grid-area: t; } .ur-tg > .ro-s { grid-area: s; color: var(--fg-dim); }
+.ur-tg > .ro-a.a-drop { color: var(--warning); }
+.ur-tg > a.ro-m { color: inherit; }
+.ur-tg > a.ro-m span { margin-left: 6px; color: var(--accent); }
 .ur-comment { grid-template-areas: "n n n s x"; }
 .ur-comment .ur-note { grid-area: n; color: var(--fg-dim); font-size: 12px; overflow-wrap: anywhere; }
 .ur-comment .ur-note-site { grid-area: s; color: var(--fg-dim); font-size: 12px; padding-left: 8px; }
@@ -474,6 +480,11 @@ dialog textarea { resize: vertical; max-height: 60vh; }
   .ur.nt > .ur-target { display: none; }
   .ur-comment { grid-template-areas: "n n n x" "s s s s"; }
   .ur-comment .ur-note-site { padding-left: 0; }
+  .ur.ur-tg { grid-template-columns: max-content minmax(0, 1fr); grid-template-areas: "m s" "a t" "w w"; gap: 0 6px; }
+  .ur-tg > .ro { height: 20px; border-bottom: 0; line-height: 20px; }
+  .ur-tg > .ro-m { max-width: 60vw; }
+  .ur-tg > .ro-a { padding-right: 0; color: var(--fg-dim); }
+  .ur-tg > .ro-s { text-align: right; }
 }
 @media (max-width: 600px) {
   .rl-set .rl-h .nm { display: contents; }

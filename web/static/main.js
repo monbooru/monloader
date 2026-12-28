@@ -406,7 +406,10 @@ document.addEventListener("keydown", function (e) {
   var finding = "";
   var touched = false;
   function skipRow(row) {
-    return row.classList.contains("ur-comment") || row.querySelector('select[name="r_action"]').value === "skip";
+    return row.classList.contains("ur-comment") || row.querySelector('[name="r_action"]').value === "skip";
+  }
+  function taggerOf(site) {
+    return site.indexOf("tagger:") === 0 ? site.slice(7) : "";
   }
   function rulesText(n) {
     return n + " rule" + (n === 1 ? "" : "s");
@@ -420,7 +423,7 @@ document.addEventListener("keydown", function (e) {
     finding = finder.value;
     var q = finding.trim().toLowerCase();
     rows.querySelectorAll(".ur").forEach(function (row) {
-      var keep = !site || row.dataset.site === site || row.dataset.shown === "1" || (!row.dataset.site && !(site === "ptr" && skipRow(row)));
+      var keep = !site || row.dataset.site === site || row.dataset.shown === "1" || (!row.dataset.site && !taggerOf(site) && !(site === "ptr" && skipRow(row)));
       var counted = !row.classList.contains("ur-comment") && !row.classList.contains("gone");
       if (keep && counted) {
         all++;
@@ -458,6 +461,8 @@ document.addEventListener("keydown", function (e) {
     toSets.textContent = sets + (sets === 1 ? " set" : " sets") + " ↓";
     if (q) {
       text = own + global + off + " of " + rulesText(all);
+    } else if (taggerOf(site)) {
+      text = rulesText(own + global) + " for tagger " + taggerOf(site);
     } else if (site) {
       var opt = document.querySelector('#rules-for-pop .rl-opt[data-site="' + CSS.escape(site) + '"]');
       var sets = opt && opt.dataset.sets ? Number(opt.dataset.sets) : 0;
@@ -588,9 +593,12 @@ document.addEventListener("keydown", function (e) {
     finder.value = "";
     var row = document.getElementById("rules-new").content.firstElementChild.cloneNode(true);
     place(row, block || rows.querySelector(".ug-none"));
-    var s = site || holder.value;
+    var s = site || (taggerOf(holder.value) ? "" : holder.value);
     row.querySelector('select[name="r_site"]').value = s;
     row.dataset.site = s;
+    if (taggerOf(holder.value)) {
+      row.dataset.shown = "1";
+    }
     var match = row.querySelector('[name="r_match"]');
     match.value = tag || "";
     nameRow(row);
@@ -678,12 +686,21 @@ document.addEventListener("keydown", function (e) {
     }
     var help = document.getElementById("rules-help");
     help.replaceChildren();
-    var action = row.querySelector('select[name="r_action"]').value;
+    var action = row.querySelector('[name="r_action"]').value;
     var hint = document.getElementById("rules-hints").content.querySelector('[data-action="' + action + '"]');
     if (!hint) {
       return;
     }
     hint = hint.cloneNode(true);
+    var there = hint.querySelector("a");
+    if (there) {
+      var link = row.querySelector("a.ro-m");
+      if (link) {
+        there.href = link.href;
+      } else {
+        there.remove();
+      }
+    }
     if (!window.matchMedia("(max-width: 840px)").matches) {
       help.append.apply(help, Array.prototype.slice.call(hint.childNodes));
       return;
@@ -955,7 +972,7 @@ document.addEventListener("keydown", function (e) {
     rows.querySelectorAll(".ur[data-shown]").forEach(function (row) {
       delete row.dataset.shown;
     });
-    pick.querySelector(".rl-pick-name").textContent = site || "every site";
+    pick.querySelector(".rl-pick-name").textContent = taggerOf(site) ? "tagger " + taggerOf(site) : site || "every site";
     var url = new URL(location.href);
     if (site) {
       url.searchParams.set("site", site);

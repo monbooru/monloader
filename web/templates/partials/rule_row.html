@@ -5,6 +5,10 @@
   <span class="ur-note">{{$r.Match}}</span><span class="ur-note-site">{{with $r.Site}}{{.}}{{else}}all sites{{end}}</span>
   <button type="button" class="rm ur-del" title="Remove this line">[x]</button>
   {{with $r.Refused}}<span class="ur-why">not saved: {{.}}</span>{{end}}
+</div>{{else if eq $r.Action "tagger"}}<div class="ur ur-tg" data-site="tagger:{{$r.Site}}" tabindex="-1" role="group" aria-label="Tagger rule {{$r.Match}}">
+  <input type="hidden" name="r_action" value="tagger"><input type="hidden" name="r_match" value="{{$r.Match}}"><input type="hidden" name="r_target" value="{{$r.Target}}"><input type="hidden" name="r_site" value="{{$r.Site}}"><input type="hidden" name="r_orig" value=""><input type="hidden" name="r_group" value="{{$r.Group}}">
+  {{with $r.Link}}<a class="ro ro-m" href="{{.}}" target="_blank" rel="noopener" title="Edit {{$r.Match}} in monbooru">{{$r.Match}}<span aria-hidden="true">↗</span></a>{{else}}<span class="ro ro-m" title="{{$r.Match}}">{{$r.Match}}</span>{{end}}
+  <span class="ro ro-a{{if not $r.Target}} a-drop{{end}}">{{if $r.Target}}rename to{{else}}drop tag{{end}}</span><span class="ro ro-t" title="{{$r.Target}}">{{$r.Target}}</span><span class="ro ro-s" title="tagger {{$r.Site}}">tagger {{$r.Site}}</span>
 </div>{{else}}<div class="ur{{if ne $r.Action "rename"}} nt{{end}}{{if $r.Refused}} bad{{end}}" data-site="{{$r.Site}}" role="group" aria-label="{{with $r.Match}}Rule {{.}}{{else}}New rule{{end}}">
   {{if eq $r.Action "category"}}<select name="r_match" aria-label="Category">{{range $.Cats}}<option{{if eq . "*"}} value="*"{{end}}{{if eq . $r.Match}} selected{{end}}>{{template "category_name" .}}</option>{{end}}</select>{{else}}<input type="text" name="r_match" aria-label="Tag" value="{{$r.Match}}" placeholder="{{if eq $r.Action "skip"}}tags{{else}}tag{{end}}" autocapitalize="off" autocorrect="off" spellcheck="false">{{end}}
   <select name="r_action" aria-label="Action" class="{{if eq $r.Action "skip"}}a-skip{{else if or (eq $r.Action "drop") (eq $r.Action "category")}}a-drop{{end}}">

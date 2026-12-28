@@ -392,6 +392,7 @@ func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 		}
 		s.mapper.ReloadSets()
 	}
+	taggers := s.askTaggerRules(r)
 	data, ok := s.setDialogData(r, name, posted)
 	if !ok {
 		http.NotFound(w, r)
@@ -402,5 +403,5 @@ func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	s.RenderTemplate(w, "set_dialog", data)
 	s.RenderTemplate(w, "rule_sets", map[string]any{"SetBlocks": s.setBlocks(s.reg.View()), "SetOffers": s.setOffers(s.reg.View()), "CSRFToken": s.csrf(r), "OOB": true})
-	s.RenderTemplate(w, "rule_opts", map[string]any{"RuleChooser": s.ruleChooser(s.ruleRows()), "OOB": true})
+	s.RenderTemplate(w, "rule_opts", map[string]any{"RuleChooser": s.ruleChooser(slices.Concat(s.ruleRows(), taggers().Rows)), "OOB": true})
 }

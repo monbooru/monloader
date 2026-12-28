@@ -141,15 +141,21 @@ func (s *Server) rulesData(r *http.Request) map[string]any {
 func (s *Server) rulesPageData(r *http.Request, refused *rowError, in ...*groupError) map[string]any {
 	data := s.base(r, pageRules, "Rules - "+s.TitleName())
 	data["Cfg"] = s.Conf.Current()
+	posted := r.Method == http.MethodPost && r.Form.Has("r_action")
+	listed := posted && r.Form.Has("taggers")
+	var answer func() yourTaggers
+	if !listed {
+		answer = s.askTaggerRules(r)
+	}
 	rows := s.ruleRows()
+	saved := rows
 	file, _, err := s.readGroups()
 	if err != nil {
 		data["GroupsProblem"] = "The groups could not be read: " + err.Error()
 	}
 	data["UnreadProfiles"] = s.unreadProfiles()
 	gs := savedGroups(file)
-	if r.Method == http.MethodPost && r.Form.Has("r_action") {
-		data["RulesSaved"] = savedRowsState(placeRows(rows, savedGroups(file)))
+	if posted {
 		rows = postedRuleRows(r)
 		gs = postedGroups(r)
 		if refused != nil && refused.index < len(rows) {
@@ -167,9 +173,23 @@ func (s *Server) rulesPageData(r *http.Request, refused *rowError, in ...*groupE
 		}
 	}
 	cats, known := s.ruleCategoryOptions(r, rows)
+	var taggers yourTaggers
+	if listed {
+		taggers.Rows = postedTaggerRows(rows)
+	} else {
+		taggers = answer()
+		rows = slices.Concat(rows, taggers.Rows)
+	}
+	if posted {
+		data["RulesSaved"] = savedRowsState(placeRows(slices.Concat(saved, taggers.Rows), savedGroups(file)))
+	}
+	data["TaggersListed"], data["TaggerNote"] = taggers.Note == "", taggers
 	for i := range rows {
 		if known && rows[i].Warn == "" {
 			rows[i].Warn = strangeCategory(rows[i], cats)
+		}
+		if rows[i].Action == ruleKindTagger {
+			rows[i].Link = s.taggerLink(rows[i].Site, rows[i].Match)
 		}
 	}
 	chooser := s.ruleChooser(rows)

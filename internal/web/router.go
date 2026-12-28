@@ -314,6 +314,7 @@ func templateFuncs() template.FuncMap {
 		"draft":        draft,
 		"newRuleRow":   func() ruleRow { return ruleRow{Action: mapping.RuleKindRename} },
 		"skipRule":     skipRule,
+		"viewName":     viewName,
 	}
 }
 

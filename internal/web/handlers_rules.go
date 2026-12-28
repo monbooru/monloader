@@ -27,6 +27,7 @@ type ruleRow struct {
 	Orig                        string
 	Group                       string
 	Off                         bool
+	Link                        string
 }
 
 func (r ruleRow) key() string {
@@ -312,7 +313,10 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 	seen := map[string]int{}
 	for i, row := range rows {
 		ptrSkip := view == config.SitePTR && (row.Comment || row.Action == mapping.RuleKindSkip)
-		visible := view == "" || row.Site == view || (row.Site == "" && !ptrSkip)
+		visible := view == "" || row.Site == view || (row.Site == "" && !ptrSkip && !strings.HasPrefix(view, taggerView))
+		if row.Action == ruleKindTagger {
+			visible = view == "" || view == taggerView+row.Site
+		}
 		if visible {
 			shown++
 		}
@@ -322,6 +326,9 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 		}
 		refuse := func(format string, args ...any) error {
 			return &rowError{row: at.row, index: at.index, hidden: at.hidden, msg: fmt.Sprintf(format, args...)}
+		}
+		if row.Action == ruleKindTagger {
+			continue
 		}
 		if row.Comment {
 			row.Action = mapping.RuleKindSkip
@@ -660,20 +667,25 @@ type siteChoice struct {
 // rules, the list it shows, then the sites with rules of their own, yours or
 // those of a set that is on, with their counts, then the others.
 type ruleChooser struct {
-	Total int
-	Own   []siteChoice
-	Other []string
+	Total   int
+	Own     []siteChoice
+	Taggers []siteChoice
+	Other   []string
 }
 
 func (s *Server) ruleChooser(rows []ruleRow) ruleChooser {
 	sets := s.mapper.SetRuleCounts()
-	yours := map[string]int{}
+	yours, taggers := map[string]int{}, map[string]int{}
 	var c ruleChooser
 	for _, row := range rows {
 		if row.Comment || row.Match == "" || row.Off {
 			continue
 		}
 		c.Total++
+		if row.Action == ruleKindTagger {
+			taggers[row.Site]++
+			continue
+		}
 		if row.Site != "" {
 			yours[row.Site]++
 		}
@@ -682,6 +694,9 @@ func (s *Server) ruleChooser(rows []ruleRow) ruleChooser {
 	maps.Copy(names, yours)
 	for _, name := range slices.Sorted(maps.Keys(names)) {
 		c.Own = append(c.Own, siteChoice{Name: name, Count: yours[name], Sets: sets[name]})
+	}
+	for _, name := range slices.Sorted(maps.Keys(taggers)) {
+		c.Taggers = append(c.Taggers, siteChoice{Name: name, Count: taggers[name]})
 	}
 	for _, name := range s.ruleSiteOptions() {
 		if _, own := names[name]; !own {
@@ -692,6 +707,9 @@ func (s *Server) ruleChooser(rows []ruleRow) ruleChooser {
 }
 
 func (c ruleChooser) has(site string) bool {
+	if tagger, ok := strings.CutPrefix(site, taggerView); ok {
+		return slices.ContainsFunc(c.Taggers, func(o siteChoice) bool { return o.Name == tagger })
+	}
 	return slices.Contains(c.Other, site) || slices.ContainsFunc(c.Own, func(o siteChoice) bool { return o.Name == site })
 }
 
