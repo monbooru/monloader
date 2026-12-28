@@ -125,18 +125,30 @@ func ValidateProfile(p Profile) error {
 
 // A bad file is skipped with a warning, never a boot failure: the
 // built-in or generic profile applies until it is fixed.
-func loadUserProfiles(dir string) map[string]userFile {
+func readUserFile(path string) (userFile, error) {
+	var f userFile
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return f, err
+	}
+	if err := json.Unmarshal(data, &f); err != nil {
+		return f, err
+	}
+	return f, ValidateProfile(f.Profile)
+}
+
+func loadUserProfiles(dir string) (out map[string]userFile, unread map[string]error) {
 	if dir == "" {
-		return nil
+		return nil, nil
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if !os.IsNotExist(err) {
 			logx.Warnf("profiles: reading %s: %v", dir, err)
 		}
-		return nil
+		return nil, nil
 	}
-	out := map[string]userFile{}
+	out, unread = map[string]userFile{}, map[string]error{}
 	for _, e := range entries {
 		name, isJSON := strings.CutSuffix(e.Name(), ".json")
 		if e.IsDir() || !isJSON {
@@ -146,21 +158,36 @@ func loadUserProfiles(dir string) map[string]userFile {
 			logx.Warnf("profiles: ignoring %s: not a valid gallery-dl category name", e.Name())
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		f, err := readUserFile(filepath.Join(dir, e.Name()))
 		if err != nil {
-			logx.Warnf("profiles: reading %s: %v", e.Name(), err)
-			continue
-		}
-		var f userFile
-		if err := json.Unmarshal(data, &f); err != nil {
 			logx.Warnf("profiles: skipping %s: %v", e.Name(), err)
-			continue
-		}
-		if err := ValidateProfile(f.Profile); err != nil {
-			logx.Warnf("profiles: skipping %s: %v", e.Name(), err)
+			unread[name] = err
 			continue
 		}
 		out[name] = f
+	}
+	return out, unread
+}
+
+func unreadProfile(category string, err error) error {
+	return fmt.Errorf("the profile file %s.json could not be read: %w", category, err)
+}
+
+func (m *Mapper) checkUserFile(category string) error {
+	if _, err := readUserFile(filepath.Join(m.userDir, category+".json")); err != nil && !os.IsNotExist(err) {
+		return unreadProfile(category, err)
+	}
+	return nil
+}
+
+func (m *Mapper) UnreadProfiles() []error {
+	if len(m.view().unread) > 0 {
+		m.reload()
+	}
+	unread := m.view().unread
+	var out []error
+	for _, name := range slices.Sorted(maps.Keys(unread)) {
+		out = append(out, unreadProfile(name, unread[name]))
 	}
 	return out
 }
@@ -214,6 +241,9 @@ func (m *Mapper) SaveUserProfile(category string, p Profile) error {
 	if err := m.CheckUserProfile(category, p); err != nil {
 		return err
 	}
+	if err := m.checkUserFile(category); err != nil {
+		return err
+	}
 	f := userFile{Profile: p}
 	if base, ok := m.shipped(category); ok {
 		if shippedApplies(base, p) {
@@ -236,12 +266,34 @@ func (m *Mapper) SaveUserProfile(category string, p Profile) error {
 	return nil
 }
 
+func (m *Mapper) KeepUserProfile(category string) (restore func() error, err error) {
+	path := filepath.Join(m.userDir, category+".json")
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	had := err == nil
+	return func() error {
+		defer m.reload()
+		if had {
+			return fsx.WriteFile(path, data)
+		}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}, nil
+}
+
 func (m *Mapper) DeleteUserProfile(category string) error {
 	if m.userDir == "" {
 		return fmt.Errorf("no profiles directory configured")
 	}
 	if !ValidCategoryName(category) {
 		return fmt.Errorf("invalid site name %q", category)
+	}
+	if err := m.checkUserFile(category); err != nil {
+		return err
 	}
 	// Reverting can drop a user md5 template the lookup chain relies on.
 	if site := m.cfg.Current().FindSite(category); site != nil && site.LookupOrder > 0 {

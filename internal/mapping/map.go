@@ -62,6 +62,7 @@ type profileSet struct {
 	custom    map[string]bool
 	updated   map[string]Profile
 	files     map[string]userFile
+	unread    map[string]error
 }
 
 // A lookup order on a site with no md5 template only warns: profiles are
@@ -270,7 +271,7 @@ func (m *Mapper) reload() {
 	shipped := maps.Clone(m.builtin)
 	maps.Copy(shipped, updated)
 	profiles := maps.Clone(shipped)
-	files := loadUserProfiles(m.userDir)
+	files, unread := loadUserProfiles(m.userDir)
 	maps.DeleteFunc(files, func(category string, f userFile) bool {
 		base, ok := shipped[category]
 		return ok && shippedApplies(base, f.Profile)
@@ -286,7 +287,7 @@ func (m *Mapper) reload() {
 		profiles[category] = p
 		custom[category] = true
 	}
-	m.ps.Store(&profileSet{profiles: profiles, hostSite: hostIndex(profiles), aliasSite: aliasIndex(shipped, user), custom: custom, updated: updated, files: files})
+	m.ps.Store(&profileSet{profiles: profiles, hostSite: hostIndex(profiles), aliasSite: aliasIndex(shipped, user), custom: custom, updated: updated, files: files, unread: unread})
 }
 
 type LookupSource struct {

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -131,6 +132,57 @@ func TestRulesSaveWritesEachRowWhereItLived(t *testing.T) {
 	}
 	if srv.mapper.CustomProfile("e621") {
 		t.Error("e621 with no rule of its own should be back on its shipped profile")
+	}
+}
+
+func TestAFailedRulesSavePutsEveryFileBack(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		spoil func(t *testing.T, srv *Server, profiles string)
+	}{
+		{"the second profile", func(t *testing.T, _ *Server, profiles string) {
+			if err := os.MkdirAll(filepath.Join(profiles, "e621.json", "x"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"the config", func(t *testing.T, srv *Server, _ string) { srv.Conf.Persist(t.TempDir(), "") }},
+	} {
+		srv, ts := serveWeb(t, "")
+		mustUpdate(t, srv, func(c *config.Config) { c.Tags.Rules = map[string]string{"foo": "bar"} })
+		if err := groups.Write(srv.groupsPath(), groups.File{Groups: []groups.Group{{Name: "g", Rules: []groups.Rule{{Kind: "rename", Key: "foo"}}}}}); err != nil {
+			t.Fatal(err)
+		}
+		setSiteRules(t, srv, "danbooru", map[string]string{"was": "here"})
+		c.spoil(t, srv, filepath.Join(filepath.Dir(srv.groupsPath()), "profiles"))
+
+		v := rulesForm(
+			[4]string{"rename", "foo", "bar", ""},
+			[4]string{"rename", "new", "one", "danbooru"},
+			[4]string{"rename", "new", "two", "e621"},
+			[4]string{"rename", "new", "three", "konachan"},
+		)
+		for _, g := range []string{"g", "", "", ""} {
+			v.Add("r_group", g)
+		}
+		v.Add("g_key", "g")
+		v.Add("g_name", "g")
+		v.Add("g_desc", "")
+		v.Add("g_off", "1")
+		if body := readBody(t, postForm(t, ts, srv, "/rules", v)); !strings.Contains(body, "Could not save: ") || strings.Contains(body, "could not be put back") {
+			t.Errorf("%s: the page does not say that nothing was saved", c.name)
+		}
+
+		if got := srv.Conf.Current().Tags.Rules; !maps.Equal(got, map[string]string{"foo": "bar"}) {
+			t.Errorf("%s: rules for all sites = %q", c.name, got)
+		}
+		for site, want := range map[string]map[string]string{"danbooru": {"was": "here"}, "e621": nil, "konachan": nil} {
+			if got := srv.mapper.SiteTagRules(site); !maps.Equal(got, want) {
+				t.Errorf("%s: %s's rules = %q, want %q", c.name, site, got, want)
+			}
+		}
+		if f, _, err := srv.readGroups(); err != nil || len(f.Groups) != 1 || f.Groups[0].Off {
+			t.Errorf("%s: groups = %+v, %v", c.name, f, err)
+		}
 	}
 }
 

@@ -1136,8 +1136,18 @@ document.addEventListener("keydown", function (e) {
   document.body.addEventListener("htmx:beforeRequest", function (e) {
     if (e.target === form) {
       sent = { saved: saved, focus: focused() };
+      document.getElementById("your-rules").inert = true;
+      said.className = "ur-state";
+      said.textContent = "Saving...";
     } else if (e.target.closest("#rule-sets")) {
       moved = /^set-(up|down)-(.+)$/.exec(document.activeElement.id);
+    }
+  });
+  document.body.addEventListener("htmx:afterRequest", function (e) {
+    if (e.target === form && !e.detail.successful) {
+      document.getElementById("your-rules").inert = false;
+      touched = true;
+      review();
     }
   });
   document.body.addEventListener("htmx:afterSettle", function (e) {

@@ -84,14 +84,20 @@ func TestOnOffMoveAndRemove(t *testing.T) {
 	if got := names(); !slices.Equal(got, []string{"a", "c", "b"}) || c.RuleSets[2].On {
 		t.Errorf("order = %v, sets = %+v", got, c.RuleSets)
 	}
-	if err := Remove(c, dir, "c", []string{"c"}); err != nil {
+	if err := Remove(c, "c", []string{"c"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "c.json")); err != nil {
+		t.Errorf("the copy goes before the config is saved: %v", err)
+	}
+	if err := DeleteCopy(dir, "c"); err != nil {
 		t.Fatal(err)
 	}
 	if got := names(); !slices.Equal(got, []string{"a", "b"}) {
 		t.Errorf("order = %v", got)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "c.json")); !os.IsNotExist(err) {
-		t.Error("remove deletes the copy")
+		t.Error("the copy stays")
 	}
 	if !slices.Contains(c.Registry.DismissedDefaults, "c") {
 		t.Error("a default removed is not offered again")

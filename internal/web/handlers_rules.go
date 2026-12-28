@@ -492,6 +492,10 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 		s.refuseRules(w, r, "could not read the groups: "+err.Error()+" - nothing was saved.", nil)
 		return
 	}
+	if unread := s.mapper.UnreadProfiles(); len(unread) > 0 {
+		s.refuseRules(w, r, unread[0].Error()+" - nothing was saved.", nil)
+		return
+	}
 	posted := postedRuleRows(r)
 	gs := slices.DeleteFunc(postedGroups(r), func(g ruleGroup) bool { return untouchedGroup(g, posted) })
 	if err := checkGroups(gs); err != nil {
@@ -548,15 +552,36 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := groups.Write(s.groupsPath(), groupsFile(gs, save.rows)); err != nil {
-		s.refuseRules(w, r, "could not save: "+err.Error(), nil)
-		return
-	}
-	undo := func(err error) {
-		if back := groups.Restore(s.groupsPath(), before); back != nil {
-			err = fmt.Errorf("%w; the groups could not be put back: %v", err, back)
+	var undo []func() error
+	refuse := func(err error) {
+		for _, back := range slices.Backward(undo) {
+			if failed := back(); failed != nil {
+				err = fmt.Errorf("%w; a file could not be put back: %v", err, failed)
+			}
 		}
 		s.refuseRules(w, r, "could not save: "+err.Error(), nil)
+	}
+	if err := groups.Write(s.groupsPath(), groupsFile(gs, save.rows)); err != nil {
+		refuse(err)
+		return
+	}
+	undo = append(undo, func() error { return groups.Restore(s.groupsPath(), before) })
+	for _, site := range slices.Sorted(maps.Keys(sites)) {
+		p := s.profileForRules(site)
+		if maps.Equal(p.TagRules, save.siteRules[site]) {
+			continue
+		}
+		back, err := s.mapper.KeepUserProfile(site)
+		if err != nil {
+			refuse(err)
+			return
+		}
+		undo = append(undo, back)
+		p.TagRules = save.siteRules[site]
+		if err := s.mapper.SaveUserProfile(site, p); err != nil {
+			refuse(err)
+			return
+		}
 	}
 	err = s.Conf.Update(func(c *config.Config) error {
 		c.Tags.Rules = save.globalRules
@@ -585,19 +610,8 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		undo(err)
+		refuse(err)
 		return
-	}
-	for _, site := range slices.Sorted(maps.Keys(sites)) {
-		p := s.profileForRules(site)
-		if maps.Equal(p.TagRules, save.siteRules[site]) {
-			continue
-		}
-		p.TagRules = save.siteRules[site]
-		if err := s.mapper.SaveUserProfile(site, p); err != nil {
-			undo(err)
-			return
-		}
 	}
 	s.refreshSiteLists()
 	switch save.untagged {

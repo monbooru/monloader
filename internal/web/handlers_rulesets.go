@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/registry"
@@ -128,7 +129,7 @@ func (s *Server) setAction(w http.ResponseWriter, r *http.Request) {
 			sets.Move(c, name, op == "up")
 		case "remove":
 			msg = "Removed " + name + "."
-			return sets.Remove(c, dir, name, v.Copy.Index.Defaults.Rules)
+			return sets.Remove(c, name, v.Copy.Index.Defaults.Rules)
 		case "dismiss":
 			sets.Dismiss(c, name)
 		default:
@@ -143,6 +144,11 @@ func (s *Server) setAction(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.setBack(w, r, "err", err.Error())
 		return
+	}
+	if op == "remove" {
+		if err := sets.DeleteCopy(dir, name); err != nil {
+			logx.Warnf("rules: set %s is removed, its copy stays: %v", name, err)
+		}
 	}
 	s.mapper.ReloadSets()
 	if line := updateReport(report); line != "" {

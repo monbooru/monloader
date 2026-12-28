@@ -125,6 +125,14 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 	return data
 }
 
+func (s *Server) unreadProfiles() []string {
+	var out []string
+	for _, err := range s.mapper.UnreadProfiles() {
+		out = append(out, capital(err.Error())+". What it holds does not apply until it is fixed or deleted.")
+	}
+	return out
+}
+
 func (s *Server) rulesData(r *http.Request) map[string]any {
 	return s.rulesPageData(r, nil)
 }
@@ -138,6 +146,7 @@ func (s *Server) rulesPageData(r *http.Request, refused *rowError, in ...*groupE
 	if err != nil {
 		data["GroupsProblem"] = "The groups could not be read: " + err.Error()
 	}
+	data["UnreadProfiles"] = s.unreadProfiles()
 	gs := savedGroups(file)
 	if r.Method == http.MethodPost && r.Form.Has("r_action") {
 		data["RulesSaved"] = savedRowsState(placeRows(rows, savedGroups(file)))
@@ -195,6 +204,7 @@ func (s *Server) sitesData(r *http.Request) map[string]any {
 	data := s.base(r, pageSites, "Sites - "+s.TitleName())
 	data["Cfg"] = s.Conf.Current()
 	data["Defaults"] = config.Default()
+	data["UnreadProfiles"] = s.unreadProfiles()
 	data["SiteLines"] = s.siteLines()
 	data["LookupPanel"] = s.lookupPanel()
 	data["HostLabels"] = postedHostLabels(r, s.Conf.Current().HostLabels)

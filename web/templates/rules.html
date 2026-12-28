@@ -32,6 +32,7 @@
         <template id="rules-cats"><select name="r_match" aria-label="Category">{{range .RuleCategories}}<option{{if eq . "*"}} value="*"{{end}}>{{template "category_name" .}}</option>{{end}}</select></template>
         <template id="rules-group-new">{{template "rule_group_head" (dict "Key" "" "Name" "" "Description" "" "On" true)}}</template>
         {{with .GroupsProblem}}<p class="field-hint o-warn">{{.}}</p>{{end}}
+        {{range .UnreadProfiles}}<p class="field-hint o-warn">{{.}}</p>{{end}}
         <div class="ur-cols" aria-hidden="true"><span>Tag</span><span>Action</span><span>Becomes</span><span>Site</span><span>Group</span></div>
         {{range .RuleGroups}}<div class="ug{{if not .On}} ug-off{{end}}" data-group="{{.Key}}" role="group" aria-label="Group {{.Name}}">{{template "rule_group_head" .}}
           {{range .Rows}}{{template "rule_row" (dict "Row" . "Sites" $.RuleChooser "Cats" $.RuleCategories)}}{{end}}

@@ -127,23 +127,26 @@ func Update(c *config.Config, dir, name string, data []byte) (Report, error) {
 	return rep, nil
 }
 
-// Remove deletes the copy and the block; a default removed is not offered
-// again.
-func Remove(c *config.Config, dir, name string, defaults []string) error {
+// Remove drops the block; a default removed is not offered again.
+func Remove(c *config.Config, name string, defaults []string) error {
 	i := find(c, name)
 	if i < 0 {
 		return fmt.Errorf("set %s is not added", name)
 	}
+	c.RuleSets = slices.Delete(c.RuleSets, i, i+1)
+	if slices.Contains(defaults, name) {
+		DismissDefault(c, name)
+	}
+	return nil
+}
+
+func DeleteCopy(dir, name string) error {
 	path, err := copyPath(dir, name)
 	if err != nil {
 		return err
 	}
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err
-	}
-	c.RuleSets = slices.Delete(c.RuleSets, i, i+1)
-	if slices.Contains(defaults, name) {
-		DismissDefault(c, name)
 	}
 	return nil
 }
