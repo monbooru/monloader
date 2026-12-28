@@ -211,7 +211,7 @@ func (s *Server) yourSetRules() []shareRule {
 func setRuleOf(row ruleRow) (registry.Rule, string) {
 	var rule registry.Rule
 	switch row.Action {
-	case ruleKindTagger:
+	case groups.KindTagger:
 		category, name, _ := strings.Cut(row.Target, ":")
 		if name == row.Match {
 			name = ""

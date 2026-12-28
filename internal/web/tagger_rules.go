@@ -15,10 +15,7 @@ import (
 	"github.com/monbooru/monwire/send"
 )
 
-const (
-	ruleKindTagger = "tagger"
-	taggerView     = "tagger:"
-)
+const taggerView = "tagger:"
 
 // yourTaggers is what monbooru answered with your tagger rules, or the note
 // saying why they are not listed.
@@ -76,7 +73,7 @@ func taggerRulesWhy(err error) string {
 }
 
 func taggerRuleRow(rule loader.TaggerRule) ruleRow {
-	row := ruleRow{Action: ruleKindTagger, Match: rule.Label, Site: rule.Tagger}
+	row := ruleRow{Action: groups.KindTagger, Match: rule.Label, Site: rule.Tagger}
 	if rule.Category != "" {
 		name := rule.Name
 		if name == "" {
@@ -90,7 +87,7 @@ func taggerRuleRow(rule loader.TaggerRule) ruleRow {
 func postedTaggerRows(rows []ruleRow) []ruleRow {
 	var out []ruleRow
 	for _, row := range rows {
-		if row.Action == ruleKindTagger {
+		if row.Action == groups.KindTagger {
 			out = append(out, row)
 		}
 	}
@@ -104,7 +101,7 @@ func taggersInGroups(rows []ruleRow, f groups.File) []ruleRow {
 	in := map[member]groups.Group{}
 	for _, g := range f.Groups {
 		for _, m := range g.Rules {
-			if m.Kind == ruleKindTagger {
+			if m.Kind == groups.KindTagger {
 				in[member{m.Site, m.Key}] = g
 			}
 		}
@@ -119,7 +116,7 @@ func taggersInGroups(rows []ruleRow, f groups.File) []ruleRow {
 
 func hasTaggerRules(f groups.File, group string) bool {
 	return slices.ContainsFunc(f.Groups, func(g groups.Group) bool {
-		return g.Name == group && slices.ContainsFunc(g.Rules, func(m groups.Rule) bool { return m.Kind == ruleKindTagger })
+		return g.Name == group && slices.ContainsFunc(g.Rules, func(m groups.Rule) bool { return m.Kind == groups.KindTagger })
 	})
 }
 
@@ -132,7 +129,7 @@ func keepTaggerRules(f, saved groups.File, gs []ruleGroup) {
 				continue
 			}
 			for _, m := range was.Rules {
-				if m.Kind == ruleKindTagger {
+				if m.Kind == groups.KindTagger {
 					f.Groups[i].Rules = append(f.Groups[i].Rules, m)
 				}
 			}

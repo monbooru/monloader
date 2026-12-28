@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/groups"
 	"github.com/monbooru/monloader/internal/queue"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
@@ -48,11 +50,23 @@ func (h *Handler) tagRulesBatch(w http.ResponseWriter, r *http.Request) {
 }
 
 // taggerRules are the tagger rules of the rule sets that are on, for
-// monbooru to lay between a tagger's stock rules and your mappings.
+// monbooru to lay between a tagger's stock rules and your mappings, and your
+// mappings a group switched off, for it to leave out.
 func (h *Handler) taggerRules(w http.ResponseWriter, r *http.Request) {
 	out := loader.TaggerRules{Rules: []loader.TaggerRule{}}
 	for _, t := range h.mapper.SetTaggerRules() {
 		out.Rules = append(out.Rules, loader.TaggerRule{Set: t.Set, Tagger: t.Tagger, Label: t.Label, Category: t.Category, Name: t.Rename})
+	}
+	f, _, err := groups.Read(groups.Path(h.mapper.SetsPath()))
+	if err != nil {
+		logx.Warnf("rules: the groups could not be read: %v", err)
+	}
+	for _, g := range f.Groups {
+		for _, m := range g.Rules {
+			if g.Off && m.Kind == groups.KindTagger {
+				out.Off = append(out.Off, loader.TaggerOff{Tagger: m.Site, Label: m.Key, Group: g.Name})
+			}
+		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

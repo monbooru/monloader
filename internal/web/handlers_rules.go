@@ -86,7 +86,7 @@ func (s *Server) ruleRows() []ruleRow {
 			continue
 		}
 		for _, m := range g.Rules {
-			if m.Kind == ruleKindTagger {
+			if m.Kind == groups.KindTagger {
 				continue
 			}
 			rows = append(rows, describedRow(ruleRow{Action: m.Kind, Match: m.Key, Target: m.Target, Site: m.Site, Group: g.Name, Off: true}))
@@ -318,7 +318,7 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 	for i, row := range rows {
 		ptrSkip := view == config.SitePTR && (row.Comment || row.Action == mapping.RuleKindSkip)
 		visible := view == "" || row.Site == view || (row.Site == "" && !ptrSkip && !strings.HasPrefix(view, taggerView))
-		if row.Action == ruleKindTagger {
+		if row.Action == groups.KindTagger {
 			visible = view == "" || view == taggerView+row.Site
 		}
 		if visible {
@@ -331,7 +331,7 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 		refuse := func(format string, args ...any) error {
 			return &rowError{row: at.row, index: at.index, hidden: at.hidden, msg: fmt.Sprintf(format, args...)}
 		}
-		if row.Action == ruleKindTagger {
+		if row.Action == groups.KindTagger {
 			row.Target = ""
 			if !taggers[row.key()] {
 				out.rows = append(out.rows, row)
@@ -695,7 +695,7 @@ func (s *Server) ruleChooser(rows []ruleRow) ruleChooser {
 			continue
 		}
 		c.Total++
-		if row.Action == ruleKindTagger {
+		if row.Action == groups.KindTagger {
 			taggers[row.Site]++
 			continue
 		}

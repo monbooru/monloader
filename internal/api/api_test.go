@@ -1692,6 +1692,18 @@ func TestTaggerRulesListTheSetsThatAreOnInOrder(t *testing.T) {
 	if string(got) != want {
 		t.Errorf("rules = %s\nwant %s", got, want)
 	}
+	if _, sent := body["off"]; sent {
+		t.Errorf("off = %v with no group", body["off"])
+	}
+	if err := os.WriteFile(filepath.Join(root, "groups.json"), []byte(`{"groups": [
+		{"name": "on", "rules": [{"kind": "tagger", "site": "wd-swinv2", "key": "solo"}]},
+		{"name": "text", "off": true, "rules": [{"kind": "drop", "key": "tagme"}, {"kind": "tagger", "site": "wd-swinv2", "key": "english_text"}]}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	off, _ := json.Marshal(wantJSON(t, "GET", srv.URL+"/api/v1/rules/taggers", "", 200)["off"])
+	if want := `[{"group":"text","label":"english_text","tagger":"wd-swinv2"}]`; string(off) != want {
+		t.Errorf("off = %s\nwant %s", off, want)
+	}
 	empty := wantJSON(t, "GET", serveCfg(t, testCfg("")).URL+"/api/v1/rules/taggers", "", 200)
 	if rules, ok := empty["rules"].([]any); !ok || len(rules) != 0 {
 		t.Errorf("no set: %v, want an empty list", empty["rules"])

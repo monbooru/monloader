@@ -17,6 +17,7 @@ import (
 	"github.com/monbooru/moncore/desktop"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
+	"github.com/monbooru/monloader/internal/groups"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/outcome"
@@ -188,7 +189,7 @@ func (s *Server) rulesPageData(r *http.Request, refused *rowError, in ...*groupE
 		if known && rows[i].Warn == "" {
 			rows[i].Warn = strangeCategory(rows[i], cats)
 		}
-		if rows[i].Action == ruleKindTagger {
+		if rows[i].Action == groups.KindTagger {
 			rows[i].Link = s.taggerLink(rows[i].Site, rows[i].Match)
 		}
 	}

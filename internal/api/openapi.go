@@ -707,7 +707,8 @@ func (h *Handler) endpoints() []endpoint {
 			Method: "GET", Path: "/api/v1/rules/taggers",
 			Summary: "The rule sets' rules for auto-taggers", OperationID: "taggerRules",
 			Description: "The tagger rules of the rule sets that are on, in the sets' order, your edits applied: " +
-				"monbooru applies the first rule for a tagger's label, between the tagger's stock rules and your mappings.",
+				"monbooru applies the first rule for a tagger's label, between the tagger's stock rules and your mappings. " +
+				"off names the mappings of yours in monbooru that a group switched off on the Rules page: monbooru leaves them out.",
 			Responses: []response{
 				{Status: "200", Description: "Every tagger rule of the sets that are on", Ref: "TaggerRules"},
 			},
@@ -941,6 +942,12 @@ var apiSchemas = []apiSchema{
 	}},
 	{Name: "TaggerRules", Props: []prop{
 		{Name: "rules", Type: "array", Items: &prop{Ref: "TaggerRule"}},
+		{Name: "off", Type: "array", Items: &prop{Ref: "TaggerOff"}, Description: "Absent when no group that is off holds a tagger rule"},
+	}},
+	{Name: "TaggerOff", Props: []prop{
+		{Name: "tagger", Type: "string"},
+		{Name: "label", Type: "string", Description: "The label as the tagger sends it"},
+		{Name: "group", Type: "string", Description: "The group that is off"},
 	}},
 	{Name: "TaggerRule", Props: []prop{
 		{Name: "set", Type: "string", Description: "The rule set it comes from"},

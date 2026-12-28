@@ -10,6 +10,10 @@ import (
 	"github.com/monbooru/moncore/fsx"
 )
 
+// KindTagger is a tagger rule of yours in monbooru: Site is the tagger and Key
+// the label.
+const KindTagger = "tagger"
+
 type Rule struct {
 	Kind   string `json:"kind"`
 	Site   string `json:"site,omitempty"`
