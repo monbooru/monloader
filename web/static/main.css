@@ -481,9 +481,9 @@ dialog textarea { resize: vertical; max-height: 60vh; }
   .ur.nt > .ur-target { display: none; }
   .ur-comment { grid-template-areas: "n n n x" "s s s s"; }
   .ur-comment .ur-note-site { padding-left: 0; }
-  .ur.ur-tg { grid-template-columns: max-content minmax(0, 1fr); grid-template-areas: "m s" "a t" "w w"; gap: 0 6px; }
+  .ur.ur-tg { grid-template-columns: max-content minmax(0, 1fr) auto; grid-template-areas: "m m s" "a t t" "w w w"; gap: 0 6px; }
   .ur-tg > .ro { height: 20px; border-bottom: 0; line-height: 20px; }
-  .ur-tg > .ro-m { max-width: 60vw; }
+  .ur-tg > .ro-s { max-width: 50vw; }
   .ur-tg > .ro-a { padding-right: 0; color: var(--fg-dim); }
   .ur-tg > .ro-s { text-align: right; }
 }
