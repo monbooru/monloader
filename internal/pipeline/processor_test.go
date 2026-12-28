@@ -77,6 +77,7 @@ type fakeRunner struct {
 	gotDownloadRng string
 	gotResolveURL  string
 	gotDownloadURL string
+	gotSearch      *string
 	downloadCalls  int
 	sidecarAdds    map[string]any
 
@@ -144,9 +145,9 @@ func (f *fakeRunner) FetchMeta(ctx context.Context, url string) (map[string]any,
 	return f.fetchMeta, nil
 }
 
-func (f *fakeRunner) Download(ctx context.Context, url, rng, workDir string, archive gdl.Archive, onFile func(gdl.Downloaded), deep bool) ([]gdl.Downloaded, error) {
+func (f *fakeRunner) Download(ctx context.Context, url, rng, workDir string, search *string, archive gdl.Archive, onFile func(gdl.Downloaded), deep bool) ([]gdl.Downloaded, error) {
 	f.gotArchive = archive
-	f.gotDownloadRng, f.gotDownloadURL = rng, url
+	f.gotDownloadRng, f.gotDownloadURL, f.gotSearch = rng, url, search
 	f.downloadCalls++
 
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
@@ -976,18 +977,19 @@ func gelbooruRows(first, n int) []gdl.Item {
 func TestPipelineALaterWindowRestartsBelowTheOldestPost(t *testing.T) {
 	const search = "https://gelbooru.com/index.php?page=post&s=list&tags="
 	for _, c := range []struct {
-		tags, wantTags, wantProbe, wantRange string
-		listed                               []gdl.Item
+		tags, wantTags, wantProbe, wantRange, wantSearch string
+		listed                                           []gdl.Item
 	}{
-		{"1girl", "1girl+id%3A%3C999", "1-3", "1-2", gelbooruRows(998, 3)},
-		{"1girl+solo#x", "1girl+solo+id%3A%3C999#x", "1-3", "1-2", gelbooruRows(998, 3)},
-		{"", "id%3A%3C999", "1-3", "1-2", gelbooruRows(998, 3)},
-		{"1girl+sort%3Ascore", "1girl+sort%3Ascore", "3-5", "3-4", gelbooruRows(1000, 5)},
+		{"1girl", "1girl+id%3A%3C999", "1-3", "1-2", "1girl", gelbooruRows(998, 3)},
+		{"1girl+solo#x", "1girl+solo+id%3A%3C999#x", "1-3", "1-2", "1girl solo", gelbooruRows(998, 3)},
+		{"", "id%3A%3C999", "1-3", "1-2", "", gelbooruRows(998, 3)},
+		{"all", "id%3A%3C999", "1-3", "1-2", "all", gelbooruRows(998, 3)},
+		{"1girl+sort%3Ascore", "1girl+sort%3Ascore", "3-5", "3-4", "none", gelbooruRows(1000, 5)},
 	} {
 		fake := &fakeRunner{resolved: gelbooruRows(1000, 3), writeIdx: []int{0, 1}}
 		q := testEnv(t, fake, createdHandler)
 		first := waitJob(t, q, q.Enqueue(search+c.tags, queue.Options{MaxItems: 2}))
-		if !first.Capped || fake.gotResolveURL != search+c.tags || fake.gotRange != "1-3" {
+		if !first.Capped || fake.gotSearch != nil || fake.gotResolveURL != search+c.tags || fake.gotRange != "1-3" {
 			t.Fatalf("%q first window: capped=%v resolve %q %q", c.tags, first.Capped, fake.gotResolveURL, fake.gotRange)
 		}
 		next, err := q.Continue(first.ID)
@@ -999,6 +1001,9 @@ func TestPipelineALaterWindowRestartsBelowTheOldestPost(t *testing.T) {
 		if fake.gotResolveURL != search+c.wantTags || fake.gotDownloadURL != search+c.wantTags || fake.gotRange != c.wantProbe || fake.gotDownloadRng != c.wantRange {
 			t.Errorf("%q next window: resolve %q %q, download %q %q, want %q with %q and %q",
 				c.tags, fake.gotResolveURL, fake.gotRange, fake.gotDownloadURL, fake.gotDownloadRng, search+c.wantTags, c.wantProbe, c.wantRange)
+		}
+		if got := fake.gotSearch; got == nil && c.wantSearch != "none" || got != nil && *got != c.wantSearch {
+			t.Errorf("%q next window: archived under another search than %q", c.tags, c.wantSearch)
 		}
 		if second.Offset != 2 || second.Summary.Created != 2 || !second.Capped {
 			t.Errorf("%q next window: offset %d summary %+v capped %v, want the series to go on from 2", c.tags, second.Offset, second.Summary, second.Capped)

@@ -43,7 +43,7 @@ func (f fakeRunner) Resolve(context.Context, string, string, bool) (gdl.ResolveR
 }
 func (f fakeRunner) FetchMeta(context.Context, string) (map[string]any, error) { return nil, nil }
 func (f fakeRunner) FirstPost(context.Context, string) (map[string]any, error) { return nil, nil }
-func (f fakeRunner) Download(context.Context, string, string, string, gdl.Archive, func(gdl.Downloaded), bool) ([]gdl.Downloaded, error) {
+func (f fakeRunner) Download(context.Context, string, string, string, *string, gdl.Archive, func(gdl.Downloaded), bool) ([]gdl.Downloaded, error) {
 	return nil, nil
 }
 func (f fakeRunner) ListExtractors(context.Context) ([]gdl.Extractor, error) { return nil, nil }

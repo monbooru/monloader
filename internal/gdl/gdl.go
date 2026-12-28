@@ -95,7 +95,7 @@ type Runner interface {
 	Resolve(ctx context.Context, url, rng string, deep bool) (ResolveResult, error)
 	FetchMeta(ctx context.Context, url string) (map[string]any, error)
 	FirstPost(ctx context.Context, url string) (map[string]any, error)
-	Download(ctx context.Context, url, rng, workDir string, archive Archive, onFile func(Downloaded), deep bool) ([]Downloaded, error)
+	Download(ctx context.Context, url, rng, workDir string, search *string, archive Archive, onFile func(Downloaded), deep bool) ([]Downloaded, error)
 	ListExtractors(ctx context.Context) ([]Extractor, error)
 	Probe(ctx context.Context, exampleURL string) (ProbeResult, error)
 	DebugLog(ctx context.Context, url, workRoot string) (log string, noExtractor bool, err error)
@@ -293,11 +293,15 @@ const (
 // so sits among older ones.
 const catchUpSkips = 20
 
-func downloadArgs(workDir, rng, url string, archive Archive, deep bool) []string {
+func downloadArgs(workDir, rng, url string, search *string, archive Archive, deep bool) []string {
 	args := []string{"-D", workDir}
 	args = append(args, rangeArgs(rng, deep)...)
 	if archive == ArchiveBypass {
 		args = append(args, "-o", "archive=")
+	}
+	if search != nil {
+		name, _ := json.Marshal(*search)
+		args = append(args, "-o", "keywords.search_tags="+string(name))
 	}
 	return append(args, "--", url)
 }
@@ -403,16 +407,16 @@ func firstPostMeta(data []byte) (map[string]any, error) {
 
 // The download always follows Message.Queue handoffs; deep only moves the
 // window to --chapter-range.
-func (t *Tool) Download(ctx context.Context, url, rng, workDir string, archive Archive, onFile func(Downloaded), deep bool) ([]Downloaded, error) {
-	dls, err := t.download(ctx, url, rng, workDir, archive, onFile, deep)
+func (t *Tool) Download(ctx context.Context, url, rng, workDir string, search *string, archive Archive, onFile func(Downloaded), deep bool) ([]Downloaded, error) {
+	dls, err := t.download(ctx, url, rng, workDir, search, archive, onFile, deep)
 	return dls, t.redact(err)
 }
 
-func (t *Tool) download(ctx context.Context, url, rng, workDir string, archive Archive, onFile func(Downloaded), deep bool) ([]Downloaded, error) {
+func (t *Tool) download(ctx context.Context, url, rng, workDir string, search *string, archive Archive, onFile func(Downloaded), deep bool) ([]Downloaded, error) {
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: err.Error()}
 	}
-	args := append(t.configArgs(), downloadArgs(workDir, rng, url, archive, deep)...)
+	args := append(t.configArgs(), downloadArgs(workDir, rng, url, search, archive, deep)...)
 	bin := t.binary()
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()

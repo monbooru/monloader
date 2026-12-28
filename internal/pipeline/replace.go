@@ -52,7 +52,7 @@ func (p *Processor) processReplace(ctx context.Context, job, snap *queue.Job) er
 	}
 	defer os.RemoveAll(workDir)
 
-	downloaded, dlErr := p.runner.Download(ctx, snap.URL, "", workDir, gdl.ArchiveBypass, nil, false)
+	downloaded, dlErr := p.runner.Download(ctx, snap.URL, "", workDir, nil, gdl.ArchiveBypass, nil, false)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

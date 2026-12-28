@@ -34,7 +34,7 @@ func TestCancelKillsTheChildOfAOneFileBuild(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		_, _ = New(config.NewProvider(cfg), SiteLists{}).Download(ctx, "https://example.com/x", "", filepath.Join(dir, "work"), ArchiveRead, nil, false)
+		_, _ = New(config.NewProvider(cfg), SiteLists{}).Download(ctx, "https://example.com/x", "", filepath.Join(dir, "work"), nil, ArchiveRead, nil, false)
 		close(done)
 	}()
 	pid := childPID(t, pidFile)

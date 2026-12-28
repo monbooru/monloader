@@ -292,7 +292,7 @@ func TestLiveDownloadDirectlinkFallback(t *testing.T) {
 	workDir := t.TempDir()
 
 	var streamed []Downloaded
-	dls, err := tool.Download(context.Background(), rawURL, "", workDir, ArchiveRead, func(d Downloaded) {
+	dls, err := tool.Download(context.Background(), rawURL, "", workDir, nil, ArchiveRead, func(d Downloaded) {
 		streamed = append(streamed, d)
 	}, false)
 	if err != nil {

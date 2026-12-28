@@ -223,35 +223,40 @@ func (p *Processor) processDownload(ctx context.Context, job, snap *queue.Job) e
 }
 
 type listing struct {
-	url  string
-	skip int
+	url    string
+	skip   int
+	search *string
 }
 
 func (p *Processor) listingFor(snap *queue.Job) listing {
 	if tag := p.mapper.OlderTag(snap.Site, snap.After); tag != "" {
-		if url, ok := withSearchTag(snap.URL, tag); ok {
-			return listing{url: url, skip: max(snap.Offset-snap.AfterAt, 0)}
+		if url, search, ok := withSearchTag(snap.URL, tag); ok {
+			return listing{url: url, skip: max(snap.Offset-snap.AfterAt, 0), search: &search}
 		}
 	}
 	return listing{url: snap.URL, skip: snap.Offset}
 }
 
-func withSearchTag(raw, tag string) (string, bool) {
+func withSearchTag(raw, tag string) (older, search string, ok bool) {
 	rest, frag, hasFrag := strings.Cut(raw, "#")
 	base, query, ok := strings.Cut(rest, "?")
 	if !ok {
-		return "", false
+		return "", "", false
 	}
 	params := strings.Split(query, "&")
 	i := slices.IndexFunc(params, func(s string) bool { return strings.HasPrefix(s, "tags=") })
 	if i < 0 {
-		return "", false
+		return "", "", false
 	}
 	tags, err := url.QueryUnescape(strings.TrimPrefix(params[i], "tags="))
 	if err != nil || slices.ContainsFunc(strings.Fields(tags), func(t string) bool { return strings.HasPrefix(t, "sort:") }) {
-		return "", false
+		return "", "", false
 	}
-	if tags != "" {
+	switch tags {
+	case "":
+	case "all":
+		params[i] = "tags="
+	default:
 		params[i] += "+"
 	}
 	params[i] += url.QueryEscape(tag)
@@ -259,7 +264,7 @@ func withSearchTag(raw, tag string) (string, bool) {
 	if hasFrag {
 		out += "#" + frag
 	}
-	return out, true
+	return out, tags, true
 }
 
 // An extractor skips a post with no file_url silently, which reads as a search
@@ -525,7 +530,7 @@ func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, from listin
 	stopped := false
 	if anyKept {
 		mode := p.archiveMode(snap, resolved, site, cbz, deep)
-		downloaded, dlErr = p.runner.Download(ctx, from.url, fetchRange, workDir, mode, onFile, deep)
+		downloaded, dlErr = p.runner.Download(ctx, from.url, fetchRange, workDir, from.search, mode, onFile, deep)
 		stopped = mode == gdl.ArchiveCatchUp && gdl.CaughtUp(downloaded)
 	}
 	if ctx.Err() != nil {
@@ -985,7 +990,7 @@ func (p *Processor) importChapter(ctx context.Context, job *queue.Job, i int, ch
 			return
 		}
 	}
-	downloaded, dlErr := p.runner.Download(ctx, chapterURL, "", workDir, gdl.ArchiveBypass, nil, false)
+	downloaded, dlErr := p.runner.Download(ctx, chapterURL, "", workDir, nil, gdl.ArchiveBypass, nil, false)
 	if ctx.Err() != nil {
 		return
 	}

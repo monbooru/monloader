@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -272,19 +273,19 @@ func TestResolveOffArgs(t *testing.T) {
 }
 
 func TestDownloadArgs(t *testing.T) {
-	got := downloadArgs("/work", "1-3", "http://x", ArchiveRead, false)
+	got := downloadArgs("/work", "1-3", "http://x", nil, ArchiveRead, false)
 	if want := []string{"-D", "/work", "--range", "1-3", "--", "http://x"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("downloadArgs = %v, want %v", got, want)
 	}
-	forced := downloadArgs("/work", "", "http://x", ArchiveBypass, false)
+	forced := downloadArgs("/work", "", "http://x", nil, ArchiveBypass, false)
 	if want := []string{"-D", "/work", "-o", "archive=", "--", "http://x"}; !reflect.DeepEqual(forced, want) {
 		t.Errorf("forced downloadArgs = %v, want %v", forced, want)
 	}
-	deep := downloadArgs("/work", "1-3", "http://x", ArchiveRead, true)
+	deep := downloadArgs("/work", "1-3", "http://x", nil, ArchiveRead, true)
 	if want := []string{"-D", "/work", "--chapter-range", "1-3", "--", "http://x"}; !reflect.DeepEqual(deep, want) {
 		t.Errorf("deep downloadArgs = %v, want %v", deep, want)
 	}
-	catchUp := downloadArgs("/work", "1-3", "http://x", ArchiveCatchUp, false)
+	catchUp := downloadArgs("/work", "1-3", "http://x", nil, ArchiveCatchUp, false)
 	if want := []string{"-D", "/work", "--range", "1-3", "--", "http://x"}; !reflect.DeepEqual(catchUp, want) {
 		t.Errorf("catch-up downloadArgs = %v, want %v", catchUp, want)
 	}
@@ -419,7 +420,7 @@ func TestAPersonalGalleryDLConfigStaysUnread(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("bytes")) }))
 	defer srv.Close()
 
-	if _, err := tool.Download(context.Background(), srv.URL+"/a.png", "", t.TempDir(), ArchiveRead, nil, false); err != nil {
+	if _, err := tool.Download(context.Background(), srv.URL+"/a.png", "", t.TempDir(), nil, ArchiveRead, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(personal); err == nil {
@@ -513,7 +514,7 @@ func TestDownloadKeepsTwoFilesOfOneName(t *testing.T) {
 	mux.HandleFunc("/a/image.png", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("first file")) })
 	mux.HandleFunc("/b/image.png", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("the second file")) })
 
-	dls, err := tool.Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), ArchiveRead, nil, false)
+	dls, err := tool.Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), nil, ArchiveRead, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -532,6 +533,41 @@ func TestDownloadKeepsTwoFilesOfOneName(t *testing.T) {
 	slices.Sort(sizes)
 	if !slices.Equal(sizes, []int{len("first file"), len("the second file")}) {
 		t.Errorf("files on disk have sizes %v", sizes)
+	}
+}
+
+func TestAnOlderWindowKnowsThePostsOfItsSearch(t *testing.T) {
+	tool, cfg := localTool(t)
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	mux.HandleFunc("/index.php", func(w http.ResponseWriter, r *http.Request) {
+		newest := 3
+		if strings.Contains(r.FormValue("tags"), "id:<3") {
+			newest = 2
+		}
+		_, _ = fmt.Fprintf(w, `<posts count="%d">`, newest)
+		for id := newest; id > 0; id-- {
+			_, _ = fmt.Fprintf(w, `<post id="%d" tags="" md5="" created_at="" file_url="%s/%d.png"/>`, id, srv.URL, id)
+		}
+		_, _ = fmt.Fprint(w, `</posts>`)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(r.URL.Path)) })
+	cfg.GalleryDL.RawConfig = fmt.Sprintf(`{"extractor":{"gelbooru_v02":{"stand-in":{"root":%q}}}}`, srv.URL)
+	if err := WriteManagedConfig(cfg, SiteLists{}); err != nil {
+		t.Fatal(err)
+	}
+	list := srv.URL + "/index.php?page=post&s=list&tags="
+	for _, search := range []string{`cat {dog} "x"`, "123", ""} {
+		tags := neturl.QueryEscape(search)
+		first, err := tool.Download(context.Background(), list+tags, "", t.TempDir(), nil, ArchiveRead, nil, false)
+		if err != nil || len(first) != 3 || first[0].Skipped {
+			t.Fatalf("%q: first window = %+v, %v", search, first, err)
+		}
+		older, err := tool.Download(context.Background(), list+tags+"+id%3A%3C3", "", t.TempDir(), &search, ArchiveRead, nil, false)
+		if err != nil || len(older) != 2 || !older[0].Skipped || !older[1].Skipped {
+			t.Errorf("%q: older window = %+v, %v, want its two posts known", search, older, err)
+		}
 	}
 }
 
@@ -558,7 +594,7 @@ func TestCatchUpStopsAfterARunOfArchivedPosts(t *testing.T) {
 		_, _ = w.Write([]byte("new"))
 	})
 
-	if _, err := tool.Download(context.Background(), "r:"+srv.URL+"/seed", "", t.TempDir(), ArchiveRead, nil, false); err != nil {
+	if _, err := tool.Download(context.Background(), "r:"+srv.URL+"/seed", "", t.TempDir(), nil, ArchiveRead, nil, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -574,7 +610,7 @@ func TestCatchUpStopsAfterARunOfArchivedPosts(t *testing.T) {
 	if err := os.WriteFile(cfg.GalleryDL.ConfigPath, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	dls, err := tool.Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), ArchiveCatchUp, nil, false)
+	dls, err := tool.Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), nil, ArchiveCatchUp, nil, false)
 	if err != nil {
 		t.Fatalf("a caught-up run reads as failed: %v", err)
 	}
@@ -610,10 +646,10 @@ func TestCatchUpReportsAFileThatFailedBeforeTheStop(t *testing.T) {
 	mux.HandleFunc("/known/", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(r.URL.Path)) })
 	mux.HandleFunc("/broken.png", http.NotFound)
 
-	if _, err := tool.Download(context.Background(), "r:"+srv.URL+"/seed", "", t.TempDir(), ArchiveRead, nil, false); err != nil {
+	if _, err := tool.Download(context.Background(), "r:"+srv.URL+"/seed", "", t.TempDir(), nil, ArchiveRead, nil, false); err != nil {
 		t.Fatal(err)
 	}
-	dls, err := tool.Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), ArchiveCatchUp, nil, false)
+	dls, err := tool.Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), nil, ArchiveCatchUp, nil, false)
 	var ce *outcome.CodedError
 	if !errors.As(err, &ce) || ce.Code != send.CodeDownloadFailed {
 		t.Fatalf("err = %v, want the failed file's %s", err, send.CodeDownloadFailed)
@@ -710,7 +746,7 @@ func TestCatchUpKeepsTwoFilesOfOneName(t *testing.T) {
 	mux.HandleFunc("/a/image.png", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("first file")) })
 	mux.HandleFunc("/b/image.png", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("the second file")) })
 
-	dls, err := tool.Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), ArchiveCatchUp, nil, false)
+	dls, err := tool.Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), nil, ArchiveCatchUp, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -951,7 +987,7 @@ func TestDownloadReadsANonASCIIPathWhateverThePipeEncoding(t *testing.T) {
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("bytes")) })
 
-	dls, err := tool.Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), ArchiveRead, nil, false)
+	dls, err := tool.Download(context.Background(), "r:"+srv.URL+"/list", "", t.TempDir(), nil, ArchiveRead, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1095,7 +1131,7 @@ func TestDownloadCanceledMidRunReportsCanceled(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		cancel()
 	}()
-	_, err := tool.Download(ctx, "https://example.com/x", "", filepath.Join(dir, "work"), ArchiveRead, nil, false)
+	_, err := tool.Download(ctx, "https://example.com/x", "", filepath.Join(dir, "work"), nil, ArchiveRead, nil, false)
 	var ce *outcome.CodedError
 	if !errors.As(err, &ce) || ce.Code != send.CodeCanceled {
 		t.Fatalf("canceled download error = %v, want code %s", err, send.CodeCanceled)
@@ -1107,7 +1143,7 @@ func TestDownloadReturnsAfterAnOverlongLine(t *testing.T) {
 	_, cfg := stubGDL(t, dir, "#!/bin/sh\nhead -c 2000000 /dev/zero | tr '\\0' a\necho\nhead -c 2000000 /dev/zero | tr '\\0' b\necho\n")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := New(config.NewProvider(cfg), SiteLists{}).Download(ctx, "https://example.com/x", "", filepath.Join(dir, "work"), ArchiveRead, nil, false)
+	_, err := New(config.NewProvider(cfg), SiteLists{}).Download(ctx, "https://example.com/x", "", filepath.Join(dir, "work"), nil, ArchiveRead, nil, false)
 	if ctx.Err() != nil {
 		t.Fatalf("Download hung on output past the scanner's limit: %v", err)
 	}
@@ -1121,7 +1157,7 @@ func TestDownloadErrorIsTheLastErrorLineClipped(t *testing.T) {
 		"echo '[download][error] Failed to download p2.jpg "+strings.Repeat("x", 400)+"' >&2\n"+
 		"echo 'gallery-dl: 2 files failed' >&2\n"+
 		"exit 4\n")
-	_, err := New(config.NewProvider(cfg), SiteLists{}).Download(context.Background(), "https://example.com/x", "", filepath.Join(dir, "work"), ArchiveRead, nil, false)
+	_, err := New(config.NewProvider(cfg), SiteLists{}).Download(context.Background(), "https://example.com/x", "", filepath.Join(dir, "work"), nil, ArchiveRead, nil, false)
 	var ce *outcome.CodedError
 	if !errors.As(err, &ce) {
 		t.Fatalf("Download error = %v, want a coded error", err)
@@ -1148,7 +1184,7 @@ func TestGalleryDLErrorsCarryNoCredential(t *testing.T) {
 	}
 
 	_, rerr := tool.Resolve(context.Background(), "https://gelbooru.com/index.php?page=post&s=list", "", false)
-	_, derr := tool.Download(context.Background(), "https://gelbooru.com/index.php?page=post&s=list", "", filepath.Join(dir, "work"), ArchiveRead, nil, false)
+	_, derr := tool.Download(context.Background(), "https://gelbooru.com/index.php?page=post&s=list", "", filepath.Join(dir, "work"), nil, ArchiveRead, nil, false)
 	probe, _ := tool.Probe(context.Background(), "https://gelbooru.com/index.php?page=post&s=list")
 	for name, text := range map[string]string{"resolve": fmt.Sprint(rerr), "download": fmt.Sprint(derr), "probe": probe.Detail} {
 		if strings.Contains(text, "SECRETKEY123456789") || strings.Contains(text, "424242") {

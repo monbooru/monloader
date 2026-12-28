@@ -41,7 +41,7 @@ func liveDownloadOne(t *testing.T, url string) (*Mapper, map[string]any) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	downloaded, err := tool.Download(ctx, url, "1-1", filepath.Join(dir, "work"), gdl.ArchiveRead, nil, false)
+	downloaded, err := tool.Download(ctx, url, "1-1", filepath.Join(dir, "work"), nil, gdl.ArchiveRead, nil, false)
 	if err != nil {
 
 		var ce *outcome.CodedError

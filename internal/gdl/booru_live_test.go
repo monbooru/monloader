@@ -66,7 +66,7 @@ func TestLiveDownload(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	var streamed []Downloaded
-	downloaded, err := tool.Download(ctx, danbooruURL, "1-1", filepath.Join(dir, "work"), ArchiveRead, func(d Downloaded) {
+	downloaded, err := tool.Download(ctx, danbooruURL, "1-1", filepath.Join(dir, "work"), nil, ArchiveRead, func(d Downloaded) {
 		streamed = append(streamed, d)
 	}, false)
 	if err != nil {
