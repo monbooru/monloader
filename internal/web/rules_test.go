@@ -53,7 +53,7 @@ func TestRulesPageShowsEachRuleWhereItLives(t *testing.T) {
 
 	_, body := get(t, ts, "/rules")
 	for _, want := range []string{
-		`<div class="ur" data-site="newgrounds">`, `name="r_match" aria-label="Tag" value="x"`, `name="r_target" aria-label="Becomes" placeholder="new name, or category:name" value="y"`,
+		`<div class="ur" data-site="newgrounds" role="group" aria-label="Rule x">`, `title="Remove this rule" aria-label="Remove rule x">[x]</button>`, `name="r_match" aria-label="Tag" value="x"`, `name="r_target" aria-label="Becomes" placeholder="new name, or category:name" value="y"`,
 		`<option selected>lore</option>`, `value="feral" placeholder="tags"`,
 		`value="1girl"`, `value="solo_female"`, `value="tagme"`, `<option selected>year</option>`, `value="gore" placeholder="tags"`,
 		`<span class="ur-note"># a note</span>`,
@@ -599,10 +599,10 @@ func TestAGroupNamesItsRulesAndFollowsThemWhenEdited(t *testing.T) {
 
 	_, body := get(t, ts, "/rules")
 	for _, want := range []string{
-		`<div class="ug" data-group="touhou-names">`,
+		`<div class="ug" data-group="touhou-names" role="group" aria-label="Group touhou-names">`, `<b class="ug-name" role="heading" aria-level="4">touhou-names</b>`, `aria-label="Edit group touhou-names">[edit]</button>`,
 		`<span class="sub ug-desc">Touhou characters</span>`,
 		`[+ add rule to <span class="ug-to">touhou-names</span>]`,
-		`<b>Not in a group</b>`,
+		`<b role="heading" aria-level="4">Not in a group</b>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
@@ -781,7 +781,7 @@ func TestAGroupTurnedOffKeepsItsRulesOutOfWhatJobsRead(t *testing.T) {
 		t.Errorf("the off rows read back as %+v", off)
 	}
 	_, body := get(t, ts, "/rules")
-	for _, want := range []string{`<div class="ug ug-off" data-group="gelbooru-cleanup">`, `aria-pressed="false" title="Switch this group on. Applies when you save.">off</button>`, `<input type="hidden" name="g_off" value="1">`} {
+	for _, want := range []string{`<div class="ug ug-off" data-group="gelbooru-cleanup" role="group" aria-label="Group gelbooru-cleanup">`, `aria-pressed="false" aria-label="Apply group gelbooru-cleanup" title="Switch this group on. Applies when you save.">off</button>`, `<input type="hidden" name="g_off" value="1">`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
 		}

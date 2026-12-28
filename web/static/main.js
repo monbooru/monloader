@@ -553,6 +553,7 @@ document.addEventListener("keydown", function (e) {
     btn.className = on ? "btn-link-accent ur-undo" : "rm ur-del";
     btn.textContent = on ? "[undo]" : "[x]";
     btn.title = on ? "Keep it" : row.classList.contains("ur-comment") ? "Remove this line" : "Remove this rule";
+    nameRow(row);
   }
   function setAction(row) {
     var action = row.querySelector('select[name="r_action"]');
@@ -566,6 +567,9 @@ document.addEventListener("keydown", function (e) {
         next.type = "text";
         next.name = "r_match";
         next.setAttribute("aria-label", "Tag");
+        next.setAttribute("autocapitalize", "off");
+        next.setAttribute("autocorrect", "off");
+        next.spellcheck = false;
         next.value = row.dataset.tag || "";
       }
       match.replaceWith(next);
@@ -577,6 +581,7 @@ document.addEventListener("keydown", function (e) {
     row.querySelector('[name="r_target"]').type = action.value === "rename" ? "text" : "hidden";
     row.classList.toggle("nt", action.value !== "rename");
     action.className = action.value === "skip" ? "a-skip" : action.value === "rename" ? "" : "a-drop";
+    nameRow(row);
   }
   function addRow(tag, site, block) {
     touch();
@@ -588,6 +593,7 @@ document.addEventListener("keydown", function (e) {
     row.dataset.site = s;
     var match = row.querySelector('[name="r_match"]');
     match.value = tag || "";
+    nameRow(row);
     (tag ? row.querySelector('select[name="r_action"]') : match).focus();
     filter();
   }
@@ -619,12 +625,30 @@ document.addEventListener("keydown", function (e) {
       el.textContent = name || "new group";
       el.classList.toggle("ug-unnamed", name === "");
     });
+    var phrase = name ? "group " + name : "new group";
+    block.setAttribute("aria-label", name ? "Group " + name : "New group");
+    [[".ug-on", "Apply "], ["a.ug-share", "Share "], [".ug-edit", "Edit "], [".ug-del", "Remove "]].forEach(function (pair) {
+      var el = block.querySelector(pair[0]);
+      if (el) {
+        el.setAttribute("aria-label", pair[1] + phrase);
+      }
+    });
+  }
+  function nameRow(row) {
+    var match = row.querySelector('[name="r_match"]');
+    var del = row.querySelector(".ur-del, .ur-undo");
+    if (row.classList.contains("ur-comment")) {
+      return;
+    }
+    row.setAttribute("aria-label", match.value ? "Rule " + match.value : "New rule");
+    del.setAttribute("aria-label", (row.classList.contains("gone") ? "Keep " : "Remove ") + (match.value ? "rule " + match.value : "new rule"));
   }
   var groupSeq = 0;
   function newGroup() {
     touch();
     var block = document.createElement("div");
     block.className = "ug";
+    block.setAttribute("role", "group");
     do {
       block.dataset.group = "+" + (++groupSeq);
     } while (rows.querySelector('.ug[data-group="' + block.dataset.group + '"]'));
@@ -702,7 +726,9 @@ document.addEventListener("keydown", function (e) {
       }
     });
     rows.addEventListener("input", function (e) {
-      if (e.target.name === "g_name") {
+      if (e.target.name === "r_match") {
+        nameRow(e.target.closest(".ur"));
+      } else if (e.target.name === "g_name") {
         nameGroup(e.target.closest(".ug"));
         groupChoices();
       } else if (e.target.name === "g_desc") {
@@ -721,6 +747,10 @@ document.addEventListener("keydown", function (e) {
           var next = row.nextElementSibling;
           row.remove();
           (next && next.matches(".ur") ? next.querySelector('[name="r_match"]') : next || document.getElementById("rules-add")).focus();
+          if (helped === row) {
+            helped = null;
+            document.getElementById("rules-help").replaceChildren();
+          }
         } else {
           strike(row, del, !row.classList.contains("gone"));
         }
@@ -786,6 +816,7 @@ document.addEventListener("keydown", function (e) {
         row.dataset.shown = "1";
         row.querySelector('[name="r_group"]').value = from[2];
         row.querySelector('[name="r_match"]').value = line;
+        nameRow(row);
       });
       groupChoices();
       filter();
@@ -891,8 +922,17 @@ document.addEventListener("keydown", function (e) {
     var q = find.value.trim().toLowerCase();
     opts().forEach(function (o) {
       o.hidden = q !== "" && o.firstElementChild.textContent.toLowerCase().indexOf(q) < 0;
-      o.classList.toggle("cur", o.dataset.site === holder.value);
+      var cur = o.dataset.site === holder.value;
+      o.classList.toggle("cur", cur);
+      o.tabIndex = -1;
+      if (cur) {
+        o.setAttribute("aria-current", "true");
+      } else {
+        o.removeAttribute("aria-current");
+      }
     });
+    var stop = visible();
+    (stop.filter(function (o) { return o.classList.contains("cur"); })[0] || stop[0] || find).tabIndex = 0;
     pop.querySelectorAll(".rl-grp").forEach(function (g) {
       g.hidden = !g.querySelector(".rl-opt:not([hidden])");
     });
@@ -931,9 +971,18 @@ document.addEventListener("keydown", function (e) {
       pick.setAttribute("aria-expanded", "true");
       find.value = "";
       narrow();
-      find.focus();
+      if (!matchMedia("(pointer: coarse)").matches) {
+        find.focus();
+      }
     });
     find.addEventListener("input", narrow);
+    pop.addEventListener("focusin", function (e) {
+      if (e.target.classList.contains("rl-opt")) {
+        opts().forEach(function (o) {
+          o.tabIndex = o === e.target ? 0 : -1;
+        });
+      }
+    });
     pop.addEventListener("click", function (e) {
       var opt = e.target.closest(".rl-opt");
       if (opt) {

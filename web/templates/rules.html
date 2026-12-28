@@ -4,7 +4,7 @@
   {{template "set_lines" .}}
   <div id="your-rules">
   <div class="rl-bar">
-    <input type="search" class="rl-find" id="rules-find" aria-label="Find a rule" placeholder="Find a rule" autocomplete="off">
+    <input type="search" class="rl-find" id="rules-find" aria-label="Find a rule" placeholder="Find a rule" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     <div class="rl-for"><span id="rules-for-label">Rules for</span>
       <input type="hidden" id="rules-for" value="{{.RulesFor}}">
       <button type="button" class="rl-pick" id="rules-for-pick" aria-labelledby="rules-for-label rules-for-pick" aria-haspopup="true" aria-expanded="false"><span class="rl-pick-name">{{with .RulesFor}}{{.}}{{else}}every site{{end}}</span></button>
@@ -20,7 +20,7 @@
     <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     <input type="hidden" name="site" value="{{.RulesFor}}">
     <div class="rlist">
-      <div class="rl-h"><span class="ord">1</span><span class="nm"><b>Your rules</b><span class="sub" id="rules-count"></span><a class="rl-share" href="/rules/share" data-label="Share your rules" data-wait="Share your rules (save first)">Share your rules</a></span></div>
+      <div class="rl-h"><span class="ord">1</span><span class="nm"><b role="heading" aria-level="3">Your rules</b><span class="sub" id="rules-count"></span><a class="rl-share" href="/rules/share" data-label="Share your rules" data-wait="Share your rules (save first)">Share your rules</a></span></div>
       <div class="rl-body{{if .RuleGroups}} grouped{{end}}" id="rules-rows">
         <template id="rules-new">{{template "rule_row" (dict "Row" newRuleRow "Sites" .RuleChooser "Cats" .RuleCategories)}}</template>
         <template id="rules-hints">
@@ -33,12 +33,12 @@
         <template id="rules-group-new">{{template "rule_group_head" (dict "Key" "" "Name" "" "Description" "" "On" true)}}</template>
         {{with .GroupsProblem}}<p class="field-hint o-warn">{{.}}</p>{{end}}
         <div class="ur-cols" aria-hidden="true"><span>Tag</span><span>Action</span><span>Becomes</span><span>Site</span><span>Group</span></div>
-        {{range .RuleGroups}}<div class="ug{{if not .On}} ug-off{{end}}" data-group="{{.Key}}">{{template "rule_group_head" .}}
+        {{range .RuleGroups}}<div class="ug{{if not .On}} ug-off{{end}}" data-group="{{.Key}}" role="group" aria-label="Group {{.Name}}">{{template "rule_group_head" .}}
           {{range .Rows}}{{template "rule_row" (dict "Row" . "Sites" $.RuleChooser "Cats" $.RuleCategories)}}{{end}}
           <button type="button" class="btn-link-accent ug-add">[+ add rule to <span class="ug-to">{{with .Name}}{{.}}{{else}}new group{{end}}</span>]</button>
         </div>{{end}}
-        <div class="ug ug-none" data-group="">
-          <div class="ug-h"{{if not .RuleGroups}} hidden{{end}}><b>Not in a group</b><span class="sub ug-count"></span></div>
+        <div class="ug ug-none" data-group="" role="group" aria-label="Rules not in a group">
+          <div class="ug-h"{{if not .RuleGroups}} hidden{{end}}><b role="heading" aria-level="4">Not in a group</b><span class="sub ug-count"></span></div>
           {{range .Rules}}{{template "rule_row" (dict "Row" . "Sites" $.RuleChooser "Cats" $.RuleCategories)}}{{end}}
         </div>
         <div class="ur-foot">
@@ -60,11 +60,11 @@
     <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     <input type="hidden" name="site" value="{{.RulesFor}}">
     <div class="add-row">
-      <div class="search-input-wrap"><input type="text" name="q" id="rules-q" aria-label="A post address or a tag" placeholder="A post address or a tag" autocomplete="off" value="{{.RulesQ}}"></div>
+      <div class="search-input-wrap"><input type="text" name="q" id="rules-q" aria-label="A post address or a tag" placeholder="A post address or a tag" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="{{.RulesQ}}"></div>
       <button type="submit">Test</button>
     </div>
   </form>
-  <div id="rules-answer"></div>
+  <div id="rules-answer" aria-live="polite"></div>
   </section>
   <dialog id="set-dialog"{{with .OpenSet}} data-open="{{.}}"{{end}}><div id="set-dialog-body"></div></dialog>
 </main>

@@ -1048,7 +1048,7 @@ func TestRemovingASiteYouAddedKeepsItsSkipRule(t *testing.T) {
 	if _, page := get(t, ts, "/sites"); strings.Contains(page, `id="lookup-weasyl"`) {
 		t.Error("the removed site keeps its row for its skip rule")
 	}
-	if _, page := get(t, ts, "/rules"); !strings.Contains(page, `<div class="ur nt" data-site="weasyl">`) {
+	if _, page := get(t, ts, "/rules"); !strings.Contains(page, `<div class="ur nt" data-site="weasyl" role="group" aria-label="Rule `) {
 		t.Error("the removed site's skip rule left Rules")
 	}
 }
@@ -2886,7 +2886,7 @@ func TestPTRRowSitsInSitesWithItsOwnDialog(t *testing.T) {
 		t.Error("a configured PTR should offer Reset settings in its dialog, not on its row")
 	}
 	_, page = get(t, ts, "/rules")
-	if !strings.Contains(page, `<div class="ur nt" data-site="ptr">`) || !strings.Contains(page, `value="bad" placeholder="tags"`) {
+	if !strings.Contains(page, `<div class="ur nt" data-site="ptr" role="group" aria-label="Rule bad">`) || !strings.Contains(page, `value="bad" placeholder="tags"`) {
 		t.Error("Rules should list the PTR's own blacklist")
 	}
 
