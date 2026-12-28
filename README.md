@@ -13,6 +13,14 @@ monloader never touches your files directly: everything goes through monbooru's 
     <td><img src=".github/assets/add.webp" width="400"/></td>
     <td><img src=".github/assets/queue.webp" width="400"/></td>
   </tr>
+  <tr>
+    <td><img src=".github/assets/sites.webp" width="400"/></td>
+    <td><img src=".github/assets/rules.webp" width="400"/></td>
+  </tr>
+  <tr>
+    <td><img src=".github/assets/ptr.webp" width="400"/></td>
+    <td><img src=".github/assets/registry.webp" width="400"/></td>
+  </tr>
 </table>
 
 ## Features
