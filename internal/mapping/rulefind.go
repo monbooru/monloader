@@ -246,6 +246,14 @@ func SkipLineRequiresNothing(line string) bool {
 	return bad == "" && len(rule.tokens) > 0 && !slices.ContainsFunc(rule.tokens, func(t blacklistToken) bool { return !t.negate })
 }
 
+// SkipLineMatchesEvery is a skip line whose only tag to have is a *.
+func SkipLineMatchesEvery(line string) bool {
+	rule, bad := parseBlacklistRule(line)
+	return bad == "" && !SkipLineRequiresNothing(line) && len(rule.tokens) > 0 && !slices.ContainsFunc(rule.tokens, func(t blacklistToken) bool {
+		return !t.negate && (t.category != "" || strings.Trim(t.pattern, "*") != "" || t.rating != "")
+	})
+}
+
 // setRuleShadow says why a set's tag rule is not the one used on the tag
 // for its site, or for the site asked; empty when it is.
 func (m *Mapper) setRuleShadow(set string, rule SetRule, tag, site string) string {

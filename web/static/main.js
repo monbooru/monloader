@@ -1069,12 +1069,16 @@ document.addEventListener("keydown", function (e) {
     var was = sent;
     sent = null;
     var named = rows.querySelector(".ug-fields .ur-why");
+    var bad = rows.querySelector(".ur.bad");
+    if ((named || bad) && (named || bad).closest("[hidden]")) {
+      finder.value = "";
+      filter();
+    }
     if (named) {
       show(named.parentElement);
       named.parentElement.querySelector('[name="g_name"]').focus({ preventScroll: true });
       return;
     }
-    var bad = rows.querySelector(".ur.bad");
     if (bad) {
       var target = bad.querySelector('input[name="r_target"][type="text"]');
       var match = bad.querySelector('[name="r_match"]:not([type="hidden"])');
@@ -1133,7 +1137,12 @@ document.addEventListener("keydown", function (e) {
   }
   setUp();
   landed();
+  function setNames() {
+    return Array.prototype.slice.call(document.querySelectorAll("#rule-sets .set-open"));
+  }
   document.body.addEventListener("htmx:beforeRequest", function (e) {
+    var act = /^\/rules\/(?:sets|defaults)\/([^/]+)\/(add|update|remove|dismiss)$/.exec(e.detail.requestConfig.path);
+    e.detail.requestConfig.acted = act && { set: act[1], at: setNames().findIndex(function (name) { return name.dataset.set === act[1]; }) };
     if (e.target === form) {
       sent = { saved: saved, focus: focused() };
       document.getElementById("your-rules").inert = true;
@@ -1164,6 +1173,12 @@ document.addEventListener("keydown", function (e) {
         }
       }
       moved = null;
+      var acted = e.detail.requestConfig.acted;
+      if (acted && document.activeElement === document.body) {
+        var names = setNames();
+        var same = names.filter(function (name) { return name.dataset.set === acted.set; })[0];
+        (same || names[Math.min(acted.at, names.length - 1)] || document.getElementById("rules-add")).focus();
+      }
     }
   });
   window.addEventListener("beforeunload", function (e) {
@@ -1306,6 +1321,17 @@ document.body.addEventListener("htmx:afterSwap", function (e) {
   }
   e.target.querySelector(".set-find").value = setFind;
   filterSet();
+  var line = e.detail.requestConfig.elt.closest("tr.set-ed");
+  if (line) {
+    var edit = document.getElementById(line.previousElementSibling.querySelector(".set-edit").id);
+    var own = edit.closest("tr");
+    if (own.matches(".set-out")) {
+      edit = e.target.querySelector(".set-find");
+    } else if (!own.nextElementSibling.hidden) {
+      edit = own.nextElementSibling.querySelector("input[name=rename]");
+    }
+    edit.focus({ preventScroll: true });
+  }
   var rule = setWanted;
   setWanted = null;
   var row = rule && Array.prototype.find.call(e.target.querySelectorAll("tr[data-key]"), function (r) {

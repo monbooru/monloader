@@ -398,6 +398,8 @@ dialog textarea { resize: vertical; max-height: 60vh; }
   .grouped :is(.ur, .ur-cols) { grid-template-columns: minmax(150px, 1fr) 140px minmax(150px, 1fr) 160px 150px var(--ur-x, 22px); grid-template-areas: "m a t s g x" "w w w w w w"; }
   .grouped .ur > .ur-g, .grouped .ur-cols > :nth-child(5) { display: block; grid-area: g; }
   .grouped .ur-comment { grid-template-areas: "n n n s . x" "w w w w w w"; }
+  .grouped .ur.gone > [name="r_site"] { width: 100%; }
+  .grouped .ur.gone > .ur-g { width: calc(100% - 24px); }
   .ug + .ug, .grouped > .ur-cols + .ug { margin-top: 10px; }
   .ug-h { position: sticky; top: 0; z-index: 2; margin: 0; padding: 8px 0 6px; background: var(--bg); }
 }
@@ -442,7 +444,7 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .ur.changed { box-shadow: -11px 0 0 -8px var(--warning); }
 .ur.fresh { box-shadow: -11px 0 0 -8px var(--success); }
 .ur.bad { box-shadow: -11px 0 0 -8px var(--error); }
-.ur.gone { --ur-x: 46px; }
+.ur.gone > [name="r_site"] { width: calc(100% - 24px); }
 .ur.gone :is(input, select), .ur.gone :is(.ur-note, .ur-note-site) { color: var(--fg-dim); text-decoration: line-through; }
 .ur .ur-undo { grid-area: x; justify-self: end; white-space: nowrap; }
 .rl-share.wait, .ug-share.wait { color: var(--fg-dim); cursor: default; }
@@ -482,6 +484,8 @@ dialog textarea { resize: vertical; max-height: 60vh; }
   .ur { grid-template-columns: max-content minmax(0, 1fr) var(--ur-x, 22px); grid-template-areas: "m m x" "a s s" "t t t" "w w w"; }
   .ur.nt { grid-template-areas: "m m x" "a s s" "w w w"; }
   .ur-comment { grid-template-areas: "n n x" "s s s"; }
+  .ur.gone > [name="r_site"] { width: 100%; }
+  .ur.gone > :is([name="r_match"], .ur-note) { width: calc(100% - 24px); }
   .ug-h .ug-act { gap: 4px 8px; }
   .ug-fields label { display: flex; width: 100%; }
   .ug-fields label input { flex: 1; min-width: 0; width: auto; }

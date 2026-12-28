@@ -109,6 +109,8 @@ func describedRow(r ruleRow) ruleRow {
 			r.NotUsed = mapping.SkipLineProblem(r.Match)
 		case mapping.SkipLineRequiresNothing(r.Match):
 			r.Warn = "skips every post with none of these tags: " + skipNeedsATag
+		case mapping.SkipLineMatchesEvery(r.Match):
+			r.Warn = skipMatchesEvery
 		}
 	}
 	if r.NotUsed != "" {
@@ -281,7 +283,10 @@ func newRuleSave() ruleSave {
 	return ruleSave{siteRules: map[string]map[string]string{}, siteDrop: map[string][]string{}, siteSkip: map[string][]string{}, off: map[string]*ruleSave{}}
 }
 
-const skipNeedsATag = "a skip rule needs at least one tag the post must have"
+const (
+	skipNeedsATag    = "a skip rule needs at least one tag the post must have"
+	skipMatchesEvery = "* matches every post: a * needs some text beside it"
+)
 
 // rowError is a refused row, numbered as the list in view shows it: hidden
 // is a row that list does not show, numbered among every site's.
@@ -421,6 +426,9 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 				}
 				if !stored[row.key()] && mapping.SkipLineRequiresNothing(row.Match) {
 					return out, refuse("%s", skipNeedsATag)
+				}
+				if !stored[row.key()] && mapping.SkipLineMatchesEvery(row.Match) {
+					return out, refuse("%s", skipMatchesEvery)
 				}
 			}
 			if row.Group != "" && !row.Comment && slices.ContainsFunc(out.rows, func(o ruleRow) bool {
@@ -751,11 +759,18 @@ func (s *Server) testRules(w http.ResponseWriter, r *http.Request) {
 	if site != "" && !mapping.ValidCategoryName(site) {
 		site = ""
 	}
-	if q == "" {
-		s.RenderTemplate(w, "tag_trace", map[string]any{"Failure": traceFailure{Kind: "warn", Msg: "Paste a post address or type a tag."}})
+	s.customCategories(r)
+	ask := ""
+	switch {
+	case strings.Contains(q, "*"):
+		ask = "Type a whole tag: a * only works in a rule."
+	case mapping.NormalizeTag(q) == "":
+		ask = "Paste a post address or type a tag."
+	}
+	if ask != "" {
+		s.RenderTemplate(w, "tag_trace", map[string]any{"Failure": traceFailure{Kind: "warn", Msg: ask}})
 		return
 	}
-	s.customCategories(r)
 	var taggers []taggerRow
 	for _, f := range s.mapper.FindTaggerRules(q) {
 		taggers = append(taggers, taggerRow{

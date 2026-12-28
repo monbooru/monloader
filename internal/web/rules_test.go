@@ -498,6 +498,26 @@ func TestASkipLineOfOnlyExclusionsIsRefusedUnlessStored(t *testing.T) {
 	}
 }
 
+func TestASkipLineOfAStarAloneIsRefusedUnlessStored(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	body := refusedSave(t, postForm(t, ts, srv, "/rules", rulesForm([4]string{"skip", "*", "", ""})))
+	if !strings.Contains(body, "Row 1: * matches every post: a * needs some text beside it - nothing was saved.") {
+		t.Errorf("a new *: %q", truncate(body))
+	}
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "artist:*", "", ""}))
+	if got := srv.Conf.Current().Tags.Blacklist; !slices.Equal(got, []string{"artist:*"}) {
+		t.Errorf("a line that names a category: %v", got)
+	}
+	mustUpdate(t, srv, func(c *config.Config) { c.Tags.Blacklist = []string{"*"} })
+	if _, body := get(t, ts, "/rules"); !strings.Contains(body, `<span class="ur-why ur-warn">* matches every post: a * needs some text beside it</span>`) {
+		t.Errorf("a stored * has no warning: %q", truncate(body))
+	}
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"skip", "*", "", ""}, [4]string{"drop", "tagme", "", ""}))
+	if got := srv.Conf.Current().Tags.Blacklist; !slices.Equal(got, []string{"*"}) {
+		t.Errorf("a stored * should save as it was: %v", got)
+	}
+}
+
 func TestRulesForAnUnknownSiteShowsEverySite(t *testing.T) {
 	_, ts := serveWeb(t, "")
 	_, body := get(t, ts, "/rules?site=nosuchsite")
@@ -506,6 +526,20 @@ func TestRulesForAnUnknownSiteShowsEverySite(t *testing.T) {
 	}
 	if _, body := get(t, ts, "/rules?site=gelbooru"); !strings.Contains(body, `id="rules-for" value="gelbooru"`) {
 		t.Errorf("a known site: %q", truncate(body))
+	}
+}
+
+func TestTryYourRulesAsksForAWholeTag(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"rename", "meta:*", "general:*", ""}))
+	for q, want := range map[string]string{
+		"*": "Type a whole tag: a * only works in a rule.", "meta:*": "Type a whole tag: a * only works in a rule.", "blonde*": "Type a whole tag: a * only works in a rule.",
+		"": "Paste a post address or type a tag.", "_": "Paste a post address or type a tag.", "artist:": "Paste a post address or type a tag.",
+	} {
+		body := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {q}}))
+		if !strings.Contains(body, `<div class="flash flash-warn">`+want+`</div>`) || strings.Contains(body, "is not sent") {
+			t.Errorf("%q answered %q", q, body)
+		}
 	}
 }
 

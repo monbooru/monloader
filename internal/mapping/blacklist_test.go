@@ -177,6 +177,17 @@ func TestBlacklistReadsANamespaceOutsideTheTable(t *testing.T) {
 	}
 }
 
+func TestSkipLineMatchesEveryOnlyWithNoTagBesideTheStar(t *testing.T) {
+	for line, want := range map[string]bool{
+		"*": true, "**": true, "* -solo": true,
+		"* guro": false, "*_(cosplay)": false, "artist:*": false, "* rating:e": false, "-*": false, "guro": false, "# *": false, "": false,
+	} {
+		if got := SkipLineMatchesEvery(line); got != want {
+			t.Errorf("SkipLineMatchesEvery(%q) = %v, want %v", line, got, want)
+		}
+	}
+}
+
 func TestSkipLineProblemNamesTheBadToken(t *testing.T) {
 	for line, want := range map[string]string{
 		"furry -rating:general": "",
