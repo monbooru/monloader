@@ -198,16 +198,7 @@ func (c *checker) siteOptions(name string, options map[string]any, o Options) {
 	}
 }
 
-type Rule struct {
-	Tagger   string `json:"tagger,omitempty"`
-	Label    string `json:"label,omitempty"`
-	Tag      string `json:"tag,omitempty"`
-	Category string `json:"category,omitempty"`
-	Rename   string `json:"rename,omitempty"`
-	Drop     bool   `json:"drop,omitempty"`
-	Skip     string `json:"skip,omitempty"`
-	Site     string `json:"site,omitempty"`
-}
+type Rule = mapping.SetRule
 
 type RuleSet struct {
 	Format      int    `json:"format"`
@@ -217,7 +208,7 @@ type RuleSet struct {
 	Rules       []Rule `json:"rules"`
 }
 
-func (r Rule) kindOrder() int {
+func kindOrder(r Rule) int {
 	switch {
 	case r.Tagger != "":
 		return 3
@@ -229,21 +220,21 @@ func (r Rule) kindOrder() int {
 	return 2
 }
 
-func (r Rule) text() string {
+func ruleKey(r Rule) string {
 	if r.Tagger != "" {
 		return r.Tagger + " " + r.Label
 	}
-	return r.Tag + r.Category + r.Skip
+	return r.EditKey()
 }
 
 func compareRules(a, b Rule) int {
 	if a.Site != b.Site {
 		return strings.Compare(a.Site, b.Site)
 	}
-	if a.kindOrder() != b.kindOrder() {
-		return a.kindOrder() - b.kindOrder()
+	if kindOrder(a) != kindOrder(b) {
+		return kindOrder(a) - kindOrder(b)
 	}
-	return strings.Compare(a.text(), b.text())
+	return strings.Compare(ruleKey(a), ruleKey(b))
 }
 
 // SortRules puts rules in their written order: by site, all sites first,
@@ -339,9 +330,9 @@ func ParseRuleSet(name string, data []byte, o Options) (RuleSet, []Problem) {
 	seen := map[string]bool{}
 	for i, r := range s.Rules {
 		c.rule(r, o)
-		key := r.Site + "\x1f" + fmt.Sprint(r.kindOrder()) + "\x1f" + r.text()
+		key := r.Site + "\x1f" + fmt.Sprint(kindOrder(r)) + "\x1f" + ruleKey(r)
 		if seen[key] {
-			c.addAt(ruleText(r), CodeRuleSame, "a rule for %s is already in the set", r.text())
+			c.addAt(ruleText(r), CodeRuleSame, "a rule for %s is already in the set", ruleKey(r))
 		}
 		seen[key] = true
 		if i > 0 && compareRules(s.Rules[i-1], r) > 0 && !c.reader {
@@ -352,7 +343,7 @@ func ParseRuleSet(name string, data []byte, o Options) (RuleSet, []Problem) {
 }
 
 func ruleText(r Rule) string {
-	b, _ := json.Marshal(r.text())
+	b, _ := json.Marshal(ruleKey(r))
 	return string(b)
 }
 

@@ -111,7 +111,7 @@ func TestUserProfileBadFilesSkipped(t *testing.T) {
 
 func TestUserProfileEqualToBuiltinIgnored(t *testing.T) {
 	dir := t.TempDir()
-	b, _ := loadProfiles()
+	b, _ := ShippedProfiles()
 	m := newMapperDir(t, nil, dir)
 	if err := m.SaveUserProfile("danbooru", b["danbooru"]); err != nil {
 		t.Fatalf("SaveUserProfile: %v", err)

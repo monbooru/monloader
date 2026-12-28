@@ -47,7 +47,7 @@ func (m *Mapper) FindRules(tag, site string) RulesFound {
 		return out
 	}
 	global := m.globalTagRules()
-	ownSites := m.ruleSites()
+	ownSites := m.RuleSites()
 	if site != "" && !slices.Contains(ownSites, site) {
 		ownSites = append(ownSites, site)
 	}
@@ -200,7 +200,7 @@ func ruleKind(after string) string {
 	return RuleKindRename
 }
 
-func (m *Mapper) ruleSites() []string {
+func (m *Mapper) RuleSites() []string {
 	var out []string
 	for name, p := range m.view().profiles {
 		if len(p.TagRules) > 0 {
@@ -229,8 +229,6 @@ func (m *Mapper) skipRules(site string) []blacklistRule {
 func (m *Mapper) SiteTagRules(site string) map[string]string {
 	return m.profileFor(site).TagRules
 }
-
-func (m *Mapper) RuleSites() []string { return m.ruleSites() }
 
 func SkipLineProblem(line string) string {
 	if _, bad := parseBlacklistRule(line); bad != "" {
@@ -304,21 +302,14 @@ func (m *Mapper) SetRuleUse(set string, rule SetRule) string {
 	return ""
 }
 
-// SetRules is an added set's rules as its copy holds them, before your
-// edits.
-func (m *Mapper) SetRules(name string) []SetRule {
+// SetRules is an added set's rules as its copy holds them, with your edits or
+// before them.
+func (m *Mapper) SetRules(name string, edited bool) []SetRule {
 	for _, ref := range m.cfg.Current().RuleSets {
 		if ref.Name == name {
-			rules, _ := readSetCopy(m.setsDir, config.RuleSet{Name: ref.Name})
-			return rules
-		}
-	}
-	return nil
-}
-
-func (m *Mapper) SetRulesEdited(name string) []SetRule {
-	for _, ref := range m.cfg.Current().RuleSets {
-		if ref.Name == name {
+			if !edited {
+				ref.Edits = nil
+			}
 			rules, _ := readSetCopy(m.setsDir, ref)
 			return rules
 		}

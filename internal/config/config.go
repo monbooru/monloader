@@ -253,6 +253,30 @@ func (l *LookupConfig) Service(name string) *LookupService {
 	return nil
 }
 
+type LookupStep struct {
+	Name    string
+	Order   int
+	Service bool
+}
+
+func (cfg *Config) LookupWalk() []LookupStep {
+	var out []LookupStep
+	for _, name := range LookupServices {
+		if order := cfg.Lookup.Service(name).Order; order > 0 {
+			out = append(out, LookupStep{name, order, true})
+		}
+	}
+	for _, site := range cfg.Sites {
+		if site.LookupOrder > 0 && site.Name != SitePTR {
+			out = append(out, LookupStep{site.Name, site.LookupOrder, false})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b LookupStep) int {
+		return cmp.Or(cmp.Compare(a.Order, b.Order), cmp.Compare(a.Name, b.Name))
+	})
+	return out
+}
+
 // Site's Name is the gallery-dl category, such as "gelbooru".
 type Site struct {
 	Name     string `toml:"name"`

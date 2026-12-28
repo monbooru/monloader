@@ -986,7 +986,7 @@ func TestRemovingASiteTakesItsLookupPlaceAndKeepsItsRules(t *testing.T) {
 	if site == nil || site.LookupOrder != 0 || site.Gallery != "" || !slices.Equal(site.Blacklist, []string{"gore"}) {
 		t.Errorf("site = %+v, want only its skip rules left", site)
 	}
-	if slices.ContainsFunc(lookupOrder(srv.Conf.Current()), func(e lookupEntry) bool { return e.name == "szurubooru" }) {
+	if slices.ContainsFunc(srv.Conf.Current().LookupWalk(), func(e config.LookupStep) bool { return e.Name == "szurubooru" }) {
 		t.Error("the removed site stays in the lookup order")
 	}
 	if srv.mapper.ProfileEdited("szurubooru") || !maps.Equal(srv.mapper.SiteTagRules("szurubooru"), map[string]string{"blue_sky": "azure_sky"}) {
@@ -2134,8 +2134,8 @@ func TestLookupMoves(t *testing.T) {
 	}
 	order := func() []string {
 		var out []string
-		for _, e := range lookupOrder(srv.Conf.Current()) {
-			out = append(out, e.name)
+		for _, e := range srv.Conf.Current().LookupWalk() {
+			out = append(out, e.Name)
 		}
 		return out
 	}
@@ -2185,6 +2185,16 @@ func TestSaveLookup(t *testing.T) {
 	body := refusedSave(t, postForm(t, ts, srv, "/sites/-/lookup", url.Values{"min_similarity": {"150"}}))
 	if !strings.Contains(body, "percentage from 1 to 100") || srv.Conf.Current().Lookup.MinSimilarity != 90 {
 		t.Errorf("an out-of-range floor should be refused, got %q and %d", truncate(body), srv.Conf.Current().Lookup.MinSimilarity)
+	}
+
+	budget := srv.Conf.Current().Lookup.ScheduledDailyBudget
+	body = refusedSave(t, postForm(t, ts, srv, "/sites/-/lookup", url.Values{"min_similarity": {"80"}, "scheduled_daily_budget": {"-1"}}))
+	if cfg := srv.Conf.Current(); !strings.Contains(body, "zero or more images") || cfg.Lookup.MinSimilarity != 90 || cfg.Lookup.ScheduledDailyBudget != budget {
+		t.Errorf("one bad number should refuse the whole form, got %q and %+v", truncate(body), cfg.Lookup)
+	}
+	postForm(t, ts, srv, "/sites/-/lookup", url.Values{"scheduled_daily_budget": {" 0 "}}).Body.Close()
+	if cfg := srv.Conf.Current(); cfg.Lookup.ScheduledDailyBudget != 0 || cfg.Lookup.MinSimilarity != 90 {
+		t.Errorf("lookup = %+v, want no nightly lookups and the floor kept", cfg.Lookup)
 	}
 
 	postForm(t, ts, srv, "/sites/-/lookup", url.Values{"api_key": {"sk-1"}}).Body.Close()

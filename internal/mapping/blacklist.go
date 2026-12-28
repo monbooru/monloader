@@ -188,7 +188,7 @@ func blacklistReads(rules tagRules, tag string) []string {
 }
 
 func (m *Mapper) flatOnly(profile Profile, meta map[string]any) bool {
-	return len(tagSuffixes(meta)) == 0 && (needsTagsFamily(profile.Family) || profile.NeedsTags)
+	return len(tagSuffixes(meta)) == 0 && (sendsPostPage(profile.Family) || profile.NeedsTags)
 }
 
 func firstBlacklistRule(rules []blacklistRule, tags []postTag, rating string, flatOnly bool) (blacklistRule, bool) {

@@ -64,7 +64,7 @@ func corpusMapper(t *testing.T, c corpusCase) *Mapper {
 		}
 	}
 	dir := t.TempDir()
-	builtin, err := loadProfiles()
+	builtin, err := ShippedProfiles()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestTheShippedProfilesLoadAsPinned(t *testing.T) {
 	if err := json.Unmarshal(b, &want); err != nil {
 		t.Fatal(err)
 	}
-	got, err := loadProfiles()
+	got, err := ShippedProfiles()
 	if err != nil {
 		t.Fatal(err)
 	}

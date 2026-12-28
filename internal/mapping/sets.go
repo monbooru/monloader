@@ -3,6 +3,7 @@ package mapping
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -291,18 +292,7 @@ func (m *Mapper) FindTaggerRules(label string) []TaggerFound {
 	return out
 }
 
-func (m *Mapper) SetSites() []string {
-	var out []string
-	for _, set := range m.ruleSets() {
-		for _, r := range set.rules {
-			if r.Site != "" && !slices.Contains(out, r.Site) {
-				out = append(out, r.Site)
-			}
-		}
-	}
-	slices.Sort(out)
-	return out
-}
+func (m *Mapper) SetSites() []string { return slices.Sorted(maps.Keys(m.SetRuleCounts())) }
 
 // SetRuleCounts counts the rules for one site in the sets that are on, by site, tagger
 // rules aside.

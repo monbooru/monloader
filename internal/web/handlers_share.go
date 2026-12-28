@@ -251,7 +251,7 @@ func (s *Server) shareRows(in func(ruleRow) bool, skips bool) []shareRule {
 		if why == "" {
 			why = notShareable(rule, o)
 		}
-		out = append(out, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)), Checked: why == "" && (skips || rule.Skip == ""), Why: why})
+		out = append(out, shareRule{Rule: rule, Text: ruleText(rule), Where: ruleWhere(rule), Checked: why == "" && (skips || rule.Skip == ""), Why: why})
 	}
 	return out
 }
@@ -281,7 +281,7 @@ func (s *Server) taggerShareRules(ctx context.Context, ticked bool) ([]shareRule
 	for _, m := range mappings {
 		rule := registry.Rule{Tagger: m.Tagger, Label: m.Label, Category: m.Category, Rename: m.Name, Drop: m.Category == ""}
 		why := notShareable(rule, o)
-		rules = append(rules, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)) + ", from monbooru", Checked: ticked && why == "", Why: why})
+		rules = append(rules, shareRule{Rule: rule, Text: ruleText(rule), Where: ruleWhere(rule) + ", from monbooru", Checked: ticked && why == "", Why: why})
 	}
 	return rules, ""
 }
@@ -310,8 +310,8 @@ func (s *Server) groupShareRules(ctx context.Context, group string) ([]shareRule
 
 func (s *Server) editedSetRules(name string) []shareRule {
 	var out []shareRule
-	for _, rule := range s.mapper.SetRulesEdited(name) {
-		out = append(out, shareRule{Rule: registry.Rule(rule), Text: ruleText(rule), Where: ruleWhere(rule), Checked: true})
+	for _, rule := range s.mapper.SetRules(name, true) {
+		out = append(out, shareRule{Rule: rule, Text: ruleText(rule), Where: ruleWhere(rule), Checked: true})
 	}
 	return out
 }

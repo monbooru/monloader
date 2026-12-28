@@ -268,19 +268,16 @@ func postedRuleRows(r *http.Request) []ruleRow {
 }
 
 type ruleSave struct {
-	globalRules map[string]string
-	siteRules   map[string]map[string]string
-	globalDrop  []string
-	siteDrop    map[string][]string
-	globalSkip  []string
-	siteSkip    map[string][]string
-	untagged    int
-	rows        []ruleRow
-	off         map[string]*ruleSave
+	rules    map[string]map[string]string
+	drop     map[string][]string
+	skip     map[string][]string
+	untagged int
+	rows     []ruleRow
+	off      map[string]*ruleSave
 }
 
 func newRuleSave() ruleSave {
-	return ruleSave{siteRules: map[string]map[string]string{}, siteDrop: map[string][]string{}, siteSkip: map[string][]string{}, off: map[string]*ruleSave{}}
+	return ruleSave{rules: map[string]map[string]string{}, drop: map[string][]string{}, skip: map[string][]string{}, off: map[string]*ruleSave{}}
 }
 
 const (
@@ -368,10 +365,7 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 					return out, refuse("%v", err)
 				}
 			}
-			rules := dst.globalRules
-			if row.Site != "" {
-				rules = dst.siteRules[row.Site]
-			}
+			rules := dst.rules[row.Site]
 			where := row.Site + " " + from
 			if row.Off {
 				where = row.Group + " " + where
@@ -397,28 +391,16 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 				rules = map[string]string{}
 			}
 			rules[from] = to
-			if row.Site == "" {
-				dst.globalRules = rules
-			} else {
-				dst.siteRules[row.Site] = rules
-			}
+			dst.rules[row.Site] = rules
 			row.Match, row.Target = from, to
 		case mapping.RuleKindCategory:
 			if !kept && !mapping.ValidDropCategory(row.Match) {
 				return out, refuse("%q names no tag category", row.Match)
 			}
-			list := dst.globalDrop
-			if row.Site != "" {
-				list = dst.siteDrop[row.Site]
-			}
-			if slices.Contains(list, row.Match) {
+			if slices.Contains(dst.drop[row.Site], row.Match) {
 				continue
 			}
-			if row.Site == "" {
-				dst.globalDrop = append(dst.globalDrop, row.Match)
-			} else {
-				dst.siteDrop[row.Site] = append(dst.siteDrop[row.Site], row.Match)
-			}
+			dst.drop[row.Site] = append(dst.drop[row.Site], row.Match)
 		case mapping.RuleKindSkip:
 			if !kept && !row.Comment {
 				if problem := mapping.SkipLineProblem(row.Match); problem != "" {
@@ -436,11 +418,7 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 			}) {
 				return out, refuse("%s is in its group twice", row.Match)
 			}
-			if row.Site == "" {
-				dst.globalSkip = append(dst.globalSkip, row.Match)
-			} else {
-				dst.siteSkip[row.Site] = append(dst.siteSkip[row.Site], row.Match)
-			}
+			dst.skip[row.Site] = append(dst.skip[row.Site], row.Match)
 		default:
 			return out, refuse("unknown action %q", row.Action)
 		}
@@ -549,12 +527,13 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 	for _, site := range s.mapper.RuleSites() {
 		sites[site] = true
 	}
-	for site := range save.siteRules {
+	for site := range save.rules {
 		sites[site] = true
 	}
+	delete(sites, "")
 	for site := range sites {
 		p := s.profileForRules(site)
-		p.TagRules = save.siteRules[site]
+		p.TagRules = save.rules[site]
 		if err := s.mapper.CheckUserProfile(site, p); err != nil {
 			s.refuseRules(w, r, site+": "+err.Error()+" - nothing was saved.", nil)
 			return
@@ -576,7 +555,7 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 	undo = append(undo, func() error { return groups.Restore(s.groupsPath(), before) })
 	for _, site := range slices.Sorted(maps.Keys(sites)) {
 		p := s.profileForRules(site)
-		if maps.Equal(p.TagRules, save.siteRules[site]) {
+		if maps.Equal(p.TagRules, save.rules[site]) {
 			continue
 		}
 		back, err := s.mapper.KeepUserProfile(site)
@@ -585,35 +564,29 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		undo = append(undo, back)
-		p.TagRules = save.siteRules[site]
+		p.TagRules = save.rules[site]
 		if err := s.mapper.SaveUserProfile(site, p); err != nil {
 			refuse(err)
 			return
 		}
 	}
 	err = s.Conf.Update(func(c *config.Config) error {
-		c.Tags.Rules = save.globalRules
-		c.Tags.DropCategories = save.globalDrop
-		c.Tags.Blacklist = save.globalSkip
+		c.Tags.Rules = save.rules[""]
+		c.Tags.DropCategories = save.drop[""]
+		c.Tags.Blacklist = save.skip[""]
 		hadRules := map[string]bool{}
 		for i := range c.Sites {
 			hadRules[c.Sites[i].Name] = len(c.Sites[i].Blacklist)+len(c.Sites[i].DropCategories) > 0
-			c.Sites[i].DropCategories = save.siteDrop[c.Sites[i].Name]
-			c.Sites[i].Blacklist = save.siteSkip[c.Sites[i].Name]
+			c.Sites[i].DropCategories = save.drop[c.Sites[i].Name]
+			c.Sites[i].Blacklist = save.skip[c.Sites[i].Name]
 		}
 		c.Sites = slices.DeleteFunc(c.Sites, func(site config.Site) bool {
 			return hadRules[site.Name] && !site.HasUserData() && site.LookupOrder == 0 && !site.Listed && !config.DefaultChainSite(site.Name)
 		})
-		for _, site := range slices.Sorted(maps.Keys(save.siteDrop)) {
-			if c.FindSite(site) == nil {
-				c.Sites = append(c.Sites, config.Site{Name: site, DropCategories: save.siteDrop[site]})
+		for _, site := range slices.Concat(slices.Sorted(maps.Keys(save.drop)), slices.Sorted(maps.Keys(save.skip))) {
+			if site != "" && c.FindSite(site) == nil {
+				c.Sites = append(c.Sites, config.Site{Name: site, DropCategories: save.drop[site], Blacklist: save.skip[site]})
 			}
-		}
-		for _, site := range slices.Sorted(maps.Keys(save.siteSkip)) {
-			if c.FindSite(site) == nil {
-				c.Sites = append(c.Sites, config.Site{Name: site})
-			}
-			c.FindSite(site).Blacklist = save.siteSkip[site]
 		}
 		return nil
 	})

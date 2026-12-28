@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -40,35 +41,18 @@ func (s *Server) lookupPanel() lookupPanelView {
 // The section's row and the saucenao key dialog both post here, so a
 // field applies only when sent; a blank key keeps the stored one.
 func (s *Server) saveLookup(w http.ResponseWriter, r *http.Request) {
-	minSim := 0
-	if r.Form.Has("min_similarity") {
-		n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("min_similarity")))
-		if err != nil || n < 1 || n > 100 {
-			s.refuseSave(w, r, "Min similarity must be a percentage from 1 to 100.")
-			return
-		}
-		minSim = n
-	}
-	scheduled := r.Form.Has("scheduled_daily_budget")
-	budget := 0
-	if scheduled {
-		n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("scheduled_daily_budget")))
-		if err != nil || n < 0 {
-			s.refuseSave(w, r, "Nightly lookups must be zero or more images.")
-			return
-		}
-		budget = n
+	f := formEdits{r: r}
+	f.within("min_similarity", "Min similarity must be a percentage from 1 to 100.", 1, 100, func(c *config.Config, n int) { c.Lookup.MinSimilarity = n })
+	f.within("scheduled_daily_budget", "Nightly lookups must be zero or more images.", 0, math.MaxInt, func(c *config.Config, n int) { c.Lookup.ScheduledDailyBudget = n })
+	if len(f.bad) > 0 {
+		s.refuseSave(w, r, f.bad[0])
+		return
 	}
 	err := s.Conf.Update(func(c *config.Config) error {
-		if minSim > 0 {
-			c.Lookup.MinSimilarity = minSim
-		}
 		if v := strings.TrimSpace(r.FormValue("api_key")); v != "" {
 			c.Lookup.Saucenao.APIKey = v
 		}
-		if scheduled {
-			c.Lookup.ScheduledDailyBudget = budget
-		}
+		f.apply(c)
 		return nil
 	})
 	s.finishSave(w, r, err)

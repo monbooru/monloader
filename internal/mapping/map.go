@@ -69,7 +69,7 @@ type profileSet struct {
 // editable at runtime, so a stale order degrades the chain rather than
 // failing the boot.
 func New(cfg *appconfig.Provider[config.Config], profilesDir string) (*Mapper, error) {
-	builtin, err := loadProfiles()
+	builtin, err := ShippedProfiles()
 	if err != nil {
 		return nil, err
 	}
@@ -316,28 +316,11 @@ func (m *Mapper) SourceQueryable(src LookupSource, simMissing func(string) (stri
 // A source without an order is never queried: opting in is as explicit as
 // configuring a credential.
 func (m *Mapper) LookupChain() []LookupSource {
-	type entry struct {
-		src   LookupSource
-		order int
-	}
-	var entries []entry
-	cfg := m.cfg.Current()
-	for _, site := range cfg.Sites {
-		if site.LookupOrder > 0 && m.LookupURL(site.Name, "") != "" {
-			entries = append(entries, entry{LookupSource{Name: site.Name}, site.LookupOrder})
+	var out []LookupSource
+	for _, step := range m.cfg.Current().LookupWalk() {
+		if step.Service || m.LookupURL(step.Name, "") != "" {
+			out = append(out, LookupSource{Name: step.Name, Similarity: step.Service})
 		}
-	}
-	for _, name := range config.LookupServices {
-		if svc := cfg.Lookup.Service(name); svc.Order > 0 {
-			entries = append(entries, entry{LookupSource{Name: name, Similarity: true}, svc.Order})
-		}
-	}
-	slices.SortStableFunc(entries, func(a, b entry) int {
-		return cmp.Or(cmp.Compare(a.order, b.order), cmp.Compare(a.src.Name, b.src.Name))
-	})
-	out := make([]LookupSource, len(entries))
-	for i, e := range entries {
-		out[i] = e.src
 	}
 	return out
 }
@@ -760,7 +743,7 @@ func joinLines(title, desc string) string {
 // is_active, the others send active notes only.
 func notesFor(profile Profile, meta map[string]any) []loader.NoteBox {
 	if profile.Family != FamilyDanbooru && profile.Family != FamilyE621 &&
-		!needsNotesFamily(profile.Family) && !profile.HasNotes {
+		!sendsPostPage(profile.Family) && !profile.HasNotes {
 		return nil
 	}
 	raw, ok := meta["notes"].([]any)
@@ -935,6 +918,6 @@ const FlattenedTagsMsg = "the post came with no per-category tags - the site's p
 func (m *Mapper) SuspectFlattenedTags(meta map[string]any) bool {
 	p := m.profileFor(kwdict.String(meta, "category"))
 	categorized := p.Family == FamilyDanbooru || p.Family == FamilyE621 ||
-		needsTagsFamily(p.Family) || p.NeedsTags
+		sendsPostPage(p.Family) || p.NeedsTags
 	return categorized && len(tagSuffixes(meta)) == 0 && len(parseTagField(flatTags(meta))) > 0
 }

@@ -465,9 +465,13 @@ func (f *formEdits) text(name, refusal string, valid func(string) bool, set func
 }
 
 func (f *formEdits) int(name, label string, floor int, set func(*config.Config, int)) {
-	f.text(name, fmt.Sprintf("%s must be a whole number of %d or more", label, floor), func(v string) bool {
+	f.within(name, fmt.Sprintf("%s must be a whole number of %d or more", label, floor), floor, math.MaxInt, set)
+}
+
+func (f *formEdits) within(name, refusal string, low, high int, set func(*config.Config, int)) {
+	f.text(name, refusal, func(v string) bool {
 		n, err := strconv.Atoi(v)
-		return err == nil && n >= floor
+		return err == nil && n >= low && n <= high
 	}, func(c *config.Config, v string) { n, _ := strconv.Atoi(v); set(c, n) })
 }
 

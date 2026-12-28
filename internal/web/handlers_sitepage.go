@@ -50,43 +50,12 @@ type siteLine struct {
 	Profile        string
 }
 
-type lookupEntry struct {
-	name    string
-	order   int
-	service bool
-}
-
-// Sites and services share one number space.
-func lookupOrder(cfg *config.Config) []lookupEntry {
-	var out []lookupEntry
-	for _, name := range config.LookupServices {
-		if svc := cfg.Lookup.Service(name); svc != nil && svc.Order > 0 {
-			out = append(out, lookupEntry{name, svc.Order, true})
-		}
-	}
-	for _, site := range cfg.Sites {
-		if site.LookupOrder > 0 && site.Name != config.SitePTR {
-			out = append(out, lookupEntry{site.Name, site.LookupOrder, false})
-		}
-	}
-	slices.SortStableFunc(out, func(a, b lookupEntry) int {
-		if a.order != b.order {
-			return a.order - b.order
-		}
-		if a.name < b.name {
-			return -1
-		}
-		return 1
-	})
-	return out
-}
-
 func (s *Server) siteLines() []siteLine {
 	cfg := s.Conf.Current()
-	order := lookupOrder(cfg)
+	order := cfg.LookupWalk()
 	rank := map[string]int{}
 	for i, e := range order {
-		rank[e.name] = i + 1
+		rank[e.Name] = i + 1
 	}
 	names := map[string]bool{}
 	for _, site := range cfg.Sites {
@@ -103,12 +72,12 @@ func (s *Server) siteLines() []siteLine {
 	rest := slices.Sorted(maps.Keys(names))
 	var lines []siteLine
 	for _, e := range order {
-		if e.service {
-			lines = append(lines, s.serviceLine(e.name, rank[e.name]))
+		if e.Service {
+			lines = append(lines, s.serviceLine(e.Name, rank[e.Name]))
 		} else {
-			lines = append(lines, s.siteLine(e.name, rank[e.name]))
+			lines = append(lines, s.siteLine(e.Name, rank[e.Name]))
 		}
-		delete(names, e.name)
+		delete(names, e.Name)
 	}
 	for _, name := range config.LookupServices {
 		if rank[name] == 0 {
@@ -207,7 +176,7 @@ func (s *Server) moveLookup(w http.ResponseWriter, r *http.Request) {
 	}
 	said := map[string]string{lookupOn: "Lookups ask " + name + ".", lookupOff: "Lookups no longer ask " + name + ".", "up": "Moved " + name + " up.", "down": "Moved " + name + " down."}[dir]
 	err := s.Conf.Update(func(c *config.Config) error {
-		order := lookupOrder(c)
+		order := c.LookupWalk()
 		set := func(name string, n int) {
 			if svc := c.Lookup.Service(name); svc != nil {
 				svc.Order = n
@@ -220,13 +189,13 @@ func (s *Server) moveLookup(w http.ResponseWriter, r *http.Request) {
 			}
 			site.LookupOrder = n
 		}
-		at := slices.IndexFunc(order, func(e lookupEntry) bool { return e.name == name })
+		at := slices.IndexFunc(order, func(e config.LookupStep) bool { return e.Name == name })
 		switch dir {
 		case lookupOn:
 			if at < 0 {
 				last := 0
 				if len(order) > 0 {
-					last = order[len(order)-1].order
+					last = order[len(order)-1].Order
 				}
 				set(name, last+1)
 			}
@@ -244,7 +213,7 @@ func (s *Server) moveLookup(w http.ResponseWriter, r *http.Request) {
 			}
 			order[at], order[other] = order[other], order[at]
 			for i, e := range order {
-				set(e.name, i+1)
+				set(e.Name, i+1)
 			}
 		default:
 			return fmt.Errorf("unknown move %q", dir)

@@ -6,9 +6,9 @@ import (
 )
 
 func TestLoadProfiles(t *testing.T) {
-	profiles, err := loadProfiles()
+	profiles, err := ShippedProfiles()
 	if err != nil {
-		t.Fatalf("loadProfiles: %v", err)
+		t.Fatalf("ShippedProfiles: %v", err)
 	}
 	if len(profiles) != 63 {
 		t.Errorf("loaded %d profiles, want 63", len(profiles))

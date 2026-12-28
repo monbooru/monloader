@@ -85,9 +85,7 @@ type Profile struct {
 //go:embed profiles/*.json
 var profilesFS embed.FS
 
-func ShippedProfiles() (map[string]Profile, error) { return loadProfiles() }
-
-func loadProfiles() (map[string]Profile, error) {
+func ShippedProfiles() (map[string]Profile, error) {
 	entries, err := profilesFS.ReadDir("profiles")
 	if err != nil {
 		return nil, fmt.Errorf("reading embedded profiles: %w", err)
@@ -335,11 +333,7 @@ func (m *Mapper) KindOf(category string) string {
 	return KindBooru
 }
 
-func needsTagsFamily(family string) bool {
-	return family == FamilyMoebooru || family == FamilyGelbooruV02
-}
-
-func needsNotesFamily(family string) bool {
+func sendsPostPage(family string) bool {
 	return family == FamilyMoebooru || family == FamilyGelbooruV02
 }
 
@@ -359,7 +353,7 @@ func (m *Mapper) CuratedCategories() []string {
 }
 
 func (m *Mapper) FlatTagSites() []string {
-	return m.curatedWhere(func(p Profile) bool { return needsTagsFamily(p.Family) || p.NeedsTags })
+	return m.curatedWhere(func(p Profile) bool { return sendsPostPage(p.Family) || p.NeedsTags })
 }
 
 // The danbooru family needs gallery-dl's metadata include for commentary
@@ -416,7 +410,7 @@ func profileHosts(p Profile) []string {
 // tags: true fetch already loads; HasNotes sites ask a notes API for
 // posts flagged as noted.
 func (m *Mapper) NotesSites() []string {
-	return m.curatedWhere(func(p Profile) bool { return needsNotesFamily(p.Family) || p.HasNotes })
+	return m.curatedWhere(func(p Profile) bool { return sendsPostPage(p.Family) || p.HasNotes })
 }
 
 func (m *Mapper) SiteOptions() map[string]map[string]any {

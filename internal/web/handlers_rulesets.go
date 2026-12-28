@@ -273,7 +273,7 @@ func (s *Server) setDialogData(r *http.Request, name string, posted setEditForm)
 	}
 	ref := cfg.RuleSets[i]
 	var rules, taggers []setRuleRow
-	for _, rule := range s.mapper.SetRules(name) {
+	for _, rule := range s.mapper.SetRules(name, false) {
 		row := setRuleRow{Kind: rule.EditKind(), Site: rule.EditSite(), Key: rule.EditKey(), CanEdit: rule.Tag != ""}
 		now := rule
 		if j := slices.IndexFunc(ref.Edits, func(e config.RuleEdit) bool {
@@ -323,7 +323,7 @@ func (s *Server) setEdit(w http.ResponseWriter, r *http.Request) {
 	name, do := r.PathValue("name"), r.FormValue("do")
 	posted := setEditForm{kind: r.FormValue("kind"), site: r.FormValue("site"), key: r.FormValue("key"), rename: r.FormValue("rename")}
 	rename := mapping.NormalizeRuleTarget(posted.rename)
-	rules := s.mapper.SetRules(name)
+	rules := s.mapper.SetRules(name, false)
 	i := slices.IndexFunc(rules, func(rule mapping.SetRule) bool {
 		return rule.EditKind() == posted.kind && rule.EditSite() == posted.site && rule.EditKey() == posted.key
 	})

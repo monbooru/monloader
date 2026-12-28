@@ -434,10 +434,10 @@ func summarize(base, head Copy) []string {
 		old := base.Rules[name]
 		oldRules := map[string]Rule{}
 		for _, r := range old.Rules {
-			oldRules[r.Site+"\x1f"+r.text()] = r
+			oldRules[r.Site+"\x1f"+ruleKey(r)] = r
 		}
 		for _, r := range set.Rules {
-			prev, had := oldRules[r.Site+"\x1f"+r.text()]
+			prev, had := oldRules[r.Site+"\x1f"+ruleKey(r)]
 			site := r.Site
 			if site == "" {
 				site = "all sites"

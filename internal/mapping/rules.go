@@ -14,10 +14,7 @@ import (
 // blacklist is the only one that reads its answers.
 func (m *Mapper) TagRules(category, name string, sites []string) loader.TagRules {
 	tag := normalizeTag(tagname.Form(category, name))
-	drop := m.cfg.Current().Tags.DropCategories
-	if sets, _ := m.setDrops(""); len(sets) > 0 {
-		drop = slices.Concat(drop, sets)
-	}
+	drop := m.DropCategoriesFor("")
 	out := loader.TagRules{Tag: name, Category: category, CategoryKept: !categoryDropped(drop, tag), Sites: []loader.TagRule{}}
 	if tag == "" {
 		return out
@@ -190,16 +187,7 @@ func uniq(list []string) []string {
 // keptForAllSites is what the lists for all sites alone make of a tag: the
 // rules and drops no site of its own changes.
 func (m *Mapper) keptForAllSites(tag string) bool {
-	r := tagRules{lists: []tagList{{global: m.globalTagRules()}}}
-	drop := slices.Clone(m.cfg.Current().Tags.DropCategories)
-	for _, set := range m.ruleSets() {
-		r.lists = append(r.lists, setTagRules(set, ""))
-		for _, rule := range set.rules {
-			if rule.Category != "" && rule.Site == "" && !slices.Contains(drop, rule.Category) {
-				drop = append(drop, rule.Category)
-			}
-		}
-	}
+	r := m.rulesFor("", Profile{})
 	after, key, list, set := r.matchSet(tag)
-	return after != "" && !categoryDropped(r.left(dropLists{all: drop}, key, list, set), after)
+	return after != "" && !categoryDropped(r.left(m.dropLists(""), key, list, set), after)
 }
