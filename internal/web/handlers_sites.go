@@ -178,7 +178,9 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 			data["CookieCount"] = countCookies(site.Cookies)
 		}
 	}
-	if galleries, ok := s.galleries(r); ok {
+	if galleries, err := s.galleries(r); err != nil {
+		data["GalleriesRefused"] = refusedWhy(err)
+	} else {
 		data["Galleries"] = galleries
 		data["LiveCategories"], data["CategoriesKnown"] = s.customCategories(r)
 	}
@@ -280,7 +282,7 @@ func markMissingGallery(dialog map[string]any) {
 // galleries could not be listed: monbooru will not answer this either.
 func (s *Server) markFolderPicker(r *http.Request, dialog map[string]any) {
 	if dialog["Galleries"] == nil {
-		dialog["FolderPicker"] = folderPickerKinds["site"]
+		dialog["FolderPicker"] = unlistedFolders("site", dialog)
 		return
 	}
 	gallery, _ := dialog["Gallery"].(string)

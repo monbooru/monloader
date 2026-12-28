@@ -16,7 +16,7 @@
           <p class="field-hint">The address your browser uses to open monbooru. Blank = the API URL when both run on this computer and monloader is not open to the LAN.</p>
         </div>
       </div>
-      {{template "monbooru_gallery" (dict "Paired" .MonbooruPaired "Galleries" .Galleries "DefaultGallery" (draft .Draft "default_gallery" .Cfg.Monbooru.DefaultGallery) "GalleryWarn" .GalleryWarn "GalleryMissing" .GalleryMissing)}}
+      {{template "monbooru_gallery" (dict "Paired" .MonbooruPaired "Galleries" .Galleries "DefaultGallery" (draft .Draft "default_gallery" .Cfg.Monbooru.DefaultGallery) "GalleryWarn" .GalleryWarn "GalleryMissing" .GalleryMissing "GalleriesRefused" .GalleriesRefused)}}
       <div id="flash-monbooru-test"></div>
       <div class="settings-actions">
         <button type="button" class="peer-accent" hx-post="/settings/monbooru/test" hx-include="closest form" hx-target="#flash-monbooru-test" hx-swap="innerHTML">Test connection</button>

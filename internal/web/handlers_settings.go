@@ -98,7 +98,7 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 	data["MonbooruAPIHint"] = s.monbooruAPIHint()
 
 	gallery := s.fillGalleryFields(r, data)
-	data["DefaultFolderPicker"] = folderPickerKinds["default"]
+	data["DefaultFolderPicker"] = unlistedFolders("default", data)
 	if data["Galleries"] != nil {
 		data["DefaultFolderPicker"] = s.folderPicker(r, "default", gallery)
 	}
@@ -220,12 +220,11 @@ func (s *Server) sitesData(r *http.Request) map[string]any {
 }
 
 // A short budget: the page must render when monbooru is slow or down.
-// ok=false means unavailable; no galleries is an empty success.
-func (s *Server) galleries(r *http.Request) ([]send.Gallery, bool) {
+// No galleries is an empty success.
+func (s *Server) galleries(r *http.Request) ([]send.Gallery, error) {
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
-	galleries, err := s.client.ListGalleries(ctx)
-	return galleries, err == nil
+	return s.client.ListGalleries(ctx)
 }
 
 func (s *Server) fillGalleryFields(r *http.Request, data map[string]any) string {
@@ -233,12 +232,24 @@ func (s *Server) fillGalleryFields(r *http.Request, data map[string]any) string 
 	if r.Form.Has("default_gallery") {
 		gallery = strings.TrimSpace(r.FormValue("default_gallery"))
 	}
-	if galleries, ok := s.galleries(r); ok {
+	galleries, err := s.galleries(r)
+	if err != nil {
+		data["GalleriesRefused"] = refusedWhy(err)
+	} else {
 		data["Galleries"] = galleries
 		data["GalleryMissing"] = galleryMissing(gallery, galleries)
 		data["GalleryWarn"] = defaultGalleryWarning(gallery, galleries)
 	}
 	return gallery
+}
+
+// refusedWhy is empty for a monbooru that did not answer.
+func refusedWhy(err error) string {
+	var ce *outcome.CodedError
+	if errors.As(err, &ce) && ce.Code == send.CodeMonbooruRejected {
+		return ce.Msg
+	}
+	return ""
 }
 
 func defaultGalleryWarning(name string, galleries []send.Gallery) string {

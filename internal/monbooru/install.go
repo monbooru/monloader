@@ -68,6 +68,9 @@ func (c *Client) Install(ctx context.Context) (install.View, error) {
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
 		return st, ErrNoInstall
 	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return st, ErrTokenRefused
+	}
 	if err := installError(resp, body); err != nil {
 		return st, err
 	}

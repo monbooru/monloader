@@ -590,6 +590,9 @@ func apiErr(body []byte, status string) (msg, code string) {
 	if json.Unmarshal(body, &e) != nil {
 		return status, ""
 	}
+	if strings.HasPrefix(status, "401 ") {
+		return ErrTokenRefused.Error(), e.Code
+	}
 	return cmp.Or(e.Error, status), e.Code
 }
 

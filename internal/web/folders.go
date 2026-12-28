@@ -11,7 +11,6 @@ import (
 
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monloader/internal/monbooru"
-	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monwire/send"
 )
 
@@ -75,6 +74,14 @@ var folderPickerKinds = map[string]webui.FolderPicker{
 // The form field holding the gallery picked beside each kind of field.
 var folderPickerGalleryFields = map[string]string{"site": "gallery", "default": "default_gallery"}
 
+// The field of a page whose galleries could not be listed.
+func unlistedFolders(kind string, page map[string]any) webui.FolderPicker {
+	p := folderPickerKinds[kind]
+	why, _ := page["GalleriesRefused"].(string)
+	p.Unavailable = cmp.Or(why, p.Unavailable)
+	return p
+}
+
 // A site with no gallery of its own sends to the default one, so its
 // folders are listed from there. The field is a plain text box when
 // monbooru cannot list them, saying why when monbooru refused.
@@ -87,10 +94,7 @@ func (s *Server) folderPicker(r *http.Request, kind, gallery string) webui.Folde
 	rd := s.folderReader(r, gallery)
 	_, err := rd.page("", 1)
 	p.Listed = err == nil
-	var ce *outcome.CodedError
-	if errors.As(err, &ce) && ce.Code == send.CodeMonbooruRejected {
-		p.Unavailable = ce.Msg
-	}
+	p.Unavailable = cmp.Or(refusedWhy(err), p.Unavailable)
 	// Only a clear "not there" marks a folder missing; a failed ask does not.
 	p.Held = func(path string) bool {
 		_, err := rd.page(path, 1)

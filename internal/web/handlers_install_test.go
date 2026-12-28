@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log"
 	"net/http"
@@ -1339,6 +1340,30 @@ func TestAPluginMonloaderInstallsLinksItsSource(t *testing.T) {
 	cell := row[strings.Index(row, `class="reg-cell"`):]
 	if !strings.Contains(row, `<b><a href="`) || !strings.Contains(row, `<span class="reg-ext">`) || strings.Contains(cell, "Source ↗") {
 		t.Errorf("the source is not on the name alone: %s", row)
+	}
+}
+
+func TestARefusedTokenIsNotAMonbooruThatIsDown(t *testing.T) {
+	refused := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"invalid bearer token","code":"unauthorized"}`))
+	}))
+	t.Cleanup(refused.Close)
+	srv := newWebServer(t, refused.URL, "")
+	pairMB(t, srv)
+	mustUpdate(t, srv, func(c *config.Config) { c.Registry.CheckOnOpen = false })
+	seedRegistry(t, srv, installTree(t))
+	ts := newTestServer(t, srv)
+	for path, want := range map[string]string{
+		"/registry?view=themes":  "monbooru refused monloader's token. Pair again in Settings.</div>",
+		"/settings":              "(galleries unavailable; monbooru refused monloader's token)",
+		"/sites/danbooru/dialog": "(folders unavailable; monbooru refused monloader's token)",
+	} {
+		_, body := get(t, ts, path)
+		body = html.UnescapeString(body)
+		if !strings.Contains(body, want) || strings.Contains(body, "monbooru does not answer") || strings.Contains(body, "monbooru unreachable") {
+			t.Errorf("%s lacks %q, or reads as down", path, want)
+		}
 	}
 }
 

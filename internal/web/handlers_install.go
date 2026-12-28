@@ -74,6 +74,8 @@ func (s *Server) installState(ctx context.Context, view string) (install.View, s
 	switch {
 	case errors.Is(err, monbooru.ErrNoInstall):
 		return st, needsInstalls
+	case errors.Is(err, monbooru.ErrTokenRefused):
+		return st, "monbooru refused monloader's token. Pair again in Settings."
 	case err != nil:
 		logx.Warnf("registry: asking monbooru what it holds: %v", err)
 		return st, "monbooru does not answer."

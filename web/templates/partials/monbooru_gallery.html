@@ -12,7 +12,7 @@
       </select>
       {{else}}
       <input id="mb-default-gallery" type="text" name="default_gallery" value="{{.DefaultGallery}}">
-      <span class="field-hint">(galleries unavailable; monbooru unreachable)</span>
+      <span class="field-hint">(galleries unavailable; {{or .GalleriesRefused "monbooru unreachable"}})</span>
       {{end}}
       {{if .GalleryWarn}}<span class="hint-warn">{{.GalleryWarn}}</span>{{end}}
       <span class="field-hint">Where downloads go unless a site has its own gallery.</span>
