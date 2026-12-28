@@ -31,7 +31,7 @@ type setupData struct {
 func (s *Server) firstRun() shell.FirstRun[config.Config] {
 	return shell.FirstRun[config.Config]{
 		New: func(c *config.Config) shell.SetupForm {
-			return &setupData{APIURL: c.Monbooru.APIURL, Pair: true}
+			return &setupData{APIURL: c.Monbooru.APIURL}
 		},
 		Read: func(r *http.Request) shell.SetupForm {
 			return &setupData{APIURL: strings.TrimSpace(r.FormValue("api_url")), Pair: r.FormValue("pair") == "on"}
@@ -48,7 +48,7 @@ func (s *Server) firstRun() shell.FirstRun[config.Config] {
 	}
 }
 
-func (s *Server) drawSetup(_ *http.Request, f shell.SetupForm) {
+func (s *Server) drawSetup(r *http.Request, f shell.SetupForm) {
 	d := f.(*setupData)
 	d.Paired = s.hasPairedToken(monwire.AppMonbooru)
 	if d.APIURL != "" {
@@ -56,6 +56,9 @@ func (s *Server) drawSetup(_ *http.Request, f shell.SetupForm) {
 			d.Found = true
 			d.FoundVersion = inst.Version
 		}
+	}
+	if r.Method == http.MethodGet {
+		d.Pair = d.Found
 	}
 	face := "sleep"
 	if d.Found {

@@ -169,6 +169,29 @@ func TestSetupPairingFailureFinishesTheSetup(t *testing.T) {
 	}
 }
 
+func TestSetupOffersPairingForATypedAddress(t *testing.T) {
+	mb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"app":"monbooru","version":"v9"}`))
+	}))
+	t.Cleanup(mb.Close)
+	for name, c := range map[string]struct {
+		api     string
+		checked bool
+	}{
+		"monbooru answers": {mb.URL, true},
+		"nothing answers":  {"http://127.0.0.1:1", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := setupServer(t)
+			storeCfg(srv, func(c2 *config.Config) { c2.Monbooru.APIURL = c.api })
+			page := record(srv.Handler().ServeHTTP, localRequest("GET", "/setup", "")).Body.String()
+			if !strings.Contains(page, `name="pair"`) || strings.Contains(page, `name="pair" checked`) != c.checked {
+				t.Errorf("checked = %v expected: %s", c.checked, page)
+			}
+		})
+	}
+}
+
 func pairingPeer(t *testing.T, answer *string) *httptest.Server {
 	t.Helper()
 	mb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

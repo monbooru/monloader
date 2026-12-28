@@ -9,7 +9,7 @@
       <label for="setup-api-url">monbooru API URL</label>
       <input id="setup-api-url" type="text" name="api_url" value="{{.APIURL}}" placeholder="http://127.0.0.1:8455">
     </div>
-    {{if and .Found (not .Paired)}}
+    {{if not .Paired}}
     <div class="field">
       <label><input type="checkbox" name="pair" {{if .Pair}}checked{{end}}> Pair with monbooru</label>
       <p class="field-hint">Approve the request in monbooru, under Settings > Plugins.</p>
