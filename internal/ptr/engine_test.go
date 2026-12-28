@@ -391,6 +391,8 @@ func TestEnginePauseStopsBetweenBlobs(t *testing.T) {
 	t.Cleanup(e.Disable)
 
 	waitState(t, e, StatePaused)
+
+	waitFor(t, "the sync to stop", func() bool { return len(e.wake) == 0 })
 	if _, u := fr.hits(); u != 1 {
 		t.Errorf("update requests = %d, want the pause to stop the entry after its first blob", u)
 	}
