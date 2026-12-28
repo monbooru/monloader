@@ -472,7 +472,7 @@
                         "type": "array"
                     },
                     "annotations": {
-                        "description": "Positional note boxes pulled per source, in original-image pixel coordinates. Omitted when empty.",
+                        "description": "Positional note boxes pulled per source, in original-image pixel coordinates. Omitted when empty. Absent from search results.",
                         "items": {
                             "properties": {
                                 "body": {
@@ -526,7 +526,7 @@
                         "type": "integer"
                     },
                     "collections": {
-                        "description": "Every collection the image belongs to. The scalar collection / collection_order fields mirror the home membership. Managed through the web UI; the API sets the home via collection / collection_order, and a duplicate push files the image into its collection as a further membership.",
+                        "description": "Every collection the image belongs to. The scalar collection / collection_order fields mirror the home membership. Managed through the web UI; the API sets the home via collection / collection_order, and a duplicate push files the image into its collection as a further membership. Absent from search results.",
                         "items": {
                             "properties": {
                                 "name": {
@@ -619,7 +619,7 @@
                             },
                             "type": "object"
                         },
-                        "description": "Recorded lookup history per backend ('ptr' / 'booru'), absent when nothing has ever been tried. Single-image GET only.",
+                        "description": "Recorded lookup history per backend ('ptr' / 'booru'), absent when nothing has ever been tried. Absent from search results.",
                         "type": "object"
                     },
                     "md5": {
@@ -649,11 +649,11 @@
                         "type": "string"
                     },
                     "scheduled_lookup": {
-                        "description": "Whether the nightly online-booru lookup considers this image. Single-image GET only. Settable via PATCH /images/{id}; setting it true also resets an exhausted retry ladder.",
+                        "description": "Whether the nightly online-booru lookup considers this image. Absent from search results. Settable via PATCH /images/{id}; setting it true also resets an exhausted retry ladder.",
                         "type": "boolean"
                     },
                     "scheduled_lookup_ptr": {
-                        "description": "The same opt-in for the nightly PTR lookup, which is free per image and has its own ladder. Single-image GET only, settable the same way.",
+                        "description": "The same opt-in for the nightly PTR lookup, which is free per image and has its own ladder. Absent from search results, settable the same way.",
                         "type": "boolean"
                     },
                     "sha256": {
@@ -710,7 +710,7 @@
                             },
                             "type": "array"
                         },
-                        "description": "Per-tag source ledger keyed by the tag's category:name form (bare for general): every source that applied or re-confirmed the tag. Present on the single-image GET only.",
+                        "description": "Per-tag source ledger keyed by the tag's category:name form (bare for general): every source that applied or re-confirmed the tag. Absent from search results.",
                         "type": "object"
                     },
                     "tags": {
@@ -7628,10 +7628,10 @@
                                 }
                             }
                         },
-                        "description": "Every tagger's mappings (Settings -> Models -> Configure -> mappings) in the taggers' order, each tagger's by label, leaving out what a rule set may not hold: a rule on a rating label, into rating, or into a category that is not built in"
+                        "description": "Your rules for every tagger (Settings -> Models -> Configure -> rules) in the taggers' order, each tagger's by label, those a rule set may not hold included: a rule on a rating label, into rating, or into a category that is not built in"
                     }
                 },
-                "summary": "List your mappings as rule set rules"
+                "summary": "List your tagger rules"
             }
         },
         "/taggers": {
