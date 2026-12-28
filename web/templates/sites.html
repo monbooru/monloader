@@ -56,13 +56,13 @@
   </section>
   </div>
 
-  <dialog id="site-edit-dialog">
+  <dialog id="site-edit-dialog" aria-labelledby="site-dialog-title">
     <div id="site-dialog-body">{{with .SiteDialog}}{{template "site_dialog" .}}{{end}}{{with .SiteUpdate}}{{template "site_update" .}}{{end}}</div>
   </dialog>
-  <dialog id="saucenao-dialog">
+  <dialog id="saucenao-dialog" aria-labelledby="saucenao-dialog-title">
     <form method="POST" action="/sites/-/lookup" hx-post="/sites/-/lookup"{{template "in_place" "#site-lines"}} hx-select-oob="#saucenao-dialog">
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-      <p class="dlg-title">Edit the <strong>saucenao</strong> API key{{template "webui/dialog_x"}}</p>
+      <p class="dlg-title"><span id="saucenao-dialog-title">Edit the <strong>saucenao</strong> API key</span>{{template "webui/dialog_x"}}</p>
       <div class="field"><label for="saucenao-key">API key</label>
         <input id="saucenao-key" type="password" name="api_key" autocomplete="off" placeholder="{{if .LookupPanel.SaucenaoKeySet}}(set - leave blank to keep){{else}}(unset){{end}}"></div>
       <p class="field-hint">From your saucenao.com account settings. Queries send the image's thumbnail to saucenao.com.</p>

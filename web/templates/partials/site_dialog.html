@@ -1,7 +1,7 @@
 {{define "site_dialog"}}
 <form method="POST" action="/sites/{{.Category}}" hx-post="/sites/{{.Category}}"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML"{{with .RefusedTab}} data-refused-tab="{{.}}"{{end}}>
   <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-  <p class="dlg-title">Edit <strong>{{.Category}}</strong>{{if and .Custom (not .PTR)}} <span class="dlg-title-sub" title="A user profile file overrides the shipped mapping">(custom profile)</span>{{end}}{{template "webui/dialog_x"}}</p>
+  <p class="dlg-title"><span id="site-dialog-title">Edit <strong>{{.Category}}</strong></span>{{if and .Custom (not .PTR)}} <span class="dlg-title-sub" title="A user profile file overrides the shipped mapping">(custom profile)</span>{{end}}{{template "webui/dialog_x"}}</p>
   {{with .Refusal}}<div class="flash flash-err">{{.}}</div>{{end}}
   {{if .PTR}}
   <input type="hidden" id="sd-family" name="family" value="{{.Profile.Family}}">
@@ -17,7 +17,7 @@
   </div>
 
   <div class="dialog-panel" id="sd-monbooru">
-    <div class="field"><label>Gallery</label>
+    <div class="field"><label for="sd-gallery">Gallery</label>
       {{if .Galleries}}
       <select id="sd-gallery" name="gallery">
         <option value="">(default gallery)</option>
@@ -29,18 +29,18 @@
       {{end}}
     </div>
     {{template "webui/folder_picker" (.FolderPicker.WithValue .Folder)}}
-    <div class="field"><label>Source label</label>
-      <input type="text" name="label" value="{{.Label}}" placeholder="(blank = the site name)">
+    <div class="field"><label for="sd-label">Source label</label>
+      <input type="text" id="sd-label" name="label" value="{{.Label}}" placeholder="(blank = the site name)">
       <span class="field-hint">The name monbooru shows as the source. Images already sent keep the old one.</span>
     </div>
     <div class="field"><label>Extra hosts</label>
       <div class="maprows" id="sd-hosts">
         <template>
-          <div class="maprow"><input type="text" name="host_alias" placeholder="cdn.site.example">
+          <div class="maprow"><input type="text" name="host_alias" aria-label="Extra host" placeholder="cdn.site.example">
             <button type="button" class="btn-link-accent maprow-del" title="Remove this row">[x]</button></div>
         </template>
         {{range .Profile.Hosts}}
-        <div class="maprow"><input type="text" name="host_alias" value="{{.}}">
+        <div class="maprow"><input type="text" name="host_alias" aria-label="Extra host" value="{{.}}">
           <button type="button" class="btn-link-accent maprow-del" title="Remove this row">[x]</button></div>
         {{end}}
       </div>
@@ -50,52 +50,52 @@
   </div>
 
   <div class="dialog-panel" id="sd-auth-panel" hidden>
-    <div class="field"><label>Login type</label>
+    <div class="field"><label for="sd-auth">Login type</label>
       <select name="auth" id="sd-auth">{{range .Auths}}<option value="{{.}}"{{if eq . $.Profile.Auth}} selected{{end}}>{{authLabel .}}</option>{{end}}</select>
     </div>
     <p class="field-hint auth-field auth-none">This site needs no login.</p>
     <p class="field-hint auth-field auth-oauth">Run gallery-dl oauth:{{.Category}} once and put the tokens in the advanced tab's private options</p>
-    <div class="field auth-field auth-username"><label>Username</label><input type="text" name="username" value="{{.Username}}">
+    <div class="field auth-field auth-username"><label for="sd-username">Username</label><input type="text" id="sd-username" name="username" value="{{.Username}}">
       <span class="field-hint auth-field auth-keyuser">The API key is only sent with a username.</span></div>
-    <div class="field auth-field auth-password"><label>Password</label><input type="password" name="password" autocomplete="off" placeholder="{{if .HasPassword}}(set - leave blank to keep){{else}}(unset){{end}}">{{if .HasPassword}}<button type="submit" form="sd-clear-password" class="btn-link-accent">clear</button>{{end}}</div>
-    <div class="field auth-field auth-userid"><label>User ID</label><input type="text" name="user_id" value="{{.UserID}}">
+    <div class="field auth-field auth-password"><label for="sd-password">Password</label><input type="password" id="sd-password" name="password" autocomplete="off" placeholder="{{if .HasPassword}}(set - leave blank to keep){{else}}(unset){{end}}">{{if .HasPassword}}<button type="submit" form="sd-clear-password" class="btn-link-accent">clear</button>{{end}}</div>
+    <div class="field auth-field auth-userid"><label for="sd-user-id">User ID</label><input type="text" id="sd-user-id" name="user_id" value="{{.UserID}}">
       <span class="field-hint">The number on your account's profile page.</span></div>
-    <div class="field auth-field auth-apikey"><label>API key</label><input type="password" name="api_key" autocomplete="off" placeholder="{{if .HasAPIKey}}(set - leave blank to keep){{else}}(unset){{end}}">{{if .HasAPIKey}}<button type="submit" form="sd-clear-api-key" class="btn-link-accent">clear</button>{{end}}</div>
-    <div class="field auth-field auth-cookies"><label>Cookies file</label><input type="text" name="cookies" value="{{.Cookies}}" placeholder="{{.CookiesPlaceholder}}"></div>
-    <div class="field auth-field auth-cookies"><label>Paste cookies (Netscape export)</label>
-      <textarea name="cookies_paste" placeholder="# Netscape HTTP Cookie File&#10;.x.com&#9;TRUE&#9;/&#9;TRUE&#9;1785167999&#9;auth_token&#9;...">{{.CookiesPaste}}</textarea>
+    <div class="field auth-field auth-apikey"><label for="sd-api-key">API key</label><input type="password" id="sd-api-key" name="api_key" autocomplete="off" placeholder="{{if .HasAPIKey}}(set - leave blank to keep){{else}}(unset){{end}}">{{if .HasAPIKey}}<button type="submit" form="sd-clear-api-key" class="btn-link-accent">clear</button>{{end}}</div>
+    <div class="field auth-field auth-cookies"><label for="sd-cookies">Cookies file</label><input type="text" id="sd-cookies" name="cookies" value="{{.Cookies}}" placeholder="{{.CookiesPlaceholder}}"></div>
+    <div class="field auth-field auth-cookies"><label for="sd-cookies-paste">Paste cookies (Netscape export)</label>
+      <textarea id="sd-cookies-paste" name="cookies_paste" placeholder="# Netscape HTTP Cookie File&#10;.x.com&#9;TRUE&#9;/&#9;TRUE&#9;1785167999&#9;auth_token&#9;...">{{.CookiesPaste}}</textarea>
       {{if gt .CookieCount 0}}<span class="field-hint">{{.CookieCount}} cookies saved. A paste replaces them.</span>{{end}}</div>
   </div>
 
   <div class="dialog-panel" id="sd-profile" hidden>
     <p class="field-hint">How monloader reads this site: its ratings, its categories and its links.</p>
     <div class="settings-cols">
-      <div class="field"><label>Family</label>
+      <div class="field"><label for="sd-family">Family</label>
         <select name="family" id="sd-family">{{range .Families}}<option value="{{.}}"{{if eq . $.Profile.Family}} selected{{end}}>{{.}}</option>{{end}}</select>
         <span class="field-hint">How this site's ratings and tags are read. Generic fits most sites.</span>
       </div>
-      <div class="field"><label>Kind</label>
-        <select name="kind">{{range .Kinds}}<option value="{{.}}"{{if eq . $.Profile.Kind}} selected{{end}}>{{.}}</option>{{end}}</select>
+      <div class="field"><label for="sd-kind">Kind</label>
+        <select id="sd-kind" name="kind">{{range .Kinds}}<option value="{{.}}"{{if eq . $.Profile.Kind}} selected{{end}}>{{.}}</option>{{end}}</select>
         <span class="field-hint">Which list the site appears under. A manga gallery is saved as one .cbz.</span>
       </div>
-      <div class="field"><label>Default rating</label>
-        <select name="default_rating">
+      <div class="field"><label for="sd-default-rating">Default rating</label>
+        <select id="sd-default-rating" name="default_rating">
           <option value="">(none)</option>
           {{range .Ratings}}<option value="{{.}}"{{if eq . $.Profile.DefaultRating}} selected{{end}}>{{.}}</option>{{end}}
         </select>
         <span class="field-hint">Applies only when the source gives none</span>
       </div>
     </div>
-    <div class="field"><label>Post URL template</label>
-      <input type="text" name="post_url_template" value="{{.Profile.PostURL}}" placeholder="https://site.example/posts/{id}  (blank = gallery-dl's permalink)">
+    <div class="field"><label for="sd-post-url">Post URL template</label>
+      <input type="text" id="sd-post-url" name="post_url_template" value="{{.Profile.PostURL}}" placeholder="https://site.example/posts/{id}  (blank = gallery-dl's permalink)">
       <span class="field-hint">{id} or any gallery-dl keyword, such as {author[handle]}</span></div>
-    <div class="field"><label>MD5 search template</label>
-      <input type="text" name="md5_search_template" value="{{.Profile.MD5Search}}" placeholder="https://site.example/posts?tags=md5:{md5}  (blank = no hash lookup)"></div>
-    <div class="field"><label>Older posts tag</label>
-      <input type="text" name="older_tag" value="{{.Profile.OlderTag}}" placeholder="id:<{id}  (blank = the shipped tag, or count from the first post)">
+    <div class="field"><label for="sd-md5-search">MD5 search template</label>
+      <input type="text" id="sd-md5-search" name="md5_search_template" value="{{.Profile.MD5Search}}" placeholder="https://site.example/posts?tags=md5:{md5}  (blank = no hash lookup)"></div>
+    <div class="field"><label for="sd-older-tag">Older posts tag</label>
+      <input type="text" id="sd-older-tag" name="older_tag" value="{{.Profile.OlderTag}}" placeholder="id:<{id}  (blank = the shipped tag, or count from the first post)">
       <span class="field-hint">A search tag for the posts older than {id}. A long search continues with it</span></div>
-    <div class="field"><label>Test URL</label>
-      <input type="text" name="example" value="{{.Profile.Example}}" placeholder="a post URL the Test button uses"></div>
+    <div class="field"><label for="sd-example">Test URL</label>
+      <input type="text" id="sd-example" name="example" value="{{.Profile.Example}}" placeholder="a post URL the Test button uses"></div>
     <div class="field">
       <label class="checkbox-inline"><input type="checkbox" name="needs_tags"{{if .Profile.NeedsTags}} checked{{end}}> Fetch tag categories</label>
       <span class="field-hint">For sites that only give categories this way. One extra request per post.</span>
@@ -118,16 +118,16 @@
 
   {{if not .PTR}}
   <div class="dialog-panel" id="sd-advanced" hidden>
-    <div class="field"><label>User agent</label><input type="text" name="user_agent" value="{{.UserAgent}}" placeholder="{{.DefaultAgent}}">
+    <div class="field"><label for="sd-user-agent">User agent</label><input type="text" id="sd-user-agent" name="user_agent" value="{{.UserAgent}}" placeholder="{{.DefaultAgent}}">
       <span class="field-hint">Text sent as written, or a gallery-dl preset: +firefox, +chrome, +gallery-dl</span></div>
     <div class="field"><label>gallery-dl options (private){{if .HasOptions}} <button type="button" class="btn-sm" id="sd-options-reveal"
           hx-get="/sites/{{.Category}}/options" hx-target="#sd-options" hx-swap="innerHTML"
           hx-on::after-request="if (event.detail.successful) { document.getElementById('sd-options-edit').value = '1'; this.remove() }">Reveal</button>{{end}}</label>
-      <textarea id="sd-options" name="options" placeholder='{{if .HasOptions}}(set - reveal to edit, blank leaves it){{else}}{"retweets": false}{{end}}'>{{.OptionsPrivate}}</textarea>
+      <textarea id="sd-options" name="options" aria-label="gallery-dl options (private)" placeholder='{{if .HasOptions}}(set - reveal to edit, blank leaves it){{else}}{"retweets": false}{{end}}'>{{.OptionsPrivate}}</textarea>
       <input type="hidden" id="sd-options-edit" name="options_edit" value="{{if .HasOptions}}0{{else}}1{{end}}">
       <span class="field-hint">Stay on this machine. Safe for secrets.</span></div>
-    <div class="field"><label>gallery-dl options (public)</label>
-      <textarea name="profile_options" placeholder='{"retweets": false}'>{{.OptionsPublic}}</textarea>
+    <div class="field"><label for="sd-profile-options">gallery-dl options (public)</label>
+      <textarea id="sd-profile-options" name="profile_options" placeholder='{"retweets": false}'>{{.OptionsPublic}}</textarea>
       <span class="field-hint">Included in the export. No secrets here.</span></div>
   </div>
 
@@ -185,13 +185,13 @@
       <div class="field"><label>Rating map <span class="field-hint">({{if .PTR}}rating: value{{else}}site value{{end}} -&gt; monbooru level)</span></label>
         <div class="maprows" id="sd-ratings">
           <template>
-            <div class="maprow"><input type="text" name="rating_from" placeholder="site value"><span class="field-hint">-&gt;</span>
-              <select name="rating_to">{{range .Ratings}}<option value="{{.}}">{{.}}</option>{{end}}</select>
+            <div class="maprow"><input type="text" name="rating_from" aria-label="Site value" placeholder="site value"><span class="field-hint">-&gt;</span>
+              <select name="rating_to" aria-label="monbooru level">{{range .Ratings}}<option value="{{.}}">{{.}}</option>{{end}}</select>
               <button type="button" class="btn-link-accent maprow-del" title="Remove this row">[x]</button></div>
           </template>
           {{range $from, $to := .Profile.RatingOverrides}}
-          <div class="maprow"><input type="text" name="rating_from" value="{{$from}}"><span class="field-hint">-&gt;</span>
-            <select name="rating_to">{{range $.Ratings}}<option value="{{.}}"{{if eq . $to}} selected{{end}}>{{.}}</option>{{end}}</select>
+          <div class="maprow"><input type="text" name="rating_from" aria-label="Site value" value="{{$from}}"><span class="field-hint">-&gt;</span>
+            <select name="rating_to" aria-label="monbooru level">{{range $.Ratings}}<option value="{{.}}"{{if eq . $to}} selected{{end}}>{{.}}</option>{{end}}</select>
             <button type="button" class="btn-link-accent maprow-del" title="Remove this row">[x]</button></div>
           {{end}}
         </div>
@@ -201,13 +201,13 @@
       <div class="field"><label>Category map <span class="field-hint">({{if .PTR}}hydrus namespace{{else}}site's category{{end}} -&gt; monbooru category)</span></label>
         <div class="maprows" id="sd-cats">
           <template>
-            <div class="maprow"><input type="text" name="cat_from" placeholder="{{if .PTR}}namespace{{else}}site category{{end}}"><span class="field-hint">-&gt;</span>
-              <select name="cat_to">{{template "category_options" (dict "Categories" .Categories "Custom" .CustomCategories "Selected" "general")}}</select>
+            <div class="maprow"><input type="text" name="cat_from" aria-label="{{if $.PTR}}Namespace{{else}}Site category{{end}}" placeholder="{{if .PTR}}namespace{{else}}site category{{end}}"><span class="field-hint">-&gt;</span>
+              <select name="cat_to" aria-label="monbooru category">{{template "category_options" (dict "Categories" .Categories "Custom" .CustomCategories "Selected" "general")}}</select>
               <button type="button" class="btn-link-accent maprow-del" title="Remove this row">[x]</button></div>
           </template>
           {{range $from, $to := .Profile.CategoryOverrides}}
-          <div class="maprow"><input type="text" name="cat_from" value="{{$from}}"><span class="field-hint">-&gt;</span>
-            <select name="cat_to">{{template "category_options" (dict "Categories" $.Categories "Custom" $.CustomCategories "Selected" $to)}}</select>
+          <div class="maprow"><input type="text" name="cat_from" aria-label="{{if $.PTR}}Namespace{{else}}Site category{{end}}" value="{{$from}}"><span class="field-hint">-&gt;</span>
+            <select name="cat_to" aria-label="monbooru category">{{template "category_options" (dict "Categories" $.Categories "Custom" $.CustomCategories "Selected" $to)}}</select>
             <button type="button" class="btn-link-accent maprow-del" title="Remove this row">[x]</button>
             {{with index $.DroppedCats $from}}<span class="hint-warn">{{.}} is dropped on Rules, so these tags never reach monbooru</span>{{end}}</div>
           {{end}}

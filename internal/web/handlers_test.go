@@ -952,7 +952,7 @@ func TestASiteYouAddedIsRemovedWholeFromItsRow(t *testing.T) {
 	}
 	_, page := get(t, ts, "/sites")
 	if !strings.Contains(page, `action="/sites/my.site/reset" hx-post="/sites/my.site/reset" hx-target="#site-lines" hx-select="#site-lines" hx-swap="outerHTML" hx-disinherit="*" hx-confirm="Remove my.site from this list?" data-confirm-ok="Remove" data-confirm-danger="Its login, settings and profile changes are deleted."`) ||
-		!strings.Contains(page, `title="Remove my.site from this list">[x]`) {
+		!strings.Contains(page, `title="Remove my.site from this list" aria-label="Remove my.site from this list">[x]`) {
 		t.Fatal("a site added with nothing set offers no [x]")
 	}
 	resp = postForm(t, ts, srv, "/sites/my.site/reset", url.Values{})
@@ -2320,7 +2320,7 @@ func TestSiteSearch(t *testing.T) {
 	}
 
 	postForm(t, ts, srv, "/sites/twitter", url.Values{"gallery": {"art"}}).Body.Close()
-	if _, body := get(t, ts, "/sites/-/search?q=twitter"); !strings.Contains(body, `data-site="twitter" title="Edit this site">Edit</button> <span class="status-dim">listed</span>`) {
+	if _, body := get(t, ts, "/sites/-/search?q=twitter"); !strings.Contains(body, `data-site="twitter" title="Edit this site" aria-label="Edit twitter">Edit</button> <span class="status-dim">listed</span>`) {
 		t.Errorf("a listed site should offer edit, got %q", body)
 	}
 
