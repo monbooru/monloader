@@ -244,6 +244,35 @@ func TestContribAccountCached(t *testing.T) {
 	}
 }
 
+func TestAPausedEngineAsksForNoAccount(t *testing.T) {
+	f := newFakeRepo(t)
+	e := contribEngine(t, f)
+	e.SetAccessKey(strings.Repeat("5", 64))
+	e.Pause()
+	f.srv.Close()
+	if _, err := e.ContribAccount(context.Background()); !errors.Is(err, ErrPaused) {
+		t.Errorf("with nothing cached: err = %v, want ErrPaused", err)
+	}
+	e.account = &Account{Banned: true}
+	if acc, err := e.ContribAccount(context.Background()); err != nil || !acc.Banned {
+		t.Errorf("past its minute: %+v, %v, want the last answer", acc, err)
+	}
+	if _, err := e.RefreshAccount(context.Background()); err == nil || errors.Is(err, ErrPaused) {
+		t.Errorf("a send's own check: err = %v, want the repository asked", err)
+	}
+}
+
+func TestCreateContribAccountWhilePaused(t *testing.T) {
+	e := contribEngine(t, newFakeRepo(t))
+	e.Pause()
+	if _, err := e.CreateContribAccount(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if e.CachedAccount() == nil {
+		t.Error("the new account was not read back")
+	}
+}
+
 func TestTrackContribOutcomes(t *testing.T) {
 	idx := seedDiffIndex(t)
 	contrib, _ := openTestContribStore(t)

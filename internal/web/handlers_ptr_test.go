@@ -21,16 +21,17 @@ import (
 )
 
 type stubEngine struct {
-	status    ptr.Status
-	calls     []string
-	hasKey    bool
-	accessKey string
-	account   *ptr.Account
-	createErr error
-	contrib   *ptr.ContribStore
-	rawKnown  map[string]bool
-	dataPath  string
-	address   string
+	status     ptr.Status
+	calls      []string
+	hasKey     bool
+	accessKey  string
+	account    *ptr.Account
+	createErr  error
+	accountErr error
+	contrib    *ptr.ContribStore
+	rawKnown   map[string]bool
+	dataPath   string
+	address    string
 
 	minFreeGB  int
 	fetchSleep float64
@@ -92,6 +93,9 @@ func (s *stubEngine) CreateContribAccount(context.Context) (string, error) {
 	return "cafe1234", nil
 }
 func (s *stubEngine) ContribAccount(context.Context) (*ptr.Account, error) {
+	if s.accountErr != nil {
+		return nil, s.accountErr
+	}
 	if s.account == nil {
 		return nil, errors.New("no account state")
 	}
@@ -620,6 +624,15 @@ func TestPTRAccountCardStates(t *testing.T) {
 	_, body = get(t, ts, "/internal/ptr-account")
 	if !strings.Contains(body, "junk spammer") {
 		t.Errorf("banned card should carry the reason verbatim, got %q", truncate(body))
+	}
+}
+
+func TestPTRAccountCardWhilePaused(t *testing.T) {
+	eng := &stubEngine{status: ptr.Status{Enabled: true, State: ptr.StatePaused}, hasKey: true, accountErr: ptr.ErrPaused}
+	_, ts := serveEngine(t, eng)
+	_, body := get(t, ts, "/internal/ptr-account")
+	if !strings.Contains(body, "The sync is paused") || !strings.Contains(body, "Reveal key") || strings.Contains(body, "unavailable") {
+		t.Errorf("paused card = %q", truncate(body))
 	}
 }
 

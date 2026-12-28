@@ -524,7 +524,7 @@ func (e *Engine) loop(ctx context.Context, store *Store, done chan struct{}) {
 		switch {
 		case ctx.Err() != nil:
 			return
-		case err == errPaused:
+		case err == ErrPaused:
 			continue
 		case err != nil:
 			e.setState(StateError, err.Error())
@@ -569,7 +569,7 @@ func (e *Engine) readyWait() time.Duration {
 	return e.readyPoll
 }
 
-var errPaused = fmt.Errorf("sync paused")
+var ErrPaused = fmt.Errorf("sync paused")
 
 func (e *Engine) syncPass(ctx context.Context, store *Store) error {
 	// A complete index stays ready until the manifest names updates to replay.
@@ -614,7 +614,7 @@ func (e *Engine) syncPass(ctx context.Context, store *Store) error {
 				return ctx.Err()
 			}
 			if e.isPaused() {
-				return errPaused
+				return ErrPaused
 			}
 			// Replay moves the cursor to each entry's index, so an entry
 			// out of order would drive it backward.
@@ -732,7 +732,7 @@ func (e *Engine) applyEntry(ctx context.Context, store *Store, entry updateEntry
 	for _, h := range entry.Hashes {
 		// An entry replays whole, so a pause drops what it buffered.
 		if e.isPaused() {
-			return errPaused
+			return ErrPaused
 		}
 		raw, cached := e.fetched[h]
 		if !cached {

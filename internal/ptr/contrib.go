@@ -88,7 +88,7 @@ func (e *Engine) CreateContribAccount(ctx context.Context) (string, error) {
 	// The first authenticated use materializes the account server-side
 	// and seeds the cached state. A failed read is no failed creation: the
 	// redemption is single-use, so the caller must still save the key.
-	if _, err := e.ContribAccount(ctx); err != nil {
+	if _, err := e.RefreshAccount(ctx); err != nil {
 		logx.Warnf("ptr: account created but not yet readable: %v", err)
 	}
 	return accessKey, nil
@@ -107,6 +107,14 @@ func (e *Engine) fetchAccount(ctx context.Context, fresh bool) (*Account, error)
 	if !fresh && e.account != nil && time.Since(e.accountAt) < accountCacheTTL {
 		acc := e.account
 		e.mu.Unlock()
+		return acc, nil
+	}
+	if !fresh && e.paused {
+		acc := e.account
+		e.mu.Unlock()
+		if acc == nil {
+			return nil, ErrPaused
+		}
 		return acc, nil
 	}
 	e.mu.Unlock()

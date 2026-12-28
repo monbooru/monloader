@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -239,6 +240,7 @@ type ptrAccountView struct {
 	HasKey      bool
 	Acc         *ptr.Account
 	Permissions string
+	Paused      bool
 	FetchErr    string
 }
 
@@ -266,6 +268,10 @@ func (s *Server) ptrAccountData(r *http.Request) ptrAccountView {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	acc, err := s.ptr.ContribAccount(ctx)
+	if errors.Is(err, ptr.ErrPaused) {
+		v.Paused = true
+		return v
+	}
 	if err != nil {
 		v.FetchErr = err.Error()
 		return v
