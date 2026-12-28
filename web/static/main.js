@@ -402,7 +402,7 @@ document.addEventListener("keydown", function (e) {
   if (!document.getElementById("rules-rows")) {
     return;
   }
-  var rows, holder, form, pick, pop, find, finder, saved, said, sent, helped;
+  var rows, holder, form, pick, pop, find, finder, saved, said, sent, helped, moved;
   var finding = "";
   var touched = false;
   function skipRow(row) {
@@ -897,6 +897,10 @@ document.addEventListener("keydown", function (e) {
     var btn = e.target.closest("[data-rule-for]");
     if (btn) {
       addRow(btn.dataset.ruleFor, btn.dataset.ruleSite);
+    } else if (e.target.closest("[data-try-site]")) {
+      choose(e.target.closest("[data-try-site]").dataset.trySite, true);
+      document.getElementById("rules-q").focus({ preventScroll: true });
+      htmx.trigger("#rules-box", "submit");
     } else if (e.target.closest("#rules-to-try")) {
       e.preventDefault();
       document.getElementById("trace").scrollIntoView();
@@ -904,13 +908,14 @@ document.addEventListener("keydown", function (e) {
     }
   });
 
-  if (new URLSearchParams(location.search).get("q")) {
-    var asked = document.getElementById("trace");
-    asked.scrollIntoView();
-    document.getElementById("rules-answer").addEventListener("htmx:afterSwap", function () {
-      asked.scrollIntoView();
-    }, { once: true });
-  }
+  document.getElementById("rules-answer").addEventListener("htmx:afterSwap", function (e) {
+    if (e.target.id === "rules-answer" && e.target.firstElementChild && review() > 0) {
+      var note = document.createElement("p");
+      note.className = "field-hint o-warn rules-unsaved";
+      note.textContent = "Reads your saved rules: the rows you changed are not saved yet.";
+      e.target.appendChild(note);
+    }
+  });
 
   function opts() {
     return Array.prototype.slice.call(pop.querySelectorAll(".rl-opt"));
@@ -945,7 +950,7 @@ document.addEventListener("keydown", function (e) {
       pick.focus();
     }
   }
-  function choose(site) {
+  function choose(site, stay) {
     holder.value = site;
     rows.querySelectorAll(".ur[data-shown]").forEach(function (row) {
       delete row.dataset.shown;
@@ -959,7 +964,7 @@ document.addEventListener("keydown", function (e) {
     }
     history.replaceState(null, "", url);
     filter();
-    close(true);
+    close(!stay);
   }
   function bindPick() {
     pick.addEventListener("click", function () {
@@ -1131,6 +1136,8 @@ document.addEventListener("keydown", function (e) {
   document.body.addEventListener("htmx:beforeRequest", function (e) {
     if (e.target === form) {
       sent = { saved: saved, focus: focused() };
+    } else if (e.target.closest("#rule-sets")) {
+      moved = /^set-(up|down)-(.+)$/.exec(document.activeElement.id);
     }
   });
   document.body.addEventListener("htmx:afterSettle", function (e) {
@@ -1139,6 +1146,14 @@ document.addEventListener("keydown", function (e) {
       landed();
     } else if (e.target.closest("#rule-sets, #set-dialog")) {
       filter();
+      if (moved && !document.getElementById(moved[0])) {
+        var arrow = document.getElementById("set-" + (moved[1] === "up" ? "down" : "up") + "-" + moved[2]);
+        var line = document.getElementById("set-" + moved[2]);
+        if (arrow || line) {
+          (arrow || line.querySelector(".set-open")).focus();
+        }
+      }
+      moved = null;
     }
   });
   window.addEventListener("beforeunload", function (e) {
@@ -1267,7 +1282,6 @@ document.addEventListener("input", function (e) {
   }
 });
 
-// A rename and a drop of one tag are the same rule of a set.
 function sameSetRule(row, rule) {
   var tag = function (kind) { return kind === "drop" ? "rename" : kind; };
   return row.dataset.site === rule.site && row.dataset.key === rule.key && tag(row.dataset.kind) === tag(rule.kind);
@@ -1280,7 +1294,6 @@ document.body.addEventListener("htmx:afterSwap", function (e) {
   if (e.target.id !== "set-dialog-body") {
     return;
   }
-  e.target.parentElement.setAttribute("aria-labelledby", "set-dialog-title");
   e.target.querySelector(".set-find").value = setFind;
   filterSet();
   var rule = setWanted;
@@ -1326,8 +1339,7 @@ document.addEventListener("change", function (e) {
   }
 });
 
-// ?set=X opens X's dialog. Escape closes an open edit line, or empties the
-// Find box, before it closes the dialog.
+// ?set=X opens X's dialog.
 document.addEventListener("DOMContentLoaded", function () {
   var dialog = document.getElementById("set-dialog");
   if (!dialog) {

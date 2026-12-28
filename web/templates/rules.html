@@ -66,7 +66,7 @@
   </form>
   <div id="rules-answer" aria-live="polite"></div>
   </section>
-  <dialog id="set-dialog"{{with .OpenSet}} data-open="{{.}}"{{end}}><div id="set-dialog-body"></div></dialog>
+  <dialog id="set-dialog" aria-labelledby="set-dialog-title"{{with .OpenSet}} data-open="{{.}}"{{end}}><div id="set-dialog-body"></div></dialog>
 </main>
 </div>
 {{template "shell/layout_end" .}}{{end}}

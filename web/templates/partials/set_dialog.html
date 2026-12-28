@@ -3,7 +3,7 @@
 <div class="set-head">
 <p class="dlg-title"><span id="set-dialog-title">Set <strong>{{.Name}}</strong></span>{{if not .On}} <span class="status-dim">off</span>{{end}}{{template "webui/dialog_x"}}</p>
 <div class="set-tools">
-  <input type="search" class="set-find" aria-label="Find a tag" placeholder="Find a tag" autocomplete="off">
+  <input type="search" class="set-find" aria-label="Find a tag" placeholder="Find a tag" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
   <span class="set-count" data-n="{{.Count}}">{{.Count}} rule{{if ne .Count 1}}s{{end}}</span>
   <form method="GET" action="/rules/share"><input type="hidden" name="set" value="{{.Name}}"><button type="submit" title="Share it, with your edits, as a new set">Share</button></form>
   <form method="POST" action="/rules/sets/{{.Name}}/remove" hx-post="/rules/sets/{{.Name}}/remove"{{template "in_place" "#rule-sets"}} hx-select-oob="#rules-for-opts:innerHTML" hx-on::after-request="if (event.detail.successful) document.getElementById('set-dialog').close()" hx-confirm="Remove the set {{.Name}}?" data-confirm-ok="Remove" data-confirm-danger="Your edits on it go too."><input type="hidden" name="_csrf" value="{{.CSRF}}"><button type="submit">Remove set</button></form>
@@ -31,7 +31,7 @@
   <td class="c-do">{{if .CanEdit}}<button type="button" class="chip do set-edit" id="{{$.ID}}-edit" aria-expanded="{{if .Refused}}true{{else}}false{{end}}">Edit</button>{{end}}{{template "set_rule_form" $}}<button type="submit" name="do" value="{{if .Off}}on{{else}}off{{end}}" id="{{$.ID}}-on" class="chip do{{if not .Off}} ok{{end}}" aria-label="Rule {{.Key}}" aria-pressed="{{if .Off}}false{{else}}true{{end}}" title="Switch this rule {{if .Off}}on{{else}}off{{end}} now.">{{if .Off}}off{{else}}on{{end}}</button></form></td>
 </tr>
 {{if .CanEdit}}<tr class="set-ed"{{if not .Refused}} hidden{{end}}><td colspan="5"><div class="set-edl">
-  {{template "set_rule_form" $}}<select name="do" aria-label="Action"><option value="rename">rename to</option><option value="drop"{{if and (eq .Act "drop") (not .Refused)}} selected{{end}}>drop tag</option></select><input type="text" name="rename" aria-label="Rename {{.Key}} to" value="{{.Draft}}"{{if and (eq .Act "drop") (not .Refused)}} hidden{{end}}><button type="submit" class="chip do ok">Save</button><button type="button" class="chip do set-cancel">Cancel</button></form>
+  {{template "set_rule_form" $}}<select name="do" aria-label="Action"><option value="rename">rename to</option><option value="drop"{{if and (eq .Act "drop") (not .Refused)}} selected{{end}}>drop tag</option></select><input type="text" name="rename" aria-label="Rename {{.Key}} to" value="{{.Draft}}" autocapitalize="off" autocorrect="off" spellcheck="false"{{if and (eq .Act "drop") (not .Refused)}} hidden{{end}}><button type="submit" class="chip do ok">Save</button><button type="button" class="chip do set-cancel">Cancel</button></form>
   {{if .Changed}}{{template "set_rule_form" $}}<button type="submit" name="do" value="" class="btn-link-accent">back to the registry's: {{.Theirs}}</button></form>{{end}}
   {{with .Refused}}<div class="o-warn set-refused">{{.}}</div>{{end}}
 </div></td></tr>{{end}}{{end}}{{end}}

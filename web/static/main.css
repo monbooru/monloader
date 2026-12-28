@@ -425,7 +425,7 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .ug-add { margin: 0 0 4px; font-size: 12px; }
 .ug[hidden], .ug-h[hidden], .ug-fields[hidden] { display: none; }
 .ug-off > .ur :is(input, select), .ug-off > .ur select:is(.a-drop, .a-skip) { color: var(--fg-dim); }
-.ug-h .ug-on { min-width: 0; width: 48px; height: 20px; padding: 0; }
+.ug-h .ug-on { min-width: 0; width: 48px; padding: 0; }
 .ur .ur-hint .ur-grp { display: inline-flex; align-items: center; gap: 6px; margin-left: 14px; }
 .ur .ur-hint .ur-grp select { height: 22px; font-size: 11px; }
 .ur-foot { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px -10px -8px -48px; padding: 8px 10px 8px 48px; background: var(--bg); border-top: 1px solid var(--border); }

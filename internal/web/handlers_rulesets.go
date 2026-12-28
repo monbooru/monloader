@@ -276,7 +276,7 @@ func (s *Server) setDialogData(r *http.Request, name string, posted setEditForm)
 			e := ref.Edits[j]
 			row.Off = e.Off
 			if row.CanEdit && (e.Drop || e.Rename != "") {
-				row.Changed, row.Theirs = true, cmp.Or(rule.Rename, "drop")
+				row.Changed, row.Theirs = true, cmp.Or(rule.Rename, "drop tag")
 				now.Rename, now.Drop = e.Rename, e.Rename == ""
 			}
 		}
