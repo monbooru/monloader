@@ -245,6 +245,25 @@ func TestAllYourRulesGreyWhatASetCannotHold(t *testing.T) {
 	}
 }
 
+func TestShareGreysTheSitesAndTaggersTheRegistryDoesNotHold(t *testing.T) {
+	fake := &installMonbooru{taggerRules: `{"rules":[{"tagger":"by-hand","label":"solo","category":"general"},{"tagger":"wd-swinv2","label":"solo","category":"general"}]}`}
+	srv, ts := installWeb(t, fake)
+	mustUpdate(t, srv, func(c *config.Config) { c.Sites = append(c.Sites, config.Site{Name: "myforum"}) })
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"rename", "foo_bar", "foo_baz", "myforum"}, [4]string{"drop", "tagme", "", "danbooru"}))
+	for _, path := range []string{"/rules/share", "/rules/share?from=monbooru"} {
+		_, page := get(t, ts, path)
+		page = html.UnescapeString(page)
+		for _, want := range []string{"not shareable: the registry has no site myforum", "not shareable: the registry has no tagger by-hand"} {
+			if strings.Count(page, want) != 1 {
+				t.Errorf("%s lacks %q", path, want)
+			}
+		}
+		if n := strings.Count(page, "not shareable"); n != 2 {
+			t.Errorf("%s greys %d rules, want 2", path, n)
+		}
+	}
+}
+
 func TestShareTakesAGitHubLoginAndMatchesItWhateverTheCase(t *testing.T) {
 	tree := registryTree(t, "", "")
 	tree["rules/hair.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Hair", "by": "leqwin", "base": "", "rules": [{"tag": "blonde", "rename": "blonde_hair"}]}`)}

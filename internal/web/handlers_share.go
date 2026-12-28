@@ -69,10 +69,34 @@ func problemTexts(ps []registry.Problem) []string {
 func (s *Server) checkOptions() registry.Options {
 	o := s.registryOptions()
 	o.Reader = false
-	for name := range s.reg.View().Copy.Sites {
+	v := s.reg.View()
+	cp := v.Copy
+	if v.Fetched {
+		o.Sites = map[string]bool{}
+		for name := range o.Own {
+			o.Sites[name] = true
+		}
+	}
+	for name := range cp.Sites {
 		o.Sites[name] = true
 	}
+	if len(cp.Taggers) > 0 {
+		o.Taggers = map[string]bool{}
+		for name := range cp.Taggers {
+			o.Taggers[name] = true
+		}
+	}
 	return o
+}
+
+func notShareable(rule registry.Rule, o registry.Options) string {
+	switch {
+	case rule.Site != "" && rule.Site != config.SitePTR && !o.Sites[rule.Site]:
+		return "the registry has no site " + rule.Site
+	case rule.Tagger != "" && o.Taggers != nil && !o.Taggers[rule.Tagger]:
+		return "the registry has no tagger " + rule.Tagger
+	}
+	return registry.RuleProblem(rule, o)
 }
 
 // checkRuleSet runs the registry's pull request check on a set added to
@@ -85,12 +109,6 @@ func (s *Server) checkRuleSet(name string, file []byte) []registry.Problem {
 		return ps
 	}
 	cp := s.reg.View().Copy
-	if len(cp.Taggers) > 0 {
-		o.Taggers = map[string]bool{}
-		for tagger := range cp.Taggers {
-			o.Taggers[tagger] = true
-		}
-	}
 	base := map[string][]byte{}
 	for set := range cp.Rules {
 		base[registry.KindRules+"/"+set+".json"] = cp.Raw[registry.KindRules+"/"+set]
@@ -231,7 +249,7 @@ func (s *Server) shareRows(in func(ruleRow) bool, skips bool) []shareRule {
 		}
 		rule, why := setRuleOf(row)
 		if why == "" {
-			why = registry.RuleProblem(rule, o)
+			why = notShareable(rule, o)
 		}
 		out = append(out, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)), Checked: why == "" && (skips || rule.Skip == ""), Why: why})
 	}
@@ -259,9 +277,11 @@ func (s *Server) taggerShareRules(ctx context.Context, ticked bool) ([]shareRule
 		return nil, "Your tagger mappings in monbooru are not listed: " + err.Error()
 	}
 	var rules []shareRule
+	o := s.checkOptions()
 	for _, m := range mappings {
 		rule := registry.Rule{Tagger: m.Tagger, Label: m.Label, Category: m.Category, Rename: m.Name, Drop: m.Category == ""}
-		rules = append(rules, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)) + ", from monbooru", Checked: ticked})
+		why := notShareable(rule, o)
+		rules = append(rules, shareRule{Rule: rule, Text: ruleText(mapping.SetRule(rule)), Where: ruleWhere(mapping.SetRule(rule)) + ", from monbooru", Checked: ticked && why == "", Why: why})
 	}
 	return rules, ""
 }
@@ -312,8 +332,8 @@ func (s *Server) shareRulesPage(w http.ResponseWriter, r *http.Request) {
 	if fromMonbooru {
 		mappings := 0
 		for i := range rules {
-			rules[i].Checked = rules[i].Tagger != ""
-			if rules[i].Checked {
+			rules[i].Checked = rules[i].Tagger != "" && rules[i].Why == ""
+			if rules[i].Tagger != "" {
 				mappings++
 			}
 		}
