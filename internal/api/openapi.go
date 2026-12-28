@@ -973,6 +973,7 @@ var apiSchemas = []apiSchema{
 		{Name: "renamed_from", Type: "array", Items: &prop{Type: "string"}, Description: "The names the site's tag rules turn into this tag; a rule with a * gives the name it rebuilds, or its key when the target holds no *"},
 		{Name: "renamed_from_global", Type: "array", Items: &prop{Type: "string"}, Description: "The same for the rules for all sites, without the names a rule of the site's own takes first"},
 		{Name: "kept", Type: "boolean", Description: "Whether the tag, as this site sends it after its rule, survives the global category drop"},
+		{Name: "renamed_kept", Type: "boolean", Description: "True when kept is false and a rule of yours that names the category still lands one of its names in this tag"},
 	}},
 	{Name: "ProbeResult", Props: []prop{
 		{Name: "status", Type: "string", Description: "ok, auth_required, blocked, rate_limited, failed"},

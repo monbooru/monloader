@@ -136,6 +136,37 @@ func TestTagRulesNameTheRuleAndItsList(t *testing.T) {
 	}
 }
 
+func TestTagRulesSayWhenARuleStillLandsADroppedTag(t *testing.T) {
+	dir := t.TempDir()
+	writeProfile(t, dir, "danbooru.json", `{"family":"danbooru","auth":"none","tag_rules":{"own":"meta:made"}}`)
+	cfg := config.Default()
+	cfg.Tags.DropCategories = []string{"meta"}
+	cfg.Tags.Rules = map[string]string{"miku_(va)": "meta:miku", "bare": "meta_bare"}
+	cfg.Sites = []config.Site{{Name: "e621", DropCategories: []string{"meta"}}}
+	m := newMapperDir(t, cfg, dir)
+	sites := []string{"danbooru", "gelbooru", "e621", config.SitePTR}
+
+	rows := m.TagRules("meta", "miku", sites).Sites
+	for i, want := range []bool{true, true, false, true} {
+		if r := rows[i]; r.Kept || r.RenamedKept != want {
+			t.Errorf("meta:miku on %s = %+v, want renamed_kept %v", r.Site, r, want)
+		}
+	}
+	if r := rows[2]; r.RuleList != loader.ListSite || !slices.Equal(r.RenamedFrom, []string{"miku_(va)"}) {
+		t.Errorf("meta:miku on e621 = %+v, want its own drop to set it apart", r)
+	}
+	rows = m.TagRules("meta", "made", sites).Sites
+	if !rows[0].RenamedKept || rows[1].RenamedKept {
+		t.Errorf("meta:made = %+v, want danbooru's own rule through and nothing on gelbooru", rows)
+	}
+	if r := m.TagRules("general", "meta_bare", sites).Sites[0]; !r.Kept || r.RenamedKept {
+		t.Errorf("meta_bare = %+v, want a tag that is kept to say no more", r)
+	}
+	if r := m.TagRules("meta", "highres", sites).Sites[0]; r.Kept || r.RenamedKept {
+		t.Errorf("meta:highres = %+v, want a drop no rule gets past", r)
+	}
+}
+
 func TestTagRulesNameWhatABlacklistLineAlsoNeeds(t *testing.T) {
 	m := traceFixture(t, nil, []string{
 		"watermark", "Signature text", "lowres rating:explicit", "-solo comic", "artist:foo photo",

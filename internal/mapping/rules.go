@@ -40,7 +40,8 @@ func (m *Mapper) TagRules(category, name string, sites []string) loader.TagRules
 				r.Rule = loader.RuleMove
 			}
 		}
-		siteDrops := rules.left(m.dropLists(site), key, list, set)
+		drops := m.dropLists(site)
+		siteDrops := rules.left(drops, key, list, set)
 		r.Kept = after != "" && !categoryDropped(siteDrops, after)
 		if cat := droppedCategory(siteDrops, after); cat != "" && after != "" && !slices.Contains(m.cfg.Current().DropCategoriesFor(site), cat) {
 			_, from := m.setDrops(site)
@@ -84,13 +85,41 @@ func (m *Mapper) TagRules(category, name string, sites []string) loader.TagRules
 			r.RenamedFromGlobal = append(r.RenamedFromGlobal, renamedInto(l.global, via(loader.ListGlobal), category, tag)...)
 		}
 		r.RenamedFrom, r.RenamedFromGlobal = uniq(r.RenamedFrom), uniq(r.RenamedFromGlobal)
-		if r.RuleList == "" && r.Kept != m.keptForAllSites(tag) {
+		stopped := false
+		if r.Rule == loader.RuleNone && !r.Kept {
+			r.RenamedKept, stopped = rules.renamedKept(drops, category, tag)
+		}
+		if r.RuleList == "" && (stopped || r.Kept != m.keptForAllSites(tag)) {
 			r.RuleList = loader.ListSite
 			r.RenamedFrom, r.RenamedFromGlobal = uniq(slices.Concat(r.RenamedFrom, r.RenamedFromGlobal)), nil
 		}
 		out.Sites = append(out.Sites, r)
 	}
 	return out
+}
+
+// renamedKept says whether a rule of yours lands a name in the tag through its
+// category's drop, and whether the site's own drop stops one for all sites.
+func (r tagRules) renamedKept(d dropLists, category, tag string) (kept, stopped bool) {
+	yours := r.yours()
+	for list, rules := range map[string]map[string]string{loader.ListSite: yours.site, loader.ListGlobal: yours.global} {
+		via := func(c string) string {
+			if after, _, from, set := r.matchSet(c); from == list && set == "" {
+				return after
+			}
+			return c
+		}
+		for key, to := range rules {
+			switch {
+			case !r.through(key, list, "") || len(renamedInto(map[string]string{key: to}, via, category, tag)) == 0:
+			case categoryDropped(r.left(d, key, list, ""), tag):
+				stopped = true
+			default:
+				kept = true
+			}
+		}
+	}
+	return kept, stopped
 }
 
 // A bare rule key matches the name in any category, so it is tried as the
