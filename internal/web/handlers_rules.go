@@ -763,6 +763,7 @@ func (s *Server) testRules(w http.ResponseWriter, r *http.Request) {
 	if site != "" && !mapping.ValidCategoryName(site) {
 		site = ""
 	}
+	answer := s.askTaggerRules(r)
 	s.customCategories(r)
 	ask := ""
 	switch {
@@ -775,21 +776,16 @@ func (s *Server) testRules(w http.ResponseWriter, r *http.Request) {
 		s.RenderTemplate(w, "tag_trace", map[string]any{"Failure": traceFailure{Kind: "warn", Msg: ask}})
 		return
 	}
-	var taggers []taggerRow
-	for _, f := range s.mapper.FindTaggerRules(q) {
-		taggers = append(taggers, taggerRow{
-			Text: ruleText(f.SetRule), Where: "tagger " + f.Tagger + ", set " + f.Set,
-			Link: s.taggerLink(f.Tagger, f.Label), NotUsed: f.NotUsed,
-		})
+	yours := answer()
+	taggers := s.taggersFor(q, yours.Rows)
+	note := ""
+	if len(taggers) > 0 && yours.Warn {
+		note = yours.Why
 	}
 	s.RenderTemplate(w, "rules_found", map[string]any{
 		"Found":   s.mapper.FindRules(q, site),
-		"Taggers": taggers, "Paired": s.hasPairedToken(monwire.AppMonbooru),
+		"Taggers": taggers, "TaggerNote": note, "Paired": s.hasPairedToken(monwire.AppMonbooru),
 	})
-}
-
-type taggerRow struct {
-	Text, Where, Link, NotUsed string
 }
 
 // skipRule is a skip note as the Rules page words it: the global list is
@@ -823,7 +819,7 @@ func (s *Server) groupStates(gs []ruleGroup, taggers yourTaggers) {
 				g.State, g.StateWarn = "withdrawn: "+reason, true
 				continue
 			}
-			if taggers.Note != "" && hasTaggerRules(file, g.Name) {
+			if taggers.Why != "" && hasTaggerRules(file, g.Name) {
 				continue
 			}
 			theirs := slices.Clone(listed.Rules)

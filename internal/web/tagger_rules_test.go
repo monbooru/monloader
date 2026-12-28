@@ -2,11 +2,14 @@ package web
 
 import (
 	"html"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/groups"
@@ -198,4 +201,58 @@ func TestAGroupSwitchedOffKeepsItsTaggerRulesListed(t *testing.T) {
 		t.Error("all your rules offer the rule of a group that is off")
 	}
 	wantAll(t, rulesBody(t, ts, "/rules/share?group=text"), `<span class="share-ticked">1</span> of 1 ticked`)
+}
+
+func TestTryYourRulesListsYourTaggerRuleFirst(t *testing.T) {
+	fake := &installMonbooru{taggerRules: taggerAnswer}
+	srv, ts := installWeb(t, fake)
+	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "http://booru.lan" })
+	tryIt := func(q string) string {
+		t.Helper()
+		return html.UnescapeString(readBody(t, postForm(t, ts, srv, "/rules/test", map[string][]string{"q": {q}})))
+	}
+	body := tryIt("English Text")
+	wantAll(t, body, "monbooru applies tagger rules when it tags:",
+		"<td>label english_text to meta</td><td>tagger wd-swinv2, yours</td>",
+		`href="http://booru.lan/settings?tagger=wd-swinv2&panel=mappings&q=english_text" target="_blank" rel="noopener" class="tagger-now">in monbooru ↗</a>`)
+	if strings.Contains(tryIt("solo"), "monbooru applies tagger rules") {
+		t.Error("a tag no tagger rule names lists some")
+	}
+
+	form := offForm(true, [][6]string{{"tagger", "english_text", "meta:english_text", "wd-swinv2", "g", ""}}, [3]string{"g", "text", ""})
+	form.Set("taggers", "1")
+	postClosed(t, ts, srv, "/rules", form)
+	wantAll(t, tryIt("english_text"), "tagger wd-swinv2, yours</td>", "not used: group text is off")
+}
+
+func TestTryYourRulesOrdersYoursAboveTheSets(t *testing.T) {
+	tree := registryTree(t, "", "")
+	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Tagger names", "by": "someone", "base": "", "rules": [{"tagger": "wd-swinv2", "label": "english_text", "category": "general"}, {"tagger": "camie", "label": "english_text", "category": "general"}]}`)}
+	srv, ts := registryServer(t, tree)
+	postClosed(t, ts, srv, "/rules/sets/tg/add", url.Values{"from": {"registry"}})
+	answer := taggerAnswer
+	mb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, answer) }))
+	t.Cleanup(mb.Close)
+	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.APIURL = mb.URL })
+	pairMB(t, srv)
+	tryIt := func() string {
+		t.Helper()
+		return html.UnescapeString(readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"english_text"}})))
+	}
+	rows := strings.Split(tryIt(), "<tr")
+	var got []string
+	for _, row := range rows {
+		if strings.Contains(row, "<td>tagger ") {
+			got = append(got, row)
+		}
+	}
+	if len(got) != 3 {
+		t.Fatalf("%d tagger rows: %q", len(got), got)
+	}
+	wantAll(t, got[0], "tagger wd-swinv2, yours", "in monbooru")
+	wantAll(t, got[1], "tagger wd-swinv2, set tg", "not used: your rule is above it")
+	wantAll(t, got[2], "tagger camie, set tg", "sent to monbooru")
+
+	answer = `{`
+	wantAll(t, tryIt(), `<p class="field-hint o-warn">Your tagger rules are not listed: monbooru's answer could not be read.</p>`, "tagger wd-swinv2, set tg")
 }

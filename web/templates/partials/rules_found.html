@@ -14,10 +14,11 @@
   </tbody></table></div>
 {{else}}<p class="field-hint">No {{if $.Taggers}}site {{end}}rule names {{.Tag}}. <button type="button" class="btn-link-accent" data-rule-for="{{.Tag}}" data-rule-site="{{.Site}}">[+ add a rule for it]</button></p>{{end}}
 {{end}}
-{{with .Taggers}}<p class="field-hint">monbooru applies tagger rules when it tags. Your own mappings there win:</p>
+{{with .Taggers}}<p class="field-hint">monbooru applies tagger rules when it tags:</p>
+{{with $.TaggerNote}}<p class="field-hint o-warn">{{.}}</p>{{end}}
 <div class="table-scroll"><table class="grid-table rules-found">
   <thead><tr><th>Tagger rule</th><th>Where</th><th></th></tr></thead>
   <tbody>{{range .}}
   <tr{{if not .NotUsed}} class="on"{{end}}><td>{{.Text}}</td><td>{{.Where}}</td>
-    <td>{{with .NotUsed}}<span class="status-dim">not used: {{.}}</span>{{else}}{{template "tagger_now" (dict "Paired" $.Paired "Link" .Link)}}{{end}}</td></tr>{{end}}
+    <td>{{if .NotUsed}}<span class="status-dim">not used: {{.NotUsed}}</span>{{else if .Yours}}{{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener" class="tagger-now">in monbooru ↗</a>{{else}}<span class="o-created">in monbooru</span>{{end}}{{else}}{{template "tagger_now" (dict "Paired" $.Paired "Link" .Link)}}{{end}}</td></tr>{{end}}
   </tbody></table></div>{{end}}{{end}}

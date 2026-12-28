@@ -13,6 +13,7 @@ import (
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/send"
+	"github.com/monbooru/monwire/tagname"
 )
 
 const taggerView = "tagger:"
@@ -21,14 +22,24 @@ const taggerView = "tagger:"
 // saying why they are not listed.
 type yourTaggers struct {
 	Rows []ruleRow
-	Note string
+	Why  string
 	Warn bool
+}
+
+func (y yourTaggers) Note() string {
+	switch {
+	case y.Why == "":
+		return ""
+	case y.Warn:
+		return y.Why + " Their groups are kept."
+	}
+	return y.Why
 }
 
 func (s *Server) askTaggerRules(r *http.Request) func() yourTaggers {
 	if s.Conf.Current().Monbooru.APIToken == "" {
 		return func() yourTaggers {
-			return yourTaggers{Note: "Your tagger rules are not listed: monbooru is not paired."}
+			return yourTaggers{Why: "Your tagger rules are not listed: monbooru is not paired."}
 		}
 	}
 	answer := make(chan yourTaggers, 1)
@@ -37,7 +48,7 @@ func (s *Server) askTaggerRules(r *http.Request) func() yourTaggers {
 		defer cancel()
 		rows, err := s.yourTaggerRows(ctx)
 		if err != nil {
-			answer <- yourTaggers{Note: "Your tagger rules are not listed: " + taggerRulesWhy(err) + " Their groups are kept.", Warn: true}
+			answer <- yourTaggers{Why: "Your tagger rules are not listed: " + taggerRulesWhy(err), Warn: true}
 			return
 		}
 		answer <- yourTaggers{Rows: rows}
@@ -142,4 +153,38 @@ func viewName(view string) string {
 		return "tagger " + name
 	}
 	return view
+}
+
+type taggerFound struct {
+	Text, Where, Link, NotUsed string
+	Yours                      bool
+}
+
+// taggersFor lists the tagger rules for a label in the order monbooru reads
+// them: yours, then the sets'.
+func (s *Server) taggersFor(label string, yours []ruleRow) []taggerFound {
+	label = tagname.Normalize(label)
+	var out []taggerFound
+	used := map[string]bool{}
+	for _, row := range yours {
+		if label == "" || tagname.Normalize(row.Match) != label {
+			continue
+		}
+		rule, _ := setRuleOf(row)
+		found := taggerFound{Text: ruleText(rule), Where: "tagger " + row.Site + ", yours", Link: s.taggerLink(row.Site, row.Match), Yours: true}
+		if row.Off {
+			found.NotUsed = "group " + row.Group + " is off"
+		} else {
+			used[row.Site] = true
+		}
+		out = append(out, found)
+	}
+	for _, f := range s.mapper.FindTaggerRules(label) {
+		found := taggerFound{Text: ruleText(f.SetRule), Where: "tagger " + f.Tagger + ", set " + f.Set, Link: s.taggerLink(f.Tagger, f.Label), NotUsed: f.NotUsed}
+		if used[f.Tagger] {
+			found.NotUsed = "your rule is above it"
+		}
+		out = append(out, found)
+	}
+	return out
 }

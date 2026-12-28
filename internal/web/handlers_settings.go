@@ -184,7 +184,7 @@ func (s *Server) rulesPageData(r *http.Request, refused *rowError, in ...*groupE
 	if posted {
 		data["RulesSaved"] = savedRowsState(placeRows(slices.Concat(saved, taggers.Rows), savedGroups(file)))
 	}
-	data["TaggersListed"], data["TaggerNote"] = taggers.Note == "", taggers
+	data["TaggersListed"], data["TaggerNote"] = taggers.Why == "", taggers
 	for i := range rows {
 		if known && rows[i].Warn == "" {
 			rows[i].Warn = strangeCategory(rows[i], cats)
