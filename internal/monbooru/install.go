@@ -26,8 +26,6 @@ var ErrNoManifest = errors.New("this monbooru takes no signed manifest")
 
 var ErrNoStop = errors.New("this monbooru cannot disable a plugin from here")
 
-const codeNotInstalled = "not_installed"
-
 // InstallError is monbooru's refusal of an install call, as it sent it.
 type InstallError struct {
 	Status int
@@ -174,7 +172,7 @@ func (c *Client) RemovePlugin(ctx context.Context, name string) error {
 func (c *Client) StopPlugin(ctx context.Context, name string) error {
 	_, err := c.installCall(ctx, http.MethodPost, "", nil, 0, "plugins", name, "stop")
 	var ie *InstallError
-	if errors.As(err, &ie) && (ie.Status == http.StatusMethodNotAllowed || ie.Status == http.StatusNotFound && ie.Code != codeNotInstalled) {
+	if errors.As(err, &ie) && (ie.Status == http.StatusMethodNotAllowed || ie.Status == http.StatusNotFound && ie.Code != install.CodeNotInstalled) {
 		return ErrNoStop
 	}
 	return err

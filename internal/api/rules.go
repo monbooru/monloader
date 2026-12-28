@@ -15,10 +15,6 @@ import (
 	"github.com/monbooru/monwire/loader"
 )
 
-// maxRulesNames bounds one batched call: a tag page asks for its name and
-// its aliases.
-const maxRulesNames = 50
-
 func (h *Handler) tagRules(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.URL.Query().Get("tag"))
 	if name == "" {
@@ -34,8 +30,8 @@ func (h *Handler) tagRulesBatch(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &body, maxRequestBody) {
 		return
 	}
-	if len(body.Names) == 0 || len(body.Names) > maxRulesNames {
-		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, fmt.Sprintf("names must hold 1 to %d tags", maxRulesNames))
+	if len(body.Names) == 0 || len(body.Names) > loader.MaxRuleNames {
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, fmt.Sprintf("names must hold 1 to %d tags", loader.MaxRuleNames))
 		return
 	}
 	sites, builtin := h.rulesSites()
