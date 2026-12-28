@@ -23,6 +23,7 @@ import (
 	"github.com/monbooru/monloader/internal/api"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
+	"github.com/monbooru/monloader/internal/installer"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/outcome"
@@ -69,8 +70,8 @@ type Server struct {
 	sim       simService
 	reg       *registry.Store
 	transfers *registry.Transfers
-	// fetches is the client of an install's download, nil for the default.
-	fetches *http.Client
+	// Installs sends what the registry page installs.
+	Installs *installer.Installer
 
 	gdlMu        sync.Mutex
 	gdlJob       *gdlJob

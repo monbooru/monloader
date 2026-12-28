@@ -144,14 +144,3 @@ func (s *Server) offerWanted() bool {
 	m := s.Conf.Current().Monbooru
 	return strings.TrimSpace(m.APIURL) != "" && m.APIToken == "" && !s.SetupPending()
 }
-
-func sleepCtx(ctx context.Context, d time.Duration) bool {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-t.C:
-		return true
-	}
-}

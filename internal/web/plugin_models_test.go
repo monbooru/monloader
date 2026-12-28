@@ -244,7 +244,7 @@ const x4Routes = "/models/realesrgan-x4"
 
 func TestAModelGoesToTheWorkerChosenThenThePlugin(t *testing.T) {
 	srv, ts, fake, plugin := upscaleWeb(t, "go", nil, taking("box"), taking("attic"))
-	srv.fetches = served(t, []byte("hello"))
+	srv.Installs.Fetches = served(t, []byte("hello"))
 	postClosed(t, ts, srv, "/registry/install?kind=plugins&name=upscale&target=monbooru", url.Values{"worker": {"attic"}})
 	jobs := waitJobs(t, srv)
 	if len(jobs) != 2 || jobs[0].Name != "realesrgan-x4" || jobs[0].Target != "attic" || jobs[0].State != registry.JobDone || jobs[1].Name != "upscale" {
@@ -281,7 +281,7 @@ func TestAPluginInstallsAloneWhereNoWorkerTakesItsModel(t *testing.T) {
 
 func TestItsModelIsInstalledForAPluginThatIsALink(t *testing.T) {
 	srv, ts, fake, _ := upscaleWeb(t, "python", nil, taking("box"))
-	srv.fetches = served(t, []byte("hello"))
+	srv.Installs.Fetches = served(t, []byte("hello"))
 	if row := upscaleRow(t, ts); !strings.Contains(row, `action="/registry/models?model=realesrgan-x4&amp;plugin=upscale" hx-post="/registry/models?model=realesrgan-x4&amp;plugin=upscale" hx-confirm="Install realesrgan-x4 on box?" data-confirm-note="5 B, fetched from Hugging Face." data-confirm-ok="Install"`) {
 		t.Errorf("the row: %s", row)
 	}
@@ -303,7 +303,7 @@ func TestAModelTheRegistryChangedIsSentAgainWhereItIs(t *testing.T) {
 	old.Files = []worker.CatalogFile{{URL: hfFile, Filename: "model.onnx", Size: 5, SHA256: strings.Repeat("d", 64)}}
 	srv, ts, fake, _ := upscaleWeb(t, "go", []wireinstall.Plugin{{Name: "upscale", State: wireinstall.Running}},
 		holding("attic", wireinstall.Installed, current), holding("box", wireinstall.Installed, old), taking("cellar"))
-	srv.fetches = served(t, []byte("other"))
+	srv.Installs.Fetches = served(t, []byte("other"))
 	if row := upscaleRow(t, ts); !strings.Contains(row, `hx-confirm="Update realesrgan-x4 on box?"`) || !strings.Contains(row, `data-confirm-ok="Update"`) {
 		t.Errorf("the row: %s", row)
 	}
@@ -325,7 +325,7 @@ func TestAModelTheRegistryChangedIsSentAgainWhereItIs(t *testing.T) {
 	if row := upscaleRow(t, ts); !strings.Contains(row, "failed: model.onnx: checksum mismatch") || !strings.Contains(row, ">Update<") {
 		t.Errorf("after a send that failed: %s", row)
 	}
-	srv.fetches = served(t, []byte("hello"))
+	srv.Installs.Fetches = served(t, []byte("hello"))
 	postClosed(t, ts, srv, "/registry/models?plugin=upscale", url.Values{"worker": {"box"}})
 	if jobs := waitJobs(t, srv); len(jobs) != 2 || jobs[1].State != registry.JobDone {
 		t.Fatalf("jobs = %+v", jobs)
@@ -358,7 +358,7 @@ func TestAModelOnOneWorkerGoesToAnotherAndComesOffEach(t *testing.T) {
 	if cell := cellFor(row, "monbooru"); strings.Contains(cell, "/registry/models") {
 		t.Errorf("the model's actions are in the cell: %s", cell)
 	}
-	srv.fetches = served(t, []byte("hello"))
+	srv.Installs.Fetches = served(t, []byte("hello"))
 	postClosed(t, ts, srv, "/registry/models?plugin=upscale&model=realesrgan-x4", url.Values{"worker": {"attic"}})
 	if jobs := waitJobs(t, srv); len(jobs) != 1 || jobs[0].Name != "realesrgan-x4" || jobs[0].Target != "attic" {
 		t.Fatalf("jobs = %+v", jobs)
@@ -402,7 +402,7 @@ func TestAModelOnAnAwayWorkerOffersNoRemove(t *testing.T) {
 
 func TestASendToOneWorkerLeavesTheOthersTheirButtons(t *testing.T) {
 	srv, ts, _, _ := upscaleWeb(t, "go", []wireinstall.Plugin{{Name: "upscale", State: wireinstall.Installed}}, taking("box"), taking("attic"), taking("cellar"))
-	srv.fetches = served(t, []byte("other"))
+	srv.Installs.Fetches = served(t, []byte("other"))
 	postClosed(t, ts, srv, "/registry/models?plugin=upscale", url.Values{"worker": {"box"}})
 	waitJobs(t, srv)
 	release := make(chan struct{})
@@ -440,7 +440,7 @@ func TestAFailureHasItsWholeTextInItsTitle(t *testing.T) {
 func TestAFailureIsForgottenOnceItsWorkerHeldTheModelOrALaterSendWentWell(t *testing.T) {
 	entry := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	srv, ts, fake, _ := upscaleWeb(t, "python", []wireinstall.Plugin{{Name: "upscale", State: wireinstall.Installed}}, taking("box"))
-	srv.fetches = served(t, []byte("other"))
+	srv.Installs.Fetches = served(t, []byte("other"))
 	postClosed(t, ts, srv, "/registry/models?plugin=upscale", url.Values{"worker": {"box"}})
 	waitJobs(t, srv)
 	if row := upscaleRow(t, ts); !strings.Contains(row, "failed: model.onnx: checksum mismatch") {
@@ -534,7 +534,7 @@ func TestRemovingAPluginSaysItsModelStays(t *testing.T) {
 func TestASendCutShortIsForgottenOnceTheWorkerHoldsTheFile(t *testing.T) {
 	entry := x4Entry(t, pluginFile2("upscale", "go", "v2.0.0"))
 	srv, ts, fake, _ := upscaleWeb(t, "python", nil, taking("box"))
-	srv.fetches = served(t, []byte("other"))
+	srv.Installs.Fetches = served(t, []byte("other"))
 	postClosed(t, ts, srv, "/registry/models?plugin=upscale", url.Values{"worker": {"box"}})
 	if jobs := waitJobs(t, srv); len(jobs) != 1 || jobs[0].State != registry.JobFailed {
 		t.Fatalf("jobs = %+v", jobs)
@@ -559,7 +559,7 @@ func TestAModelWhosePluginWasWithdrawnGetsTheFileAlone(t *testing.T) {
 		w := holding("box", wireinstall.Installed, entry)
 		w.Catalog = taggerList
 		srv, ts, fake, _ := upscaleWeb(t, "python", nil, w)
-		srv.fetches = served(t, []byte("hello"))
+		srv.Installs.Fetches = served(t, []byte("hello"))
 		fake.mu.Lock()
 		fake.onRegistry = func(st *wireinstall.View) {
 			e := entry
@@ -598,7 +598,7 @@ func TestAPluginsInstallPassesItsFileWhereItsModelIs(t *testing.T) {
 	fake.mu.Lock()
 	fake.st.Workers[6].State, fake.st.Workers[7].State = wireinstall.WorkerOffline, wireinstall.WorkerAsleep
 	fake.mu.Unlock()
-	srv.fetches = served(t, nil)
+	srv.Installs.Fetches = served(t, nil)
 	postClosed(t, ts, srv, "/registry/install?kind=plugins&name=upscale&target=monbooru", url.Values{})
 	waitJobs(t, srv)
 	fake.mu.Lock()
@@ -631,7 +631,7 @@ func TestAWorkerThatRefusesThePluginsFileIsOfferedForNoneOfItsModels(t *testing.
 
 func TestAWorkerThatIsAwaySaysSoOverAnOldFailure(t *testing.T) {
 	srv, ts, fake, _ := upscaleWeb(t, "python", nil, taking("box"))
-	srv.fetches = served(t, []byte("other"))
+	srv.Installs.Fetches = served(t, []byte("other"))
 	postClosed(t, ts, srv, "/registry/models?plugin=upscale", url.Values{"worker": {"box"}})
 	waitJobs(t, srv)
 	if row := upscaleRow(t, ts); !strings.Contains(row, ">failed: model.onnx: checksum mismatch<") {

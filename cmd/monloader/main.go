@@ -153,8 +153,8 @@ func serve(st *app.Start, provider *appconfig.Provider[config.Config]) (*app.Run
 		// After Serve: monbooru checks /health here before it approves.
 		Serving: func() {
 			go srv.OfferAtStart(offerCtx)
-			go srv.PassManifestAtStart(offerCtx)
-			go srv.CheckManifestDaily(offerCtx)
+			go srv.Installs.PassManifestAtStart(offerCtx)
+			go srv.Installs.CheckManifestDaily(offerCtx)
 		},
 		// Before the drain: a ?wait parked on a queued job would hold it for
 		// the whole grace, and a container stop kills at about that much.

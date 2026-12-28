@@ -3,21 +3,15 @@ package web
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"slices"
 	"strings"
 
-	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monloader/internal/installer"
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monwire/install"
-	wireregistry "github.com/monbooru/monwire/registry"
 	"github.com/monbooru/monwire/worker"
 )
 
@@ -75,59 +69,14 @@ func refusesModel(w install.Worker, size int64) string {
 		return "is offline"
 	case w.State == install.WorkerPaused:
 		return "is paused"
-	case oldWorker(w):
+	case installer.OldWorker(w):
 		return "needs monworker v1.1.0"
 	case !w.Writable && w.State != install.WorkerAsleep:
 		return "is read-only"
-	case w.FreeBytes != nil && *w.FreeBytes < size+freeMargin:
+	case w.FreeBytes != nil && *w.FreeBytes < size+installer.FreeMargin:
 		return "has no space"
 	}
 	return ""
-}
-
-// otherModel says whether the worker lists or holds the model with other
-// files, or as another kind or scale, than declared.
-func otherModel(running, declared worker.CatalogEntry) bool {
-	return running.Kind != declared.Kind || running.Scale != declared.Scale || len(running.Files) != len(declared.Files) || len(missingFiles(running, declared)) > 0
-}
-
-// carries says whether the worker took each of files, by registry path, for
-// the model.
-func carries(running worker.CatalogEntry, files map[string][]byte) bool {
-	for p, data := range files {
-		sum := sha256.Sum256(data)
-		if running.Registry[path.Base(p)] != hex.EncodeToString(sum[:]) {
-			return false
-		}
-	}
-	return true
-}
-
-func holdsModel(w install.Worker, declared worker.CatalogEntry) bool {
-	return slices.ContainsFunc(w.Models, func(m install.Model) bool {
-		return m.Name == declared.Name && worker.Kind(m.Kind) == declared.Kind && m.State == install.Installed
-	})
-}
-
-// passToHolders gives a plugin's file to the workers that run one of its models
-// without it, so they keep the model once another plugin that declares it is withdrawn.
-// A changed model, or one on a worker that would have to start, waits for its update.
-func (s *Server) passToHolders(ctx context.Context, plugin registry.Plugin, st install.View, files map[string][]byte) {
-	for _, w := range st.Workers {
-		if w.State != install.WorkerOnline {
-			continue
-		}
-		for _, m := range declaredModels(plugin) {
-			running, listed := catalogEntry(w, m.Name)
-			if !holdsModel(w, m.entry) || listed && (len(running.Registry) == 0 || otherModel(running, m.entry) || carries(running, files)) {
-				continue
-			}
-			if err := s.client.UpdateRegistry(ctx, w.Name, m.Name); err != nil {
-				logx.Warnf("registry: passing the file that declares %s to %s: %v", m.Name, w.Name, err)
-			}
-			break
-		}
-	}
 }
 
 func (s *Server) pluginModels(v registry.View, st install.View, name string) []pluginModel {
@@ -149,7 +98,7 @@ func taggerNamed(w install.Worker, models []pluginModel) string {
 		if slices.ContainsFunc(w.Models, func(x install.Model) bool { return x.Name == m.Name && worker.Kind(x.Kind) != m.entry.Kind }) {
 			return m.Name
 		}
-		if e, ok := catalogEntry(w, m.Name); ok && cmp.Or(e.Kind, worker.KindTagger) != m.entry.Kind {
+		if e, ok := installer.CatalogEntry(w, m.Name); ok && cmp.Or(e.Kind, worker.KindTagger) != m.entry.Kind {
 			return m.Name
 		}
 	}
@@ -161,7 +110,7 @@ func taggerNamed(w install.Worker, models []pluginModel) string {
 func (s *Server) placeModel(m *pluginModel, v registry.View, st install.View, plugin string, taggers map[string]string) {
 	unsigned := ""
 	if _, held := v.Bundle(registry.KindPlugins, plugin); !held || !st.Signed {
-		unsigned = unsignedState(v, registry.KindPlugins, plugin)
+		unsigned = installer.UnsignedWhy(v, registry.KindPlugins, plugin)
 	}
 	token := m.entry.Gated && s.Conf.Current().Registry.HFToken == ""
 	action := "/registry/models?" + url.Values{"plugin": {plugin}, "model": {m.Name}}.Encode()
@@ -178,7 +127,7 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st install.View, pl
 		row := modelRow{Worker: w.Name}
 		no := refusesModel(w, m.Size)
 		away := w.State == install.WorkerOffline || w.State == install.WorkerPaused
-		fixed := away || oldWorker(w) || !w.Writable && w.State != install.WorkerAsleep
+		fixed := away || installer.OldWorker(w) || !w.Writable && w.State != install.WorkerAsleep
 		if tagger := taggers[w.Name]; no == "" && tagger != "" {
 			no = "has a tagger named " + tagger
 		}
@@ -190,11 +139,11 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st install.View, pl
 		switch {
 		case row.held:
 			changed := ""
-			switch running, listed := catalogEntry(w, m.Name); {
+			switch running, listed := installer.CatalogEntry(w, m.Name); {
 			case unsigned != "":
 			case !listed:
 				changed = "the plugin it came with was withdrawn"
-			case len(running.Registry) > 0 && otherModel(running, m.entry):
+			case len(running.Registry) > 0 && installer.OtherModel(running, m.entry):
 				changed = "changed in the registry"
 			}
 			row.State = "installed"
@@ -338,7 +287,7 @@ func keptModels(models []pluginModel) string {
 
 func (s *Server) queueModel(plugin, model, to string) {
 	s.transfers.Add(jobModel, model, to, func(ctx context.Context, report registry.Report) error {
-		return s.sendPluginModel(ctx, plugin, model, to, report)
+		return s.Installs.PluginModel(ctx, plugin, model, to, report)
 	})
 }
 
@@ -349,7 +298,7 @@ func (s *Server) modelsPost(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	st, banner := s.installState(r.Context(), registry.KindPlugins)
+	st, banner := s.Installs.State(r.Context(), registry.KindPlugins)
 	queued := false
 	for _, m := range s.pluginModels(v, st, name) {
 		if banner == "" && (model == "" || m.Name == model) && slices.ContainsFunc(m.Rows, func(row modelRow) bool { return row.Worker == to && row.Act != nil }) {
@@ -365,70 +314,4 @@ func (s *Server) modelsPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, s.registryPlace(r, registry.KindPlugins).URL(), http.StatusSeeOther)
-}
-
-// sendPluginModel puts a model the plugin declares on the worker, or brings
-// the copy there to what the registry declares now: monbooru sends the worker
-// the plugin's file with the signed manifest, then the model's files go.
-func (s *Server) sendPluginModel(ctx context.Context, plugin, name, workerName string, report registry.Report) error {
-	st, banner := s.installState(ctx, registry.KindPlugins)
-	if banner != "" {
-		return errors.New(banner)
-	}
-	wi := slices.IndexFunc(st.Workers, func(w install.Worker) bool { return w.Name == workerName })
-	if wi < 0 {
-		return fmt.Errorf("monbooru has no worker %s", workerName)
-	}
-	w := st.Workers[wi]
-	v := s.reg.View()
-	if v.Manifest.IsWithdrawn(registry.KindPlugins, plugin) {
-		return fmt.Errorf("%s: %w", plugin, wireregistry.ErrWithdrawn)
-	}
-	models := declaredModels(v.Copy.Plugins[plugin])
-	mi := slices.IndexFunc(models, func(m pluginModel) bool { return m.Name == name })
-	bundle, held := v.Bundle(registry.KindPlugins, plugin)
-	if mi < 0 || !held || !st.Signed {
-		return errors.New(unsignedState(v, registry.KindPlugins, plugin))
-	}
-	entry := models[mi].entry
-	files := entry.Files
-	running, listed := catalogEntry(w, name)
-	holds := holdsModel(w, entry)
-	if listed && holds && otherModel(running, entry) {
-		files = missingFiles(running, entry)
-	}
-	if err := s.canFetch(entry.Gated, files); err != nil {
-		return err
-	}
-	if err := s.client.PutManifest(ctx, bundle); err != nil {
-		return err
-	}
-	if w.State == install.WorkerAsleep {
-		report("waking "+w.Name, 0)
-	}
-	if (listed || holds) && !carries(running, bundle.Files) {
-		report("sending the registry file", 0)
-		if err := s.client.UpdateRegistry(ctx, w.Name, name); err != nil {
-			return err
-		}
-	}
-	if holds && !listed {
-		// Only now does the worker say which files it lacks.
-		if st, banner = s.installState(ctx, registry.KindPlugins); banner != "" {
-			return errors.New(banner)
-		}
-		if wi = slices.IndexFunc(st.Workers, func(w install.Worker) bool { return w.Name == workerName }); wi < 0 {
-			return fmt.Errorf("monbooru has no worker %s", workerName)
-		}
-		running, _ = catalogEntry(st.Workers[wi], name)
-		if files = missingFiles(running, entry); len(files) == 0 {
-			logx.Infof("registry: %s on %s is what %s declares", name, workerName, plugin)
-			return nil
-		}
-	}
-	if err := s.sendModelFiles(ctx, w, name, entry.Gated, files, report); err != nil {
-		return err
-	}
-	logx.Infof("registry: installed %s, which %s runs, on %s", name, plugin, workerName)
-	return nil
 }

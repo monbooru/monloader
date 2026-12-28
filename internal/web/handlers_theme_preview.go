@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"net/http"
 	"time"
+
+	"github.com/monbooru/monloader/internal/sets"
 )
 
 // themePreview serves a registry theme to the frames that draw it: a page
@@ -38,6 +40,6 @@ func (s *Server) themePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "private, no-cache")
-	w.Header().Set("ETag", `"`+cssSum(body)+`"`)
+	w.Header().Set("ETag", `"`+sets.Hash(body)+`"`)
 	http.ServeContent(w, r, file, time.Time{}, bytes.NewReader(body))
 }

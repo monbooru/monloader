@@ -1,15 +1,10 @@
 package web
 
 import (
-	"archive/tar"
-	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -19,71 +14,21 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/moncore/desktop"
-	"github.com/monbooru/moncore/fsx"
-	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/theme"
+	"github.com/monbooru/monloader/internal/installer"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
-	"github.com/monbooru/monwire"
+	"github.com/monbooru/monloader/internal/sets"
 	"github.com/monbooru/monwire/install"
 	"github.com/monbooru/monwire/plugin"
-	wireregistry "github.com/monbooru/monwire/registry"
-	"github.com/monbooru/monwire/worker"
 )
-
-// freeMargin is the space a download must leave free beside it.
-const freeMargin = 64 << 20
 
 const (
 	targetMonloader = "monloader"
 	targetMonbooru  = "monbooru"
 )
 
-const (
-	// installsSince is the first monbooru that takes installs, the least one
-	// that answers can be: a build ahead of its release says the one before.
-	installsSince = "v2.0.0"
-	needsInstalls = "Installing into monbooru needs monbooru " + installsSince + "."
-	installsOff   = "Installs into monbooru are turned off in the options."
-)
-
-// tooOld says whether the plugin needs a later monbooru than the one that
-// answered.
-func tooOld(p registry.Plugin, st install.View) bool {
-	return registry.Older(st.Version, p.Monbooru) && registry.Older(installsSince, p.Monbooru)
-}
-
-func (s *Server) downloadDir() string { return filepath.Join(s.workRoot, "registry") }
-
-// installState asks the paired monbooru what it holds; banner says why
-// installs of the view's kind cannot go there, empty when they can.
-func (s *Server) installState(ctx context.Context, view string) (install.View, string) {
-	if !s.hasPairedToken(monwire.AppMonbooru) {
-		switch view {
-		case registry.KindThemes:
-			return install.View{}, "No monbooru is paired: themes install into monloader only."
-		case registry.KindTaggers:
-			return install.View{}, "Pair a monbooru to install taggers into its workers."
-		}
-		return install.View{}, "Pair a monbooru to install plugins."
-	}
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	st, err := s.client.Install(ctx)
-	switch {
-	case errors.Is(err, monbooru.ErrNoInstall):
-		return st, needsInstalls
-	case errors.Is(err, monbooru.ErrTokenRefused):
-		return st, "monbooru refused monloader's token. Pair again in Settings."
-	case err != nil:
-		logx.Warnf("registry: asking monbooru what it holds: %v", err)
-		return st, "monbooru does not answer."
-	case !st.Allowed:
-		return st, "The installs switch is off in monbooru: Settings > Plugins, monloader's row."
-	}
-	return st, ""
-}
+const installsOff = "Installs into monbooru are turned off in the options."
 
 type appCell struct {
 	Target      string
@@ -155,11 +100,6 @@ type installRow struct {
 	Preview bool
 }
 
-func cssSum(css []byte) string {
-	h := sha256.Sum256(css)
-	return hex.EncodeToString(h[:])
-}
-
 func (s *Server) jobFor(kind, name, target string) (registry.Job, bool) {
 	jobs := s.transfers.Jobs()
 	for i := len(jobs) - 1; i >= 0; i-- {
@@ -171,14 +111,12 @@ func (s *Server) jobFor(kind, name, target string) (registry.Job, bool) {
 	return registry.Job{}, false
 }
 
-const stepChecking = "checking"
-
 func jobState(j registry.Job) string {
 	switch {
 	case j.State == registry.JobQueued:
 		return "queued"
-	case j.Step == stepChecking:
-		return stepChecking + "..."
+	case j.Step == installer.StepChecking:
+		return installer.StepChecking + "..."
 	}
 	return fmt.Sprintf("%s %d%%", j.Step, j.Percent)
 }
@@ -240,17 +178,6 @@ func offNote(reason string, off bool) string {
 	return ""
 }
 
-// unsignedState says why an entry monbooru's own lists lack is not offered
-// from the manifest held.
-func unsignedState(v registry.View, kind, name string) string {
-	if v.OutOfDate(kind, name) {
-		return errOutOfDate.Error()
-	}
-	return "not yet signed by the registry"
-}
-
-var errOutOfDate = errors.New("the registry's signed list is out of date")
-
 // rowNames are the copy's entries of kind and those withdrawn, which stay
 // listed where they are installed even once the copy drops their file.
 func rowNames[T any](entries map[string]T, v registry.View, kind string) []string {
@@ -297,7 +224,7 @@ func (s *Server) themeRows(v registry.View, st install.View, banner string) []in
 		}
 		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindThemes, name)
 		row.Preview = t.CSS != ""
-		want := cssSum([]byte(t.CSS))
+		want := sets.Hash([]byte(t.CSS))
 		for _, target := range s.themeTargets(banner) {
 			c := appCell{Target: target}
 			use := func() {
@@ -320,7 +247,7 @@ func (s *Server) themeRows(v registry.View, st install.View, banner string) []in
 			case targetMonloader:
 				builtin = slices.ContainsFunc(s.Themes.Builtin, func(b theme.Theme) bool { return b.Name == name })
 				if data, err := os.ReadFile(filepath.Join(s.ThemesDir(), name, "theme.css")); err == nil {
-					have = cssSum(data)
+					have = sets.Hash(data)
 					edited = theme.Edited(filepath.Join(s.ThemesDir(), name))
 				}
 				inUse = active == name
@@ -386,100 +313,6 @@ func (c *appCell) updateTheme(name, target string, edited []string) {
 	}
 }
 
-// sendBundle passes the signed manifest before an install, when one held
-// lists the entry; a monbooru without the route installs from its lists.
-func (s *Server) sendBundle(ctx context.Context, b wireregistry.Bundle, held bool) error {
-	if !held {
-		return nil
-	}
-	if err := s.client.PutManifest(ctx, b); err != nil && !errors.Is(err, monbooru.ErrNoManifest) {
-		return err
-	}
-	return nil
-}
-
-// passManifest sends the paired monbooru a newer signed manifest with no
-// files, so it turns off what the manifest withdraws; a refusal is only
-// logged, and a monbooru without the route is left alone.
-func (s *Server) passManifest(signed wireregistry.Signed) {
-	if !s.hasPairedToken(monwire.AppMonbooru) {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	switch err := s.client.PutManifest(ctx, wireregistry.Bundle{Signed: signed, Files: map[string][]byte{}}); {
-	case errors.Is(err, monbooru.ErrNoManifest):
-		logx.Debugf("registry: %v", err)
-	case err != nil:
-		logx.Warnf("registry: passing the signed manifest to monbooru: %v", err)
-	default:
-		logx.Infof("registry: passed the signed manifest to monbooru")
-	}
-}
-
-// PassManifestAtStart sends the paired monbooru the fresh signed manifest
-// held, once, when monbooru says it takes one. It retries while monbooru
-// cannot be reached.
-func (s *Server) PassManifestAtStart(ctx context.Context) {
-	v := s.reg.View()
-	if v.Signed.Manifest == nil || v.Stale || !s.hasPairedToken(monwire.AppMonbooru) {
-		return
-	}
-	wait := offerRetryMin
-	for {
-		askCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		st, err := s.client.Install(askCtx)
-		cancel()
-		var unreached *url.Error
-		switch {
-		case err == nil && st.Signed:
-			s.passManifest(v.Signed)
-			return
-		case !errors.As(err, &unreached):
-			return
-		}
-		logx.Debugf("registry: monbooru not reached yet: %v", err)
-		if !sleepCtx(ctx, wait) {
-			return
-		}
-		wait = min(wait*2, offerRetryMax)
-	}
-}
-
-const manifestEvery, manifestTick = 24 * time.Hour, time.Hour
-
-// CheckManifestDaily asks for the signed manifest once a day while monbooru
-// holds a plugin installed from the registry, so a withdrawal reaches it.
-func (s *Server) CheckManifestDaily(ctx context.Context) {
-	for {
-		s.checkManifest(ctx)
-		if !sleepCtx(ctx, manifestTick) {
-			return
-		}
-	}
-}
-
-func (s *Server) checkManifest(ctx context.Context) {
-	if !s.Conf.Current().Registry.CheckDaily || !s.hasPairedToken(monwire.AppMonbooru) || !s.reg.ManifestDue(manifestEvery) {
-		return
-	}
-	askCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	st, err := s.client.Install(askCtx)
-	if err != nil || !st.Signed || !slices.ContainsFunc(st.Plugins, func(p install.Plugin) bool { return p.SHA256 != "" }) {
-		return
-	}
-	s.reg.RefreshManifest(askCtx)
-}
-
-func catalogEntry(w install.Worker, name string) (worker.CatalogEntry, bool) {
-	i := slices.IndexFunc(w.Catalog, func(e worker.CatalogEntry) bool { return e.Name == name })
-	if i < 0 {
-		return worker.CatalogEntry{}, false
-	}
-	return w.Catalog[i], true
-}
-
 func (s *Server) taggerRows(v registry.View, st install.View, banner string) []installRow {
 	var rows []installRow
 	for _, name := range rowNames(v.Copy.Taggers, v, registry.KindTaggers) {
@@ -497,21 +330,14 @@ func (s *Server) taggerRows(v registry.View, st install.View, banner string) []i
 		}
 		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindTaggers, name)
 		if banner == "" {
-			var signed *worker.CatalogEntry
-			bundle, held := v.Bundle(registry.KindTaggers, name)
-			var vouched map[string][]byte
-			if held && st.Signed {
-				e := t.Entry(name)
-				signed, vouched = &e, bundle.Files
-			}
 			unsigned := ""
-			if st.Signed && !held {
-				unsigned = unsignedState(v, registry.KindTaggers, name)
+			if _, held := v.Bundle(registry.KindTaggers, name); st.Signed && !held {
+				unsigned = installer.UnsignedWhy(v, registry.KindTaggers, name)
 			}
 			kept := false
 			off := st.Signed && v.Manifest.IsWithdrawn(registry.KindTaggers, name)
 			for _, w := range st.Workers {
-				c := s.taggerCell(w, name, signed, vouched, unsigned, gone, off)
+				c := s.taggerCell(w, name, s.Installs.TaggerOn(v, st, w, name), unsigned, gone, off)
 				kept = kept || c.State != ""
 				row.Cells = append(row.Cells, c)
 			}
@@ -524,37 +350,12 @@ func (s *Server) taggerRows(v registry.View, st install.View, banner string) []i
 	return rows
 }
 
-// registryChanged says whether the worker runs the tagger with other registry
-// files than the copy's, files by registry path; a worker that does not
-// report them shows no change.
-func registryChanged(e worker.CatalogEntry, name string, files map[string][]byte) bool {
-	if len(e.Registry) == 0 {
-		return false
-	}
-	for p, data := range files {
-		h := sha256.Sum256(data)
-		if e.Registry[strings.TrimPrefix(p, registry.KindTaggers+"/"+name+"/")] != hex.EncodeToString(h[:]) {
-			return true
-		}
-	}
-	return false
-}
-
-// oldWorker says whether the worker takes no model file: its list gives none a
-// sha256. An asleep worker's list may be out of date, so the install wakes it and
-// monbooru refuses one that is still old.
-func oldWorker(w install.Worker) bool {
-	return w.State != install.WorkerAsleep && len(w.Catalog) > 0 && !slices.ContainsFunc(w.Catalog, func(e worker.CatalogEntry) bool {
-		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
-	})
-}
-
-// taggerCell reads the worker's own list, or signed when the manifest vouches for
-// the registry's entry; unsigned says why it does not. A withdrawn tagger, gone,
-// shows only where it is installed.
-func (s *Server) taggerCell(w install.Worker, name string, signed *worker.CatalogEntry, vouched map[string][]byte, unsigned, gone string, off bool) appCell {
+// taggerCell says where the tagger stands on the worker; unsigned says why the
+// manifest does not vouch for it. A withdrawn tagger, gone, shows only where it
+// is installed.
+func (s *Server) taggerCell(w install.Worker, name string, on installer.TaggerStand, unsigned, gone string, off bool) appCell {
 	c := appCell{Target: w.Name}
-	old := oldWorker(w)
+	old := installer.OldWorker(w)
 	i := slices.IndexFunc(w.Models, func(m install.Model) bool { return m.Name == name })
 	if gone != "" {
 		if i >= 0 {
@@ -568,12 +369,7 @@ func (s *Server) taggerCell(w install.Worker, name string, signed *worker.Catalo
 	if s.jobCell(&c, registry.KindTaggers, name) {
 		return c
 	}
-	entry, listed := catalogEntry(w, name)
-	if signed != nil && (!listed || w.State == install.WorkerAsleep) {
-		entry, listed = *signed, true
-	}
-	switch {
-	case i >= 0 && w.Models[i].State == install.Installed:
+	if on.Installed {
 		if c.State == "" {
 			c.State = "installed"
 			if w.Models[i].Enabled {
@@ -582,17 +378,14 @@ func (s *Server) taggerCell(w install.Worker, name string, signed *worker.Catalo
 				c.OpenLabel = "Turn on ↗"
 			}
 		}
-		e, ok := catalogEntry(w, name)
-		if e.Legacy {
+		if on.Running.Legacy {
 			c.State += " · legacy"
 			c.StateTitle = c.State + ": runs on monworker's legacy copy of its files, which a later monworker drops. Its update moves it to the registry's files."
 		}
-		switch {
-		case !ok || vouched == nil || !registryChanged(e, name, vouched) && len(e.Differs) == 0 && !e.Legacy:
-		case w.State == install.WorkerOffline || w.State == install.WorkerPaused || !w.Writable && w.State != install.WorkerAsleep:
-		case signed.Gated && len(missingFiles(e, *signed)) > 0 && s.Conf.Current().Registry.HFToken == "":
+		switch on.Stand {
+		case installer.NeedsToken:
 			c.State, c.Options = c.State+"; its update needs a Hugging Face token", true
-		default:
+		case installer.Ready:
 			c.Action, c.ActionLabel = installAction(registry.KindTaggers, name, w.Name, "Update")
 			if w.State == install.WorkerAsleep {
 				c.Confirm, c.ConfirmNote = "Update "+name+" on "+w.Name+"?", w.Name+" is started for the update and billed while it runs."
@@ -605,34 +398,27 @@ func (s *Server) taggerCell(w install.Worker, name string, signed *worker.Catalo
 			}
 		}
 		return c
-	case old || listed && slices.ContainsFunc(entry.Files, func(f worker.CatalogFile) bool { return f.SHA256 == "" }):
+	}
+	switch on.Stand {
+	case installer.OldMonworker:
 		c.State = "needs monworker v1.1.0"
 		return c
-	case !listed && unsigned != "":
-		c.State = unsigned
+	case installer.Unsigned:
+		c.State = cmp.Or(unsigned, "not in this worker's list")
 		return c
-	case !listed:
-		c.State = "not in this worker's list"
-		return c
-	case w.State == install.WorkerOffline:
+	case installer.Offline:
 		c.State, c.Warn = "offline", true
 		return c
-	case w.State == install.WorkerPaused:
+	case installer.Paused:
 		c.State = "paused"
 		return c
-	case !w.Writable && w.State != install.WorkerAsleep:
+	case installer.ReadOnly:
 		c.State, c.Warn = "read-only", true
 		return c
-	}
-	if entry.Gated && s.Conf.Current().Registry.HFToken == "" {
+	case installer.NeedsToken:
 		c.State, c.Options = "needs a Hugging Face token", true
 		return c
-	}
-	var size int64
-	for _, f := range entry.Files {
-		size += f.Size
-	}
-	if w.FreeBytes != nil && *w.FreeBytes < size+freeMargin {
+	case installer.NoSpace:
 		c.State, c.Warn = "no space", true
 		return c
 	}
@@ -673,7 +459,11 @@ func (s *Server) installPost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		run = func(ctx context.Context, report registry.Report) error {
-			return s.installTheme(ctx, name, t, target, report)
+			dir := ""
+			if target == targetMonloader {
+				dir = s.ThemesDir()
+			}
+			return s.Installs.Theme(ctx, name, t, dir, report)
 		}
 	case registry.KindPlugins:
 		if _, ok := v.Copy.Plugins[name]; !ok || target != targetMonbooru {
@@ -681,7 +471,7 @@ func (s *Server) installPost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if to := r.FormValue("worker"); to != "" {
-			if st, banner := s.installState(r.Context(), kind); banner == "" {
+			if st, banner := s.Installs.State(r.Context(), kind); banner == "" {
 				for _, m := range s.pluginModels(v, st, name) {
 					if slices.ContainsFunc(m.free, func(w install.Worker) bool { return w.Name == to }) {
 						s.queueModel(name, m.Name, to)
@@ -689,14 +479,14 @@ func (s *Server) installPost(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		run = func(ctx context.Context, report registry.Report) error { return s.installPlugin(ctx, name, report) }
+		run = func(ctx context.Context, report registry.Report) error { return s.Installs.Plugin(ctx, name, report) }
 	case registry.KindTaggers:
 		if _, ok := v.Copy.Taggers[name]; !ok {
 			http.NotFound(w, r)
 			return
 		}
 		run = func(ctx context.Context, report registry.Report) error {
-			return s.installTagger(ctx, name, target, report)
+			return s.Installs.Tagger(ctx, name, target, report)
 		}
 	default:
 		http.NotFound(w, r)
@@ -708,249 +498,6 @@ func (s *Server) installPost(w http.ResponseWriter, r *http.Request) {
 		s.transfers.Add(kind, name, target, run)
 	}
 	http.Redirect(w, r, s.registryPlace(r, kind).URL(), http.StatusSeeOther)
-}
-
-func themeFiles(t registry.Theme) map[string][]byte {
-	files := map[string][]byte{"theme.css": []byte(t.CSS)}
-	for f, data := range t.Rest {
-		files[f] = data
-	}
-	return files
-}
-
-func (s *Server) installTheme(ctx context.Context, name string, t registry.Theme, target string, report registry.Report) error {
-	if err := theme.Check(t.CSS, wireregistry.ThemeApps); err != nil {
-		return err
-	}
-	files := themeFiles(t)
-	if target == targetMonloader {
-		report("writing", 50)
-		return writeFolder(s.ThemesDir(), name, files)
-	}
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	for _, f := range slices.Sorted(maps.Keys(files)) {
-		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: f, Mode: 0o644, Size: int64(len(files[f]))}); err != nil {
-			return err
-		}
-		if _, err := tw.Write(files[f]); err != nil {
-			return err
-		}
-	}
-	if err := tw.Close(); err != nil {
-		return err
-	}
-	report("sending", 50)
-	return s.client.PutTheme(ctx, name, buf.Bytes())
-}
-
-// installTagger fetches the files the worker lists for the model, sends each
-// to monbooru, then asks it to check the model; one installed is updated.
-func (s *Server) installTagger(ctx context.Context, name, workerName string, report registry.Report) error {
-	st, banner := s.installState(ctx, registry.KindTaggers)
-	if banner != "" {
-		return errors.New(banner)
-	}
-	i := slices.IndexFunc(st.Workers, func(w install.Worker) bool { return w.Name == workerName })
-	if i < 0 {
-		return fmt.Errorf("monbooru has no worker %s", workerName)
-	}
-	v := s.reg.View()
-	if v.Manifest.IsWithdrawn(registry.KindTaggers, name) {
-		return fmt.Errorf("%s: %w", name, wireregistry.ErrWithdrawn)
-	}
-	bundle, held := v.Bundle(registry.KindTaggers, name)
-	if slices.ContainsFunc(st.Workers[i].Models, func(m install.Model) bool {
-		return m.Name == name && m.State == install.Installed
-	}) {
-		return s.updateTagger(ctx, v, st, st.Workers[i], name, bundle, held, report)
-	}
-	entry, ok := catalogEntry(st.Workers[i], name)
-	t, inCopy := v.Copy.Taggers[name]
-	migrate := ok && held && st.Signed && inCopy
-	if held && st.Signed && inCopy {
-		entry, ok = t.Entry(name), true
-	}
-	if !ok && st.Signed && v.OutOfDate(registry.KindTaggers, name) {
-		return errOutOfDate
-	}
-	if !ok {
-		return fmt.Errorf("%s does not list %s", workerName, name)
-	}
-	if err := s.canFetch(entry.Gated, entry.Files); err != nil {
-		return err
-	}
-	if err := s.sendBundle(ctx, bundle, held); err != nil {
-		return err
-	}
-	files := entry.Files
-	if migrate {
-		var err error
-		if files, err = s.lackedFiles(ctx, st.Workers[i], name, entry, report); err != nil {
-			return err
-		}
-	}
-	if err := s.sendModelFiles(ctx, st.Workers[i], name, entry.Gated, files, report); err != nil {
-		return err
-	}
-	logx.Infof("registry: installed %s on %s", name, workerName)
-	return nil
-}
-
-// lackedFiles sends the registry's files to a worker that already lists the tagger,
-// then names the model files it lacks or holds with other bytes: all of them when
-// the worker names none but still misses some.
-func (s *Server) lackedFiles(ctx context.Context, w install.Worker, name string, entry worker.CatalogEntry, report registry.Report) ([]worker.CatalogFile, error) {
-	if w.State == install.WorkerAsleep {
-		report("waking "+w.Name, 0)
-	}
-	report("sending the registry files", 0)
-	if err := s.client.UpdateRegistry(ctx, w.Name, name); err != nil {
-		return nil, err
-	}
-	st, banner := s.installState(ctx, registry.KindTaggers)
-	if banner != "" {
-		return nil, errors.New(banner)
-	}
-	i := slices.IndexFunc(st.Workers, func(x install.Worker) bool { return x.Name == w.Name })
-	if i < 0 {
-		return nil, fmt.Errorf("monbooru has no worker %s", w.Name)
-	}
-	running, _ := catalogEntry(st.Workers[i], name)
-	if missing := missingFiles(running, entry); len(missing) > 0 || running.Command == "" {
-		return missing, nil
-	}
-	return entry.Files, nil
-}
-
-// updateTagger brings an installed tagger to the copy's registry files:
-// monbooru sends the worker the bundle it is given, then the model files
-// the new model.json lists that the worker does not hold go as an install's.
-func (s *Server) updateTagger(ctx context.Context, v registry.View, st install.View, w install.Worker, name string, bundle wireregistry.Bundle, held bool, report registry.Report) error {
-	t, inCopy := v.Copy.Taggers[name]
-	if !inCopy || !held || !st.Signed {
-		if st.Signed && v.OutOfDate(registry.KindTaggers, name) {
-			return errOutOfDate
-		}
-		return fmt.Errorf("%s on %s has no update the registry signed", name, w.Name)
-	}
-	running, _ := catalogEntry(w, name)
-	if !registryChanged(running, name, bundle.Files) && len(running.Differs) == 0 && !running.Legacy {
-		return nil
-	}
-	entry := t.Entry(name)
-	missing := missingFiles(running, entry)
-	if err := s.canFetch(entry.Gated, missing); err != nil {
-		return err
-	}
-	if err := s.client.PutManifest(ctx, bundle); err != nil {
-		return err
-	}
-	// The worker runs the files it holds with the new registry files from the
-	// moment it has them, so what replaces them is here first.
-	for k := range missing {
-		if _, err := s.fetchModelFile(ctx, entry.Gated, missing, k, report); err != nil {
-			return err
-		}
-	}
-	if w.State == install.WorkerAsleep {
-		report("waking "+w.Name, 0)
-	}
-	report("sending the registry files", 0)
-	if err := s.client.UpdateRegistry(ctx, w.Name, name); err != nil {
-		return err
-	}
-	if err := s.sendModelFiles(ctx, w, name, entry.Gated, missing, report); err != nil {
-		return err
-	}
-	logx.Infof("registry: updated %s on %s", name, w.Name)
-	return nil
-}
-
-// missingFiles are the files next lists that running lacks or lists with
-// another sha256, or that its worker says differ from its own list.
-func missingFiles(running, next worker.CatalogEntry) []worker.CatalogFile {
-	var missing []worker.CatalogFile
-	for _, f := range next.Files {
-		if slices.Contains(running.Differs, f.Filename) || !slices.ContainsFunc(running.Files, func(h worker.CatalogFile) bool { return h.Filename == f.Filename && h.SHA256 == f.SHA256 }) {
-			missing = append(missing, f)
-		}
-	}
-	return missing
-}
-
-// canFetch refuses files the work folder has no room for, or that are not
-// Hugging Face files, and a gated model's while no token is set.
-func (s *Server) canFetch(gated bool, files []worker.CatalogFile) error {
-	if len(files) > 0 && gated && s.Conf.Current().Registry.HFToken == "" {
-		return errors.New("it needs a Hugging Face token: set one in the options")
-	}
-	var size int64
-	for _, f := range files {
-		size += f.Size
-	}
-	if _, free, err := desktop.DiskUsage(s.workRoot); err == nil && int64(free) < size+freeMargin {
-		return fmt.Errorf("the work folder has %d MiB free, %d MiB are needed", free>>20, (size+freeMargin)>>20)
-	}
-	for _, f := range files {
-		if !registry.ModelFileURL(f.URL) {
-			return fmt.Errorf("%s: %s is not a Hugging Face file", f.Filename, f.URL)
-		}
-	}
-	return nil
-}
-
-// fetchModelFile downloads files[k], or finds it in the work folder.
-func (s *Server) fetchModelFile(ctx context.Context, gated bool, files []worker.CatalogFile, k int, report registry.Report) (string, error) {
-	d := registry.Download{Dir: s.downloadDir(), Client: s.fetches}
-	if gated {
-		d.Token = s.Conf.Current().Registry.HFToken
-	}
-	f := files[k]
-	path, err := d.Fetch(ctx, f.URL, f.Size, f.SHA256, func(_ string, pct int) {
-		report(fmt.Sprintf("downloading %s (%d/%d)", f.Filename, k+1, len(files)), pct)
-	})
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", f.Filename, err)
-	}
-	return path, nil
-}
-
-func (s *Server) sendModelFiles(ctx context.Context, w install.Worker, name string, gated bool, files []worker.CatalogFile, report registry.Report) error {
-	for k, f := range files {
-		path, err := s.fetchModelFile(ctx, gated, files, k, report)
-		if err != nil {
-			return err
-		}
-		if w.State == install.WorkerAsleep {
-			report("waking "+w.Name, 0)
-		}
-		file, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		step := fmt.Sprintf("sending %s (%d/%d)", f.Filename, k+1, len(files))
-		report(step, 0)
-		err = s.client.PutModelFile(ctx, w.Name, name, f.Filename, f.Size, &sendProgress{r: file, size: f.Size, report: func(pct int) { report(step, pct) }})
-		_ = file.Close()
-		var ie *monbooru.InstallError
-		if errors.As(err, &ie) && ie.Code == worker.CodeBadHash {
-			_ = os.Remove(path)
-			return errors.New("checksum mismatch")
-		}
-		if err != nil {
-			return fmt.Errorf("%s: %w", f.Filename, err)
-		}
-	}
-	report(stepChecking, 95)
-	ok, reason, err := s.client.CheckModel(ctx, w.Name, name)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return errors.New(reason)
-	}
-	return nil
 }
 
 func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
@@ -977,7 +524,7 @@ func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
 	case kind == registry.KindTaggers || kind == jobModel:
 		err = s.client.RemoveModel(ctx, target, name)
 	case kind == registry.KindPlugins && target == targetMonbooru:
-		if st, banner := s.installState(ctx, kind); banner == "" {
+		if st, banner := s.Installs.State(ctx, kind); banner == "" {
 			kept = keptModels(s.pluginModels(s.reg.View(), st, name))
 		}
 		err = s.client.RemovePlugin(ctx, name)
@@ -1045,21 +592,6 @@ func (s *Server) registryStatus(w http.ResponseWriter, r *http.Request) {
 	s.RenderTemplate(w, "registry_jobs", map[string]any{"Jobs": s.transfers.Jobs(), "Busy": s.transfers.Busy(), "Place": s.registryPlace(r, r.FormValue("view")), "Cells": true})
 }
 
-// writeFolder puts files in dir/name, a reader never seeing half of it.
-func writeFolder(dir, name string, files map[string][]byte) error {
-	return fsx.ReplaceDir(filepath.Join(dir, name), func(tmp string) error {
-		for f, data := range files {
-			if strings.ContainsAny(f, `/\`) {
-				return fmt.Errorf("%q is not a file name", f)
-			}
-			if err := os.WriteFile(filepath.Join(tmp, f), data, 0o644); err != nil {
-				return err
-			}
-		}
-		return os.WriteFile(filepath.Join(tmp, theme.InstalledFile), theme.InstalledRecord(files), 0o644)
-	})
-}
-
 // pluginRows are the copy's plugins against what monbooru holds and what its
 // release lists: a plugin not in Go, or not built, is its repository link.
 func (s *Server) pluginRows(v registry.View, st install.View, banner string) []installRow {
@@ -1075,7 +607,7 @@ func (s *Server) pluginRows(v registry.View, st install.View, banner string) []i
 			Link: registry.HTTPSLink(cmp.Or(p.Source, p.Repo))}}
 		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindPlugins, name)
 		if banner != "" {
-			row.Off = banner == needsInstalls && p.Format == registry.PluginFormat
+			row.Off = banner == installer.NeedsInstalls && p.Format == registry.PluginFormat
 			row.Models = declaredModels(p)
 			rows = append(rows, row)
 			continue
@@ -1092,12 +624,11 @@ func (s *Server) pluginRows(v registry.View, st install.View, banner string) []i
 				c.RemoveNote = strings.TrimSpace("Its tags, data and settings stay until you remove it in monbooru too. " + c.RemoveNote)
 			}
 		}
-		build, held := registryBuild(v, st, name)
-		_, signed := v.Bundle(registry.KindPlugins, name)
+		on := installer.PluginOn(v, st, name)
 		switch {
 		case gone != "":
 			c.State, c.Warn = gone, true
-			if up := st.Plugins[i].State; pluginUp(up) {
+			if up := st.Plugins[i].State; installer.PluginUp(up) {
 				c.State += ", " + string(up)
 				c.StateLink = s.monbooruSettings(nil, registry.KindPlugins)
 				c.Disable = "/registry/disable?" + url.Values{"name": {name}}.Encode()
@@ -1128,37 +659,37 @@ func (s *Server) pluginRows(v registry.View, st install.View, banner string) []i
 			case install.Running, install.Starting:
 				c.State, c.Disable = string(install.Running), "/registry/disable?"+url.Values{"name": {name}}.Encode()
 			}
-			if !pluginUp(st.Plugins[i].State) {
+			if !installer.PluginUp(st.Plugins[i].State) {
 				remove()
 			}
-			switch have := st.Plugins[i]; {
-			case !held || have.SHA256 == "" || have.SHA256 == build.SHA256:
-			case pluginUp(have.State) && p.Format != registry.PluginFormat:
+			switch {
+			case on.Archive:
+			case on.Stand == installer.MustStop:
 				c.State += " · update waits"
-			case tooOld(p, st):
+			case on.Stand == installer.NeedsMonbooru:
 				c.State += "; its update needs monbooru " + p.Monbooru
-			default:
+			case on.Stand == installer.Ready:
 				c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "Update")
 				c.confirmPlugin("Update", name, p, row.Models)
-				if pluginUp(have.State) {
+				if installer.PluginUp(st.Plugins[i].State) {
 					c.ConfirmNote = "monbooru stops it for the update and starts it again.\n" + c.ConfirmNote
 				}
 				if failed != "" {
 					c.State, c.Warn = failed, true
 				}
 			}
-		case !p.Installable():
+		case on.Stand == installer.ByHand:
 			c.Link = row.Link
 			if c.Link == "" {
 				c.State = "-"
 			}
-		case tooOld(p, st):
+		case on.Stand == installer.NeedsMonbooru:
 			c.State, row.Off = "needs monbooru "+p.Monbooru, true
-		case !st.Signed:
+		case on.Stand == installer.OldMonbooru:
 			c.State = "needs a newer monbooru"
-		case !signed:
-			c.State = unsignedState(v, registry.KindPlugins, name)
-		case !held:
+		case on.Stand == installer.Unsigned:
+			c.State = installer.UnsignedWhy(v, registry.KindPlugins, name)
+		case on.Stand == installer.NoBuild:
 			c.State = "no build for " + st.Platform
 		default:
 			c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "Install")
@@ -1172,7 +703,7 @@ func (s *Server) pluginRows(v registry.View, st install.View, banner string) []i
 			}
 			for k := range m.Rows {
 				m.Rows[k].Warn = m.Rows[k].Warn || m.Warn && !m.busy
-				if gone != "" || tooOld(p, st) || m.missing() && i < 0 && c.Action != "" {
+				if gone != "" || installer.TooOld(p, st) || m.missing() && i < 0 && c.Action != "" {
 					m.Rows[k].Act = nil
 				}
 			}
@@ -1184,20 +715,6 @@ func (s *Server) pluginRows(v registry.View, st install.View, banner string) []i
 		rows = append(rows, row)
 	}
 	return rows
-}
-
-// registryBuild is the registry's build of a plugin for monbooru's platform,
-// when monbooru takes what the manifest held lists.
-func registryBuild(v registry.View, st install.View, name string) (install.PluginAsset, bool) {
-	a, built := v.Copy.Plugins[name].Assets[st.Platform]
-	_, held := v.Bundle(registry.KindPlugins, name)
-	return install.PluginAsset(a), built && held && st.Signed
-}
-
-// pluginUp says whether monbooru runs the plugin's program, whose files it
-// does not remove then.
-func pluginUp(state install.State) bool {
-	return state == install.Running || state == install.Starting
 }
 
 // needsNote is what a contract 2 plugin's Enable asks, a line each, runs
@@ -1239,89 +756,8 @@ func (c *appCell) confirmPlugin(verb, name string, p registry.Plugin, models []p
 		c.Warning = cannotRun(name, models)
 		return
 	}
-	asks := "nothing"
-	if n := len(p.Asks); n > 0 {
-		asks = p.Asks[n-1]
-		if n > 1 {
-			asks = strings.Join(p.Asks[:n-1], ", ") + " and " + asks
-		}
-	}
-	c.Confirm, c.ConfirmNote = name+" asks for "+asks+".", pluginReach
+	c.Confirm, c.ConfirmNote = name+" asks for "+cmp.Or(joinAnd(p.Asks), "nothing")+".", pluginReach
 	if adds := strings.TrimSuffix(strings.TrimSpace(p.Adds), "."); adds != "" {
 		c.Confirm += " It adds " + adds + "."
 	}
-}
-
-// installPlugin sends the registry's build the signed manifest lists; monbooru checks
-// it against the same list. A plugin installed from an archive is only updated to a
-// build the registry signed.
-func (s *Server) installPlugin(ctx context.Context, name string, report registry.Report) error {
-	st, banner := s.installState(ctx, registry.KindPlugins)
-	if banner != "" {
-		return errors.New(banner)
-	}
-	v := s.reg.View()
-	if v.Manifest.IsWithdrawn(registry.KindPlugins, name) {
-		return fmt.Errorf("%s: %w", name, wireregistry.ErrWithdrawn)
-	}
-	if p := v.Copy.Plugins[name]; tooOld(p, st) {
-		return fmt.Errorf("%s needs monbooru %s", name, p.Monbooru)
-	}
-	bundle, held := v.Bundle(registry.KindPlugins, name)
-	a, ok := registryBuild(v, st, name)
-	if i := slices.IndexFunc(st.Plugins, func(x install.Plugin) bool { return x.Name == name }); i >= 0 {
-		switch have := st.Plugins[i]; {
-		case pluginUp(have.State) && v.Copy.Plugins[name].Format != registry.PluginFormat:
-			return fmt.Errorf("%s is %s: stop it first", name, have.State)
-		case have.SHA256 == "":
-		case ok && a.SHA256 == have.SHA256:
-			return nil
-		case !ok && v.OutOfDate(registry.KindPlugins, name):
-			return errOutOfDate
-		case !ok:
-			return fmt.Errorf("%s has no update the registry signed", name)
-		}
-	}
-	if !ok && st.Signed && v.OutOfDate(registry.KindPlugins, name) {
-		return errOutOfDate
-	}
-	if !ok {
-		return fmt.Errorf("%s has no build the registry signed", name)
-	}
-	if !registry.PluginAssetURL(a.URL, s.registryWeb(), registry.DefaultHome) {
-		return fmt.Errorf("%s is not a release download of the registry", a.URL)
-	}
-	if _, free, err := desktop.DiskUsage(s.workRoot); err == nil && int64(free) < a.Size+freeMargin {
-		return fmt.Errorf("the work folder has %d MiB free, %d MiB are needed", free>>20, (a.Size+freeMargin)>>20)
-	}
-	if err := s.sendBundle(ctx, bundle, held); err != nil {
-		return err
-	}
-	s.passToHolders(ctx, v.Copy.Plugins[name], st, bundle.Files)
-	path, err := registry.Download{Dir: s.downloadDir(), Client: s.fetches}.Fetch(ctx, a.URL, a.Size, a.SHA256, report)
-	if err != nil {
-		return err
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	report("sending", 0)
-	return s.client.PutPlugin(ctx, name, a.Size, &sendProgress{r: f, size: a.Size, report: func(pct int) { report("sending", pct) }})
-}
-
-type sendProgress struct {
-	r          io.Reader
-	sent, size int64
-	report     func(pct int)
-}
-
-func (p *sendProgress) Read(b []byte) (int, error) {
-	n, err := p.r.Read(b)
-	if n > 0 && p.size > 0 {
-		p.sent += int64(n)
-		p.report(int(min(p.sent*100/p.size, 100)))
-	}
-	return n, err
 }

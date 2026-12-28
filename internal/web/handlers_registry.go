@@ -14,9 +14,11 @@ import (
 
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/installer"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monloader/internal/sets"
+	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/install"
 	wireregistry "github.com/monbooru/monwire/registry"
 )
@@ -69,7 +71,12 @@ func (s *Server) registryOptions() registry.Options {
 func (s *Server) openRegistry() {
 	s.reg = registry.OpenStore(filepath.Join(s.stateDir, "registry"), Version, s.registryOptions)
 	s.reg.OnNew(s.registryArrived)
-	s.reg.OnSigned(s.passManifest)
+	s.Installs = &installer.Installer{
+		Conf: s.Conf, Client: s.client, Store: s.reg, WorkRoot: s.workRoot, Web: s.registryWeb,
+		Paired:   func() bool { return s.hasPairedToken(monwire.AppMonbooru) },
+		RetryMin: offerRetryMin, RetryMax: offerRetryMax,
+	}
+	s.reg.OnSigned(s.Installs.PassManifest)
 	key, err := wireregistry.ParseKey(registryKey)
 	if err != nil {
 		logx.Warnf("registry: the signing key: %v", err)
@@ -78,7 +85,7 @@ func (s *Server) openRegistry() {
 		return registry.Signing{Base: registry.SignedBase(signedHost, s.registryWeb()), Key: key}
 	})
 	s.transfers = registry.NewTransfers()
-	registry.Prune(s.downloadDir(), time.Now())
+	registry.Prune(s.Installs.DownloadDir(), time.Now())
 }
 
 // registryArrived acts on what a refresh brings: a withdrawn set is turned
@@ -579,7 +586,7 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, place registr
 	banner := ""
 	switch {
 	case s.Conf.Current().Registry.Install:
-		st, banner = s.installState(r.Context(), view)
+		st, banner = s.Installs.State(r.Context(), view)
 	case view != registry.KindThemes:
 		banner = installsOff
 	}
@@ -633,8 +640,8 @@ func (s *Server) endedJobs(ctx context.Context) []flashLine {
 			ended = append(ended, flashLine{Kind: "ok", Msg: did + j.Name + " in " + j.Target + "."})
 			continue
 		}
-		st, banner := s.installState(ctx, registry.KindPlugins)
-		if i := slices.IndexFunc(st.Plugins, func(p install.Plugin) bool { return p.Name == j.Name }); j.Update && banner == "" && i >= 0 && pluginUp(st.Plugins[i].State) {
+		st, banner := s.Installs.State(ctx, registry.KindPlugins)
+		if i := slices.IndexFunc(st.Plugins, func(p install.Plugin) bool { return p.Name == j.Name }); j.Update && banner == "" && i >= 0 && installer.PluginUp(st.Plugins[i].State) {
 			ended = append(ended, flashLine{Kind: "ok", Msg: "Updated " + j.Name + "; monbooru started it again."})
 			continue
 		}
