@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/groups"
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monwire"
 )
@@ -34,6 +36,7 @@ type shareResult struct {
 	Problems []string
 	URL      string
 	Clip     bool
+	Edit     bool
 	Kind     string
 	Name     string
 }
@@ -133,6 +136,7 @@ func (s *Server) shareSite(w http.ResponseWriter, r *http.Request) {
 		res.Problems = append(res.Problems, notFetched)
 	}
 	res.URL, res.Clip = s.shareURL(registry.KindSites, name, file, exists)
+	res.Edit = exists
 	s.RenderTemplate(w, "share_result", res)
 }
 
@@ -213,7 +217,7 @@ func setRuleOf(row ruleRow) (registry.Rule, string) {
 func (s *Server) groupSetRules(group string) []shareRule {
 	return s.shareRows(func(row ruleRow) bool {
 		return (group == noGroup && row.Group == "") || (group != noGroup && row.Group == group)
-	}, true)
+	}, group != noGroup)
 }
 
 // shareRows lists a rule a set cannot hold greyed with why, so Build never
@@ -248,6 +252,9 @@ func (s *Server) taggerShareRules(ctx context.Context, ticked bool) ([]shareRule
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	mappings, err := s.client.TaggerRules(ctx)
+	if errors.Is(err, monbooru.ErrTokenRefused) {
+		return nil, "Your tagger mappings in monbooru are not listed: monbooru refused monloader's token. Pair again in Settings."
+	}
 	if err != nil {
 		return nil, "Your tagger mappings in monbooru are not listed: " + err.Error()
 	}
@@ -392,7 +399,7 @@ func (s *Server) shareRulesBuild(w http.ResponseWriter, r *http.Request) {
 		res.Problems = append(res.Problems, "the set needs a name")
 	}
 	if !validLogin(by) {
-		res.Problems = append(res.Problems, fmt.Sprintf("by %q is not a GitHub login: letters, digits and single hyphens, 39 at most", by))
+		res.Problems = append(res.Problems, fmt.Sprintf("by %q is not a login the registry takes: letters, digits and single hyphens, 39 at most", by))
 	}
 	if gone > 0 {
 		gonePhrase := "1 ticked rule is"
@@ -409,7 +416,8 @@ func (s *Server) shareRulesBuild(w http.ResponseWriter, r *http.Request) {
 	if !v.Fetched {
 		res.Problems = append(res.Problems, notFetched)
 	}
-	res.URL, res.Clip = s.shareURL(registry.KindRules, name, file, exists && listed.By == by)
+	res.Edit = exists && listed.By == by
+	res.URL, res.Clip = s.shareURL(registry.KindRules, name, file, res.Edit)
 	if exists && listed.By != by {
 		res.Problems = append(res.Problems, "the registry has a set named "+name+": pick another name")
 	}

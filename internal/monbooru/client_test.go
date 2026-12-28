@@ -1002,6 +1002,19 @@ func TestConnection(t *testing.T) {
 	}
 }
 
+func TestTaggerRulesTellARefusedTokenFromAnotherRefusal(t *testing.T) {
+	answer := map[string]string{"error": "invalid bearer token", "code": "unauthorized"}
+	refused := stubJSON(t, http.StatusUnauthorized, answer)
+	if _, err := testClient(refused.URL, "wrong").TaggerRules(context.Background()); !errors.Is(err, ErrTokenRefused) {
+		t.Errorf("a 401: %v", err)
+	}
+	broken := stubJSON(t, http.StatusInternalServerError, answer)
+	var ce *outcome.CodedError
+	if _, err := testClient(broken.URL, "tok").TaggerRules(context.Background()); errors.Is(err, ErrTokenRefused) || !errors.As(err, &ce) {
+		t.Errorf("a 500: %v", err)
+	}
+}
+
 func TestOpenAPIContract(t *testing.T) {
 	path := cmp.Or(os.Getenv("MONLOADER_TEST_MONBOORU_OPENAPI"), filepath.Join("..", "testdata", "monbooru", "openapi.json"))
 	data, err := os.ReadFile(path)

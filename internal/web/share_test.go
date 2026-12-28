@@ -3,6 +3,7 @@ package web
 import (
 	"html"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -114,7 +115,7 @@ func TestASharedGroupStartsFromItsRulesAndKeepsItsDescription(t *testing.T) {
 	for _, want := range []string{
 		`<h2 class="share-title">Share group touhou-names</h2>`,
 		`id="share-name" type="text" name="name"`, `value="touhou-names"`,
-		`value="Touhou characters" required><p class="field-hint">Saved with the group.</p>`,
+		`value="Touhou characters" required><p class="field-hint">Build saves this description to the group. Rename the group on Rules.</p>`,
 		`<option value="touhou-names" selected>group touhou-names</option>`,
 		`<b>Rules</b> <span class="share-ticked">2</span> of 4 ticked`,
 		`not shareable: every category: a set names only the nine built-in categories`,
@@ -250,14 +251,18 @@ func TestShareTakesAGitHubLoginAndMatchesItWhateverTheCase(t *testing.T) {
 	srv, ts := registryServer(t, tree)
 	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"rename", "blonde", "yellow_hair", ""}))
 	_, page := get(t, ts, "/rules/share")
-	if !strings.Contains(page, `name="by" maxlength="39" pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*"`) {
+	if !strings.Contains(page, `name="by" maxlength="39" pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*" title="Your login on the registry: letters, digits and single hyphens"`) ||
+		!strings.Contains(page, `placeholder="your login on the registry"`) {
 		t.Errorf("the by field takes anything: %q", truncate(page))
+	}
+	if !strings.Contains(page, `name="name" maxlength="40" pattern=`) || !strings.Contains(page, `title="lower-case letters, digits and . _ -, 40 at most"`) {
+		t.Errorf("the name field does not say what it takes: %q", truncate(page))
 	}
 	build := func(name, by string) string {
 		return html.UnescapeString(readBody(t, postForm(t, ts, srv, "/rules/share", url.Values{"name": {name}, "description": {"Hair"}, "by": {by}, "rule": {shareBoxes(t, page)["blonde to yellow_hair"]}})))
 	}
 	for _, by := range []string{"not a login!", "-bad", "bad-", "two--hyphens", strings.Repeat("a", 40)} {
-		if got := build("mine", by); !strings.Contains(got, "is not a GitHub login") || strings.Contains(got, "Ready to share.") {
+		if got := build("mine", by); !strings.Contains(got, "is not a login the registry takes: letters, digits and single hyphens, 39 at most") || strings.Contains(got, "Ready to share.") {
 			t.Errorf("by %q: %s", by, truncate(got))
 		}
 	}
@@ -282,5 +287,83 @@ func TestShareFromMonbooruSaysWhenItHasNoMapping(t *testing.T) {
 	}
 	if _, all := get(t, ts, "/rules/share"); strings.Contains(all, "no tagger mapping of yours") {
 		t.Error("all your rules say monbooru has no mapping")
+	}
+}
+
+func TestYourRulesInNoGroupStartWithTheirSkipsUnticked(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	postClosed(t, ts, srv, "/rules", groupForm([][5]string{
+		{"drop", "tagme", "", "", ""},
+		{"skip", "guro", "", "", ""},
+		{"skip", "gore", "", "", "+1"},
+	}, [3]string{"+1", "nsfw", ""}))
+	ticked := func(page, what string) bool {
+		return regexp.MustCompile(`name="rule" value="[^"]*" checked><span class="what">` + what + `</span>`).MatchString(page)
+	}
+	_, rest := get(t, ts, "/rules/share?group=-")
+	if !ticked(rest, "drop tagme") || ticked(rest, "skip guro") || !strings.Contains(rest, `<span class="share-ticked">1</span> of 2 ticked`) || !strings.Contains(rest, "skip rules start unticked") {
+		t.Errorf("your rules in no group: %q", truncate(rest))
+	}
+	_, all := get(t, ts, "/rules/share")
+	if ticked(all, "skip guro") || ticked(all, "skip gore") || !strings.Contains(all, "skip rules start unticked") {
+		t.Errorf("all your rules: %q", truncate(all))
+	}
+	_, named := get(t, ts, "/rules/share?group=nsfw")
+	if !ticked(named, "skip gore") || strings.Contains(named, "skip rules start unticked") {
+		t.Errorf("a group's skip is its choice: %q", truncate(named))
+	}
+}
+
+func TestAShareWithNoRuleSaysWhichRulesAreMissing(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	postClosed(t, ts, srv, "/rules", groupForm([][5]string{{"drop", "tagme", "", "", "+1"}}, [3]string{"+1", "names", ""}, [3]string{"+2", "empty", ""}))
+	for q, want := range map[string]string{
+		"group=empty": "The group empty has no rule yet.",
+		"group=-":     "No rule of yours is outside a group.",
+	} {
+		if _, body := get(t, ts, "/rules/share?"+q); !strings.Contains(body, `<p class="share-empty">`+want+` <a href="/rules">Back to Rules</a></p>`) || strings.Contains(body, "Build the file") {
+			t.Errorf("%s: want %q, got %q", q, want, truncate(body))
+		}
+	}
+}
+
+func TestTheSharePageSaysWhenMonbooruRefusesTheToken(t *testing.T) {
+	for status, want := range map[int]string{
+		http.StatusUnauthorized:        "Your tagger mappings in monbooru are not listed: monbooru refused monloader's token. Pair again in Settings.",
+		http.StatusInternalServerError: "Your tagger mappings in monbooru are not listed: monbooru_rejected: invalid bearer token",
+	} {
+		mb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"error":"invalid bearer token","code":"unauthorized"}`))
+		}))
+		t.Cleanup(mb.Close)
+		_, body := get(t, newTestServer(t, newWebServer(t, mb.URL, "")), "/rules/share")
+		if !strings.Contains(html.UnescapeString(body), `<p class="field-hint">`+want+`</p>`) {
+			t.Errorf("%d: want %q, got %q", status, want, truncate(body))
+		}
+	}
+}
+
+func TestProposeSaysWhatItOpens(t *testing.T) {
+	tree := registryTree(t, "", "")
+	tree["rules/hair.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Hair", "by": "me", "base": "", "rules": [{"tag": "blonde", "rename": "blonde_hair"}]}`)}
+	srv, ts := registryServer(t, tree)
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"drop", "tagme", "", ""}))
+	_, page := get(t, ts, "/rules/share")
+	build := func(name string) string {
+		return html.UnescapeString(readBody(t, postForm(t, ts, srv, "/rules/share", url.Values{"name": {name}, "description": {"Mine"}, "by": {"me"}, "rule": {shareBoxes(t, page)["drop tagme"]}})))
+	}
+	site := html.UnescapeString(readBody(t, postForm(t, ts, srv, "/sites/danbooru/share", url.Values{"share_description": {"Danbooru"}})))
+	for what, c := range map[string][2]string{
+		"a new set":             {build("mine"), "Propose copies the file and opens the registry's new file page: paste it there, then open the pull request."},
+		"a set it has":          {build("hair"), "Propose copies the file and opens the registry's page to edit the one it has: replace its text with the copy, then open the pull request."},
+		"a site in the address": {site, "Propose opens the registry's new file page with the file filled in: open the pull request there."},
+	} {
+		if !strings.Contains(c[0], `<p class="field-hint">`+c[1]+`</p>`) || !strings.Contains(c[0], `>Propose on the registry `) {
+			t.Errorf("%s: want %q, got %s", what, c[1], truncate(c[0]))
+		}
+		if shown := regexp.MustCompile(`<[^>]*>`).ReplaceAllString(c[0], ""); strings.Contains(strings.ToLower(shown), "github") {
+			t.Errorf("%s names GitHub: %s", what, shown)
+		}
 	}
 }

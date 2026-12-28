@@ -4,6 +4,6 @@
 {{else}}<div class="flash flash-ok">Ready to share.</div>{{end}}
 <pre class="export-block share-file">{{.File}}</pre>
 <textarea class="share-json" hidden readonly>{{.File}}</textarea>
-{{if not .Problems}}<p class="field-hint">Create a pull request on the registry.</p>
-<button type="button" class="share-propose" data-url="{{.URL}}"{{if .Clip}} data-clip="1"{{end}}>Propose on GitHub ↗</button> <span class="copy-flash" hidden>copied</span>{{end}}
+{{if not .Problems}}<p class="field-hint">{{if .Edit}}Propose copies the file and opens the registry's page to edit the one it has: replace its text with the copy, then open the pull request.{{else if .Clip}}Propose copies the file and opens the registry's new file page: paste it there, then open the pull request.{{else}}Propose opens the registry's new file page with the file filled in: open the pull request there.{{end}}</p>
+<button type="button" class="share-propose" data-url="{{.URL}}"{{if .Clip}} data-clip="1"{{end}}>Propose on the registry ↗</button> <span class="copy-flash" hidden>copied</span>{{end}}
 {{end}}{{end}}

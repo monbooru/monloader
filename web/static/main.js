@@ -1197,9 +1197,33 @@ document.addEventListener("change", function (e) {
   });
 });
 
+var shareFromKeyed = false;
+var shareFromWaits = false;
+function shareFrom(select) {
+  if (select.value !== select.form.elements.group.value) {
+    location.assign("/rules/share" + (select.value ? "?group=" + encodeURIComponent(select.value) : ""));
+  }
+}
+document.addEventListener("pointerdown", function () { shareFromKeyed = false; }, true);
+document.addEventListener("keydown", function (e) {
+  if (e.target.id !== "share-from") return;
+  shareFromKeyed = e.key !== "Enter" && e.key !== " " && !e.altKey;
+  if (e.key === "Enter") {
+    shareFromWaits = false;
+    shareFrom(e.target);
+  }
+});
 document.addEventListener("change", function (e) {
-  if (e.target.id === "share-from") {
-    location.assign("/rules/share" + (e.target.value ? "?group=" + encodeURIComponent(e.target.value) : ""));
+  if (e.target.id !== "share-from") return;
+  shareFromWaits = shareFromKeyed;
+  if (!shareFromKeyed) {
+    shareFrom(e.target);
+  }
+});
+document.addEventListener("focusout", function (e) {
+  if (e.target.id === "share-from" && shareFromWaits) {
+    shareFromWaits = false;
+    shareFrom(e.target);
   }
 });
 
@@ -1347,6 +1371,11 @@ function shareStale() {
 document.addEventListener("input", function (e) {
   if (e.target.closest && e.target.closest(".share-form")) {
     shareStale();
+  }
+});
+document.body.addEventListener("htmx:afterSwap", function (e) {
+  if (e.target.id === "share-result") {
+    e.target.scrollIntoView({ block: "nearest" });
   }
 });
 

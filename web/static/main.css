@@ -575,16 +575,17 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .share-form .field input[type="text"] { width: 100%; max-width: none; height: 28px; box-sizing: border-box; }
 .share-pick-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 14px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--fg-dim); }
 .share-pick-h b { color: var(--fg); }
-.share-pick-h > :last-child { white-space: nowrap; }
+.share-tick { display: flex; gap: 10px; white-space: nowrap; }
 .share-rules { display: flex; flex-direction: column; gap: 4px; }
 .share-rule { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 22px; font-size: 13px; }
+@media (pointer: coarse) { .share-rule { min-height: 28px; } }
 .share-rule input { margin: 0; }
 .share-rule .what { overflow-wrap: anywhere; }
 .share-rule .where { font-size: 12px; color: var(--fg-dim); }
 .share-rule.share-no { color: var(--fg-dim); }
 .share-rule .share-why { display: block; font-size: 11px; line-height: 16px; }
 #share-from { width: 100%; height: 28px; box-sizing: border-box; padding: 0 8px; }
-.share-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.share-actions { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); background: var(--bg); }
 .share-actions button, .share-back, .share-propose { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 28px; min-width: 142px; padding: 0 14px; margin: 0; }
 .share-back { border: 1px solid var(--border); color: var(--fg); }
 .share-back:hover { text-decoration: none; border-color: var(--fg-dim); }
@@ -593,6 +594,7 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .share-wait { padding: 16px; border: 1px dashed var(--border); font-size: 12px; color: var(--fg-dim); }
 .share-empty { font-size: 13px; color: var(--fg-dim); }
 @media (max-width: 900px) { .share-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 901px) { .share-side { position: sticky; top: 0; max-height: calc(100dvh - 96px); overflow-y: auto; } }
 #set-dialog { width: 900px; max-width: 94vw; max-height: 88vh; overflow-y: auto; overflow-anchor: none; }
 .set-head { position: sticky; top: -24px; z-index: 1; margin-bottom: 10px; padding-bottom: 8px; background: var(--bg-surface); border-bottom: 1px solid var(--border); }
 .set-head .dlg-title { margin-bottom: 10px; }

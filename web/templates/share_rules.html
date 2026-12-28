@@ -13,16 +13,16 @@
         {{range .ShareGroups}}<option value="{{.Name}}"{{if eq .Name $.Group}} selected{{end}}>group {{.Name}}</option>{{end}}
         <option value="-"{{if eq .Group "-"}} selected{{end}}>your rules in no group</option>
       </select></div>{{end}}
-      <div class="field"><label for="share-name">Name</label><input id="share-name" type="text" name="name" pattern="[a-z0-9]([a-z0-9._\-]{0,38}[a-z0-9_\-])?" value="{{.ShareName}}" placeholder="lowercase, digits, . _ -" required></div>
-      <div class="field"><label for="share-desc">Description</label><input id="share-desc" type="text" name="description" maxlength="120" value="{{.Description}}" required>{{if and .Group (ne .Group "-")}}<p class="field-hint">Saved with the group.</p>{{end}}</div>
-      <div class="field"><label for="share-by">By</label><input id="share-by" type="text" name="by" maxlength="39" pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*" title="Your GitHub login: letters, digits and single hyphens" value="{{.Credit}}" placeholder="your GitHub login" required></div>
+      <div class="field"><label for="share-name">Name</label><input id="share-name" type="text" name="name" maxlength="40" pattern="[a-z0-9]([a-z0-9._\-]{0,38}[a-z0-9_\-])?" title="lower-case letters, digits and . _ -, 40 at most" value="{{.ShareName}}" placeholder="lowercase, digits, . _ -" required></div>
+      <div class="field"><label for="share-desc">Description</label><input id="share-desc" type="text" name="description" maxlength="120" value="{{.Description}}" required>{{if and .Group (ne .Group "-")}}<p class="field-hint">Build saves this description to the group. Rename the group on Rules.</p>{{end}}</div>
+      <div class="field"><label for="share-by">By</label><input id="share-by" type="text" name="by" maxlength="39" pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*" title="Your login on the registry: letters, digits and single hyphens" value="{{.Credit}}" placeholder="your login on the registry" required></div>
       {{template "share_pick" .ShareRules}}
       {{with .TaggerNote}}<p class="field-hint">{{.}}</p>{{end}}
       <div class="share-actions"><button type="submit">Build the file</button><a href="/rules" class="share-back">Back to Rules</a></div>
     </form>
-    <div class="share-side" id="share-result"><div class="share-wait">The file and its check show here.</div></div>
+    <div class="share-side" id="share-result" aria-live="polite"><div class="share-wait">The file and its check show here.</div></div>
   </div>{{else}}
-  <p class="share-empty">{{if .Set}}The set has no rule left.{{else}}You have no rule to share yet.{{end}} <a href="/rules">Back to Rules</a></p>
+  <p class="share-empty">{{if .Set}}The set has no rule left.{{else if eq .Group "-"}}No rule of yours is outside a group.{{else if .Group}}The group {{.Group}} has no rule yet.{{else}}You have no rule to share yet.{{end}} <a href="/rules">Back to Rules</a></p>
   {{with .TaggerNote}}<p class="field-hint">{{.}}</p>{{end}}{{end}}
 </main>
 </div>
