@@ -307,7 +307,7 @@ func (s *Server) setDialogData(r *http.Request, name string, posted setEditForm)
 	}
 	set := s.reg.View().Copy.Rules[name]
 	return map[string]any{
-		"Name": name, "On": ref.On, "Rules": rules, "Taggers": taggers, "CSRF": s.csrf(r),
+		"Name": name, "On": ref.On, "Rules": rules, "Taggers": taggers, "Count": len(rules) + len(taggers), "CSRF": s.csrf(r),
 		"Description": set.Description, "By": set.By, "Problem": s.mapper.SetProblem(name),
 		"Paired": s.hasPairedToken(monwire.AppMonbooru),
 	}, true

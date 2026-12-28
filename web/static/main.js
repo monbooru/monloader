@@ -1203,13 +1203,90 @@ document.addEventListener("change", function (e) {
   }
 });
 
+var setFind = "";
+var setWanted = null;
+function openSet(name, rule) {
+  setFind = "";
+  setWanted = rule;
+  htmx.ajax("GET", "/rules/sets/" + encodeURIComponent(name), "#set-dialog-body");
+}
 onClick(".set-open", function (link, e) {
   e.preventDefault();
-  htmx.ajax("GET", "/rules/sets/" + encodeURIComponent(link.dataset.set), "#set-dialog-body");
+  openSet(link.dataset.set, link.dataset.key === undefined ? null : link.dataset);
 });
 
+function filterSet() {
+  var dialog = document.getElementById("set-dialog");
+  var q = dialog.querySelector(".set-find").value.trim().toLowerCase();
+  var shown = 0;
+  dialog.querySelectorAll(".set-rules").forEach(function (table) {
+    var here = 0;
+    table.querySelectorAll("tr[data-key]").forEach(function (row) {
+      var out = q !== "" && (row.dataset.key + "\n" + row.cells[2].title).toLowerCase().indexOf(q) < 0;
+      row.classList.toggle("set-out", out);
+      if (!out) here++;
+    });
+    table.hidden = here === 0;
+    if (table.previousElementSibling.matches("h4")) {
+      table.previousElementSibling.hidden = here === 0;
+    }
+    shown += here;
+  });
+  var count = dialog.querySelector(".set-count");
+  var n = Number(count.dataset.n);
+  count.textContent = (q === "" ? "" : shown + " of ") + n + (n === 1 ? " rule" : " rules");
+}
+document.addEventListener("input", function (e) {
+  if (e.target.matches(".set-find")) {
+    setFind = e.target.value;
+    filterSet();
+  }
+});
+
+// A rename and a drop of one tag are the same rule of a set.
+function sameSetRule(row, rule) {
+  var tag = function (kind) { return kind === "drop" ? "rename" : kind; };
+  return row.dataset.site === rule.site && row.dataset.key === rule.key && tag(row.dataset.kind) === tag(rule.kind);
+}
+document.body.addEventListener("htmx:afterSwap", function (e) {
+  if (e.target.id === "rules-answer") {
+    e.target.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  if (e.target.id !== "set-dialog-body") {
+    return;
+  }
+  e.target.parentElement.setAttribute("aria-labelledby", "set-dialog-title");
+  e.target.querySelector(".set-find").value = setFind;
+  filterSet();
+  var rule = setWanted;
+  setWanted = null;
+  var row = rule && Array.prototype.find.call(e.target.querySelectorAll("tr[data-key]"), function (r) {
+    return sameSetRule(r, rule);
+  });
+  if (row) {
+    row.scrollIntoView({ block: "center" });
+    row.classList.add("set-mark");
+    setTimeout(function () { row.classList.remove("set-mark"); }, 2000);
+  }
+});
+
+function closeSetLine(line) {
+  var form = line.querySelector("form");
+  form.reset();
+  form.elements.rename.hidden = form.elements.do.value === "drop";
+  line.hidden = true;
+  var edit = line.previousElementSibling.querySelector(".set-edit");
+  edit.setAttribute("aria-expanded", "false");
+  return edit;
+}
 onClick(".set-edit", function (btn) {
   var line = btn.closest("tr").nextElementSibling;
+  btn.closest("dialog").querySelectorAll("tr.set-ed:not([hidden])").forEach(function (open) {
+    if (open !== line) {
+      closeSetLine(open);
+    }
+  });
   line.hidden = !line.hidden;
   btn.setAttribute("aria-expanded", String(!line.hidden));
   if (!line.hidden) {
@@ -1217,13 +1294,7 @@ onClick(".set-edit", function (btn) {
   }
 });
 onClick(".set-cancel", function (btn) {
-  var line = btn.closest("tr");
-  btn.form.reset();
-  btn.form.elements.rename.hidden = btn.form.elements.do.value === "drop";
-  line.hidden = true;
-  var edit = line.previousElementSibling.querySelector(".set-edit");
-  edit.setAttribute("aria-expanded", "false");
-  edit.focus();
+  closeSetLine(btn.closest("tr")).focus();
 });
 document.addEventListener("change", function (e) {
   if (e.target.matches(".set-edl select")) {
@@ -1231,11 +1302,33 @@ document.addEventListener("change", function (e) {
   }
 });
 
-// ?set=X opens X's dialog.
+// ?set=X opens X's dialog. Escape closes an open edit line, or empties the
+// Find box, before it closes the dialog.
 document.addEventListener("DOMContentLoaded", function () {
   var dialog = document.getElementById("set-dialog");
-  if (dialog && dialog.dataset.open) {
-    htmx.ajax("GET", "/rules/sets/" + encodeURIComponent(dialog.dataset.open), "#set-dialog-body");
+  if (!dialog) {
+    return;
+  }
+  dialog.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") {
+      return;
+    }
+    var line = e.target.closest("tr.set-ed");
+    if (!line && !(e.target.matches(".set-find") && e.target.value !== "")) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if (line) {
+      closeSetLine(line).focus();
+    } else {
+      e.target.value = "";
+      setFind = "";
+      filterSet();
+    }
+  });
+  if (dialog.dataset.open) {
+    openSet(dialog.dataset.open, null);
   }
 });
 

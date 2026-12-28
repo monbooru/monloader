@@ -227,7 +227,7 @@ func TestTheRulesBoxNamesEveryRuleForATag(t *testing.T) {
 		return readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {q}, "site": {site}}))
 	}
 	body := box("hair", "")
-	for _, want := range []string{"<b>hair</b> is not downloaded", "hair rename to meta:hair", "hair rename to long_hair", "<td>e621</td>", "skip post</span> hair rating:e"} {
+	for _, want := range []string{"A post with <b>hair</b> is skipped when it matches the whole line: <b>hair rating:e</b>.", "hair rename to meta:hair", "hair rename to long_hair", "<td>e621</td>", "<td>all sites</td>", "skip post</span> hair rating:e"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("every site: lacks %q in %q", want, truncate(body))
 		}
@@ -259,6 +259,42 @@ func TestTheRulesBoxNamesEveryRuleForATag(t *testing.T) {
 	body = box("Blue Eyes", "danbooru")
 	if !strings.Contains(body, "<b>blue_eyes</b> is sent as <b>blue_eyes</b> from danbooru") || !strings.Contains(body, `data-rule-for="blue_eyes" data-rule-site="danbooru"`) {
 		t.Errorf("a tag no rule names: %q", truncate(body))
+	}
+}
+
+func TestTheRulesBoxSaysWhenARuleHoldsOnOneSiteOnly(t *testing.T) {
+	srv, ts := serveWeb(t, "")
+	postForm(t, ts, srv, "/rules", rulesForm(
+		[4]string{"rename", "bow", "ribbon", "e621"},
+		[4]string{"rename", "hat", "cap", "e621"},
+		[4]string{"drop", "hat", "", ""},
+		[4]string{"skip", "gore rating:e", "", ""},
+		[4]string{"skip", "gore", "", ""},
+		[4]string{"skip", "guro -rating:g", "", ""},
+	)).Body.Close()
+	box := func(q, site string) string {
+		return readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {q}, "site": {site}}))
+	}
+	body := box("bow", "")
+	for _, want := range []string{
+		`<div class="flash flash-ok">On a site with no rule of its own, <b>bow</b> is sent as it is.</div>`,
+		`<span class="status-dim">not used: <button type="button" class="btn-link-accent" data-try-site="e621">only on e621</button></span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("a rule for one site, every site asked: lacks %q in %q", want, truncate(body))
+		}
+	}
+	if body := box("bow", "e621"); !strings.Contains(body, "<b>bow</b> is sent as <b>ribbon</b> from e621. No skip rule names it.") || strings.Contains(body, "data-try-site") {
+		t.Errorf("the site asked: %q", truncate(body))
+	}
+	if body := box("hat", ""); !strings.Contains(body, "<b>hat</b> is not sent.") || !strings.Contains(body, `data-try-site="e621"`) {
+		t.Errorf("a rule for all sites used beside a site's: %q", truncate(body))
+	}
+	if body := box("gore", ""); !strings.Contains(body, "A post with <b>gore</b> is not downloaded: the skip rule <b>gore</b> matches.") {
+		t.Errorf("a skip line of one term, after one of two: %q", truncate(body))
+	}
+	if body := box("guro", "e621"); !strings.Contains(body, "A post with <b>guro</b> is skipped from e621 when it matches the whole line: <b>guro -rating:g</b>.") {
+		t.Errorf("a skip line of two terms: %q", truncate(body))
 	}
 }
 
@@ -498,6 +534,9 @@ func TestTheBoxCallsASetsEditedRuleYours(t *testing.T) {
 	box := readBody(t, postForm(t, ts, srv, "/rules/test", url.Values{"q": {"blonde"}}))
 	if !strings.Contains(box, `blonde rename to golden <span class="status-dim">(yours)</span>`) {
 		t.Errorf("the box does not say the rename is yours: %s", truncate(box))
+	}
+	if !strings.Contains(box, `<a href="/rules?set=names#set-names" class="set-open" data-set="names" data-kind="rename" data-site="" data-key="blonde">set names</a>`) {
+		t.Errorf("the set's name does not open its dialog on the rule: %s", truncate(box))
 	}
 }
 

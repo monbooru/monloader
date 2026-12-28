@@ -1,14 +1,16 @@
-{{define "rules_found"}}{{with .Found}}{{$f := .}}
-{{if .Skipped}}<div class="flash flash-warn">A post with <b>{{.Tag}}</b> is not downloaded{{with .Site}} from {{.}}{{end}}: the skip rule <b>{{.Skipped}}</b> matches.</div>
+{{define "rules_found"}}{{with .Found}}{{$f := .}}{{$own := true}}{{range .Rules}}{{if not .Site}}{{$own = false}}{{end}}{{end}}
+{{if gt .SkipTerms 1}}<div class="flash flash-warn">A post with <b>{{.Tag}}</b> is skipped{{with .Site}} from {{.}}{{end}} when it matches the whole line: <b>{{.Skipped}}</b>.</div>
+{{else if .Skipped}}<div class="flash flash-warn">A post with <b>{{.Tag}}</b> is not downloaded{{with .Site}} from {{.}}{{end}}: the skip rule <b>{{.Skipped}}</b> matches.</div>
+{{else if and .Rules (not .Site) $own}}<div class="flash flash-ok">On a site with no rule of its own, <b>{{.Tag}}</b> is sent as it is.</div>
 {{else if .Sent}}<div class="flash flash-ok"><b>{{.Tag}}</b> is sent as <b>{{.Sent}}</b>{{with .Site}} from {{.}}{{end}}. No skip rule names it.</div>
 {{else}}<div class="flash flash-warn"><b>{{.Tag}}</b> is not sent{{with .Site}} from {{.}}{{end}}.</div>{{end}}
 {{if .Rules}}<div class="table-scroll"><table class="grid-table rules-found">
   <thead><tr><th>List</th><th>Rule for {{.Tag}}</th><th>Sites</th><th></th></tr></thead>
   <tbody>{{range .Rules}}
-  <tr{{if .Used}} class="on"{{end}}><td>{{if .Set}}<a href="/rules?set={{.Set}}#set-{{.Set}}">set {{.Set}}</a>{{else}}<b>Your rules</b>{{end}}</td>
+  <tr{{if .Used}} class="on"{{end}}><td>{{if .Set}}<a href="/rules?set={{.Set}}#set-{{.Set}}" class="set-open" data-set="{{.Set}}" data-kind="{{.Kind}}" data-site="{{.Site}}" data-key="{{.Key}}">set {{.Set}}</a>{{else}}<b>Your rules</b>{{end}}</td>
     <td>{{if eq .Kind "rename"}}{{.Key}} rename to {{.Target}}{{else if eq .Kind "drop"}}{{.Key}} <span class="act-drop">drop tag</span>{{else if eq .Kind "category"}}<span class="act-drop">drop{{if ne .Key "*"}} category{{end}}</span> {{template "category_name" .Key}}{{else}}<span class="act-skip">skip post</span> {{.Key}}{{end}}{{if .Edited}} <span class="status-dim">(yours)</span>{{end}}</td>
-    <td>{{with .Site}}{{.}}{{else}}all{{end}}</td>
-    <td>{{if .Used}}<span class="o-created">used</span>{{else}}<span class="status-dim">not used: {{.NotUsed}}</span>{{end}}</td></tr>{{end}}
+    <td>{{with .Site}}{{.}}{{else}}all sites{{end}}</td>
+    <td>{{if .Used}}<span class="o-created">used</span>{{else}}<span class="status-dim">not used: {{if and .Site (eq .NotUsed (printf "only on %s" .Site))}}<button type="button" class="btn-link-accent" data-try-site="{{.Site}}">{{.NotUsed}}</button>{{else}}{{.NotUsed}}{{end}}</span>{{end}}</td></tr>{{end}}
   </tbody></table></div>
 {{else}}<p class="field-hint">No {{if $.Taggers}}site {{end}}rule names {{.Tag}}. <button type="button" class="btn-link-accent" data-rule-for="{{.Tag}}" data-rule-site="{{.Site}}">[+ add a rule for it]</button></p>{{end}}
 {{end}}

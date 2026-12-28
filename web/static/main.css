@@ -593,7 +593,13 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .share-wait { padding: 16px; border: 1px dashed var(--border); font-size: 12px; color: var(--fg-dim); }
 .share-empty { font-size: 13px; color: var(--fg-dim); }
 @media (max-width: 900px) { .share-grid { grid-template-columns: minmax(0, 1fr); } }
-#set-dialog { width: 900px; max-width: 94vw; max-height: 88vh; overflow-y: auto; }
+#set-dialog { width: 900px; max-width: 94vw; max-height: 88vh; overflow-y: auto; overflow-anchor: none; }
+.set-head { position: sticky; top: -24px; z-index: 1; margin-bottom: 10px; padding-bottom: 8px; background: var(--bg-surface); border-bottom: 1px solid var(--border); }
+.set-head .dlg-title { margin-bottom: 10px; }
+.set-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.set-tools form { display: flex; margin: 0; }
+.set-find { box-sizing: border-box; width: 220px; max-width: 100%; height: 24px; padding: 0 8px; margin: 0; font-size: 12px; }
+.set-count { flex: 1; font-size: 12px; color: var(--fg-dim); white-space: nowrap; }
 #set-dialog h4 { font-size: 12px; color: var(--fg-dim); margin: 14px 0 6px; }
 .set-rules { width: 100%; table-layout: fixed; }
 .set-rules :is(td, th) { height: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -602,6 +608,9 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .set-rules .c-do { width: 132px; text-align: right; }
 .set-rules td.c-do { overflow: visible; }
 .set-rules td a { color: inherit; }
+.set-rules tr.lk-off td { color: var(--fg-dim); }
+.set-rules tr.set-out, .set-rules tr.set-out + tr.set-ed { display: none; }
+.set-rules tr.set-mark td { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .set-rules form { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
 .set-rules .chip { width: 48px; min-width: 0; padding: 0; }
 .set-rules .c-do .set-edit { margin-right: 8px; }
@@ -610,7 +619,7 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .set-rules tr.set-ed > td { height: auto; overflow: visible; white-space: normal; }
 .set-edl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .set-edl :is(select, input[type="text"]) { box-sizing: border-box; height: 24px; margin: 0; padding: 0 8px; font-size: 12px; }
-.set-edl select { width: 120px; }
+.set-edl select { width: auto; min-width: 120px; }
 .set-edl input[type="text"] { width: 260px; max-width: 100%; }
 .set-edl .chip { width: 64px; height: 24px; }
 .set-edl .btn-link-accent { font-size: 12px; text-align: left; overflow-wrap: anywhere; }
@@ -626,8 +635,14 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
   .set-rules tr.set-ed[hidden] { display: none; }
 }
 .tagger-now { white-space: nowrap; }
-.set-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-.set-dialog-actions button { min-width: 150px; }
+.rl-set.lk-off .nm :is(b, a) { color: var(--fg-dim); }
+.rl-set .chip[aria-pressed] { width: 48px; min-width: 0; padding: 0; }
+@media (pointer: coarse) {
+  .rl-set .chip, .set-rules .chip { height: 26px; }
+  .rl-set .rm, .rl-set .lk-mv-pad { width: 28px; }
+  .rl-set .rm { height: 28px; }
+  .rl-set .set-open { padding: 6px 0; }
+}
 @media (max-width: 480px) {
   .dialog-actions:has(.btn-side) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
   .dialog-actions .btn-side { grid-column: 2 / -1; justify-self: end; }

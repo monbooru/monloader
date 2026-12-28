@@ -1,6 +1,14 @@
 {{define "tagger_now"}}{{if not .Paired}}<span class="status-dim">not sent: monbooru is not paired</span>{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener" class="tagger-now">sent to monbooru ↗</a>{{else}}<span class="o-created">sent to monbooru</span>{{end}}{{end}}
 {{define "set_dialog"}}
-<p class="dlg-title">Set <strong>{{.Name}}</strong>{{if not .On}} <span class="status-dim">off</span>{{end}}{{template "webui/dialog_x"}}</p>
+<div class="set-head">
+<p class="dlg-title"><span id="set-dialog-title">Set <strong>{{.Name}}</strong></span>{{if not .On}} <span class="status-dim">off</span>{{end}}{{template "webui/dialog_x"}}</p>
+<div class="set-tools">
+  <input type="search" class="set-find" aria-label="Find a tag" placeholder="Find a tag" autocomplete="off">
+  <span class="set-count" data-n="{{.Count}}">{{.Count}} rule{{if ne .Count 1}}s{{end}}</span>
+  <form method="GET" action="/rules/share"><input type="hidden" name="set" value="{{.Name}}"><button type="submit" title="Share it, with your edits, as a new set">Share</button></form>
+  <form method="POST" action="/rules/sets/{{.Name}}/remove" hx-post="/rules/sets/{{.Name}}/remove"{{template "in_place" "#rule-sets"}} hx-select-oob="#rules-for-opts:innerHTML" hx-on::after-request="if (event.detail.successful) document.getElementById('set-dialog').close()" hx-confirm="Remove the set {{.Name}}?" data-confirm-ok="Remove" data-confirm-danger="Your edits on it go too."><input type="hidden" name="_csrf" value="{{.CSRF}}"><button type="submit">Remove set</button></form>
+</div>
+</div>
 {{if .Description}}<p class="field-hint">{{.Description}}{{with .By}} · by {{.}}{{end}}</p>{{end}}
 {{with .Problem}}<div class="flash flash-warn">Not read: {{.}}. Jobs go on without it.</div>{{end}}
 {{if .Rules}}<table class="grid-table set-rules">
@@ -12,22 +20,18 @@
   <thead><tr><th>Label</th><th class="c-act">Action</th><th>Becomes</th><th class="c-site">Tagger</th><th class="c-do"></th></tr></thead>
   <tbody>{{range $i, $r := .Taggers}}{{template "set_rule" dict "R" $r "ID" (printf "set-label-%d" $i) "Name" $.Name "CSRF" $.CSRF}}{{end}}</tbody>
 </table>{{end}}
-<div class="set-dialog-actions">
-  <form method="GET" action="/rules/share"><input type="hidden" name="set" value="{{.Name}}"><button type="submit" title="Share it, with your edits, as a new set">Share</button></form>
-  <form method="POST" action="/rules/sets/{{.Name}}/remove" hx-post="/rules/sets/{{.Name}}/remove"{{template "in_place" "#rule-sets"}} hx-select-oob="#rules-for-opts:innerHTML" hx-on::after-request="if (event.detail.successful) document.getElementById('set-dialog').close()" hx-confirm="Remove the set {{.Name}}?" data-confirm-ok="Remove" data-confirm-danger="Your edits on it go too."><input type="hidden" name="_csrf" value="{{.CSRF}}"><button type="submit">Remove set</button></form>
-</div>
 {{end}}
 
 {{define "set_rule"}}{{with .R}}
-<tr{{if .Off}} class="lk-off"{{end}}>
-  <td title="{{.Key}}">{{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">{{.Key}}</a>{{else}}{{.Key}}{{end}}{{with .Why}}<div class="set-why">not used: {{.}}</div>{{end}}</td>
-  <td class="c-act{{if or (eq .Act "drop") (eq .Act "drop category")}} act-drop{{else if eq .Act "skip post"}} act-skip{{end}}">{{.Act}}</td>
+<tr{{if .Off}} class="lk-off"{{end}} data-kind="{{.Kind}}" data-site="{{.Site}}" data-key="{{.Key}}">
+  <td title="{{.Key}}">{{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">{{.Key}} ↗</a>{{else}}{{.Key}}{{end}}{{with .Why}}<div class="set-why">not used: {{.}}</div>{{end}}</td>
+  <td class="c-act{{if or (eq .Act "drop") (eq .Act "drop category")}} act-drop{{else if eq .Act "skip post"}} act-skip{{end}}">{{if eq .Act "rename"}}rename to{{else if eq .Act "drop"}}drop tag{{else}}{{.Act}}{{end}}</td>
   <td{{with .To}} title="{{.}}"{{end}}>{{.To}}{{if .Changed}}<span class="set-yours">yours</span>{{end}}</td>
-  <td class="c-site status-dim">{{with .Site}}{{.}}{{else}}every site{{end}}</td>
-  <td class="c-do">{{if .CanEdit}}<button type="button" class="chip do set-edit" id="{{$.ID}}-edit" aria-expanded="{{if .Refused}}true{{else}}false{{end}}">edit</button>{{end}}{{template "set_rule_form" $}}<button type="submit" name="do" value="{{if .Off}}on{{else}}off{{end}}" id="{{$.ID}}-on" class="chip do{{if not .Off}} ok{{end}}">{{if .Off}}off{{else}}on{{end}}</button></form></td>
+  <td class="c-site status-dim">{{with .Site}}{{.}}{{else}}all sites{{end}}</td>
+  <td class="c-do">{{if .CanEdit}}<button type="button" class="chip do set-edit" id="{{$.ID}}-edit" aria-expanded="{{if .Refused}}true{{else}}false{{end}}">Edit</button>{{end}}{{template "set_rule_form" $}}<button type="submit" name="do" value="{{if .Off}}on{{else}}off{{end}}" id="{{$.ID}}-on" class="chip do{{if not .Off}} ok{{end}}" aria-label="Rule {{.Key}}" aria-pressed="{{if .Off}}false{{else}}true{{end}}" title="Switch this rule {{if .Off}}on{{else}}off{{end}} now.">{{if .Off}}off{{else}}on{{end}}</button></form></td>
 </tr>
 {{if .CanEdit}}<tr class="set-ed"{{if not .Refused}} hidden{{end}}><td colspan="5"><div class="set-edl">
-  {{template "set_rule_form" $}}<select name="do" aria-label="Action"><option value="rename">rename to</option><option value="drop"{{if and (eq .Act "drop") (not .Refused)}} selected{{end}}>drop</option></select><input type="text" name="rename" aria-label="Rename {{.Key}} to" value="{{.Draft}}"{{if and (eq .Act "drop") (not .Refused)}} hidden{{end}}><button type="submit" class="chip do ok">save</button><button type="button" class="chip do set-cancel">cancel</button></form>
+  {{template "set_rule_form" $}}<select name="do" aria-label="Action"><option value="rename">rename to</option><option value="drop"{{if and (eq .Act "drop") (not .Refused)}} selected{{end}}>drop tag</option></select><input type="text" name="rename" aria-label="Rename {{.Key}} to" value="{{.Draft}}"{{if and (eq .Act "drop") (not .Refused)}} hidden{{end}}><button type="submit" class="chip do ok">Save</button><button type="button" class="chip do set-cancel">Cancel</button></form>
   {{if .Changed}}{{template "set_rule_form" $}}<button type="submit" name="do" value="" class="btn-link-accent">back to the registry's: {{.Theirs}}</button></form>{{end}}
   {{with .Refused}}<div class="o-warn set-refused">{{.}}</div>{{end}}
 </div></td></tr>{{end}}{{end}}{{end}}

@@ -95,10 +95,22 @@ func TestASetsDialogSaysHowEachRuleIsUsed(t *testing.T) {
 	if !strings.Contains(body, "Names as danbooru spells them · by someone") {
 		t.Error("the dialog lacks the set's description")
 	}
+	for _, want := range []string{
+		`<span id="set-dialog-title">Set <strong>names</strong></span>`,
+		`<span class="set-count" data-n="3">3 rules</span>`,
+		`<tr data-kind="rename" data-site="" data-key="blonde">`,
+		`<tr class="lk-off" data-kind="drop" data-site="" data-key="gone">`,
+		`aria-label="Rule blonde" aria-pressed="true" title="Switch this rule off now.">on</button>`,
+		`aria-label="Rule gone" aria-pressed="false" title="Switch this rule on now.">off</button>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the dialog lacks %q", want)
+		}
+	}
 	for key, want := range map[string]string{
-		"blonde": "blonde rename yellow_hair yours every site edit on",
-		"gone":   "gone drop every site edit off",
-		"gore":   "gore skip post every site on",
+		"blonde": "blonde rename to yellow_hair yours all sites Edit on",
+		"gone":   "gone drop tag all sites Edit off",
+		"gore":   "gore skip post all sites on",
 	} {
 		if got := setRuleLine(body, key); got != want {
 			t.Errorf("%s reads %q, want %q", key, got, want)
@@ -187,6 +199,33 @@ func TestOnlyTheSitesViewHasNoAuthorColumn(t *testing.T) {
 	}
 }
 
+func TestASetsLineSaysWhenItIsOff(t *testing.T) {
+	srv, ts := registryServer(t, registryTree(t, "", ""))
+	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
+	_, body := get(t, ts, "/rules")
+	for _, want := range []string{
+		`<b role="heading" aria-level="3"><a href="/rules?set=names" class="set-open" data-set="names">set names</a></b>`,
+		`aria-label="Set names" aria-pressed="true" title="Switch this set off now.">on</button>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("a set that is on lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "off: not applied") {
+		t.Error("a set that is on says it is off")
+	}
+	postClosed(t, ts, srv, "/rules/sets/names/off", url.Values{})
+	_, body = get(t, ts, "/rules")
+	for _, want := range []string{
+		`<span class="sub">off: not applied</span>`,
+		`aria-label="Set names" aria-pressed="false" title="Switch this set on now.">off</button>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("a set that is off lacks %q", want)
+		}
+	}
+}
+
 func TestASetsTaggerRuleShowsItsTaggerAndTurnsOff(t *testing.T) {
 	tree := registryTree(t, "", "")
 	tree["rules/tg.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Tagger names", "by": "someone", "base": "", "rules": [{"tagger": "wd-swinv2", "label": "monochrome", "category": "medium"}]}`)}
@@ -262,7 +301,7 @@ func TestASetsTaggerRuleSaysItAppliesInMonbooru(t *testing.T) {
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "http://booru.example/" })
 	link := `<a href="http://booru.example/settings?tagger=wd-swinv2&amp;panel=mappings&amp;q=english_text" target="_blank" rel="noopener" class="tagger-now">sent to monbooru ↗</a>`
 	if _, body := get(t, ts, "/rules/sets/tg"); !strings.Contains(body, "<h4>Tagger rules, used by monbooru</h4>") ||
-		!strings.Contains(body, `<a href="http://booru.example/settings?tagger=wd-swinv2&amp;panel=mappings&amp;q=english_text" target="_blank" rel="noopener">english_text</a>`) {
+		!strings.Contains(body, `<a href="http://booru.example/settings?tagger=wd-swinv2&amp;panel=mappings&amp;q=english_text" target="_blank" rel="noopener">english_text ↗</a>`) {
 		t.Errorf("paired, the dialog lacks the link: %s", body)
 	}
 	if body := box(); !strings.Contains(body, link) {
@@ -323,14 +362,14 @@ func TestASetsRuleKeepsYourEditWhileItIsOff(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
 	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{"from": {"registry"}})
 	for _, c := range []struct{ kind, key, do, rename, line string }{
-		{"rename", "blonde", "rename", "yellow_hair", "blonde rename yellow_hair yours every site edit on"},
-		{"rename", "blonde", "off", "", "blonde rename yellow_hair yours every site edit off"},
-		{"rename", "blonde", "on", "", "blonde rename yellow_hair yours every site edit on"},
-		{"rename", "blonde", "drop", "", "blonde drop yours every site edit on"},
-		{"rename", "blonde", "", "", "blonde rename blonde_hair every site edit on"},
-		{"rename", "blonde", "rename", "blonde_hair", "blonde rename blonde_hair every site edit on"},
-		{"drop", "gone", "rename", "went", "gone rename went yours every site edit on"},
-		{"drop", "gone", "drop", "went", "gone drop every site edit on"},
+		{"rename", "blonde", "rename", "yellow_hair", "blonde rename to yellow_hair yours all sites Edit on"},
+		{"rename", "blonde", "off", "", "blonde rename to yellow_hair yours all sites Edit off"},
+		{"rename", "blonde", "on", "", "blonde rename to yellow_hair yours all sites Edit on"},
+		{"rename", "blonde", "drop", "", "blonde drop tag yours all sites Edit on"},
+		{"rename", "blonde", "", "", "blonde rename to blonde_hair all sites Edit on"},
+		{"rename", "blonde", "rename", "blonde_hair", "blonde rename to blonde_hair all sites Edit on"},
+		{"drop", "gone", "rename", "went", "gone rename to went yours all sites Edit on"},
+		{"drop", "gone", "drop", "went", "gone drop tag all sites Edit on"},
 	} {
 		resp := postForm(t, ts, srv, "/rules/sets/names/edit", url.Values{"kind": {c.kind}, "key": {c.key}, "do": {c.do}, "rename": {c.rename}})
 		if got := setRuleLine(readBody(t, resp), c.key); got != c.line {

@@ -29,11 +29,12 @@ type RuleFound struct {
 }
 
 type RulesFound struct {
-	Tag     string
-	Site    string
-	Sent    string
-	Skipped string
-	Rules   []RuleFound
+	Tag       string
+	Site      string
+	Sent      string
+	Skipped   string
+	SkipTerms int
+	Rules     []RuleFound
 }
 
 // FindRules answers the Rules page's box for one tag: what the site, or every
@@ -167,8 +168,8 @@ func (m *Mapper) FindRules(tag, site string) RulesFound {
 			}
 			if site == "" && r.Site != "" {
 				r.Used, r.NotUsed = false, onlyOn(r.Site)
-			} else if out.Skipped == "" {
-				out.Skipped = rule.text
+			} else if out.Skipped == "" || (out.SkipTerms > 1 && len(rule.tokens) == 1) {
+				out.Skipped, out.SkipTerms = rule.text, len(rule.tokens)
 			}
 			out.Rules = append(out.Rules, r)
 		}
