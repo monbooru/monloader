@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/monbooru/monloader/internal/groups"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monwire/loader"
@@ -36,18 +38,28 @@ func (s *Server) askTaggerRules(r *http.Request) func() yourTaggers {
 	go func() {
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 		defer cancel()
-		rules, err := s.client.TaggerRules(ctx)
+		rows, err := s.yourTaggerRows(ctx)
 		if err != nil {
-			answer <- yourTaggers{Note: "Your tagger rules are not listed: " + taggerRulesWhy(err), Warn: true}
+			answer <- yourTaggers{Note: "Your tagger rules are not listed: " + taggerRulesWhy(err) + " Their groups are kept.", Warn: true}
 			return
 		}
-		var out yourTaggers
-		for _, rule := range rules {
-			out.Rows = append(out.Rows, taggerRuleRow(rule))
-		}
-		answer <- out
+		answer <- yourTaggers{Rows: rows}
 	}()
 	return func() yourTaggers { return <-answer }
+}
+
+// yourTaggerRows are your tagger rules in monbooru, each with its group here.
+func (s *Server) yourTaggerRows(ctx context.Context) ([]ruleRow, error) {
+	rules, err := s.client.TaggerRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]ruleRow, 0, len(rules))
+	for _, rule := range rules {
+		rows = append(rows, taggerRuleRow(rule))
+	}
+	f, _, _ := s.readGroups()
+	return taggersInGroups(rows, f), nil
 }
 
 func taggerRulesWhy(err error) string {
@@ -57,8 +69,10 @@ func taggerRulesWhy(err error) string {
 		return "monbooru refused monloader's token. Pair again in Settings."
 	case errors.As(err, &ce) && ce.Code != send.CodeMonbooruRejected:
 		return "monbooru does not answer."
+	case ce != nil:
+		return "monbooru answered " + ce.Msg + "."
 	}
-	return err.Error()
+	return "monbooru's answer could not be read."
 }
 
 func taggerRuleRow(rule loader.TaggerRule) ruleRow {
@@ -81,6 +95,49 @@ func postedTaggerRows(rows []ruleRow) []ruleRow {
 		}
 	}
 	return out
+}
+
+// taggersInGroups places the rows by the saved groups, a group that is off
+// included: its tagger rules stay in monbooru.
+func taggersInGroups(rows []ruleRow, f groups.File) []ruleRow {
+	type member struct{ tagger, label string }
+	in := map[member]groups.Group{}
+	for _, g := range f.Groups {
+		for _, m := range g.Rules {
+			if m.Kind == ruleKindTagger {
+				in[member{m.Site, m.Key}] = g
+			}
+		}
+	}
+	out := slices.Clone(rows)
+	for i := range out {
+		g := in[member{out[i].Site, out[i].Match}]
+		out[i].Group, out[i].Off = g.Name, g.Off
+	}
+	return out
+}
+
+func hasTaggerRules(f groups.File, group string) bool {
+	return slices.ContainsFunc(f.Groups, func(g groups.Group) bool {
+		return g.Name == group && slices.ContainsFunc(g.Rules, func(m groups.Rule) bool { return m.Kind == ruleKindTagger })
+	})
+}
+
+// keepTaggerRules carries the tagger rules of the saved groups over a save
+// whose page did not list them.
+func keepTaggerRules(f, saved groups.File, gs []ruleGroup) {
+	for i, g := range gs {
+		for _, was := range saved.Groups {
+			if was.Name != g.Key {
+				continue
+			}
+			for _, m := range was.Rules {
+				if m.Kind == ruleKindTagger {
+					f.Groups[i].Rules = append(f.Groups[i].Rules, m)
+				}
+			}
+		}
+	}
 }
 
 func viewName(view string) string {

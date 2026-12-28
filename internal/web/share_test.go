@@ -117,7 +117,7 @@ func TestASharedGroupStartsFromItsRulesAndKeepsItsDescription(t *testing.T) {
 		`id="share-name" type="text" name="name"`, `value="touhou-names"`,
 		`value="Touhou characters" required><p class="field-hint">Build saves this description to the group. Rename the group on Rules.</p>`,
 		`<option value="touhou-names" selected>group touhou-names</option>`,
-		`<b>Rules</b> <span class="share-ticked">2</span> of 4 ticked`,
+		`<b>Rules</b> <span class="share-ticked">2</span> of 3 ticked`,
 		`not shareable: a set names only the nine built-in categories`,
 	} {
 		if !strings.Contains(page, want) {
@@ -128,8 +128,8 @@ func TestASharedGroupStartsFromItsRulesAndKeepsItsDescription(t *testing.T) {
 	if _, ok := boxes["drop tagme"]; ok {
 		t.Error("a rule in no group is offered with the group")
 	}
-	if !strings.Contains(page, `&#34;general&#34;}"><span class="what">label solo to general</span>`) {
-		t.Error("monbooru's mapping is not offered unticked")
+	if strings.Contains(page, "label solo to general") {
+		t.Error("a tagger rule in no group is offered with the group")
 	}
 	got := html.UnescapeString(readBody(t, postForm(t, ts, srv, "/rules/share", url.Values{
 		"name": {"touhou-names"}, "description": {"Touhou under full names"}, "by": {"me"}, "group": {"touhou-names"},
@@ -143,7 +143,7 @@ func TestASharedGroupStartsFromItsRulesAndKeepsItsDescription(t *testing.T) {
 	}
 
 	_, rest := get(t, ts, "/rules/share?group=-")
-	if b := shareBoxes(t, rest); len(b) != 2 || b["drop tagme"] == "" {
+	if b := shareBoxes(t, rest); len(b) != 2 || b["drop tagme"] == "" || b["label solo to general"] == "" || !strings.Contains(rest, `<span class="share-ticked">2</span> of 2 ticked`) {
 		t.Errorf("your rules in no group: %v", b)
 	}
 	for _, q := range []string{"group=nope", "set=nope"} {
@@ -160,7 +160,7 @@ func TestAGroupSaysWhetherTheRegistryHasItAsYourSet(t *testing.T) {
 	tree := registryTree(t, `{"kind": "rules", "name": "gone-names", "reason": "a mistake", "since": "2026-12-01"}`, "")
 	tree["rules/touhou_names.json"] = &fstest.MapFile{Data: []byte(`{"format": 1, "description": "Touhou", "by": "me", "base": "", "rules": [{"tag": "reimu", "rename": "hakurei_reimu"}, {"tagger": "wd-swinv2", "label": "solo", "category": "general"}]}`)}
 	tree["rules/gone-names.json"] = &fstest.MapFile{Data: regSet("x")}
-	srv, ts := registryServer(t, tree)
+	srv, ts := signedWeb(t, &installMonbooru{taggerRules: `{"rules":[{"tagger":"wd-swinv2","label":"solo","category":"general"}]}`}, tree)
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Credit = "me" })
 	save := func(rows ...[5]string) {
 		postClosed(t, ts, srv, "/rules", groupForm(rows, [3]string{"touhou-names", "touhou-names", ""}, [3]string{"names", "names", ""}, [3]string{"gone-names", "gone-names", ""}))
@@ -174,7 +174,8 @@ func TestAGroupSaysWhetherTheRegistryHasItAsYourSet(t *testing.T) {
 		return strings.Join(out, " | ")
 	}
 
-	save([5]string{"rename", "reimu", "hakurei_reimu", "", "touhou-names"}, [5]string{"category", "*", "", "", "touhou-names"}, [5]string{"drop", "gone", "", "", "names"}, [5]string{"drop", "x", "", "", "gone-names"})
+	solo := [5]string{"tagger", "solo", "general:solo", "wd-swinv2", "touhou-names"}
+	save([5]string{"rename", "reimu", "hakurei_reimu", "", "touhou-names"}, [5]string{"category", "*", "", "", "touhou-names"}, [5]string{"drop", "gone", "", "", "names"}, [5]string{"drop", "x", "", "", "gone-names"}, solo)
 	if got := state(); got != "touhou-names: in the registry, same | names:  | gone-names: " {
 		t.Errorf("same, by another, withdrawn by another: %q", got)
 	}
@@ -185,7 +186,7 @@ func TestAGroupSaysWhetherTheRegistryHasItAsYourSet(t *testing.T) {
 	}
 
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Credit = "me" })
-	save([5]string{"rename", "reimu", "hakurei_reimu", "", "touhou-names"}, [5]string{"rename", "marisa", "kirisame_marisa", "", "touhou-names"})
+	save([5]string{"rename", "reimu", "hakurei_reimu", "", "touhou-names"}, [5]string{"rename", "marisa", "kirisame_marisa", "", "touhou-names"}, solo)
 	postClosed(t, ts, srv, "/rules/sets/names/add", url.Values{})
 	if got := state(); got != "touhou-names: in the registry, yours differs | names: set names is added too | gone-names: " {
 		t.Errorf("a rule added since, and a set of the name added: %q", got)

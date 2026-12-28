@@ -175,7 +175,7 @@ func (s *Server) rulesPageData(r *http.Request, refused *rowError, in ...*groupE
 	cats, known := s.ruleCategoryOptions(r, rows)
 	var taggers yourTaggers
 	if listed {
-		taggers.Rows = postedTaggerRows(rows)
+		taggers.Rows = taggersInGroups(postedTaggerRows(rows), file)
 	} else {
 		taggers = answer()
 		rows = slices.Concat(rows, taggers.Rows)
@@ -194,7 +194,7 @@ func (s *Server) rulesPageData(r *http.Request, refused *rowError, in ...*groupE
 	}
 	chooser := s.ruleChooser(rows)
 	gs, rest := placeRows(rows, gs)
-	s.groupStates(gs)
+	s.groupStates(gs, taggers)
 	data["RuleGroups"] = gs
 	data["Rules"] = rest
 	data["RuleChooser"] = chooser

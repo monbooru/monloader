@@ -29,7 +29,7 @@
           <span class="ur-hint" data-action="drop">A <code>*</code> matches any text.</span>
           <span class="ur-hint" data-action="category">Drops every tag of this category. With every category, only the rating is left.</span>
           <span class="ur-hint" data-action="skip">Skips a post that has all these tags. <code>-tag</code> means it does not have it.</span>
-          <span class="ur-hint" data-action="tagger">A tagger's rule is kept in monbooru, which reads it when it tags. <a class="btn-link-accent" target="_blank" rel="noopener">Edit it there ↗</a></span>
+          <span class="ur-hint" data-action="tagger">A tagger's rule is kept in monbooru, which reads it when it tags. <a class="btn-link-accent" target="_blank" rel="noopener">Edit it there ↗</a> Its group is saved here.</span>
         </template>
         <template id="rules-cats"><select name="r_match" aria-label="Category">{{range .RuleCategories}}<option{{if eq . "*"}} value="*"{{end}}>{{template "category_name" .}}</option>{{end}}</select></template>
         <template id="rules-group-new">{{template "rule_group_head" (dict "Key" "" "Name" "" "Description" "" "On" true)}}</template>

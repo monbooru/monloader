@@ -205,12 +205,18 @@ func ruleWhere(r mapping.SetRule) string {
 // yourSetRules are your rules as a set's: renames, drops and category drops
 // ticked, skips not.
 func (s *Server) yourSetRules() []shareRule {
-	return s.shareRows(func(row ruleRow) bool { return !row.Off }, false)
+	return s.shareRows(s.ruleRows(), func(row ruleRow) bool { return !row.Off }, false)
 }
 
 func setRuleOf(row ruleRow) (registry.Rule, string) {
 	var rule registry.Rule
 	switch row.Action {
+	case ruleKindTagger:
+		category, name, _ := strings.Cut(row.Target, ":")
+		if name == row.Match {
+			name = ""
+		}
+		return registry.Rule{Tagger: row.Site, Label: row.Match, Category: category, Rename: name, Drop: row.Target == ""}, ""
 	case mapping.RuleKindRename:
 		rule = registry.Rule{Tag: row.Match, Rename: row.Target}
 	case mapping.RuleKindDrop:
@@ -232,18 +238,18 @@ func setRuleOf(row ruleRow) (registry.Rule, string) {
 	return rule, ""
 }
 
-func (s *Server) groupSetRules(group string) []shareRule {
-	return s.shareRows(func(row ruleRow) bool {
+func (s *Server) groupSetRules(group string, taggers []ruleRow) []shareRule {
+	return s.shareRows(slices.Concat(s.ruleRows(), taggers), func(row ruleRow) bool {
 		return (group == noGroup && row.Group == "") || (group != noGroup && row.Group == group)
 	}, group != noGroup)
 }
 
 // shareRows lists a rule a set cannot hold greyed with why, so Build never
 // meets a rule the page ticked.
-func (s *Server) shareRows(in func(ruleRow) bool, skips bool) []shareRule {
+func (s *Server) shareRows(rows []ruleRow, in func(ruleRow) bool, skips bool) []shareRule {
 	var out []shareRule
 	o := s.checkOptions()
-	for _, row := range s.ruleRows() {
+	for _, row := range rows {
 		if row.Comment || !in(row) {
 			continue
 		}
@@ -251,7 +257,11 @@ func (s *Server) shareRows(in func(ruleRow) bool, skips bool) []shareRule {
 		if why == "" {
 			why = notShareable(rule, o)
 		}
-		out = append(out, shareRule{Rule: rule, Text: ruleText(rule), Where: ruleWhere(rule), Checked: why == "" && (skips || rule.Skip == ""), Why: why})
+		where := ruleWhere(rule)
+		if rule.Tagger != "" {
+			where += ", from monbooru"
+		}
+		out = append(out, shareRule{Rule: rule, Text: ruleText(rule), Where: where, Checked: why == "" && (skips || rule.Skip == ""), Why: why})
 	}
 	return out
 }
@@ -262,28 +272,21 @@ const noGroup = "-"
 // note says why the mappings are missing, when they are.
 func (s *Server) yourShareRules(ctx context.Context) (rules []shareRule, note string) {
 	rules = s.yourSetRules()
-	mappings, note := s.taggerShareRules(ctx, true)
-	return append(rules, mappings...), note
+	taggers, note := s.taggerShareRows(ctx)
+	return append(rules, s.shareRows(taggers, func(row ruleRow) bool { return !row.Off }, false)...), note
 }
 
-func (s *Server) taggerShareRules(ctx context.Context, ticked bool) ([]shareRule, string) {
+func (s *Server) taggerShareRows(ctx context.Context) ([]ruleRow, string) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	mappings, err := s.client.TaggerRules(ctx)
+	rows, err := s.yourTaggerRows(ctx)
 	if errors.Is(err, monbooru.ErrTokenRefused) {
 		return nil, "Your tagger mappings in monbooru are not listed: monbooru refused monloader's token. Pair again in Settings."
 	}
 	if err != nil {
 		return nil, "Your tagger mappings in monbooru are not listed: " + err.Error()
 	}
-	var rules []shareRule
-	o := s.checkOptions()
-	for _, m := range mappings {
-		rule := registry.Rule{Tagger: m.Tagger, Label: m.Label, Category: m.Category, Rename: m.Name, Drop: m.Category == ""}
-		why := notShareable(rule, o)
-		rules = append(rules, shareRule{Rule: rule, Text: ruleText(rule), Where: ruleWhere(rule) + ", from monbooru", Checked: ticked && why == "", Why: why})
-	}
-	return rules, ""
+	return rows, ""
 }
 
 func (s *Server) shareGroup(r *http.Request) (groups.Group, string, bool) {
@@ -303,9 +306,11 @@ func (s *Server) shareGroup(r *http.Request) (groups.Group, string, bool) {
 }
 
 func (s *Server) groupShareRules(ctx context.Context, group string) ([]shareRule, string) {
-	rules := s.groupSetRules(group)
-	mappings, note := s.taggerShareRules(ctx, false)
-	return append(rules, mappings...), note
+	taggers, note := s.taggerShareRows(ctx)
+	if f, _, _ := s.readGroups(); group != noGroup && !hasTaggerRules(f, group) {
+		note = ""
+	}
+	return s.groupSetRules(group, taggers), note
 }
 
 func (s *Server) editedSetRules(name string) []shareRule {

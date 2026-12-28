@@ -86,6 +86,9 @@ func (s *Server) ruleRows() []ruleRow {
 			continue
 		}
 		for _, m := range g.Rules {
+			if m.Kind == ruleKindTagger {
+				continue
+			}
 			rows = append(rows, describedRow(ruleRow{Action: m.Kind, Match: m.Key, Target: m.Target, Site: m.Site, Group: g.Name, Off: true}))
 		}
 	}
@@ -311,6 +314,7 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 	shown := 0
 	first := map[string]rowError{}
 	seen := map[string]int{}
+	taggers := map[string]bool{}
 	for i, row := range rows {
 		ptrSkip := view == config.SitePTR && (row.Comment || row.Action == mapping.RuleKindSkip)
 		visible := view == "" || row.Site == view || (row.Site == "" && !ptrSkip && !strings.HasPrefix(view, taggerView))
@@ -328,6 +332,11 @@ func readRuleRows(rows []ruleRow, notUsed, stored map[string]bool, view string, 
 			return &rowError{row: at.row, index: at.index, hidden: at.hidden, msg: fmt.Sprintf(format, args...)}
 		}
 		if row.Action == ruleKindTagger {
+			row.Target = ""
+			if !taggers[row.key()] {
+				out.rows = append(out.rows, row)
+			}
+			taggers[row.key()] = true
 			continue
 		}
 		if row.Comment {
@@ -555,7 +564,11 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 		}
 		s.refuseRules(w, r, "could not save: "+err.Error(), nil)
 	}
-	if err := groups.Write(s.groupsPath(), groupsFile(gs, save.rows)); err != nil {
+	file := groupsFile(gs, save.rows)
+	if !r.Form.Has("taggers") {
+		keepTaggerRules(file, saved, gs)
+	}
+	if err := groups.Write(s.groupsPath(), file); err != nil {
 		refuse(err)
 		return
 	}
@@ -788,9 +801,10 @@ func skipRule(note string) string {
 	return note
 }
 
-func (s *Server) groupStates(gs []ruleGroup) {
+func (s *Server) groupStates(gs []ruleGroup, taggers yourTaggers) {
 	v := s.reg.View()
 	cfg := s.Conf.Current()
+	file, _, _ := s.readGroups()
 	for i := range gs {
 		g := &gs[i]
 		if g.Key != g.Name || g.Name == "" {
@@ -809,13 +823,12 @@ func (s *Server) groupStates(gs []ruleGroup) {
 				g.State, g.StateWarn = "withdrawn: "+reason, true
 				continue
 			}
-			var theirs, ours []registry.Rule
-			for _, r := range listed.Rules {
-				if r.Tagger == "" {
-					theirs = append(theirs, r)
-				}
+			if taggers.Note != "" && hasTaggerRules(file, g.Name) {
+				continue
 			}
-			for _, r := range s.groupSetRules(g.Name) {
+			theirs := slices.Clone(listed.Rules)
+			var ours []registry.Rule
+			for _, r := range s.groupSetRules(g.Name, taggers.Rows) {
 				if r.Why == "" {
 					ours = append(ours, r.Rule)
 				}

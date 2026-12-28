@@ -1128,7 +1128,7 @@ document.addEventListener("keydown", function (e) {
     } else if (was.focus && (back || fresh[0])) {
       var row = back || fresh[0];
       show(row);
-      (row.querySelector('[name="' + was.focus.name + '"]:not([type="hidden"])') || row.querySelector('[name="r_match"]')).focus({ preventScroll: true });
+      (row.querySelector('[name="' + was.focus.name + '"]:not([type="hidden"])') || row.querySelector('[name="r_match"]:not([type="hidden"])') || row.querySelector(".ur-g") || row).focus({ preventScroll: true });
     }
     if (fresh.length && !fresh.some(inView)) {
       show(fresh[0]);

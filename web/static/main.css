@@ -410,6 +410,7 @@ dialog textarea { resize: vertical; max-height: 60vh; }
 .ur-tg > .ro { height: 24px; box-sizing: border-box; min-width: 0; padding: 0 9px; border-bottom: 1px dashed var(--border); font-size: 12px; line-height: 23px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ur-tg > .ro-m { grid-area: m; } .ur-tg > .ro-a { grid-area: a; } .ur-tg > .ro-t { grid-area: t; } .ur-tg > .ro-s { grid-area: s; color: var(--fg-dim); }
 .ur-tg > .ro-a.a-drop { color: var(--warning); }
+.ug-off > .ur-tg > .ro { color: var(--fg-dim); }
 .ur-tg > a.ro-m { color: inherit; }
 .ur-tg > a.ro-m span { margin-left: 6px; color: var(--accent); }
 .ur-comment { grid-template-areas: "n n n s x"; }

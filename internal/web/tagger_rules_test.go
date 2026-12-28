@@ -4,10 +4,12 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/groups"
 )
 
 const taggerAnswer = `{"rules":[
@@ -89,13 +91,24 @@ func TestRulesSaysWhyYourTaggerRulesAreNotListed(t *testing.T) {
 
 	away := newWebServer(t, hangUpURL(t), "")
 	pairMB(t, away)
-	wantAll(t, line(newTestServer(t, away)), `<p class="field-hint o-warn">Your tagger rules are not listed: monbooru does not answer.</p>`)
+	wantAll(t, line(newTestServer(t, away)), `<p class="field-hint o-warn">Your tagger rules are not listed: monbooru does not answer. Their groups are kept.</p>`)
 
 	mb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
 	t.Cleanup(mb.Close)
 	refused := newWebServer(t, mb.URL, "")
 	pairMB(t, refused)
-	wantAll(t, line(newTestServer(t, refused)), `<p class="field-hint o-warn">Your tagger rules are not listed: monbooru refused monloader's token. Pair again in Settings.</p>`)
+	wantAll(t, line(newTestServer(t, refused)), `<p class="field-hint o-warn">Your tagger rules are not listed: monbooru refused monloader's token. Pair again in Settings. Their groups are kept.</p>`)
+}
+
+func TestRulesSaysWhenMonbooruAnswersSomethingElse(t *testing.T) {
+	_, ts := installWeb(t, &installMonbooru{taggerRules: `{`})
+	wantAll(t, rulesBody(t, ts, "/rules"), "Your tagger rules are not listed: monbooru's answer could not be read. Their groups are kept.")
+
+	mb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }))
+	t.Cleanup(mb.Close)
+	broken := newWebServer(t, mb.URL, "")
+	pairMB(t, broken)
+	wantAll(t, rulesBody(t, newTestServer(t, broken), "/rules"), "not listed: monbooru answered 500 Internal Server Error. Their groups are kept.")
 }
 
 func TestShareGreysTheTaggerRulesASetCannotHold(t *testing.T) {
@@ -111,4 +124,78 @@ func TestShareGreysTheTaggerRulesASetCannotHold(t *testing.T) {
 			`not shareable: category "rating": a set names only the nine built-in categories`,
 			`not shareable: category "kemono": a set names only the nine built-in categories`)
 	}
+}
+
+func TestAGroupHoldsTaggerRulesAndSharesThem(t *testing.T) {
+	fake := &installMonbooru{taggerRules: taggerAnswer}
+	srv, ts := installWeb(t, fake)
+	listed := func(rows ...[5]string) {
+		t.Helper()
+		form := groupForm(rows, [3]string{"text", "text", "Text tags"})
+		form.Set("taggers", "1")
+		postClosed(t, ts, srv, "/rules", form)
+	}
+	site := [5]string{"rename", "english_text", "meta:english_text", "", "text"}
+	english := [5]string{"tagger", "english_text", "meta:english_text", "wd-swinv2", "text"}
+	jacket := [5]string{"tagger", "jacket", "general:jacket_(clothing)", "wd-swinv2", ""}
+	listed(site, english, jacket)
+	want := []groups.Rule{{Kind: "rename", Key: "english_text"}, {Kind: "tagger", Site: "wd-swinv2", Key: "english_text"}}
+	if g := readGroupsFile(t, srv).Groups[0]; !reflect.DeepEqual(g.Rules, want) {
+		t.Fatalf("the group keeps %+v", g.Rules)
+	}
+	body := rulesBody(t, ts, "/rules")
+	block, rest, _ := strings.Cut(body[strings.Index(body, `data-group="text"`):], `<div class="ug ug-none"`)
+	wantAll(t, block, `aria-label="Tagger rule english_text">`)
+	wantAll(t, rest, `aria-label="Tagger rule jacket">`, `aria-label="Tagger rule watermark">`)
+
+	page := rulesBody(t, ts, "/rules/share?group=text")
+	wantAll(t, page, `<span class="share-ticked">2</span> of 2 ticked`, `label english_text to meta`)
+	_, raw := get(t, ts, "/rules/share?group=text")
+	key := shareBoxes(t, raw)["label english_text to meta"]
+	got := html.UnescapeString(readBody(t, postForm(t, ts, srv, "/rules/share", map[string][]string{
+		"name": {"text"}, "description": {"Text tags"}, "by": {"me"}, "group": {"text"}, "rule": {key},
+	})))
+	wantAll(t, got, "Ready to share.", `"label": "english_text"`)
+
+	fake.mu.Lock()
+	fake.taggerRules = `{`
+	fake.mu.Unlock()
+	if body = rulesBody(t, ts, "/rules"); strings.Contains(body, `name="taggers"`) {
+		t.Fatal("the page posts tagger rows it has not")
+	}
+	postClosed(t, ts, srv, "/rules", groupForm([][5]string{site}, [3]string{"text", "words", ""}))
+	if g := readGroupsFile(t, srv).Groups[0]; g.Name != "words" || !reflect.DeepEqual(g.Rules, want) {
+		t.Fatalf("saved while monbooru was away, the group keeps %+v", g)
+	}
+	wantAll(t, rulesBody(t, ts, "/rules/share?group=words"), "Your tagger mappings in monbooru are not listed")
+
+	fake.mu.Lock()
+	fake.taggerRules = `{"rules":[]}`
+	fake.mu.Unlock()
+	site[4] = "words"
+	form := groupForm([][5]string{site}, [3]string{"words", "words", ""})
+	form.Set("taggers", "1")
+	postClosed(t, ts, srv, "/rules", form)
+	if g := readGroupsFile(t, srv).Groups[0]; len(g.Rules) != 1 {
+		t.Errorf("a rule reset in monbooru stays in its group: %+v", g.Rules)
+	}
+}
+
+func TestAGroupSwitchedOffKeepsItsTaggerRulesListed(t *testing.T) {
+	srv, ts := installWeb(t, &installMonbooru{taggerRules: taggerAnswer})
+	form := offForm(true, [][6]string{{"tagger", "english_text", "meta:english_text", "wd-swinv2", "g", ""}}, [3]string{"g", "text", ""})
+	form.Set("taggers", "1")
+	postClosed(t, ts, srv, "/rules", form)
+	if g := readGroupsFile(t, srv).Groups[0]; !g.Off || !reflect.DeepEqual(g.Rules, []groups.Rule{{Kind: "tagger", Site: "wd-swinv2", Key: "english_text"}}) {
+		t.Fatalf("the off group keeps %+v", g)
+	}
+	body := rulesBody(t, ts, "/rules")
+	if n := strings.Count(body, `aria-label="Tagger rule english_text">`); n != 1 {
+		t.Errorf("the off rule shows %d times", n)
+	}
+	wantAll(t, body, `<div class="ug ug-off" data-group="text"`, `<span>every site</span><span class="n">2 rules</span>`)
+	if strings.Contains(rulesBody(t, ts, "/rules/share"), "label english_text to meta") {
+		t.Error("all your rules offer the rule of a group that is off")
+	}
+	wantAll(t, rulesBody(t, ts, "/rules/share?group=text"), `<span class="share-ticked">1</span> of 1 ticked`)
 }
