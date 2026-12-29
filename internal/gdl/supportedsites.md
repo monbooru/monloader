@@ -100,14 +100,6 @@ Consider all listed sites to potentially be NSFW.
         <span title="https://agn.ph/gallery/post/?search=TAG">Tag Searches</span></td>
     <td></td>
 </tr>
-<tr id="ahottie" title="ahottie">
-    <td>AHottie</td>
-    <td>https://ahottie.top/</td>
-    <td><span title="https://ahottie.top/albums/1234567890">Galleries</span> |
-        <span title="https://ahottie.top/search?kw=QUERY">Search Results</span> |
-        <span title="https://ahottie.top/tags/TAG">Tag Searches</span></td>
-    <td></td>
-</tr>
 <tr id="allporncomic" title="allporncomic">
     <td>AllPornComic</td>
     <td>https://allporncomic.com/</td>
@@ -183,6 +175,13 @@ Consider all listed sites to potentially be NSFW.
         <span title="https://www.artstation.com/USER/likes">Likes</span> |
         <span title="https://www.artstation.com/search?query=QUERY">Search Results</span> |
         <span title="https://www.artstation.com/USER">User Profiles</span></td>
+    <td></td>
+</tr>
+<tr id="asurascans" title="asurascans">
+    <td>Asura Scans</td>
+    <td>https://asurascans.com/</td>
+    <td><span title="https://asurascans.com/comics/TITLE/chapter/1">Chapters</span> |
+        <span title="https://asurascans.com/comics/TITLE">Manga</span></td>
     <td></td>
 </tr>
 <tr id="audiochan" title="audiochan">
@@ -494,6 +493,15 @@ Consider all listed sites to potentially be NSFW.
         <span title="https://e-hentai.org/?f_search=QUERY">Search Results</span></td>
     <td>Supported</td>
 </tr>
+<tr id="eshuushuu" title="eshuushuu">
+    <td>e-shuushuu</td>
+    <td>https://e-shuushuu.net/</td>
+    <td><span title="https://e-shuushuu.net/images/top">Popular Images</span> |
+        <span title="https://e-shuushuu.net/images/12345">Posts</span> |
+        <span title="https://e-shuushuu.net/recommended">Recommended Posts</span> |
+        <span title="https://e-shuushuu.net/search?tags=123">Search Results</span></td>
+    <td></td>
+</tr>
 <tr id="aryion" title="aryion">
     <td>Eka's Portal</td>
     <td>https://aryion.com/</td>
@@ -764,6 +772,14 @@ Consider all listed sites to potentially be NSFW.
         <span title="https://hentai2read.com/original/12345-TITLE/">Manga</span></td>
     <td></td>
 </tr>
+<tr id="hentaidad" title="hentaidad">
+    <td>Hentaidad</td>
+    <td>https://hentaidad.com/</td>
+    <td><span title="https://hentaidad.com/SLUG-12345">Galleries</span> |
+        <span title="https://hentaidad.com/search?q=QUERY">Search Results</span> |
+        <span title="https://hentaidad.com/hentai/TAG">Tag Searches</span></td>
+    <td></td>
+</tr>
 <tr id="hentaihand" title="hentaihand">
     <td>HentaiHand</td>
     <td>https://hentaihand.com/</td>
@@ -935,6 +951,7 @@ Consider all listed sites to potentially be NSFW.
         <span title="https://www.instagram.com/USER/reels/">Reels</span> |
         <span title="https://www.instagram.com/USER/reposts/">Reposts</span> |
         <span title="https://www.instagram.com/USER/saved/">Saved Posts</span> |
+        <span title="https://www.instagram.com/share/abcdefg/">Shares</span> |
         <span title="https://www.instagram.com/stories/USER/">Stories</span> |
         <span title="https://www.instagram.com/stories/me/">Stories Home Tray</span> |
         <span title="https://www.instagram.com/explore/tags/TAG/">Tag Searches</span> |
@@ -1057,7 +1074,7 @@ Consider all listed sites to potentially be NSFW.
     <td>Leak Gallery</td>
     <td>https://leakgallery.com</td>
     <td><span title="https://leakgallery.com/most-liked">Most Liked Posts</span> |
-        <span title="https://leakgallery.com/CREATOR/12345">Posts</span> |
+        <span title="https://leakgallery.com/CREATOR/SLUG-12345">Posts</span> |
         <span title="https://leakgallery.com/trending-medias/Week">Trending Medias</span> |
         <span title="https://leakgallery.com/creator">User Profiles</span></td>
     <td></td>
@@ -1844,6 +1861,13 @@ Consider all listed sites to potentially be NSFW.
     <td><span title="https://tenor.com/view/SLUG-1234567890">individual Images</span> |
         <span title="https://tenor.com/search/QUERY">Search Results</span> |
         <span title="https://tenor.com/users/USER">User Profiles</span></td>
+    <td></td>
+</tr>
+<tr id="thehentai" title="thehentai">
+    <td>The Hentai</td>
+    <td>https://thehentai.net/</td>
+    <td><span title="https://thehentai.net/TITLE">Galleries</span> |
+        <span title="https://thehentai.net/tag/TAG">Tag Searches</span></td>
     <td></td>
 </tr>
 <tr id="thehentaiworld" title="thehentaiworld">
@@ -3134,6 +3158,19 @@ Consider all listed sites to potentially be NSFW.
         <span title="https://www.blacktowhite.net/members/USER.123/">Profiles</span> |
         <span title="https://www.blacktowhite.net/threads/TITLE.12345/">Threads</span></td>
     <td></td>
+</tr>
+<tr id="xamvn" title="xamvn">
+    <td>XamVN</td>
+    <td>https://xamvn.help/</td>
+    <td><span title="https://xamvn.help/forums/TITLE.123/">Forums</span> |
+        <span title="https://xamvn.help/media/albums/ALBUM.123/">Albums</span> |
+        <span title="https://xamvn.help/media/categories/CATEGORY.123/">Media Categories</span> |
+        <span title="https://xamvn.help/media/NAME.123/">Media Files</span> |
+        <span title="https://xamvn.help/media/users/USER.123/">User Media</span> |
+        <span title="https://xamvn.help/threads/TITLE.12345/post-54321">Posts</span> |
+        <span title="https://xamvn.help/members/USER.123/">Profiles</span> |
+        <span title="https://xamvn.help/threads/TITLE.12345/">Threads</span></td>
+    <td>Supported</td>
 </tr>
 <tr id="thefappeningforum" title="thefappeningforum">
     <td>The Fappening Forum</td>

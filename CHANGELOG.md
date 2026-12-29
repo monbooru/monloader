@@ -15,13 +15,16 @@
 - A tag rule that names a category keeps its tag even when that category is dropped: `*_(va)` to `va:*` works with `va` dropped. ([#61](https://github.com/monbooru/monloader/issues/61), thanks @CeareDelafont for the suggestion)
 - Rules and Sites have their own pages, out of Settings. All your rules are in one list with a search, and the lookup order is set in the Sites table.
 - The Linux archives are now `.tar.xz` instead of `.tar.gz`.
+- Bundled gallery-dl updated to 1.32.23.
 
 ### Fixed
+- Rule34 downloads no longer stop on a Cloudflare challenge. They no longer carry translation notes, which are only on the blocked page. ([#36](https://github.com/monbooru/monloader/issues/36), thanks @spry-key for the report)
 - After a cancel, the queue row only offers Retry, which starts again from the canceled posts; Get next and Get all skipped them. ([#80](https://github.com/monbooru/monloader/issues/80), thanks @GideonLovecraft for the report)
 - A password saved before switching a site to an API key is no longer sent in place of the key, which Danbooru refused. ([#82](https://github.com/monbooru/monloader/issues/82), thanks @ScrammedEggs for the report)
 - A long Gelbooru search or watch no longer downloads again the posts it already had.
 - A pool with missing pages ends as partial and lists them, instead of looking complete.
 - When some posts of a job fail, each one shows its own reason.
+- Civitai downloads no longer fail with `403 Forbidden`.
 
 ### Internal
 - Building from source needs Go 1.27.5 or newer.
