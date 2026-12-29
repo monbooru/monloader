@@ -17,6 +17,7 @@ import (
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/send"
+	"github.com/monbooru/monwire/tagname"
 )
 
 type Service interface {
@@ -224,7 +225,7 @@ func newPreview(svc Service, hashHex string, tags []string) (*preview, error) {
 	for _, raw := range p.rawTags {
 		if mb := mapping.MapPTRTag(raw); mb != "" {
 			p.carried[mb] = true
-			p.carried[mapping.LegacyFoldTag(mb)] = true
+			p.carried[tagname.LegacyFold(mb)] = true
 		}
 	}
 	return p, nil
@@ -315,7 +316,7 @@ func (p *preview) removals() ([]loader.ContribPTROnly, error) {
 	out := []loader.ContribPTROnly{}
 	for _, raw := range p.rawTags {
 		mb := mapping.MapPTRTag(raw)
-		if mb == "" || p.submitted[mb] || p.submitted[mapping.LegacyFoldTag(mb)] {
+		if mb == "" || p.submitted[mb] || p.submitted[tagname.LegacyFold(mb)] {
 			continue
 		}
 		// The add side refuses these categories, so the petition side
@@ -348,7 +349,7 @@ func (p *preview) pull(mapper *mapping.Mapper) ([]string, error) {
 	}
 	names = slices.DeleteFunc(names, func(name string) bool { return p.submittedIdeals[name] })
 	for _, tag := range mapper.MapPTR(names) {
-		if !p.submitted[tag] && !p.submitted[mapping.LegacyFoldTag(tag)] {
+		if !p.submitted[tag] && !p.submitted[tagname.LegacyFold(tag)] {
 			out = append(out, tag)
 		}
 	}
@@ -372,7 +373,7 @@ func (p *preview) suppressedRemoval(ideal, raw string, idealCarriers map[string]
 	// quoted or namespace-lifted spellings, so the forward mapping a pull
 	// stores is checked too.
 	mi := mapping.MapPTRTag(ideal)
-	return mi != "" && (p.submitted[mi] || p.submitted[mapping.LegacyFoldTag(mi)])
+	return mi != "" && (p.submitted[mi] || p.submitted[tagname.LegacyFold(mi)])
 }
 
 func ptrForms(tags []string) []string {

@@ -3,7 +3,6 @@ package mapping
 import (
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -199,28 +198,6 @@ func normalizeName(name string) string { return tagname.Normalize(name) }
 
 // A tag rule's key and target keep the *, which stands for any text.
 const ruleKeeps = "*"
-
-// The pre-widening charset: tags monbooru stored before the punctuation
-// widening were never rewritten and must still match their raw PTR spelling.
-var (
-	legacyDisallowedTagChars = regexp.MustCompile(`[^a-z0-9_()!@#$.~+:?<>=^-]+`)
-	underscoreRuns           = regexp.MustCompile(`_+`)
-)
-
-const legacyDecorationClass = "_()!@#$.~+:-"
-
-// LegacyFoldTag returns the spelling an old pull stored for a raw tag: the
-// old fold merged a disallowed character and its neighbouring spaces into
-// one underscore run ("girls' frontline" -> "girls_frontline"). It is "" for
-// a name monbooru refused then, which it holds under no spelling.
-func LegacyFoldTag(tag string) string {
-	tag = legacyDisallowedTagChars.ReplaceAllString(tag, "_")
-	tag = underscoreRuns.ReplaceAllString(tag, "_")
-	if strings.Trim(tag, legacyDecorationClass) == "" {
-		return ""
-	}
-	return strings.Trim(tag, "_")
-}
 
 func NormalizeTag(tag string) string { return normalizeTag(tag) }
 

@@ -81,22 +81,6 @@ func TestMapPTRTagsKeepsPunctuation(t *testing.T) {
 	}
 }
 
-func TestLegacyFoldTag(t *testing.T) {
-	cases := map[string]string{
-		"copyright:girls'_frontline_2:_exilium": "copyright:girls_frontline_2:_exilium",
-		"copyright:jill_&_her_friends":          "copyright:jill_her_friends",
-		"copyright:fate/grand_order":            "copyright:fate_grand_order",
-		"blue_eyes":                             "blue_eyes",
-		"ラブライブ!":                                "",
-		"!":                                     "",
-	}
-	for in, want := range cases {
-		if got := LegacyFoldTag(in); got != want {
-			t.Errorf("LegacyFoldTag(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestPTRRoundTripIdentity(t *testing.T) {
 	for _, raw := range []string{
 		"series:girls' frontline 2: exilium",
