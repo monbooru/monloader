@@ -27,7 +27,7 @@ monloader never touches your files directly: everything goes through monbooru's 
 
 - **Download** a booru post, pool, tag search or artist page, or a direct image link
 - **Pools and manga**: a booru pool imports as an ordered collection; a manga or comic gallery becomes one `.cbz` for monbooru's reader
-- **Tags mapped to monbooru**: tags by category (artist, character, copyright, meta...), rating and source, normalized across booru families
+- **Tags mapped to monbooru**: tags by category (artist, character, copyright, meta...), rating and source
 - **Rules**: rename, move or drop tags as they come in, for one site or all; put them in groups, and add rule sets made by the community
 - **50+ site profiles** for boorus and manga/comic sites; every other gallery-dl site works through a generic fallback
 - **Update gallery-dl** from the app, or roll it back, when a site fix lands, without waiting for a monloader release
