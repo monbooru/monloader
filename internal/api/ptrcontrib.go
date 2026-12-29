@@ -55,7 +55,7 @@ func (h *Handler) ptrContribPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := contrib.Preview(h.ptr, body.SHA256, body.Tags, body.Implied)
+	resp, err := contrib.Preview(h.ptr, h.mapper, body.SHA256, body.Tags, body.Implied)
 	if err != nil {
 		httpx.WriteError(w, http.StatusConflict, send.CodePTRUnavailable, err.Error())
 		return

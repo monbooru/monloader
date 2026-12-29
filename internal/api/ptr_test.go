@@ -43,6 +43,7 @@ type stubPTR struct {
 	tagFilter     *ptr.TagFilter
 	ideals        map[string]map[string]bool
 	raws          map[string][]string
+	displayed     map[string][]string
 	siblings      map[[2]string]bool
 	parents       map[[2]string]bool
 	idealTags     map[string]string
@@ -80,6 +81,9 @@ func (s *stubPTR) TagsForHash(h string) ([]string, bool, error) {
 	s.lookups++
 	if s.onLookup != nil {
 		s.onLookup()
+	}
+	if tags, ok := s.displayed[h]; ok {
+		return tags, true, nil
 	}
 	tags, ok := s.raws[h]
 	return tags, ok, nil
@@ -1365,5 +1369,40 @@ func TestContribPreviewRequiresTags(t *testing.T) {
 	defer resp2.Body.Close()
 	if resp2.StatusCode != http.StatusOK {
 		t.Errorf("status = %d for an empty list, want 200", resp2.StatusCode)
+	}
+}
+
+func TestPTRContribPreviewPull(t *testing.T) {
+	h, skipped := h64("aa"), h64("bb")
+	stub := &stubPTR{
+		enabled: true,
+		raws:    map[string][]string{h: {"blond hair", "held", "smile"}, skipped: {"smile", "never this"}},
+		displayed: map[string][]string{
+			h: {"blonde hair", "held good", "smile", "old name", "junk", "series:metroid", "year:2024", "booru:danbooru"},
+		},
+		idealTags: map[string]string{"held": "held good", "held good": "held good"},
+	}
+	cfg := testCfg("")
+	cfg.Tags.Rules = map[string]string{"old_name": "new_name", "junk": ""}
+	cfg.Sites = append(cfg.Sites, config.Site{Name: config.SitePTR, Blacklist: []string{"never_this"}})
+	srv, _ := serveCfgTracked(t, cfg, stub)
+
+	pull := func(hash, tags string) any {
+		t.Helper()
+		return postOK(t, srv.URL+"/api/v1/ptr/contrib/preview", `{"sha256":"`+hash+`","tags":`+tags+`,"implied":["smile"]}`, "preview")["pull"]
+	}
+	want := []any{"blonde_hair", "copyright:metroid", "new_name", "year:2024"}
+	if got := pull(h, `["held"]`); !reflect.DeepEqual(got, want) {
+		t.Errorf("pull = %v, want %v", got, want)
+	}
+	if got := pull(h, `["held","new_name","blonde_hair","copyright:metroid","year:2024"]`); !reflect.DeepEqual(got, []any{}) {
+		t.Errorf("pull of a file that carries it all = %v, want []", got)
+	}
+	if got := pull(skipped, `[]`); !reflect.DeepEqual(got, []any{}) {
+		t.Errorf("pull of a skipped file = %v, want []", got)
+	}
+	stub.syncing = true
+	if got := pull(h, `[]`); got != nil {
+		t.Errorf("pull while syncing = %v, want null", got)
 	}
 }

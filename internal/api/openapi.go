@@ -1087,6 +1087,7 @@ var apiSchemas = []apiSchema{
 			{Name: "ptr", Type: "string", Description: "the raw PTR spelling a removal petition would target"},
 			{Name: "petitionable", Type: "boolean", Description: "false when a removal for this tag and hash is already staged or awaiting janitor review"},
 		}}},
+		{Name: "pull", Type: "array", Items: &prop{Type: "string"}, Description: "the tags a lookup of the hash would add to the submitted and implied ones, in monbooru form, after the tag rules and the drops; null while the index is still syncing"},
 	}},
 	{Name: "PTRContribPairPreview", Props: []prop{
 		{Name: "a_ptr", Type: "string", Description: "the PTR spelling of a"},

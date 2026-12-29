@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,6 +31,7 @@ type Service interface {
 	TagFilterCached() *ptr.TagFilter
 	HashHasIdeals(hashHex string, tags []string) (map[string]bool, error)
 	RawTagsForHash(hashHex string) ([]string, error)
+	TagsForHash(hashHex string) (tags []string, ok bool, err error)
 	IdealTag(tag string) (string, bool, error)
 	ParentEdgeCovered(child, parent string) (bool, error)
 	RefreshAccount(ctx context.Context) (*ptr.Account, error)
@@ -41,7 +43,7 @@ var sha256HexRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func ValidHash(s string) bool { return sha256HexRe.MatchString(s) }
 
-func Preview(svc Service, hashHex string, tags, implied []string) (loader.ContribPreviewResponse, error) {
+func Preview(svc Service, mapper *mapping.Mapper, hashHex string, tags, implied []string) (loader.ContribPreviewResponse, error) {
 	p, err := newPreview(svc, hashHex, tags)
 	if err != nil {
 		return loader.ContribPreviewResponse{}, err
@@ -57,7 +59,10 @@ func Preview(svc Service, hashHex string, tags, implied []string) (loader.Contri
 	if resp.PTROnly, err = p.removals(); err != nil {
 		return resp, err
 	}
-	return resp, nil
+	if svc.CaughtUp() {
+		resp.Pull, err = p.pull(mapper)
+	}
+	return resp, err
 }
 
 // StageAll stages a batch and names the rows a send should claim. A row left
@@ -328,6 +333,24 @@ func (p *preview) removals() ([]loader.ContribPTROnly, error) {
 			}
 		}
 		out = append(out, loader.ContribPTROnly{Tag: mb, PTR: raw, Petitionable: petitionable})
+	}
+	return out, nil
+}
+
+func (p *preview) pull(mapper *mapping.Mapper) ([]string, error) {
+	out := []string{}
+	names, ok, err := p.svc.TagsForHash(p.hashHex)
+	if err != nil || !ok {
+		return out, err
+	}
+	if _, skip := mapper.PTRBlacklisted(names); skip {
+		return out, nil
+	}
+	names = slices.DeleteFunc(names, func(name string) bool { return p.submittedIdeals[name] })
+	for _, tag := range mapper.MapPTR(names) {
+		if !p.submitted[tag] && !p.submitted[mapping.LegacyFoldTag(tag)] {
+			out = append(out, tag)
+		}
 	}
 	return out, nil
 }
