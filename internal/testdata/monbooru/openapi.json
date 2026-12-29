@@ -3569,7 +3569,7 @@
                         }
                     },
                     {
-                        "description": "Search query (tag list, filters, wildcards)",
+                        "description": "Search query (tag list, filters, wildcards). A sort: term in it, such as sort:filesize or sort:filesize:asc, wins over sort and order",
                         "in": "query",
                         "name": "q",
                         "required": false,
