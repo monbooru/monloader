@@ -339,13 +339,6 @@
   "auth": "none",
   "example": "https://www.manganato.gg/manga/i-became-a-munchkin-skill-thief"
  },
- "mangapark": {
-  "family": "generic",
-  "kind": "manga",
-  "post_url_template": "",
-  "auth": "none",
-  "example": "https://mangapark.net/title/MANGA/12345-en-ch.01"
- },
  "mangaread": {
   "family": "generic",
   "kind": "manga",
