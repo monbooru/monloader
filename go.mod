@@ -4,8 +4,8 @@ go 1.27.5
 
 require (
 	github.com/BurntSushi/toml v1.6.0
-	github.com/monbooru/moncore v0.0.0-20261228165932-41b26f8adf55
-	github.com/monbooru/monwire v0.0.0-20261228165344-1b96d2ad127c
+	github.com/monbooru/moncore v0.0.0-20261229192649-0927e8e3a3d0
+	github.com/monbooru/monwire v0.0.0-20261229191309-ac907840ebdf
 	golang.org/x/crypto v0.58.0
 	modernc.org/sqlite v1.62.0
 )
