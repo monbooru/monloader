@@ -81,7 +81,7 @@ Machine Learning worker`"]
 ```
 
 - **[monbooru](https://github.com/monbooru/monbooru)**: self-hosted booru; organizes, tags, and serves your collection.
-- **monloader**: this application; fetches files and per-post metadata (via gallery-dl) and pushes them into a monbooru gallery over the REST API; also answers monbooru's reverse lookups (boorus, IQDB/SauceNAO, Hydrus PTR) and source refetches.
+- **monloader**: this application; fetches images and their tags from the web into monbooru, and finds tags for the files already in it.
 - **[monsender](https://github.com/monbooru/monsender)**: browser extension; sends the URL of the page you're browsing to monloader.
 - **[monworker](https://github.com/monbooru/monworker)**: Machine Learning worker; runs the auto-tagging models for monbooru and the models its plugins ask for, on the same machine or on another one.
 - **[monbooru registry](https://github.com/monbooru/registry)**: plugins, themes, taggers, rule sets, site profiles and apps shared by the community.
