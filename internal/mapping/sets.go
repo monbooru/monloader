@@ -12,20 +12,13 @@ import (
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/loader"
 )
 
-// SetRule is one rule of a set's file, for all sites or the one in Site; one with
-// Tagger is about an auto-tagger's label, and monbooru applies it.
-type SetRule struct {
-	Tagger   string `json:"tagger,omitempty"`
-	Label    string `json:"label,omitempty"`
-	Tag      string `json:"tag,omitempty"`
-	Category string `json:"category,omitempty"`
-	Rename   string `json:"rename,omitempty"`
-	Drop     bool   `json:"drop,omitempty"`
-	Skip     string `json:"skip,omitempty"`
-	Site     string `json:"site,omitempty"`
-}
+// SetRule is one rule of a set's file; monbooru applies the ones with Tagger.
+type SetRule loader.SetRule
+
+func (r SetRule) TaggerShaped() bool { return loader.SetRule(r).TaggerShaped() }
 
 func (r SetRule) EditKind() string {
 	switch {
@@ -179,10 +172,9 @@ func applyEdits(r SetRule, edits []config.RuleEdit) (SetRule, bool) {
 func validSetRule(r SetRule) bool {
 	switch {
 	case r.Tagger != "":
-		move := r.Category != "" && !r.Drop && slices.Contains(TagCategories, r.Category) &&
+		return r.TaggerShaped() && booru.RatingRank(r.Label) < 0 && r.Tag == "" && r.Skip == "" && r.Site == "" &&
+			(r.Drop || slices.Contains(TagCategories, r.Category)) &&
 			(r.Rename == "" || CheckTagRules(map[string]string{"label": r.Rename}) == nil)
-		drop := r.Drop && r.Category == "" && r.Rename == ""
-		return r.Label != "" && booru.RatingRank(r.Label) < 0 && r.Tag == "" && r.Skip == "" && r.Site == "" && move != drop
 	case r.Tag != "":
 		return !strings.HasPrefix(r.Tag, "rating:") && !strings.HasPrefix(r.Rename, "rating:") &&
 			CheckTagRules(map[string]string{r.Tag: r.Rename}) == nil

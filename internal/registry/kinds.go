@@ -429,9 +429,7 @@ func (c *checker) rule(r Rule, o Options) {
 // category and a new name, or a drop, as monbooru's label rules take them.
 func (c *checker) taggerRule(r Rule, o Options) {
 	at := ruleText(r)
-	move := r.Category != "" && !r.Drop
-	drop := r.Drop && r.Category == "" && r.Rename == ""
-	if r.Tagger == "" || r.Label == "" || r.Tag != "" || r.Skip != "" || r.Site != "" || move == drop {
+	if r.Tagger == "" || r.Tag != "" || r.Skip != "" || r.Site != "" || !r.TaggerShaped() {
 		c.addAt(at, CodeRuleShape, "a tagger's rule is a label with a category, a category and a rename, or a drop")
 		return
 	}
