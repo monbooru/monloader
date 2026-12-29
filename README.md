@@ -2,7 +2,7 @@
 
 Download images from the web into [monbooru](https://github.com/monbooru/monbooru), and find tags for the files already in it.
 
-Paste a URL from a booru, a gallery, [any site gallery-dl supports](https://github.com/mikf/gallery-dl/blob/master/docs/supportedsites.md), or a direct image link: monloader fetches the files with their tags, rating and source, and pushes them into a monbooru gallery. For a file monbooru already holds, it looks up tags by md5 or image similarity (IQDB, SauceNAO) on the boorus, or in an optional local copy of the [Hydrus Public Tag Repository](https://hydrusnetwork.github.io/hydrus/PTR.html).
+Paste a URL from a booru, a gallery, [any site gallery-dl supports](https://github.com/mikf/gallery-dl/blob/master/docs/supportedsites.md), or a direct image link: monloader fetches the files with their tags, rating and source, and pushes them into a monbooru gallery. For a file monbooru already holds, it looks up tags online, by exact match or image similarity, or in an optional local copy of the [Hydrus Public Tag Repository](https://hydrusnetwork.github.io/hydrus/PTR.html).
 
 monloader never touches your files directly: everything goes through monbooru's API. It can add images and tags and, for an upgrade monbooru asks for, swap in a better file.
 
@@ -33,7 +33,7 @@ monloader never touches your files directly: everything goes through monbooru's 
 - **Update gallery-dl** from the app, or roll it back, when a site fix lands, without waiting for a monloader release
 - **Queue** that shows whether each item was added, already in your library, skipped, or failed
 - **Watched searches**: save a tag search or an artist page and monloader checks it on a schedule, fetching only new posts
-- **Reverse lookup**: exact md5 searches on the boorus, IQDB and SauceNAO similarity lookups for re-encoded copies, and offline sha256 lookups in an optional local copy of the Hydrus PTR (needs about 80 GB of disk)
+- **Reverse lookup**: find the tags of a file you already have, by exact match on the boorus, by similarity on IQDB and SauceNAO for re-encoded copies, or offline in an optional local copy of the Hydrus PTR (needs about 80 GB of disk)
 - **Registry**: browse and install the themes, taggers, plugins, rule sets and site profiles that users share
 
 ## Related applications
