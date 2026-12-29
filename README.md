@@ -66,11 +66,10 @@ Machine Learning worker`"]
     web -->|paste URL| loader
     loader -->|push images, tags, source| booru
 
-    booru -.->|lookup by hash| loader
-    loader -.->|reverse lookup: md5 + similarity| web
-    ptr <-.->|"`sync: sha256 tags + aliases + implications
-contribute back`"| loader
-    worker <-.->|handle auto-tagging| booru
+    booru -.->|look up a file| loader
+    loader -.->|reverse lookup| web
+    ptr <-.->|sync tags, contribute back| loader
+    worker <-.->|auto-tagging| booru
 
     classDef hub  fill:#5c6bc0,stroke:#9fa8da,stroke-width:3px,color:#ffffff;
     classDef tool fill:#16161c,stroke:#5c6bc0,stroke-width:1.5px,color:#e2e2e8;
