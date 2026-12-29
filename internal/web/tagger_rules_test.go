@@ -203,6 +203,26 @@ func TestAGroupSwitchedOffKeepsItsTaggerRulesListed(t *testing.T) {
 	wantAll(t, rulesBody(t, ts, "/rules/share?group=text"), `<span class="share-ticked">1</span> of 1 ticked`)
 }
 
+func TestAnOffGroupKeepsTheRuleOfATaggerMonbooruNoLongerHas(t *testing.T) {
+	fake := &installMonbooru{taggerRules: `{"rules":[{"tagger":"camie","label":"watermark"}]}`}
+	srv, ts := installWeb(t, fake)
+	gone := groups.Rule{Kind: "tagger", Site: "wd-swinv2", Key: "english_text"}
+	reset := groups.Rule{Kind: "tagger", Site: "camie", Key: "solo"}
+	drop := groups.Rule{Kind: "drop", Key: "foo"}
+	if err := groups.Write(srv.groupsPath(), groups.File{Groups: []groups.Group{{Name: "text", Off: true, Rules: []groups.Rule{drop, gone, reset}}}}); err != nil {
+		t.Fatal(err)
+	}
+	form := offForm(true, [][6]string{
+		{"drop", "foo", "", "", "text", ""},
+		{"tagger", "watermark", "", "camie", "", ""},
+	}, [3]string{"text", "text", ""})
+	form.Set("taggers", "1")
+	postClosed(t, ts, srv, "/rules", form)
+	if g := readGroupsFile(t, srv).Groups[0]; !g.Off || !reflect.DeepEqual(g.Rules, []groups.Rule{drop, gone}) {
+		t.Errorf("the off group keeps %+v, want the rule of the tagger that is gone and not the one reset", g)
+	}
+}
+
 func TestTryYourRulesListsYourTaggerRuleFirst(t *testing.T) {
 	fake := &installMonbooru{taggerRules: taggerAnswer}
 	srv, ts := installWeb(t, fake)

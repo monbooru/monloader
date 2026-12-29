@@ -1739,6 +1739,10 @@ func TestTaggerRulesListTheSetsThatAreOnInOrder(t *testing.T) {
 	if want := `[{"group":"text","label":"english_text","tagger":"wd-swinv2"}]`; string(off) != want {
 		t.Errorf("off = %s\nwant %s", off, want)
 	}
+	if err := os.WriteFile(filepath.Join(root, "groups.json"), []byte(`{"groups": [`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, "GET", srv.URL+"/api/v1/rules/taggers", "", 500, "internal_error")
 	empty := wantJSON(t, "GET", serveCfg(t, testCfg("")).URL+"/api/v1/rules/taggers", "", 200)
 	if rules, ok := empty["rules"].([]any); !ok || len(rules) != 0 {
 		t.Errorf("no set: %v, want an empty list", empty["rules"])

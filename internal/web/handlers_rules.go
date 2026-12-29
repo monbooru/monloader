@@ -565,9 +565,14 @@ func (s *Server) saveRules(w http.ResponseWriter, r *http.Request) {
 		s.refuseRules(w, r, "could not save: "+err.Error(), nil)
 	}
 	file := groupsFile(gs, save.rows)
-	if !r.Form.Has("taggers") {
-		keepTaggerRules(file, saved, gs)
+	var listed map[string]bool
+	if r.Form.Has("taggers") {
+		listed = map[string]bool{}
+		for _, row := range postedTaggerRows(posted) {
+			listed[row.Site] = true
+		}
 	}
+	keepTaggerRules(file, saved, gs, listed)
 	if err := groups.Write(s.groupsPath(), file); err != nil {
 		refuse(err)
 		return

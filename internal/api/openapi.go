@@ -721,6 +721,7 @@ func (h *Handler) endpoints() []endpoint {
 				"off names your own tagger rules, kept in monbooru, that a group switched off on the Rules page: monbooru leaves them out.",
 			Responses: []response{
 				{Status: "200", Description: "Every tagger rule of the sets that are on", Ref: "TaggerRules"},
+				{Status: "500", Description: "The groups could not be read", Ref: "Error"},
 			},
 			Handler: h.taggerRules,
 		},

@@ -53,13 +53,15 @@ func (h *Handler) tagRulesBatch(w http.ResponseWriter, r *http.Request) {
 // monbooru to lay between a tagger's stock rules and yours, and those of
 // yours a group switched off, for it to leave out.
 func (h *Handler) taggerRules(w http.ResponseWriter, r *http.Request) {
-	out := loader.TaggerRules{Rules: []loader.TaggerRule{}}
-	for _, t := range h.mapper.SetTaggerRules() {
-		out.Rules = append(out.Rules, loader.TaggerRule{Set: t.Set, Tagger: t.Tagger, Label: t.Label, Category: t.Category, Name: t.Rename})
-	}
 	f, _, err := groups.Read(groups.Path(h.mapper.SetsPath()))
 	if err != nil {
 		logx.Warnf("rules: the groups could not be read: %v", err)
+		httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "the groups could not be read: "+err.Error())
+		return
+	}
+	out := loader.TaggerRules{Rules: []loader.TaggerRule{}}
+	for _, t := range h.mapper.SetTaggerRules() {
+		out.Rules = append(out.Rules, loader.TaggerRule{Set: t.Set, Tagger: t.Tagger, Label: t.Label, Category: t.Category, Name: t.Rename})
 	}
 	for _, g := range f.Groups {
 		for _, m := range g.Rules {

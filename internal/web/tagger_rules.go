@@ -132,15 +132,17 @@ func hasTaggerRules(f groups.File, group string) bool {
 }
 
 // keepTaggerRules carries the tagger rules of the saved groups over a save
-// whose page did not list them.
-func keepTaggerRules(f, saved groups.File, gs []ruleGroup) {
+// whose page did not list them. listed are the taggers it did list, nil when
+// monbooru did not answer: a rule of another one stays in a group that is off,
+// or it would apply again once the tagger is back.
+func keepTaggerRules(f, saved groups.File, gs []ruleGroup, listed map[string]bool) {
 	for i, g := range gs {
 		for _, was := range saved.Groups {
 			if was.Name != g.Key {
 				continue
 			}
 			for _, m := range was.Rules {
-				if m.Kind == groups.KindTagger {
+				if m.Kind == groups.KindTagger && (listed == nil || !g.On && !listed[m.Site]) {
 					f.Groups[i].Rules = append(f.Groups[i].Rules, m)
 				}
 			}
