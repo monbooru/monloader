@@ -9,6 +9,14 @@
                     "docs": {
                         "type": "string"
                     },
+                    "monbooru_url": {
+                        "description": "monbooru's own address: server.base_url, or the one this request came to while base_url is a localhost address. Its API is under /api/v1/ there",
+                        "type": "string"
+                    },
+                    "monloader_url": {
+                        "description": "monloader's address as a browser reaches it, its API under /api/v1/ there; empty when Settings holds none, or holds a localhost address and the request came to another host",
+                        "type": "string"
+                    },
                     "openapi": {
                         "type": "string"
                     },

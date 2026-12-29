@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/session"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/pair"
 )
@@ -106,6 +108,14 @@ func (h *Handler) endpoints() []endpoint {
 			Responses: []response{
 				{Status: "200", Description: "Service status and versions", Ref: "Health"},
 			},
+		},
+		{
+			Method: "GET", Path: monwire.PathAPI,
+			Summary: "API info", OperationID: "apiInfo",
+			Responses: []response{
+				{Status: "200", Description: "Version, and the addresses of monloader and monbooru", Ref: "APIInfo"},
+			},
+			Handler: h.apiInfo,
 		},
 		{
 			Method: "POST", Path: "/api/v1/queue",
@@ -995,6 +1005,14 @@ var apiSchemas = []apiSchema{
 		{Name: "api", Type: "integer", Description: "The /api/v1 contract's number; it moves when a path, field, status code or vocabulary word a peer reads changes"},
 		{Name: "min_peer_api", Type: "integer", Description: "The oldest monbooru api this monloader still drives"},
 	}},
+	{Name: "APIInfo", Props: []prop{
+		{Name: "api", Type: "string", Description: "Always monloader"},
+		{Name: "version", Type: "string", Description: "monloader version"},
+		{Name: "docs", Type: "string"},
+		{Name: "openapi", Type: "string"},
+		{Name: "monbooru_url", Type: "string", Description: "monbooru's address as a browser reaches it, its API under /api/v1/ there; empty when Settings holds none, or holds a localhost address and the request came to another host"},
+		{Name: "monloader_url", Type: "string", Description: "monloader's own address: server.base_url, or the one this request came to while base_url is a localhost address. Its API is under /api/v1/ there"},
+	}},
 	{Name: "EnqueueResponse", Props: []prop{
 		{Name: "job_id", Type: "integer"},
 	}},
@@ -1218,6 +1236,18 @@ var anchorReplacer = strings.NewReplacer("/", "-", "{", "", "}", "", ".", "-")
 
 func anchorize(s string) string {
 	return strings.Trim(anchorReplacer.Replace(strings.ToLower(s)), "-")
+}
+
+func (h *Handler) apiInfo(w http.ResponseWriter, r *http.Request) {
+	cfg := h.cfg.Current()
+	httpx.WriteJSON(w, http.StatusOK, monwire.Info{
+		API:          monwire.AppMonloader,
+		Version:      h.version,
+		Docs:         "/api/v1/docs",
+		OpenAPI:      "/api/v1/openapi.json",
+		MonbooruURL:  session.ReachableURL(cfg.MonbooruWebBase(), r),
+		MonloaderURL: session.SelfURL(cfg.Server.BaseURL, r),
+	})
 }
 
 func (h *Handler) openAPIJSON(w http.ResponseWriter, r *http.Request) {

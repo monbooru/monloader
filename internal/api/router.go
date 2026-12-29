@@ -74,6 +74,9 @@ var Guard = shell.Guard{
 func (h *Handler) Mount(rt *shell.Routes) {
 	for _, e := range h.endpoints() {
 		pattern := e.Method + " " + e.Path
+		if e.Path == monwire.PathAPI {
+			pattern += "{$}"
+		}
 		switch {
 		case e.Frame:
 		case e.Handler == nil:
