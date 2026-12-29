@@ -6,7 +6,7 @@ Paste a URL from a booru, a gallery, [any site gallery-dl supports](https://gith
 
 monloader never touches your files directly: everything goes through monbooru's API. It can add images and tags and, for an upgrade monbooru asks for, swap in a better file.
 
-**[Documentation](https://monbooru.github.io/mondocs/addons/monloader/index.html)** · **[Install](#install)** · **[Releases](https://github.com/monbooru/monloader/releases)** · **[Changelog](CHANGELOG.md)**
+**[Documentation](https://docs.monbooru.com/addons/monloader/index.html)** · **[Install](#install)** · **[Releases](https://github.com/monbooru/monloader/releases)** · **[Changelog](CHANGELOG.md)**
 
 <table>
   <tr>

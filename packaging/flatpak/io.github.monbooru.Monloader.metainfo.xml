@@ -24,7 +24,7 @@
 
   <url type="homepage">https://github.com/monbooru/monloader</url>
   <url type="bugtracker">https://github.com/monbooru/monloader/issues</url>
-  <url type="help">https://monbooru.github.io/mondocs/addons/monloader/index.html</url>
+  <url type="help">https://docs.monbooru.com/addons/monloader/index.html</url>
 
   <screenshots>
     <screenshot type="default">

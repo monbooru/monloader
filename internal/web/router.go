@@ -41,7 +41,7 @@ import (
 var (
 	Version = "dev"
 	RepoURL = "https://github.com/monbooru/monloader"
-	DocURL  = "https://monbooru.github.io/mondocs/addons/monloader/index.html"
+	DocURL  = "https://docs.monbooru.com/addons/monloader/index.html"
 )
 
 // Package names the artifact kind (docker, flatpak, ...), also set with
