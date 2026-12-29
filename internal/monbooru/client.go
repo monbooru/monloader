@@ -636,9 +636,7 @@ func (c *Client) SearchFolders(ctx context.Context, gallery, q string, limit int
 }
 
 func (c *Client) SuggestTags(ctx context.Context, gallery, q string, limit int) ([]loader.TagSuggestion, error) {
-	var out struct {
-		Results []loader.TagSuggestion `json:"results"`
-	}
+	var out loader.TagSuggestResponse
 	if err := c.getGalleryJSON(ctx, tagSuggestPath, "suggest tags", gallery, url.Values{"q": {q}, "limit": {strconv.Itoa(limit)}}, &out); err != nil {
 		return nil, err
 	}
@@ -724,9 +722,7 @@ func (c *Client) TestConnection(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var info struct {
-		Version string `json:"version"`
-	}
+	var info monwire.Info
 	_ = json.Unmarshal(body, &info)
 	return info.Version, nil
 }
