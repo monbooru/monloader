@@ -87,6 +87,8 @@ func TestLegacyFoldTag(t *testing.T) {
 		"copyright:jill_&_her_friends":          "copyright:jill_her_friends",
 		"copyright:fate/grand_order":            "copyright:fate_grand_order",
 		"blue_eyes":                             "blue_eyes",
+		"ラブライブ!":                                "",
+		"!":                                     "",
 	}
 	for in, want := range cases {
 		if got := LegacyFoldTag(in); got != want {

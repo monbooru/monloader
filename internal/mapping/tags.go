@@ -207,12 +207,18 @@ var (
 	underscoreRuns           = regexp.MustCompile(`_+`)
 )
 
+const legacyDecorationClass = "_()!@#$.~+:-"
+
 // LegacyFoldTag returns the spelling an old pull stored for a raw tag: the
 // old fold merged a disallowed character and its neighbouring spaces into
-// one underscore run ("girls' frontline" -> "girls_frontline").
+// one underscore run ("girls' frontline" -> "girls_frontline"). It is "" for
+// a name monbooru refused then, which it holds under no spelling.
 func LegacyFoldTag(tag string) string {
 	tag = legacyDisallowedTagChars.ReplaceAllString(tag, "_")
 	tag = underscoreRuns.ReplaceAllString(tag, "_")
+	if strings.Trim(tag, legacyDecorationClass) == "" {
+		return ""
+	}
 	return strings.Trim(tag, "_")
 }
 

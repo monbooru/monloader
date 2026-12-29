@@ -1373,12 +1373,13 @@ func TestContribPreviewRequiresTags(t *testing.T) {
 }
 
 func TestPTRContribPreviewPull(t *testing.T) {
-	h, skipped := h64("aa"), h64("bb")
+	h, skipped, foreign := h64("aa"), h64("bb"), h64("cc")
 	stub := &stubPTR{
 		enabled: true,
-		raws:    map[string][]string{h: {"blond hair", "held", "smile"}, skipped: {"smile", "never this"}},
+		raws:    map[string][]string{h: {"blond hair", "held", "smile"}, skipped: {"smile", "never this"}, foreign: {"ラブライブ!"}},
 		displayed: map[string][]string{
-			h: {"blonde hair", "held good", "smile", "old name", "junk", "series:metroid", "year:2024", "booru:danbooru"},
+			h:       {"blonde hair", "held good", "smile", "old name", "junk", "series:metroid", "year:2024", "booru:danbooru"},
+			foreign: {"ラブライブ!"},
 		},
 		idealTags: map[string]string{"held": "held good", "held good": "held good"},
 	}
@@ -1400,6 +1401,9 @@ func TestPTRContribPreviewPull(t *testing.T) {
 	}
 	if got := pull(skipped, `[]`); !reflect.DeepEqual(got, []any{}) {
 		t.Errorf("pull of a skipped file = %v, want []", got)
+	}
+	if got, want := pull(foreign, `["!"]`), []any{"ラブライブ!"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("pull beside a tag of the same punctuation = %v, want %v", got, want)
 	}
 	stub.syncing = true
 	if got := pull(h, `[]`); got != nil {
