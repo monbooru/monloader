@@ -78,6 +78,17 @@ func TestMonbooruPairConnectFlow(t *testing.T) {
 	}
 }
 
+func TestMonbooruConnectAsksToSaveATypedURL(t *testing.T) {
+	const typed = "http://127.0.0.1:1"
+	for _, saved := range []string{"", "http://127.0.0.1:2"} {
+		srv := newWebServer(t, saved, "")
+		w := record(srv.monbooruPairConnect, httptest.NewRequest("POST", "/settings/monbooru/pair/connect?api_url="+typed, nil))
+		if !strings.Contains(w.Body.String(), "Save the API URL first.") || srv.ask.Current() != nil {
+			t.Errorf("saved %q: answer %q, attempt %v", saved, w.Body.String(), srv.ask.Current())
+		}
+	}
+}
+
 func TestMonbooruRePairNeedsNoUnpair(t *testing.T) {
 	issued := "mb-first"
 	mb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -71,6 +71,10 @@ func (s *Server) keepMonbooruPair() func(issued string, handed apitoken.Token) e
 }
 
 func (s *Server) monbooruPairConnect(w http.ResponseWriter, r *http.Request) {
+	if v := strings.TrimSpace(r.FormValue("api_url")); v != "" && v != s.Conf.Current().Monbooru.APIURL {
+		cornerRefused(w, "Save the API URL first.")
+		return
+	}
 	s.ask.Stop()
 	if err := s.ask.Start(r.Context()); err != nil {
 		cornerRefused(w, sentence(err.Error()))
