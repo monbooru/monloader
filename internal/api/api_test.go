@@ -911,11 +911,13 @@ func TestScopeEnforcement(t *testing.T) {
 }
 
 func TestRootNamesBothApps(t *testing.T) {
-	for _, tc := range []struct{ base, web, host, self, peer string }{
-		{"http://localhost:8456", "", "192.168.1.5:8456", "http://192.168.1.5:8456", ""},
-		{"http://localhost:8456", "", "localhost:8456", "http://localhost:8456", "http://127.0.0.1:8455"},
-		{"http://localhost:8456", "http://localhost:8455", "192.168.1.5:8456", "http://192.168.1.5:8456", ""},
-		{"https://loader.example/", "https://booru.example/", "192.168.1.5:8456", "https://loader.example", "https://booru.example"},
+	for _, tc := range []struct{ base, web, host, proxy, self, peer string }{
+		{"http://localhost:8456", "", "192.168.1.5:8456", "", "http://192.168.1.5:8456", ""},
+		{"http://localhost:8456", "", "localhost:8456", "", "http://localhost:8456", "http://127.0.0.1:8455"},
+		{"http://localhost:8456", "http://localhost:8455", "192.168.1.5:8456", "", "http://192.168.1.5:8456", ""},
+		{"https://loader.example/", "https://booru.example/", "192.168.1.5:8456", "", "https://loader.example", "https://booru.example"},
+		{"http://localhost:8456", "", "localhost:8456", "192.168.1.9", "http://localhost:8456", ""},
+		{"http://localhost:8456", "https://booru.example", "localhost:8456", "192.168.1.9", "http://localhost:8456", "https://booru.example"},
 	} {
 		cfg := testCfg("")
 		cfg.Server.BindAddress, cfg.Server.BaseURL = "127.0.0.1:8456", tc.base
@@ -924,6 +926,9 @@ func TestRootNamesBothApps(t *testing.T) {
 		req, _ := http.NewRequest("GET", srv.URL+"/api/v1/", nil)
 		req.Host = tc.host
 		req.Header.Set("Authorization", "Bearer "+apiTestToken)
+		if tc.proxy != "" {
+			req.Header.Set("X-Forwarded-For", tc.proxy)
+		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -935,7 +940,7 @@ func TestRootNamesBothApps(t *testing.T) {
 			t.Fatal(err)
 		}
 		if info.API != monwire.AppMonloader || info.MonloaderURL != tc.self || info.MonbooruURL != tc.peer {
-			t.Errorf("base %q web %q reached at %s: %+v, want monloader_url %q monbooru_url %q", tc.base, tc.web, tc.host, info, tc.self, tc.peer)
+			t.Errorf("base %q web %q reached at %s, proxied for %q: %+v, want monloader_url %q monbooru_url %q", tc.base, tc.web, tc.host, tc.proxy, info, tc.self, tc.peer)
 		}
 	}
 	srv := newTestServer(t, "")

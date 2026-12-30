@@ -1011,7 +1011,7 @@ var apiSchemas = []apiSchema{
 		{Name: "version", Type: "string", Description: "monloader version"},
 		{Name: "docs", Type: "string"},
 		{Name: "openapi", Type: "string"},
-		{Name: "monbooru_url", Type: "string", Description: "monbooru's address as a browser reaches it, its API under /api/v1/ there; empty when Settings holds none, or holds a localhost address and the request came to another host"},
+		{Name: "monbooru_url", Type: "string", Description: "monbooru's address as a browser reaches it, its API under /api/v1/ there; the web url of Settings, or without one the localhost address monloader calls it at, given only to a caller on the same machine, no proxy between; empty otherwise, or when the web url is a localhost address and the request came to another host"},
 		{Name: "monloader_url", Type: "string", Description: "monloader's own address: server.base_url, or the one this request came to while base_url is a localhost address. Its API is under /api/v1/ there"},
 	}},
 	{Name: "EnqueueResponse", Props: []prop{
@@ -1242,12 +1242,16 @@ func anchorize(s string) string {
 
 func (h *Handler) apiInfo(w http.ResponseWriter, r *http.Request) {
 	cfg := h.cfg.Current()
+	monbooruURL := cfg.MonbooruWebBase()
+	if cfg.Monbooru.WebURL == "" && session.Proxied(r) {
+		monbooruURL = ""
+	}
 	httpx.WriteJSON(w, http.StatusOK, monwire.Info{
 		API:          monwire.AppMonloader,
 		Version:      h.version,
 		Docs:         "/api/v1/docs",
 		OpenAPI:      "/api/v1/openapi.json",
-		MonbooruURL:  session.ReachableURL(cfg.MonbooruWebBase(), r),
+		MonbooruURL:  session.ReachableURL(monbooruURL, r),
 		MonloaderURL: session.SelfURL(cfg.Server.BaseURL, r),
 	})
 }
