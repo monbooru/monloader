@@ -40,7 +40,6 @@ type PushFields struct {
 // Mapper reads the config provider on every call, so a settings save
 // lands without racing the worker goroutine.
 type Mapper struct {
-	builtin map[string]Profile
 	userDir string
 	cfg     *appconfig.Provider[config.Config]
 	// Swapped whole on a profile save, so a reader never sees a
@@ -50,9 +49,11 @@ type Mapper struct {
 	// a custom category is as good a target or rule as a built-in one.
 	overridesChecked sync.Once
 	extractorHosts   func() map[string]string
-	updatedDir       string
-	setsDir          string
-	sets             setCache
+	// syncMu is held while the registry's profiles are written.
+	syncMu    sync.Mutex
+	syncedDir string
+	setsDir   string
+	sets      setCache
 }
 
 type profileSet struct {
@@ -60,20 +61,18 @@ type profileSet struct {
 	hostSite  map[string]string
 	aliasSite map[string]string
 	custom    map[string]bool
-	updated   map[string]Profile
-	files     map[string]userFile
-	unread    map[string]error
+	// synced holds the registry's profiles, mark what the last sync wrote of them.
+	synced map[string]Profile
+	mark   *syncMark
+	files  map[string]userFile
+	unread map[string]error
 }
 
 // A lookup order on a site with no md5 template only warns: profiles are
 // editable at runtime, so a stale order degrades the chain rather than
 // failing the boot.
 func New(cfg *appconfig.Provider[config.Config], profilesDir string) (*Mapper, error) {
-	builtin, err := ShippedProfiles()
-	if err != nil {
-		return nil, err
-	}
-	m := &Mapper{builtin: builtin, userDir: profilesDir, cfg: cfg, setsDir: SetsDir(profilesDir), updatedDir: UpdatedDir(profilesDir)}
+	m := &Mapper{userDir: profilesDir, cfg: cfg, setsDir: SetsDir(profilesDir), syncedDir: SyncedDir(profilesDir)}
 	m.reload()
 	for _, o := range cfg.Current().RatingOverrides {
 		if !validRatings[o.To] {
@@ -103,7 +102,7 @@ func New(cfg *appconfig.Provider[config.Config], profilesDir string) (*Mapper, e
 		}
 	}
 	for _, site := range cfg.Current().Sites {
-		if site.LookupOrder > 0 && m.LookupURL(site.Name, "") == "" {
+		if m.Synced() && site.LookupOrder > 0 && m.LookupURL(site.Name, "") == "" {
 			logx.Warnf("site %q has lookup_order set but no md5 lookup support; the lookup chain skips it", site.Name)
 		}
 	}
@@ -267,27 +266,25 @@ func (m *Mapper) LearnCustomCategories(names []string, complete bool) {
 }
 
 func (m *Mapper) reload() {
-	updated := m.loadUpdated()
-	shipped := maps.Clone(m.builtin)
-	maps.Copy(shipped, updated)
-	profiles := maps.Clone(shipped)
+	synced := loadSynced(m.syncedDir)
+	profiles := maps.Clone(synced)
 	files, unread := loadUserProfiles(m.userDir)
 	maps.DeleteFunc(files, func(category string, f userFile) bool {
-		base, ok := shipped[category]
-		return ok && shippedApplies(base, f.Profile)
+		base, ok := synced[category]
+		return ok && registryApplies(base, f.Profile)
 	})
 	user := map[string]Profile{}
 	custom := map[string]bool{}
 	for category, f := range files {
 		p := f.Profile
-		if base, ok := shipped[category]; ok {
-			p = inUse(base, m.builtin[category], f)
+		if base, ok := synced[category]; ok {
+			p = inUse(base, f)
 		}
 		user[category] = p
 		profiles[category] = p
 		custom[category] = true
 	}
-	m.ps.Store(&profileSet{profiles: profiles, hostSite: hostIndex(profiles), aliasSite: aliasIndex(shipped, user), custom: custom, updated: updated, files: files, unread: unread})
+	m.ps.Store(&profileSet{profiles: profiles, hostSite: hostIndex(profiles), aliasSite: aliasIndex(synced, user), custom: custom, synced: synced, mark: readMark(m.syncedDir), files: files, unread: unread})
 }
 
 type LookupSource struct {

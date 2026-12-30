@@ -8,11 +8,13 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/mapping/mappingtest"
 	"github.com/monbooru/monwire/booru"
 )
 
-func newMapperDir(t *testing.T, cfg *config.Config, dir string) *Mapper {
+func newMapperDir(t testing.TB, cfg *config.Config, dir string) *Mapper {
 	t.Helper()
+	mappingtest.Seed(t, dir)
 	if cfg == nil {
 		cfg = config.Default()
 	}
@@ -62,7 +64,7 @@ func TestBlankUserProfileYieldsToShipped(t *testing.T) {
 	writeProfile(t, dir, "weasyl.json", `{"family":"generic","kind":"other","auth":"none","default_rating":"explicit"}`)
 	m := newMapperDir(t, nil, dir)
 	for _, site := range []string{"pixiv", "twitter"} {
-		shipped, _ := m.BuiltinProfile(site)
+		shipped, _ := m.RegistryProfile(site)
 		if p, _ := m.Lookup(site); p.PostURL == "" || p.PostURL != shipped.PostURL || m.CustomProfile(site) {
 			t.Errorf("%s = %+v, custom %v, want the shipped profile", site, p, m.CustomProfile(site))
 		}
@@ -111,9 +113,8 @@ func TestUserProfileBadFilesSkipped(t *testing.T) {
 
 func TestUserProfileEqualToBuiltinIgnored(t *testing.T) {
 	dir := t.TempDir()
-	b, _ := ShippedProfiles()
 	m := newMapperDir(t, nil, dir)
-	if err := m.SaveUserProfile("danbooru", b["danbooru"]); err != nil {
+	if err := m.SaveUserProfile("danbooru", fixture(t, "danbooru")); err != nil {
 		t.Fatalf("SaveUserProfile: %v", err)
 	}
 	if m.CustomProfile("danbooru") {

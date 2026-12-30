@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/mapping/mappingtest"
 )
 
 type corpusCase struct {
@@ -64,16 +65,13 @@ func corpusMapper(t *testing.T, c corpusCase) *Mapper {
 		}
 	}
 	dir := t.TempDir()
-	builtin, err := ShippedProfiles()
-	if err != nil {
-		t.Fatal(err)
-	}
+	listed := mappingtest.Profiles[Profile](t)
 	edited := map[string]Profile{}
 	profile := func(name string) Profile {
 		if p, ok := edited[name]; ok {
 			return p
 		}
-		if p, ok := builtin[name]; ok {
+		if p, ok := listed[name]; ok {
 			return p
 		}
 		return genericProfile
@@ -124,30 +122,5 @@ func TestMappingCorpus(t *testing.T) {
 				t.Errorf("got  %+v\nwant %+v", got, c.Out)
 			}
 		})
-	}
-}
-
-func TestTheShippedProfilesLoadAsPinned(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("testdata", "profiles.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var want map[string]Profile
-	if err := json.Unmarshal(b, &want); err != nil {
-		t.Fatal(err)
-	}
-	got, err := ShippedProfiles()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		for name := range want {
-			if !reflect.DeepEqual(got[name], want[name]) {
-				t.Errorf("%s loads as %+v, pinned %+v", name, got[name], want[name])
-			}
-		}
-		if len(got) != len(want) {
-			t.Errorf("%d profiles, pinned %d", len(got), len(want))
-		}
 	}
 }

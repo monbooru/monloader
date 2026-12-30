@@ -19,10 +19,7 @@ func FuzzMap(f *testing.F) {
 	f.Add([]byte(`{"category":"directlink","domain":"","path":null,"filename":3,"source":["a"]}`))
 	cfg := config.Default()
 	cfg.Tags.Blacklist = []string{"guro -solo", "artist:x", "rating:explicit"}
-	m, err := New(config.NewProvider(cfg), "")
-	if err != nil {
-		f.Fatal(err)
-	}
+	m := newMapperDir(f, cfg, f.TempDir())
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		var meta map[string]any
 		if json.Unmarshal(raw, &meta) != nil {

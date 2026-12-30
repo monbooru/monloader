@@ -27,6 +27,7 @@ import (
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/mapping/mappingtest"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/queue"
@@ -174,6 +175,10 @@ func serveProfiles(t *testing.T, cfg *config.Config, ptrService PTRService, proc
 	q := queue.New(proc, 1, 100)
 	q.SetLookupBudget(cfg.Lookup.ScheduledDailyBudget)
 	q.Start()
+	if profiles == "" {
+		profiles = t.TempDir()
+	}
+	mappingtest.Seed(t, profiles)
 	mapper, err := mapping.New(config.NewProvider(cfg), profiles)
 	if err != nil {
 		t.Fatal(err)
@@ -1579,7 +1584,9 @@ func TestLookupStatusChainListsOnlyQueryableSources(t *testing.T) {
 	cfg := testCfg("")
 	q := queue.New(fakeProc{}, 1, 100)
 	t.Cleanup(q.Close)
-	mapper, err := mapping.New(config.NewProvider(cfg), "")
+	profiles := t.TempDir()
+	mappingtest.Seed(t, profiles)
+	mapper, err := mapping.New(config.NewProvider(cfg), profiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1651,7 +1658,9 @@ func TestTagRulesListsAUsedSiteAsBuiltin(t *testing.T) {
 	t.Cleanup(q.Close)
 	q.Enqueue("https://www.zerochan.net/1", queue.Options{Site: "zerochan"})
 	q.Enqueue("https://danbooru.donmai.us/posts/1", queue.Options{Site: "danbooru"})
-	mapper, err := mapping.New(config.NewProvider(cfg), "")
+	profiles := t.TempDir()
+	mappingtest.Seed(t, profiles)
+	mapper, err := mapping.New(config.NewProvider(cfg), profiles)
 	if err != nil {
 		t.Fatal(err)
 	}

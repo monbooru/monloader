@@ -15,14 +15,7 @@ import (
 
 func newMapper(t *testing.T, cfg *config.Config) *Mapper {
 	t.Helper()
-	if cfg == nil {
-		cfg = config.Default()
-	}
-	m, err := New(config.NewProvider(cfg), "")
-	if err != nil {
-		t.Fatalf("New mapper: %v", err)
-	}
-	return m
+	return newMapperDir(t, cfg, t.TempDir())
 }
 
 func assertTags(t *testing.T, got []string, want ...string) {
@@ -1194,7 +1187,7 @@ func TestDefaultAgent(t *testing.T) {
 		"zerochan": "gallery-dl's default",
 		"civitai":  "gallery-dl's default",
 	} {
-		p, ok := m.BuiltinProfile(category)
+		p, ok := m.RegistryProfile(category)
 		if !ok {
 			t.Errorf("%s has no built-in profile", category)
 			continue

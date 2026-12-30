@@ -15,6 +15,7 @@ import (
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/mapping/mappingtest"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/queue"
@@ -81,7 +82,9 @@ func storeEnv(t *testing.T, fake gdl.Runner, handler http.HandlerFunc, cfg *conf
 	}))
 	cfg.Monbooru.APIURL = srv.URL
 	cfg.Monbooru.APIToken = "tok"
-	mapper, err := mapping.New(config.NewProvider(cfg), "")
+	profiles := t.TempDir()
+	mappingtest.Seed(t, profiles)
+	mapper, err := mapping.New(config.NewProvider(cfg), profiles)
 	if err != nil {
 		t.Fatalf("mapper: %v", err)
 	}

@@ -175,10 +175,7 @@ func TestOrderWithoutTemplateSkipsSite(t *testing.T) {
 	cfg.Sites = []config.Site{{Name: "nhentai", LookupOrder: 1}, {Name: "danbooru", LookupOrder: 2}}
 	cfg.Lookup.Iqdb.Order = 0
 	cfg.Lookup.Saucenao.Order = 0
-	m, err := New(config.NewProvider(cfg), "")
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	m := newMapperDir(t, cfg, t.TempDir())
 	if got := m.LookupSites(); len(got) != 1 || got[0] != "danbooru" {
 		t.Errorf("LookupSites = %v, want the templateless site skipped", got)
 	}

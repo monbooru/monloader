@@ -210,7 +210,7 @@ func (s *Server) Handler() http.Handler {
 	rt.Free("POST /sites/{name}/lookup/{dir}", s.moveLookup)
 	rt.Free("GET /sites/{name}/update", s.siteUpdateDialog)
 	rt.Free("POST /sites/{name}/update", s.settingsForm(s.siteUpdate))
-	rt.Free("POST /sites/{name}/use/{field}", s.settingsForm(s.siteUseShipped))
+	rt.Free("POST /sites/{name}/use/{field}", s.settingsForm(s.siteUseRegistry))
 	rt.Free("POST /sites/-/host-labels", s.settingsForm(s.saveHostLabels))
 	rt.Free("POST /settings/gallerydl/install", s.gdlInstall)
 	rt.Free("POST /settings/gallerydl/revert", s.gdlRevert)

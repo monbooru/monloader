@@ -77,6 +77,8 @@ type View struct {
 	Err        string
 	Refreshing bool
 	Votes      map[string]Vote
+	// Version is the monloader the registry last answered for this copy.
+	Version string
 	// Signed is the registry's signed manifest held, Manifest its reading;
 	// both are zero when none is held.
 	Signed   wireregistry.Signed
@@ -189,6 +191,7 @@ type Store struct {
 	err        string
 	refreshing bool
 	onNew      []func(Copy)
+	onAnswer   []func()
 	signing    func() Signing
 	onSigned   []func(wireregistry.Signed)
 	signed     wireregistry.Signed
@@ -220,6 +223,14 @@ func OpenStore(dir, version string, opts func() Options) *Store {
 func (s *Store) OnNew(f func(Copy)) {
 	s.mu.Lock()
 	s.onNew = append(s.onNew, f)
+	s.mu.Unlock()
+}
+
+// OnAnswer is called after each refresh the registry answered, a new copy or not,
+// outside the lock.
+func (s *Store) OnAnswer(f func()) {
+	s.mu.Lock()
+	s.onAnswer = append(s.onAnswer, f)
 	s.mu.Unlock()
 }
 
@@ -266,7 +277,7 @@ func (s *Store) Reread() {
 func (s *Store) View() View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v := View{Copy: s.copy, Fetched: s.fromDisk, FetchedAt: s.meta.FetchedAt, Err: s.err, Refreshing: s.refreshing, Signed: s.signed, Manifest: s.listed}
+	v := View{Copy: s.copy, Fetched: s.fromDisk, FetchedAt: s.meta.FetchedAt, Err: s.err, Refreshing: s.refreshing, Version: s.meta.Version, Signed: s.signed, Manifest: s.listed}
 	v.Stale = s.signed.Manifest != nil && s.listed.Fresh(s.now()) != nil
 	if s.stats.Format == 1 && s.now().Sub(s.stats.At) <= votesTimeout {
 		v.Votes = s.stats.Votes
@@ -343,7 +354,7 @@ func (s *Store) refresh(archiveURL, etag string) {
 	}
 	s.meta.Version = s.version
 	m := s.meta
-	hooks := slices.Clone(s.onNew)
+	hooks, answered := slices.Clone(s.onNew), slices.Clone(s.onAnswer)
 	statsURL := s.copy.Index.Stats
 	var signing Signing
 	if s.signing != nil {
@@ -357,6 +368,9 @@ func (s *Store) refresh(archiveURL, etag string) {
 		for _, f := range hooks {
 			f(cp)
 		}
+	}
+	for _, f := range answered {
+		f()
 	}
 	if statsURL != "" {
 		if st := s.fetchStats(ctx, statsURL); st != nil {

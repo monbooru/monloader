@@ -250,7 +250,7 @@ func TestShareGreysTheSitesAndTaggersTheRegistryDoesNotHold(t *testing.T) {
 	fake := &installMonbooru{taggerRules: `{"rules":[{"tagger":"by-hand","label":"solo","category":"general"},{"tagger":"wd-swinv2","label":"solo","category":"general"}]}`}
 	srv, ts := installWeb(t, fake)
 	mustUpdate(t, srv, func(c *config.Config) { c.Sites = append(c.Sites, config.Site{Name: "myforum"}) })
-	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"rename", "foo_bar", "foo_baz", "myforum"}, [4]string{"drop", "tagme", "", "danbooru"}))
+	postClosed(t, ts, srv, "/rules", rulesForm([4]string{"rename", "foo_bar", "foo_baz", "myforum"}, [4]string{"drop", "tagme", "", "safebooru"}))
 	for _, path := range []string{"/rules/share", "/rules/share?from=monbooru"} {
 		_, page := get(t, ts, path)
 		page = html.UnescapeString(page)

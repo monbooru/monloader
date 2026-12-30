@@ -152,6 +152,7 @@ func serve(st *app.Start, provider *appconfig.Provider[config.Config]) (*app.Run
 		Note: " (work dir " + workRoot + ")",
 		// After Serve: monbooru checks /health here before it approves.
 		Serving: func() {
+			go srv.FetchProfiles(offerCtx)
 			go srv.OfferAtStart(offerCtx)
 			go srv.Installs.PassManifestAtStart(offerCtx)
 			go srv.Installs.CheckManifestDaily(offerCtx)

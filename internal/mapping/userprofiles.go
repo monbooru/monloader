@@ -124,7 +124,7 @@ func ValidateProfile(p Profile) error {
 }
 
 // A bad file is skipped with a warning, never a boot failure: the
-// built-in or generic profile applies until it is fixed.
+// registry's or the generic profile applies until it is fixed.
 func readUserFile(path string) (userFile, error) {
 	var f userFile
 	data, err := os.ReadFile(path)
@@ -204,7 +204,7 @@ func (m *Mapper) RulesOnly(category string) bool {
 	if !ok {
 		return false
 	}
-	if _, shipped := m.shipped(category); shipped {
+	if _, listed := m.RegistryProfile(category); listed {
 		return len(m.EditedFields(category)) == 0
 	}
 	p := f.Profile
@@ -235,8 +235,8 @@ func (m *Mapper) CheckUserProfile(category string, p Profile) error {
 	return nil
 }
 
-// Saving the shipped profile deletes the file, so "differs from the
-// built-in" needs no bookkeeping.
+// Saving the registry's profile deletes the file, so "differs from the
+// registry's" needs no bookkeeping.
 func (m *Mapper) SaveUserProfile(category string, p Profile) error {
 	if err := m.CheckUserProfile(category, p); err != nil {
 		return err
@@ -245,8 +245,8 @@ func (m *Mapper) SaveUserProfile(category string, p Profile) error {
 		return err
 	}
 	f := userFile{Profile: p}
-	if base, ok := m.shipped(category); ok {
-		if shippedApplies(base, p) {
+	if base, ok := m.RegistryProfile(category); ok {
+		if registryApplies(base, p) {
 			return m.DeleteUserProfile(category)
 		}
 		edited := diffFields(p, base)
@@ -255,15 +255,19 @@ func (m *Mapper) SaveUserProfile(category string, p Profile) error {
 	if err := os.MkdirAll(m.userDir, 0o755); err != nil {
 		return fmt.Errorf("creating profiles directory: %w", err)
 	}
-	data, err := json.MarshalIndent(f, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encoding profile: %w", err)
-	}
-	if err := fsx.WriteFile(filepath.Join(m.userDir, category+".json"), append(data, '\n')); err != nil {
+	if err := writeJSON(filepath.Join(m.userDir, category+".json"), f); err != nil {
 		return err
 	}
 	m.reload()
 	return nil
+}
+
+func writeJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encoding %s: %w", filepath.Base(path), err)
+	}
+	return fsx.WriteFile(path, append(data, '\n'))
 }
 
 func (m *Mapper) KeepUserProfile(category string) (restore func() error, err error) {
@@ -297,7 +301,7 @@ func (m *Mapper) DeleteUserProfile(category string) error {
 	}
 	// Reverting can drop a user md5 template the lookup chain relies on.
 	if site := m.cfg.Current().FindSite(category); site != nil && site.LookupOrder > 0 {
-		if b, ok := m.shipped(category); !ok || b.MD5Search == "" {
+		if b, ok := m.RegistryProfile(category); !ok || b.MD5Search == "" {
 			return fmt.Errorf("site %s is in the lookup chain; remove it there (settings, lookup section) before resetting its profile", category)
 		}
 	}

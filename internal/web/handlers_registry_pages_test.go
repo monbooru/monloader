@@ -166,7 +166,7 @@ func TestADefaultSetOfferIsPutAway(t *testing.T) {
 
 func TestAFieldGoesBackToTheShippedValue(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	shipped, ok := srv.mapper.BuiltinProfile("safebooru")
+	shipped, ok := srv.mapper.RegistryProfile("safebooru")
 	if !ok {
 		t.Fatal("no safebooru")
 	}

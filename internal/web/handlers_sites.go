@@ -78,7 +78,7 @@ func (s *Server) searchSites(w http.ResponseWriter, r *http.Request) {
 	v := s.reg.View()
 	fromCopy := map[string]bool{}
 	for name, site := range v.Copy.Sites {
-		if _, shipped := s.mapper.BuiltinProfile(name); !shipped && v.Copy.Index.IsWithdrawn(registry.KindSites, name) == "" && mapping.MatchesQuery(q, name, site.Description) {
+		if _, held := s.mapper.RegistryProfile(name); !held && v.Copy.Index.IsWithdrawn(registry.KindSites, name) == "" && mapping.MatchesQuery(q, name, site.Description) {
 			matches[name], fromCopy[name] = true, true
 		}
 	}
@@ -315,7 +315,7 @@ func exportProfileView(m *mapping.Mapper, category string, p mapping.Profile) (s
 	}
 	eff := strings.Split(string(b), "\n")
 	var builtin []string
-	if bp, ok := m.BuiltinProfile(category); ok {
+	if bp, ok := m.RegistryProfile(category); ok {
 		if bb, err := json.MarshalIndent(bp, "", "  "); err == nil {
 			builtin = strings.Split(string(bb), "\n")
 		}
@@ -703,7 +703,7 @@ func (s *Server) resetSite(w http.ResponseWriter, r *http.Request) {
 	rules := s.mapper.SiteTagRules(name)
 	keepRules := func() error {
 		if len(rules) > 0 && s.mapper.CustomProfile(name) {
-			p := s.shippedOrBlank(name)
+			p := s.registryOrBlank(name)
 			p.TagRules = rules
 			return s.mapper.SaveUserProfile(name, p)
 		}
@@ -762,8 +762,8 @@ func (s *Server) resetSite(w http.ResponseWriter, r *http.Request) {
 	s.redirectFlash(w, r, "ok", "Reset "+name+"'s settings.")
 }
 
-func (s *Server) shippedOrBlank(name string) mapping.Profile {
-	if p, ok := s.mapper.BuiltinProfile(name); ok {
+func (s *Server) registryOrBlank(name string) mapping.Profile {
+	if p, ok := s.mapper.RegistryProfile(name); ok {
 		return p
 	}
 	return mapping.Profile{Family: mapping.FamilyGeneric, Kind: mapping.KindOther, Auth: mapping.AuthNone}

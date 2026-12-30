@@ -20,6 +20,7 @@ import (
 	"testing/fstest"
 
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/mapping/mappingtest"
 	"github.com/monbooru/monwire/worker"
 )
 
@@ -31,17 +32,13 @@ const (
 
 var png = append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 64)...)
 
-func shipped(t *testing.T) map[string]mapping.Profile {
+func profiles(t *testing.T) map[string]mapping.Profile {
 	t.Helper()
-	own, err := mapping.ShippedProfiles()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return own
+	return mappingtest.Profiles[mapping.Profile](t)
 }
 
 func site(t *testing.T, name string) []byte {
-	return WrittenSite(SiteFromProfile(shipped(t)[name], "A site"))
+	return WrittenSite(SiteFromProfile(profiles(t)[name], "A site"))
 }
 
 func validTree(t *testing.T) fstest.MapFS {
@@ -450,7 +447,7 @@ type roundTrip func(*http.Request) (*http.Response, error)
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestASiteReadsAsItsShippedProfile(t *testing.T) {
-	own := shipped(t)
+	own := profiles(t)
 	for name, p := range own {
 		if len(p.TagRules) > 0 || name == "idolcomplex" {
 			continue
@@ -479,7 +476,7 @@ func TestOnlyAKnownExpressionIsRunAsCode(t *testing.T) {
 		{"no keywords", "deviantart", map[string]any{"keywords-eval": true}, true},
 		{"not read as code", "deviantart", map[string]any{"keywords": map[string]any{"post_url": "{other}"}}, false},
 	} {
-		p := shipped(t)[tc.site]
+		p := profiles(t)[tc.site]
 		p.Options = tc.options
 		_, ps := ParseSite(tc.site, WrittenSite(SiteFromProfile(p, "x")), Options{Reader: true})
 		if got := slices.Contains(codes(ps), CodeSiteEval); got != tc.refused {
@@ -489,7 +486,7 @@ func TestOnlyAKnownExpressionIsRunAsCode(t *testing.T) {
 }
 
 func TestASiteFileNamesNoAuthor(t *testing.T) {
-	own := shipped(t)
+	own := profiles(t)
 	file := WrittenSite(SiteFromProfile(own["danbooru"], "Danbooru"))
 	if strings.Contains(string(file), `"by"`) {
 		t.Fatalf("a site is written with a by:\n%s", file)

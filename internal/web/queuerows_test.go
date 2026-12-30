@@ -12,6 +12,7 @@ import (
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/mapping/mappingtest"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
@@ -90,7 +91,9 @@ func serverWith(t *testing.T, proc queue.Processor) *Server {
 	q := queue.New(proc, 1, 100)
 	q.Start()
 	t.Cleanup(q.Close)
-	mapper, err := mapping.New(provider, filepath.Join(t.TempDir(), "profiles"))
+	profiles := filepath.Join(t.TempDir(), "profiles")
+	mappingtest.Seed(t, profiles)
+	mapper, err := mapping.New(provider, profiles)
 	if err != nil {
 		t.Fatal(err)
 	}

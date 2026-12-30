@@ -23,6 +23,7 @@ import (
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/mapping/mappingtest"
 	"github.com/monbooru/monloader/internal/registry"
 )
 
@@ -34,7 +35,7 @@ func regSet(rename string) []byte {
 
 func regSite(t *testing.T, name, example string) []byte {
 	t.Helper()
-	own, _ := mapping.ShippedProfiles()
+	own := mappingtest.Profiles[mapping.Profile](t)
 	p := own["safebooru"]
 	p.TagRules = nil
 	if example != "" {
@@ -64,6 +65,19 @@ func registryServer(t *testing.T, tree fstest.MapFS) (*Server, *httptest.Server)
 
 func seedRegistry(t *testing.T, srv *Server, tree fs.FS) {
 	t.Helper()
+	dir := filepath.Join(srv.stateDir, "registry")
+	err := os.MkdirAll(dir, 0o755)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "registry.tar.gz"), archiveOf(t, tree), 0o644)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.reg.Reread()
+}
+
+func archiveOf(t *testing.T, tree fs.FS) []byte {
+	t.Helper()
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(zw)
@@ -87,17 +101,10 @@ func seedRegistry(t *testing.T, srv *Server, tree fs.FS) {
 	if err == nil {
 		err = zw.Close()
 	}
-	dir := filepath.Join(srv.stateDir, "registry")
-	if err == nil {
-		err = os.MkdirAll(dir, 0o755)
-	}
-	if err == nil {
-		err = os.WriteFile(filepath.Join(dir, "registry.tar.gz"), buf.Bytes(), 0o644)
-	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.reg.Reread()
+	return buf.Bytes()
 }
 
 func TestTheRegistryTabListsRowsWithTheirState(t *testing.T) {
@@ -317,7 +324,7 @@ func TestTheRegistryIsAskedOnlyWhenTheTabOpens(t *testing.T) {
 }
 
 func TestSharingASiteTheRegistryHasAsItIsOffersNothing(t *testing.T) {
-	own, _ := mapping.ShippedProfiles()
+	own := mappingtest.Profiles[mapping.Profile](t)
 	p := own["danbooru"]
 	p.TagRules = nil
 	tree := registryTree(t, "", "")

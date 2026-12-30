@@ -27,10 +27,7 @@ func liveDownloadOne(t *testing.T, url string) (*Mapper, map[string]any) {
 	dir := t.TempDir()
 	cfg.GalleryDL.ConfigPath = filepath.Join(dir, "gallery-dl.json")
 	cfg.GalleryDL.ArchivePath = ""
-	mapper, err := New(config.NewProvider(cfg), "")
-	if err != nil {
-		t.Fatalf("mapper: %v", err)
-	}
+	mapper := newMapperDir(t, cfg, t.TempDir())
 	if err := gdl.WriteManagedConfig(cfg, gdl.SiteLists{FlatTag: mapper.FlatTagSites(), Metadata: mapper.MetadataSites(), Notes: mapper.NotesSites(), UserAgent: mapper.UserAgentSites(), Options: mapper.SiteOptions()}); err != nil {
 		t.Fatalf("WriteManagedConfig: %v", err)
 	}
@@ -148,10 +145,7 @@ func TestLiveLookupDanbooruMD5(t *testing.T) {
 	dir := t.TempDir()
 	cfg.GalleryDL.ConfigPath = filepath.Join(dir, "gallery-dl.json")
 	cfg.GalleryDL.ArchivePath = ""
-	mapper, err := New(config.NewProvider(cfg), "")
-	if err != nil {
-		t.Fatalf("mapper: %v", err)
-	}
+	mapper := newMapperDir(t, cfg, t.TempDir())
 	if err := gdl.WriteManagedConfig(cfg, gdl.SiteLists{FlatTag: mapper.FlatTagSites(), Metadata: mapper.MetadataSites(), Notes: mapper.NotesSites(), UserAgent: mapper.UserAgentSites(), Options: mapper.SiteOptions()}); err != nil {
 		t.Fatalf("WriteManagedConfig: %v", err)
 	}
@@ -192,10 +186,7 @@ func TestLiveMappingDanbooruTranslatedCommentary(t *testing.T) {
 	dir := t.TempDir()
 	cfg.GalleryDL.ConfigPath = filepath.Join(dir, "gallery-dl.json")
 	cfg.GalleryDL.ArchivePath = ""
-	mapper, err := New(config.NewProvider(cfg), "")
-	if err != nil {
-		t.Fatalf("mapper: %v", err)
-	}
+	mapper := newMapperDir(t, cfg, t.TempDir())
 	if err := gdl.WriteManagedConfig(cfg, gdl.SiteLists{FlatTag: mapper.FlatTagSites(), Metadata: mapper.MetadataSites(), Notes: mapper.NotesSites(), UserAgent: mapper.UserAgentSites(), Options: mapper.SiteOptions()}); err != nil {
 		t.Fatalf("WriteManagedConfig: %v", err)
 	}

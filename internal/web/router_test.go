@@ -26,6 +26,7 @@ import (
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/mapping/mappingtest"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
@@ -224,6 +225,13 @@ func scratchConfig(t *testing.T) *config.Config {
 
 func newWebServer(t *testing.T, monbooruURL, password string) *Server {
 	t.Helper()
+	profiles := filepath.Join(t.TempDir(), "profiles")
+	mappingtest.Seed(t, profiles)
+	return newWebServerIn(t, monbooruURL, password, profiles, t.TempDir())
+}
+
+func newWebServerIn(t *testing.T, monbooruURL, password, profiles, state string) *Server {
+	t.Helper()
 	cfg := scratchConfig(t)
 	cfg.Monbooru.APIURL = monbooruURL
 	cfg.Monbooru.APIToken = "tok"
@@ -239,7 +247,7 @@ func newWebServer(t *testing.T, monbooruURL, password string) *Server {
 	q := queue.New(noopProc{}, 1, 100)
 	q.Start()
 	t.Cleanup(q.Close)
-	mapper, err := mapping.New(provider, filepath.Join(t.TempDir(), "profiles"))
+	mapper, err := mapping.New(provider, profiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +256,7 @@ func newWebServer(t *testing.T, monbooruURL, password string) *Server {
 	provider.Persist(configPath, "")
 
 	profile := shell.Desktop{App: "monloader-test"}
-	srv, err := NewServer(provider, configPath, t.TempDir(), t.TempDir(), q, monbooru.New(provider), fakeRunner{}, mapper, gdl.NewCatalog("1.32.1", "1.32.1", false, extractors, map[string]gdl.SupportedSite{"twitter": {Category: "twitter", Name: "Twitter", URL: "https://x.com/", Auth: "Cookies"}}), sitestate.New(), ptr.NewEngine(cfg.PTR), similarity.New(provider, mapper.CanonicalPostURL, mapper.PostURLFor), profile, "")
+	srv, err := NewServer(provider, configPath, state, t.TempDir(), q, monbooru.New(provider), fakeRunner{}, mapper, gdl.NewCatalog("1.32.1", "1.32.1", false, extractors, map[string]gdl.SupportedSite{"twitter": {Category: "twitter", Name: "Twitter", URL: "https://x.com/", Auth: "Cookies"}}), sitestate.New(), ptr.NewEngine(cfg.PTR), similarity.New(provider, mapper.CanonicalPostURL, mapper.PostURLFor), profile, "")
 	if err != nil {
 		t.Fatal(err)
 	}

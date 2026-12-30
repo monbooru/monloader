@@ -57,9 +57,8 @@ func (s *Server) registryWeb() string {
 }
 
 func (s *Server) registryOptions() registry.Options {
-	own, _ := mapping.ShippedProfiles()
 	sites := map[string]bool{}
-	for name := range own {
+	for _, name := range s.mapper.SyncedSites() {
 		sites[name] = true
 	}
 	for _, site := range s.Conf.Current().Sites {
@@ -71,6 +70,10 @@ func (s *Server) registryOptions() registry.Options {
 func (s *Server) openRegistry() {
 	s.reg = registry.OpenStore(filepath.Join(s.stateDir, "registry"), Version, s.registryOptions)
 	s.reg.OnNew(s.registryArrived)
+	s.reg.OnAnswer(s.syncProfilesDue)
+	if !s.mapper.Synced() && s.reg.View().Fetched {
+		_, _ = s.syncProfiles()
+	}
 	s.Installs = &installer.Installer{
 		Conf: s.Conf, Client: s.client, Store: s.reg, WorkRoot: s.workRoot, Web: s.registryWeb,
 		Paired:   func() bool { return s.hasPairedToken(monwire.AppMonbooru) },
@@ -89,7 +92,7 @@ func (s *Server) openRegistry() {
 }
 
 // registryArrived acts on what a refresh brings: a withdrawn set is turned
-// off unless kept, a withdrawn site's updated copy goes.
+// off unless kept, a withdrawn site's profile goes.
 func (s *Server) registryArrived(cp registry.Copy) {
 	withdrawn := withdrawnOf(cp, registry.KindRules)
 	if len(withdrawn) > 0 {
@@ -105,8 +108,8 @@ func (s *Server) registryArrived(cp registry.Copy) {
 		}
 	}
 	for name := range withdrawnOf(cp, registry.KindSites) {
-		if s.mapper.Updated(name) {
-			if err := s.mapper.DropUpdated(name); err != nil {
+		if _, listed := s.mapper.RegistryProfile(name); listed {
+			if err := s.mapper.DropSite(name); err != nil {
 				logx.Warnf("registry: dropping withdrawn site %s: %v", name, err)
 			}
 			s.refreshSiteLists()
@@ -347,7 +350,7 @@ func (s *Server) registrySiteRows(v registry.View) []registryRow {
 		}
 		row := registryRow{Name: name, Description: site.Description, Link: registry.EntryPage(s.registryWeb(), registry.KindSites, name)}
 		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindSites, name)
-		shipped, ok := s.mapper.BuiltinProfile(name)
+		shipped, ok := s.mapper.RegistryProfile(name)
 		switch {
 		case !ok:
 			row.Action, row.ActionLabel = "/sites/"+name+"/update", "Add"
@@ -358,11 +361,9 @@ func (s *Server) registrySiteRows(v registry.View) []registryRow {
 		}
 		rows = append(rows, row)
 	}
-	for _, name := range s.mapper.UpdatedSites() {
-		if _, listed := v.Copy.Sites[name]; !listed {
-			if _, builtin := s.mapper.ReleaseProfile(name); !builtin {
-				rows = append(rows, registryRow{Name: name, State: "not in the registry", Href: "/sites?site=" + url.QueryEscape(name)})
-			}
+	for _, name := range s.mapper.SyncedSites() {
+		if _, listed := v.Copy.Sites[name]; !listed && len(v.Copy.Sites) > 0 {
+			rows = append(rows, registryRow{Name: name, State: "not in the registry", Href: "/sites?site=" + url.QueryEscape(name)})
 		}
 	}
 	return rows
@@ -464,13 +465,10 @@ type fieldRow struct {
 // monloader ships.
 func (s *Server) siteProfileState(v registry.View, name string) string {
 	site, listed := v.Copy.Sites[name]
-	shipped, ok := s.mapper.BuiltinProfile(name)
+	shipped, ok := s.mapper.RegistryProfile(name)
 	switch {
-	case !listed && s.mapper.Updated(name):
-		if _, builtin := s.mapper.ReleaseProfile(name); !builtin {
-			return "not in the registry"
-		}
-		return ""
+	case !listed && ok && v.Fetched:
+		return "not in the registry"
 	case !listed || !ok || v.Copy.Index.IsWithdrawn(registry.KindSites, name) != "":
 		return ""
 	case reflect.DeepEqual(withoutTagRules(shipped), site.Profile()):
@@ -493,7 +491,7 @@ func (s *Server) siteUpdateData(r *http.Request, name string) (map[string]any, b
 		return nil, false
 	}
 	theirs := site.Profile()
-	shipped, _ := s.mapper.BuiltinProfile(name)
+	shipped, _ := s.mapper.RegistryProfile(name)
 	inUse, _ := s.mapper.Lookup(name)
 	edited := s.mapper.EditedFields(name)
 	var rows []fieldRow
@@ -531,7 +529,7 @@ func (s *Server) siteUpdate(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	_, shipped := s.mapper.BuiltinProfile(name)
+	_, shipped := s.mapper.RegistryProfile(name)
 	if err := s.mapper.UpdateSite(name, site.Profile()); err != nil {
 		if r.FormValue("from") == "registry" {
 			s.registryFlash(w, r, "err", err.Error())
@@ -557,13 +555,13 @@ func (s *Server) siteUpdate(w http.ResponseWriter, r *http.Request) {
 	s.redirectFlash(w, r, "ok", "Updated "+name+".")
 }
 
-func (s *Server) siteUseShipped(w http.ResponseWriter, r *http.Request) {
+func (s *Server) siteUseRegistry(w http.ResponseWriter, r *http.Request) {
 	name, field := r.PathValue("name"), r.PathValue("field")
 	if !mapping.ValidCategoryName(name) || !slices.Contains(mapping.ProfileFields(), field) {
 		http.NotFound(w, r)
 		return
 	}
-	if err := s.mapper.UseShipped(name, field); err != nil {
+	if err := s.mapper.UseRegistry(name, field); err != nil {
 		s.redirectFlash(w, r, "err", err.Error())
 		return
 	}

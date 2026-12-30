@@ -25,6 +25,7 @@ import (
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/mapping/mappingtest"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/queue"
@@ -379,6 +380,10 @@ func reply(w http.ResponseWriter, status int, v any) {
 func startQueue(t *testing.T, fake gdl.Runner, cfg *config.Config, dir string, tracker *sitestate.Tracker) *queue.Queue {
 	t.Helper()
 	provider := config.NewProvider(cfg)
+	if dir == "" {
+		dir = t.TempDir()
+	}
+	mappingtest.Seed(t, dir)
 	mapper, err := mapping.New(provider, dir)
 	if err != nil {
 		t.Fatal(err)

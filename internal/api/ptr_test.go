@@ -17,6 +17,7 @@ import (
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/mapping/mappingtest"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
 	"github.com/monbooru/monwire"
@@ -433,7 +434,9 @@ func TestPTRLookupBatchNamesWhatItHeldBack(t *testing.T) {
 	cfg := testCfg("")
 	cfg.Tags.DropCategories = []string{"artist"}
 	cfg.Sites = append(cfg.Sites, config.Site{Name: config.SitePTR, DropCategories: []string{"meta"}}, config.Site{Name: "danbooru", DropCategories: []string{"copyright"}})
-	mapper, err := mapping.New(config.NewProvider(cfg), t.TempDir())
+	profiles := t.TempDir()
+	mappingtest.Seed(t, profiles)
+	mapper, err := mapping.New(config.NewProvider(cfg), profiles)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,9 +1,6 @@
 package mapping
 
 import (
-	"embed"
-	"encoding/json"
-	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
@@ -82,29 +79,6 @@ type Profile struct {
 	TagRules map[string]string `json:"tag_rules,omitempty"`
 }
 
-//go:embed profiles/*.json
-var profilesFS embed.FS
-
-func ShippedProfiles() (map[string]Profile, error) {
-	entries, err := profilesFS.ReadDir("profiles")
-	if err != nil {
-		return nil, fmt.Errorf("reading embedded profiles: %w", err)
-	}
-	profiles := make(map[string]Profile, len(entries))
-	for _, e := range entries {
-		data, err := profilesFS.ReadFile("profiles/" + e.Name())
-		if err != nil {
-			return nil, fmt.Errorf("reading embedded profile %s: %w", e.Name(), err)
-		}
-		var p Profile
-		if err := json.Unmarshal(data, &p); err != nil {
-			return nil, fmt.Errorf("decoding embedded profile %s: %w", e.Name(), err)
-		}
-		profiles[strings.TrimSuffix(e.Name(), ".json")] = p
-	}
-	return profiles, nil
-}
-
 func RequiredCredential(auth string, site *config.Site) (label string, missing bool) {
 	switch auth {
 	case AuthAPIRequired:
@@ -144,9 +118,10 @@ func (m *Mapper) Lookup(category string) (Profile, bool) {
 	return p, ok
 }
 
-// BuiltinProfile is the release's profile, or the registry's once you updated to it.
-func (m *Mapper) BuiltinProfile(category string) (Profile, bool) {
-	return m.shipped(category)
+// RegistryProfile is the registry's profile as last synced, without what your file changes.
+func (m *Mapper) RegistryProfile(category string) (Profile, bool) {
+	p, ok := m.view().synced[category]
+	return p, ok
 }
 
 func (m *Mapper) ExampleURL(category, fallback string) string {
@@ -213,9 +188,9 @@ func hostIndex(profiles map[string]Profile) map[string]string {
 
 // Kept apart from hostIndex: a claimed host labels a site but is never
 // rebuilt into a post URL.
-func aliasIndex(shipped, user map[string]Profile) map[string]string {
+func aliasIndex(synced, user map[string]Profile) map[string]string {
 	idx := map[string]string{}
-	for _, profiles := range []map[string]Profile{shipped, user} {
+	for _, profiles := range []map[string]Profile{synced, user} {
 		for category, p := range profiles {
 			for _, h := range claimedHosts(p) {
 				idx[h] = category

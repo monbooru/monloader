@@ -24,6 +24,8 @@ type Copy struct {
 	Plugins map[string]Plugin
 	Apps    map[string]App
 	Newer   map[string][]string
+	// Refused names, by kind, the files that broke a rule.
+	Refused map[string][]string
 	NotRead int
 	// Raw holds a site's or a rule set's file as read, by kind/name: an
 	// update copies it as it is.
@@ -125,7 +127,7 @@ func Read(fsys fs.FS, o Options) (Copy, []Problem) {
 	cp := Copy{
 		Sites: map[string]Site{}, Rules: map[string]RuleSet{}, Themes: map[string]Theme{},
 		Taggers: map[string]Tagger{}, Plugins: map[string]Plugin{}, Apps: map[string]App{},
-		Newer: map[string][]string{}, Raw: map[string][]byte{}, Files: map[string][]byte{},
+		Newer: map[string][]string{}, Refused: map[string][]string{}, Raw: map[string][]byte{}, Files: map[string][]byte{},
 	}
 	sites := maps.Clone(o.Sites)
 	if sites == nil {
@@ -201,6 +203,7 @@ func Read(fsys fs.FS, o Options) (Copy, []Problem) {
 			cp.Newer[e.kind] = append(cp.Newer[e.kind], e.name)
 		} else if len(ps) > 0 {
 			cp.NotRead++
+			cp.Refused[e.kind] = append(cp.Refused[e.kind], e.name)
 		}
 		fileProblems = append(fileProblems, ps...)
 	}
