@@ -227,8 +227,7 @@ function syncSiteDialog() {
   if (!body) {
     return;
   }
-  var form = body.querySelector("form");
-  if (!form) {
+  if (!body.firstElementChild) {
     document.getElementById("site-edit-dialog").close();
     return;
   }
@@ -237,7 +236,8 @@ function syncSiteDialog() {
   if (auth) {
     applyAuthFields(auth.value);
   }
-  var tab = body.querySelector('.dialog-tab[data-panel="' + form.dataset.refusedTab + '"]');
+  var form = body.querySelector("form[data-refused-tab]");
+  var tab = form && body.querySelector('.dialog-tab[data-panel="' + form.dataset.refusedTab + '"]');
   if (tab) {
     tab.click();
   }
