@@ -71,7 +71,8 @@ func (s *Server) checkOptions() registry.Options {
 	cp := v.Copy
 	if v.Fetched {
 		o.Sites = map[string]bool{}
-		for name := range o.Own {
+		own, _ := mapping.ShippedProfiles()
+		for name := range own {
 			o.Sites[name] = true
 		}
 	}

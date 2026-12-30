@@ -88,8 +88,6 @@ func validTree(t *testing.T) fstest.MapFS {
 	}
 }
 
-func opts(t *testing.T) Options { return Options{Own: shipped(t)} }
-
 func codes(ps []Problem) []string {
 	var out []string
 	for _, p := range ps {
@@ -102,7 +100,7 @@ func codes(ps []Problem) []string {
 }
 
 func TestTheValidTreePasses(t *testing.T) {
-	cp, ps := Read(validTree(t), opts(t))
+	cp, ps := Read(validTree(t), Options{})
 	if len(ps) != 0 {
 		t.Fatalf("problems: %v", ps)
 	}
@@ -251,7 +249,7 @@ func TestEveryRefusalHasAFixtureThatFailsForItAlone(t *testing.T) {
 		t.Run(code, func(t *testing.T) {
 			tree := validTree(t)
 			mutate(tree)
-			_, ps := Read(tree, opts(t))
+			_, ps := Read(tree, Options{})
 			if got := codes(ps); !slices.Equal(got, []string{code}) {
 				t.Errorf("codes = %v, want %s alone: %v", got, code, ps)
 			}
@@ -267,7 +265,7 @@ func TestAWithdrawnPickAndAHuggingFacePathWithDotSegmentsAreRefused(t *testing.T
 	}
 	x.Withdrawn = append(x.Withdrawn, Withdrawn{Kind: KindTaggers, Name: "wd", Reason: "unsafe", Since: "2027-01-10"})
 	tree["registry.json"] = &fstest.MapFile{Data: WrittenIndex(x)}
-	if _, ps := Read(tree, opts(t)); !slices.Equal(codes(ps), []string{CodeIndexPick}) || !strings.Contains(ps[0].Msg, `pick "wd" is withdrawn`) {
+	if _, ps := Read(tree, Options{}); !slices.Equal(codes(ps), []string{CodeIndexPick}) || !strings.Contains(ps[0].Msg, `pick "wd" is withdrawn`) {
 		t.Errorf("a withdrawn pick: %v", ps)
 	}
 	rev := strings.Repeat("0", 40)
@@ -277,7 +275,7 @@ func TestAWithdrawnPickAndAHuggingFacePathWithDotSegmentsAreRefused(t *testing.T
 		i := strings.Index(s, "https://huggingface.co/")
 		j := strings.Index(s[i:], `"`)
 		tree["taggers/wd/model.json"] = &fstest.MapFile{Data: []byte(s[:i] + "https://huggingface.co/" + path + s[i+j:])}
-		if _, ps := Read(tree, opts(t)); !slices.Equal(codes(ps), []string{CodeTaggerURL}) {
+		if _, ps := Read(tree, Options{}); !slices.Equal(codes(ps), []string{CodeTaggerURL}) {
 			t.Errorf("%s: %v", path, ps)
 		}
 		if ModelFileURL("https://huggingface.co/" + path) {
@@ -301,23 +299,23 @@ func TestAPullRequestChangesOneFileOfOneKindOutsideTheMaintainersPaths(t *testin
 	} {
 		head := maps.Clone(validTree(t))
 		change(head)
-		_, ps := PullRequest(base, head, "someone", "leqwin", opts(t))
+		_, ps := PullRequest(base, head, "someone", "leqwin", Options{})
 		if got := codes(ps); !slices.Equal(got, []string{code}) {
 			t.Errorf("%s: codes = %v", code, got)
 		}
-		if _, ps := PullRequest(base, head, "leqwin", "leqwin", opts(t)); len(ps) != 0 {
+		if _, ps := PullRequest(base, head, "leqwin", "leqwin", Options{}); len(ps) != 0 {
 			t.Errorf("%s: the maintainer may: %v", code, ps)
 		}
 	}
 	head := maps.Clone(validTree(t))
 	head["apps/b.json"] = head["apps/sender.json"]
-	if ch, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); len(ps) != 0 || !slices.Equal(ch.Paths, []string{"apps/b.json"}) {
+	if ch, ps := PullRequest(base, head, "someone", "leqwin", Options{}); len(ps) != 0 || !slices.Equal(ch.Paths, []string{"apps/b.json"}) {
 		t.Errorf("one new app: %v %v", ch.Paths, ps)
 	}
 	head = maps.Clone(validTree(t))
 	head["apps/sender.json"] = &fstest.MapFile{Data: []byte("{")}
 	head["themes/mine/theme.css"] = &fstest.MapFile{Data: []byte("body{}")}
-	_, ps := PullRequest(validTree(t), head, "leqwin", "leqwin", opts(t))
+	_, ps := PullRequest(validTree(t), head, "leqwin", "leqwin", Options{})
 	if got := codes(ps); !slices.Equal(got, []string{CodeJSON, CodeThemeCSS}) {
 		t.Errorf("a pull request reports its own files' problems: %v", ps)
 	}
@@ -337,7 +335,7 @@ func TestThePullRequestSummaryNamesWhatAReviewerWatches(t *testing.T) {
 	pinned.Commit, pinned.Assets, pinned.Asks = next, nil, []string{"read", "write", "delete"}
 	head["plugins/simple-edit.json"] = &fstest.MapFile{Data: indent(pinned)}
 	head["taggers/joy/model.json"] = base["taggers/wd/model.json"]
-	ch, _ := PullRequest(base, head, "leqwin", "leqwin", opts(t))
+	ch, _ := PullRequest(base, head, "leqwin", "leqwin", Options{})
 	for _, want := range []string{"rules/names: blonde now renames to yellow_hair, was blonde_hair (all sites)", `rules/noai: new skip "gore" (all sites)`, "rules/noai: blonde is also in names", "sites/safebooru: new host cdn.safebooru.org",
 		"plugins/simple-edit: pinned to https://github.com/monbooru/registry at " + next + ", path examples/simple-edit", "plugins/simple-edit: asks read, write, delete",
 		"taggers/joy: model.onnx from https://huggingface.co/SmilingWolf/wd-swinv2-tagger-v3/resolve/" + rev + "/model.onnx"} {
@@ -357,7 +355,7 @@ func TestAReaderSkipsWhatItCannotReadAndNamesANewerFormat(t *testing.T) {
 	tree["apps/later.json"] = &fstest.MapFile{Data: []byte(`{"format": 2, "title": "x"}`)}
 	tree["apps/broken.json"] = &fstest.MapFile{Data: []byte(`{`)}
 	tree["apps/extra.json"] = &fstest.MapFile{Data: []byte(strings.Replace(string(tree["apps/sender.json"].Data), `"format": 1,`, `"format": 1, "added_later": true,`, 1))}
-	o := opts(t)
+	o := Options{}
 	o.Reader = true
 	cp, _ := Read(tree, o)
 	if !slices.Equal(cp.Newer[KindApps], []string{"later"}) || cp.NotRead != 1 {
@@ -408,7 +406,7 @@ func TestOnlineChecksSizesCommitsAndLinks(t *testing.T) {
 		r.URL.Scheme, r.URL.Host = target.Scheme, target.Host
 		return http.DefaultTransport.RoundTrip(r)
 	})}
-	cp, _ := Read(validTree(t), opts(t))
+	cp, _ := Read(validTree(t), Options{})
 	small := sha256.Sum256([]byte("tag,count\n"))
 	wd := cp.Taggers["wd"]
 	wd.Files = append(wd.Files, worker.CatalogFile{URL: strings.Replace(wd.Files[0].URL, "model.onnx", "tags.csv", 1), Filename: "tags.csv", Size: 10, SHA256: hex.EncodeToString(small[:])})
@@ -457,12 +455,35 @@ func TestASiteReadsAsItsShippedProfile(t *testing.T) {
 		if len(p.TagRules) > 0 || name == "idolcomplex" {
 			continue
 		}
-		s, ps := ParseSite(name, WrittenSite(SiteFromProfile(p, "x")), Options{Reader: true, Own: own})
+		s, ps := ParseSite(name, WrittenSite(SiteFromProfile(p, "x")), Options{Reader: true})
 		if len(ps) > 0 {
 			t.Fatalf("%s: %v", name, ps)
 		}
 		if got := s.Profile(); !reflect.DeepEqual(got, p) {
 			t.Errorf("%s reads as %+v, want %+v", name, got, p)
+		}
+	}
+}
+
+func TestOnlyAKnownExpressionIsRunAsCode(t *testing.T) {
+	known := map[string]any{"keywords": map[string]any{"post_url": "{url}"}, "keywords-eval": true}
+	for _, tc := range []struct {
+		name, site string
+		options    map[string]any
+		refused    bool
+	}{
+		{"the one monloader knows", "deviantart", known, false},
+		{"on another site", "danbooru", known, true},
+		{"another expression", "deviantart", map[string]any{"keywords": map[string]any{"post_url": "{url!r}"}, "keywords-eval": true}, true},
+		{"one more keyword", "deviantart", map[string]any{"keywords": map[string]any{"post_url": "{url}", "source": "{url}"}, "keywords-eval": true}, true},
+		{"no keywords", "deviantart", map[string]any{"keywords-eval": true}, true},
+		{"not read as code", "deviantart", map[string]any{"keywords": map[string]any{"post_url": "{other}"}}, false},
+	} {
+		p := shipped(t)[tc.site]
+		p.Options = tc.options
+		_, ps := ParseSite(tc.site, WrittenSite(SiteFromProfile(p, "x")), Options{Reader: true})
+		if got := slices.Contains(codes(ps), CodeSiteEval); got != tc.refused {
+			t.Errorf("%s: refused %v, want %v: %v", tc.name, got, tc.refused, ps)
 		}
 	}
 }
@@ -474,10 +495,10 @@ func TestASiteFileNamesNoAuthor(t *testing.T) {
 		t.Fatalf("a site is written with a by:\n%s", file)
 	}
 	withBy := []byte(strings.Replace(string(file), `"description": "Danbooru",`, `"description": "Danbooru",`+"\n"+`  "by": "someone",`, 1))
-	if _, ps := ParseSite("danbooru", withBy, Options{Own: own}); len(ps) == 0 {
+	if _, ps := ParseSite("danbooru", withBy, Options{}); len(ps) == 0 {
 		t.Error("the check takes a site that names an author")
 	}
-	if _, ps := ParseSite("danbooru", withBy, Options{Reader: true, Own: own}); len(ps) > 0 {
+	if _, ps := ParseSite("danbooru", withBy, Options{Reader: true}); len(ps) > 0 {
 		t.Errorf("a reader refuses a site that still names an author: %v", ps)
 	}
 }
@@ -490,7 +511,7 @@ func TestASetCarriesRulesForATaggersLabels(t *testing.T) {
 	}
 	tree := validTree(t)
 	tree["rules/extra.json"] = &fstest.MapFile{Data: WrittenRuleSet(RuleSet{Format: 1, Description: "Extra", By: "x", Rules: ok})}
-	cp, ps := Read(tree, opts(t))
+	cp, ps := Read(tree, Options{})
 	if len(ps) > 0 {
 		t.Fatalf("valid tagger rules refused: %v", ps)
 	}
@@ -510,7 +531,7 @@ func TestASetCarriesRulesForATaggersLabels(t *testing.T) {
 	} {
 		tree := validTree(t)
 		tree["rules/extra.json"] = &fstest.MapFile{Data: WrittenRuleSet(RuleSet{Format: 1, Description: "Extra", By: "x", Rules: []Rule{bad}})}
-		if _, ps := Read(tree, opts(t)); len(ps) == 0 {
+		if _, ps := Read(tree, Options{}); len(ps) == 0 {
 			t.Errorf("%+v is taken", bad)
 		}
 	}
@@ -532,7 +553,7 @@ func TestAPullRequestReportsWhatItBreaksInAFileItDidNotTouch(t *testing.T) {
 	head := maps.Clone(base)
 	delete(head, "taggers/wd/model.json")
 	delete(head, "taggers/wd/dispatch_default.json")
-	_, ps := PullRequest(base, head, "leqwin", "leqwin", opts(t))
+	_, ps := PullRequest(base, head, "leqwin", "leqwin", Options{})
 	if got := codes(ps); !slices.Equal(got, []string{CodeIndexPick}) {
 		t.Errorf("codes = %v", ps)
 	}
@@ -540,7 +561,7 @@ func TestAPullRequestReportsWhatItBreaksInAFileItDidNotTouch(t *testing.T) {
 
 func TestTheStarRuleCountsTheNameNotItsCategory(t *testing.T) {
 	for tag, want := range map[string]bool{"artist:ab*": true, "meta:x*y": true, "artist:abc*": false, "copyright:*_(cosplay)": false} {
-		_, ps := ParseRuleSet("extra", WrittenRuleSet(RuleSet{Format: 1, Description: "Extra", By: "x", Rules: []Rule{{Tag: tag, Drop: true}}}), opts(t))
+		_, ps := ParseRuleSet("extra", WrittenRuleSet(RuleSet{Format: 1, Description: "Extra", By: "x", Rules: []Rule{{Tag: tag, Drop: true}}}), Options{})
 		if got := slices.Contains(codes(ps), CodeRuleStar); got != want {
 			t.Errorf("%s: refused %v, problems %v", tag, got, ps)
 		}
@@ -566,7 +587,7 @@ func TestTheCheckerReadsNoFileThroughALink(t *testing.T) {
 			t.Skip(err)
 		}
 	}
-	cp, ps := Read(os.DirFS(dir), opts(t))
+	cp, ps := Read(os.DirFS(dir), Options{})
 	if len(cp.Sites) != 0 || cp.Index.Format != 0 {
 		t.Errorf("read through a link: %d sites, index %+v", len(cp.Sites), cp.Index)
 	}
@@ -592,7 +613,7 @@ func TestANameDoesNotEndInADot(t *testing.T) {
 	}
 	tree := validTree(t)
 	tree["rules/extra..json"] = tree["rules/noai.json"]
-	_, ps := Read(tree, opts(t))
+	_, ps := Read(tree, Options{})
 	if got := codes(ps); !slices.Equal(got, []string{CodeName}) {
 		t.Errorf("codes = %v", ps)
 	}
@@ -621,7 +642,7 @@ func TestATaggerFileWithNoNameIsNamedInItsRefusal(t *testing.T) {
 		model = strings.Replace(model, from, to, 1)
 	}
 	tree["taggers/wd/model.json"] = &fstest.MapFile{Data: []byte(model)}
-	_, ps := Read(tree, opts(t))
+	_, ps := Read(tree, Options{})
 	for _, p := range ps {
 		if strings.HasPrefix(p.Msg, " ") {
 			t.Errorf("a refusal with no subject: %q", p.Msg)
@@ -637,11 +658,11 @@ func TestAContributorChangesNothingOutsideTheSixKinds(t *testing.T) {
 	for _, p := range []string{"publish.sh", ".gitattributes", ".github/workflows/sync.yml", ".github/CODEOWNERS", "README.md", "POLICY.md", "examples/plugins/simple-edit/main.go"} {
 		head := maps.Clone(base)
 		head[p] = &fstest.MapFile{Data: []byte("changed\n")}
-		_, ps := PullRequest(base, head, "someone", "leqwin", opts(t))
+		_, ps := PullRequest(base, head, "someone", "leqwin", Options{})
 		if got := codes(ps); !slices.Equal(got, []string{CodeMaintainers}) || !slices.ContainsFunc(ps, func(x Problem) bool { return x.Path == p }) {
 			t.Errorf("%s: %v", p, ps)
 		}
-		if _, ps := PullRequest(base, head, "leqwin", "leqwin", opts(t)); len(ps) != 0 {
+		if _, ps := PullRequest(base, head, "leqwin", "leqwin", Options{}); len(ps) != 0 {
 			t.Errorf("%s: the maintainer may: %v", p, ps)
 		}
 	}
@@ -681,11 +702,11 @@ func TestAContributorSendsAPluginOrATaggerButNoAssets(t *testing.T) {
 		head := maps.Clone(base)
 		path, file := plugin(c.name, c.change)
 		head[path] = file
-		_, ps := PullRequest(base, head, "someone", "leqwin", opts(t))
+		_, ps := PullRequest(base, head, "someone", "leqwin", Options{})
 		if got := codes(ps); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v", name, ps)
 		}
-		if _, ps := PullRequest(base, head, "leqwin", "leqwin", opts(t)); len(ps) != 0 {
+		if _, ps := PullRequest(base, head, "leqwin", "leqwin", Options{}); len(ps) != 0 {
 			t.Errorf("%s: the maintainer may: %v", name, ps)
 		}
 	}
@@ -693,17 +714,17 @@ func TestAContributorSendsAPluginOrATaggerButNoAssets(t *testing.T) {
 	head := maps.Clone(base)
 	head["taggers/joy/model.json"] = base["taggers/wd/model.json"]
 	head["taggers/joy/dispatch_default.json"] = base["taggers/wd/dispatch_default.json"]
-	if ch, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); len(ps) != 0 || !slices.Equal(ch.Paths, []string{"taggers/joy/dispatch_default.json", "taggers/joy/model.json"}) {
+	if ch, ps := PullRequest(base, head, "someone", "leqwin", Options{}); len(ps) != 0 || !slices.Equal(ch.Paths, []string{"taggers/joy/dispatch_default.json", "taggers/joy/model.json"}) {
 		t.Errorf("one new tagger: %v %v", ch.Paths, ps)
 	}
 	head["taggers/tag/model.json"] = base["taggers/wd/model.json"]
-	if _, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); !slices.Equal(codes(ps), []string{CodeOneFile}) {
+	if _, ps := PullRequest(base, head, "someone", "leqwin", Options{}); !slices.Equal(codes(ps), []string{CodeOneFile}) {
 		t.Errorf("two new taggers: %v", ps)
 	}
 
 	head = maps.Clone(base)
 	head["registry.json"] = &fstest.MapFile{Data: []byte(strings.Replace(string(base["registry.json"].Data), `"notice": ""`, `"notice": "hello"`, 1))}
-	if _, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); !slices.Equal(codes(ps), []string{CodeMaintainers}) {
+	if _, ps := PullRequest(base, head, "someone", "leqwin", Options{}); !slices.Equal(codes(ps), []string{CodeMaintainers}) {
 		t.Errorf("registry.json: %v", ps)
 	}
 }
@@ -715,7 +736,7 @@ func TestAPullRequestReadsNoGitFolder(t *testing.T) {
 	head[".git/HEAD"] = &fstest.MapFile{Data: []byte("0123\n")}
 	head[".git/objects/ab/cd"] = &fstest.MapFile{Data: []byte("x")}
 	head["apps/b.json"] = head["apps/sender.json"]
-	if ch, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); len(ps) != 0 || !slices.Equal(ch.Paths, []string{"apps/b.json"}) {
+	if ch, ps := PullRequest(base, head, "someone", "leqwin", Options{}); len(ps) != 0 || !slices.Equal(ch.Paths, []string{"apps/b.json"}) {
 		t.Errorf("paths %v, problems %v", ch.Paths, ps)
 	}
 }
@@ -741,7 +762,7 @@ func TestASetsAuthorIsThePullRequestsAndStaysTheirs(t *testing.T) {
 		} else {
 			head[c.path] = set(c.by)
 		}
-		_, ps := PullRequest(base, head, c.author, "leqwin", opts(t))
+		_, ps := PullRequest(base, head, c.author, "leqwin", Options{})
 		if got := slices.Equal(codes(ps), []string{CodeSetBy}); got != c.refused || (!c.refused && len(ps) != 0) {
 			t.Errorf("%s: %v", name, ps)
 		}
@@ -758,13 +779,13 @@ func TestAPluginsPathAndAnAppsPlatformAreOneLineOfPlainCharacters(t *testing.T) 
 		return indent(p)
 	}
 	for path, ok := range map[string]bool{"examples/simple-edit": true, "cmd/v1.2_x": true, "a\nb": false, "a/../b": false, "..": false, "/abs": false, "a//b": false, "a b": false, "a/": false, "a$(x)": false} {
-		_, ps := ParsePlugin("simple-edit", plugin(path), opts(t))
+		_, ps := ParsePlugin("simple-edit", plugin(path), Options{})
 		if refused := slices.Contains(codes(ps), CodePluginSource); refused == ok {
 			t.Errorf("path %q: %v", path, ps)
 		}
 	}
 	app := strings.Replace(string(validTree(t)["apps/sender.json"].Data), `"platform": "Android"`, `"platform": "Android\nwindows"`, 1)
-	if _, ps := ParseApp("sender", []byte(app), opts(t)); !slices.Contains(codes(ps), CodeAppField) {
+	if _, ps := ParseApp("sender", []byte(app), Options{}); !slices.Contains(codes(ps), CodeAppField) {
 		t.Errorf("a platform of two lines: %v", ps)
 	}
 }

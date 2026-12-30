@@ -18,7 +18,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/registry"
 )
 
@@ -43,12 +42,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "usage: registry-check [-online] [-github] [-fix] [-base DIR -author LOGIN] DIR")
 		return 2
 	}
-	own, err := mapping.ShippedProfiles()
-	if err != nil {
-		_, _ = fmt.Fprintln(stderr, err)
-		return 2
-	}
-	o := registry.Options{Own: own}
+	o := registry.Options{}
 	dir := fl.Arg(0)
 	tree := os.DirFS(dir)
 

@@ -105,7 +105,7 @@ func serveRegistry(t *testing.T) *registryServer {
 }
 
 func storeOpts(t *testing.T) func() Options {
-	o := Options{Reader: true, Own: shipped(t)}
+	o := Options{Reader: true}
 	return func() Options { return o }
 }
 
@@ -346,7 +346,7 @@ func TestANewCopyIsInUseBeforeItsStatsAnswer(t *testing.T) {
 		packed = append(packed, tarEntry{name: "registry-main/" + p, data: f.Data})
 	}
 	rs.archive.Store(tarball(t, packed...))
-	o := Options{Reader: true, Own: shipped(t), Home: stats.URL}
+	o := Options{Reader: true, Home: stats.URL}
 	s := OpenStore(t.TempDir(), "v1.16.0", func() Options { return o })
 	s.client = stats.Client()
 	s.Refresh(rs.URL)
@@ -382,7 +382,7 @@ func TestTheStatsAreAskedAgainWhenTheArchiveIsUnchanged(t *testing.T) {
 		packed = append(packed, tarEntry{name: "registry-main/" + p, data: f.Data})
 	}
 	rs.archive.Store(tarball(t, packed...))
-	o := Options{Reader: true, Own: shipped(t), Home: stats.URL}
+	o := Options{Reader: true, Home: stats.URL}
 	s := OpenStore(t.TempDir(), "v1.16.0", func() Options { return o })
 	s.client = stats.Client()
 	s.RefreshNow(rs.URL)
@@ -519,7 +519,7 @@ func TestASignedManifestIsKeptOnlyWhenItChecks(t *testing.T) {
 func TestABundleNeedsEveryFileOfTheEntryListedAsItIs(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	tree := validTree(t)
-	cp, _ := Read(tree, Options{Reader: true, Own: shipped(t)})
+	cp, _ := Read(tree, Options{Reader: true})
 	model := tree["taggers/wd/model.json"].Data
 	dispatch := tree["taggers/wd/dispatch_default.json"].Data
 	plugin := tree["plugins/simple-edit.json"].Data

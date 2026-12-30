@@ -65,7 +65,7 @@ func (s *Server) registryOptions() registry.Options {
 	for _, site := range s.Conf.Current().Sites {
 		sites[site.Name] = true
 	}
-	return registry.Options{Reader: true, Own: own, Sites: sites, Home: s.registryWeb()}
+	return registry.Options{Reader: true, Sites: sites, Home: s.registryWeb()}
 }
 
 func (s *Server) openRegistry() {

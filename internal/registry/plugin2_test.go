@@ -100,7 +100,7 @@ func withFormat2(t *testing.T) fstest.MapFS {
 
 func TestAContract2PluginsFileReadsBesideAContract1Ones(t *testing.T) {
 	tree := withFormat2(t)
-	cp, ps := Read(tree, opts(t))
+	cp, ps := Read(tree, Options{})
 	if len(ps) != 0 || len(cp.Plugins) != 3 {
 		t.Fatalf("%d plugins, problems %v", len(cp.Plugins), ps)
 	}
@@ -190,14 +190,14 @@ func TestAFormat2PluginIsRefusedForEachRuleAlone(t *testing.T) {
 			}
 			tree := withFormat2(t)
 			tree["plugins/upscale.json"] = &fstest.MapFile{Data: []byte(strings.Replace(upscale2, c.from, c.to, 1))}
-			_, ps := Read(tree, opts(t))
+			_, ps := Read(tree, Options{})
 			if len(ps) != 1 || ps[0].Code != c.code || !strings.Contains(ps[0].Msg, c.says) {
 				t.Errorf("problems = %v, want one %s saying %q", ps, c.code, c.says)
 			}
 			if c.code == CodeWrittenForm || c.code == CodeUnknownField {
 				return
 			}
-			o := opts(t)
+			o := Options{}
 			o.Reader = true
 			if cp, _ := Read(tree, o); len(cp.Plugins) != 2 && c.says != `unknown event "image.eaten"` {
 				t.Error("the tab's reader lists it")
@@ -219,13 +219,13 @@ func TestALinkPluginDeclaresItsModelToo(t *testing.T) {
 	link = strings.Replace(link, `"language": "go"`, `"language": "python"`, 1)
 	tree := validTree(t)
 	tree["plugins/upscale.json"] = &fstest.MapFile{Data: []byte(link)}
-	cp, ps := Read(tree, opts(t))
+	cp, ps := Read(tree, Options{})
 	if len(ps) != 0 || len(cp.Plugins["upscale"].Models) != 1 || cp.Plugins["upscale"].Installable() {
 		t.Errorf("read as %+v: %v", cp.Plugins["upscale"], ps)
 	}
 	for _, c := range []struct{ from, to, code string }{{`"scale": 4`, `"scale": 3`, CodeModelKind}, {`"name": "realesrgan-x4"`, `"name": "other-x4"`, CodePluginModels}} {
 		tree["plugins/upscale.json"] = &fstest.MapFile{Data: []byte(strings.Replace(link, c.from, c.to, 1))}
-		if _, ps := Read(tree, opts(t)); !slices.Equal(codes(ps), []string{c.code}) {
+		if _, ps := Read(tree, Options{}); !slices.Equal(codes(ps), []string{c.code}) {
 			t.Errorf("%s: %v", c.to, ps)
 		}
 	}
@@ -235,7 +235,7 @@ func TestAProblemOfAModelNamesItsOwnLine(t *testing.T) {
 	second := strings.NewReplacer(`"name": "realesrgan-x4"`, `"name": "second-x4"`, "xinntao", "").Replace(upscale2[strings.Index(upscale2, "    {\n      \"name\"") : strings.Index(upscale2, "\n  ],\n  \"repo\"")+1])
 	file := strings.Replace(upscale2, "\n  ],\n  \"repo\"", ",\n"+strings.TrimSuffix(second, "\n")+"\n  ],\n  \"repo\"", 1)
 	file = strings.Replace(file, "\"realesrgan-x4\"\n    ]", "\"realesrgan-x4\",\n      \"second-x4\"\n    ]", 1)
-	_, ps := ParsePlugin("upscale", []byte(file), opts(t))
+	_, ps := ParsePlugin("upscale", []byte(file), Options{})
 	want := 1 + strings.Count(file[:strings.Index(file, `"by": ""`)], "\n")
 	if len(ps) != 1 || ps[0].Code != CodeBy || ps[0].Line != want {
 		t.Errorf("%v, want line %d", ps, want)
@@ -263,7 +263,7 @@ func TestAWorkerHoldsItsModelsByName(t *testing.T) {
 		"a tagger's name":            {with("realesrgan-x4", "wd"), CodeNameFolded, `reads as "wd" of taggers/`},
 		"almost a tagger's":          {with("realesrgan-x4", "w-d"), CodeNameFolded, `reads as "wd" of taggers/`},
 	} {
-		_, ps := Read(c.tree, opts(t))
+		_, ps := Read(c.tree, Options{})
 		switch {
 		case c.code == "" && len(ps) == 0:
 		case len(ps) != 1 || ps[0].Code != c.code || ps[0].Path != "plugins/viewer.json" || !strings.Contains(ps[0].Msg, c.says):
@@ -275,18 +275,18 @@ func TestAWorkerHoldsItsModelsByName(t *testing.T) {
 func TestAContributorsModelMustBeTheOneAnotherPluginDeclares(t *testing.T) {
 	base, head := withFormat2(t), withFormat2(t)
 	head["plugins/viewer.json"] = &fstest.MapFile{Data: []byte(upscale2)}
-	if _, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); len(ps) != 0 {
+	if _, ps := PullRequest(base, head, "someone", "leqwin", Options{}); len(ps) != 0 {
 		t.Errorf("the same model: %v", ps)
 	}
 	head["plugins/a-viewer.json"] = &fstest.MapFile{Data: []byte(strings.Replace(upscale2, `"scale": 4`, `"scale": 2`, 1))}
 	delete(head, "plugins/viewer.json")
-	if _, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); !slices.Equal(codes(ps), []string{CodePluginModels}) {
+	if _, ps := PullRequest(base, head, "someone", "leqwin", Options{}); !slices.Equal(codes(ps), []string{CodePluginModels}) {
 		t.Errorf("another scale: %v", ps)
 	}
 }
 
 func TestWhatAPluginDeclaresIsWrittenByName(t *testing.T) {
-	p, ps := ParsePlugin("upscale", []byte(upscale2), opts(t))
+	p, ps := ParsePlugin("upscale", []byte(upscale2), Options{})
 	if len(ps) != 0 {
 		t.Fatal(ps)
 	}
@@ -294,7 +294,7 @@ func TestWhatAPluginDeclaresIsWrittenByName(t *testing.T) {
 	first.Name = "a-x4"
 	p.Models = append(p.Models, first)
 	p.Needs.Models = []string{"realesrgan-x4", "a-x4"}
-	if got, ps := ParsePlugin("upscale", WrittenPlugin(p), opts(t)); len(ps) != 0 || len(got.Models) != 2 || got.Models[0].Name != "a-x4" {
+	if got, ps := ParsePlugin("upscale", WrittenPlugin(p), Options{}); len(ps) != 0 || len(got.Models) != 2 || got.Models[0].Name != "a-x4" {
 		t.Errorf("written as %s: %v", WrittenPlugin(p), ps)
 	}
 }
@@ -303,7 +303,7 @@ func TestOnlyPluginsHaveAFormat2(t *testing.T) {
 	tree := withFormat2(t)
 	tree["apps/sender.json"] = &fstest.MapFile{Data: []byte(strings.Replace(string(tree["apps/sender.json"].Data), `"format": 1`, `"format": 2`, 1))}
 	tree["plugins/none.json"] = &fstest.MapFile{Data: []byte(strings.Replace(upscale2, `"format": 2`, `"format": 0`, 1))}
-	cp, ps := Read(tree, opts(t))
+	cp, ps := Read(tree, Options{})
 	if !slices.Equal(cp.Newer[KindApps], []string{"sender"}) || len(cp.Newer[KindPlugins]) != 0 || cp.NotRead != 1 {
 		t.Errorf("newer %v, not read %d: %v", cp.Newer, cp.NotRead, ps)
 	}
@@ -311,7 +311,7 @@ func TestOnlyPluginsHaveAFormat2(t *testing.T) {
 
 func TestAReaderTakesWhatALaterFormat2FileAdds(t *testing.T) {
 	later := strings.NewReplacer(`"image.deleted"`, `"image.eaten"`, `"grants": [`, `"hosts": [], "grants": [`, `"by"`, `"since": 2, "by"`).Replace(upscale2)
-	o := opts(t)
+	o := Options{}
 	o.Reader = true
 	p, ps := ParsePlugin("upscale", []byte(later), o)
 	if len(ps) != 0 || !slices.Equal(p.Needs.Events, []string{"image.eaten"}) {
@@ -356,17 +356,17 @@ func TestAContributorsFormat2PluginFollowsThePullRequestRules(t *testing.T) {
 		}
 		head := maps.Clone(base)
 		head["plugins/upscale.json"] = &fstest.MapFile{Data: []byte(c.head)}
-		if _, ps := PullRequest(base, head, "someone", "leqwin", opts(t)); !slices.Equal(codes(ps), c.want) {
+		if _, ps := PullRequest(base, head, "someone", "leqwin", Options{}); !slices.Equal(codes(ps), c.want) {
 			t.Errorf("%s: %v", name, ps)
 		}
-		if _, ps := PullRequest(base, head, "leqwin", "leqwin", opts(t)); len(ps) != 0 {
+		if _, ps := PullRequest(base, head, "leqwin", "leqwin", Options{}); len(ps) != 0 {
 			t.Errorf("%s: the maintainer may: %v", name, ps)
 		}
 	}
 
 	head := withFormat2(t)
 	head["plugins/other.json"] = head["plugins/upscale.json"]
-	if _, ps := PullRequest(validTree(t), head, "someone", "leqwin", opts(t)); !slices.Equal(codes(ps), []string{CodeOneFile}) {
+	if _, ps := PullRequest(validTree(t), head, "someone", "leqwin", Options{}); !slices.Equal(codes(ps), []string{CodeOneFile}) {
 		t.Errorf("two plugins in one pull request: %v", ps)
 	}
 }
@@ -378,7 +378,7 @@ func TestThePullRequestSummaryNamesAFormat2PluginsGrantsAndModels(t *testing.T) 
 			b["plugins/upscale.json"] = &fstest.MapFile{Data: []byte(base)}
 		}
 		h["plugins/upscale.json"] = &fstest.MapFile{Data: []byte(head)}
-		ch, _ := PullRequest(b, h, "leqwin", "leqwin", opts(t))
+		ch, _ := PullRequest(b, h, "leqwin", "leqwin", Options{})
 		return ch.Lines
 	}
 	if got, want := lines("", upscale2), []string{
@@ -431,7 +431,7 @@ func TestOnlineComparesAFormat2FileWithItsManifestAtTheCommit(t *testing.T) {
 		r.URL.Scheme, r.URL.Host = "http", strings.TrimPrefix(srv.URL, "http://")
 		return http.DefaultTransport.RoundTrip(r)
 	})}
-	cp, ps := Read(withFormat2(t), opts(t))
+	cp, ps := Read(withFormat2(t), Options{})
 	if len(ps) != 0 {
 		t.Fatal(ps)
 	}

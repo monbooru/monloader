@@ -26,9 +26,6 @@ import (
 type Options struct {
 	// Reader ignores unknown fields and the written form, as an app does.
 	Reader bool
-	// Own is the reading monloader's shipped profiles: a site may ask for
-	// keywords-eval only where its own profile of that name does.
-	Own map[string]mapping.Profile
 	// Sites are the names a rule's site may take, beside ptr.
 	Sites map[string]bool
 	// Taggers are the names a rule's tagger may take.
@@ -154,7 +151,7 @@ func ParseSite(name string, data []byte, o Options) (Site, []Problem) {
 			}
 		}
 	}
-	c.siteOptions(name, s.Options, o)
+	c.siteOptions(name, s.Options)
 	return s, c.problems
 }
 
@@ -162,7 +159,12 @@ func onHost(host, allowed string) bool {
 	return host == allowed || strings.HasSuffix(host, "."+allowed)
 }
 
-func (c *checker) siteOptions(name string, options map[string]any, o Options) {
+// evalKeywords holds the only keywords gallery-dl may run as code, by site.
+var evalKeywords = map[string]any{
+	"deviantart": map[string]any{"post_url": "{url}"},
+}
+
+func (c *checker) siteOptions(name string, options map[string]any) {
 	for key, v := range options {
 		switch key {
 		case "metadata":
@@ -188,9 +190,8 @@ func (c *checker) siteOptions(name string, options map[string]any, o Options) {
 				c.addAt(`"keywords"`, CodeSiteOptions, "options.keywords sets post_url or source to a string")
 			}
 		case "keywords-eval":
-			own, shipped := o.Own[name]
-			if !shipped || !reflect.DeepEqual(own.Options["keywords-eval"], v) || !reflect.DeepEqual(own.Options["keywords"], options["keywords"]) {
-				c.addAt(`"keywords-eval"`, CodeSiteEval, "keywords-eval makes gallery-dl run the keywords as code: only a site whose shipped profile has the same may")
+			if keywords, ok := evalKeywords[name]; !ok || v != true || !reflect.DeepEqual(options["keywords"], keywords) {
+				c.addAt(`"keywords-eval"`, CodeSiteEval, "keywords-eval makes gallery-dl run the keywords as code: only the expressions monloader knows may")
 			}
 		default:
 			c.addAt(`"`+key+`"`, CodeSiteOptions, "options.%s: a site's options are metadata and keywords", key)
