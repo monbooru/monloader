@@ -59,7 +59,7 @@ const folderPickerRoute = "/settings/folder-picker"
 var folderPickerKinds = map[string]webui.FolderPicker{
 	"site": {
 		Route: folderPickerRoute, Kind: "site", ID: "sd-folder", Name: "folder", Label: "Folder", Blank: "(default folder)", ScopeID: "sd-gallery", ScopeParam: "gallery", CountWord: "images",
-		Hint:        "Subfolder in the gallery. A folder picked when sending wins over this one.",
+		Hint:        "Subfolder in the gallery.",
 		NewHint:     "Not in monbooru yet; the first send there creates it.",
 		Unavailable: "monbooru unreachable",
 	},

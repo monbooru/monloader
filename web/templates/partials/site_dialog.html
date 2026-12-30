@@ -31,7 +31,7 @@
     {{template "webui/folder_picker" (.FolderPicker.WithValue .Folder)}}
     <div class="field"><label for="sd-label">Source label</label>
       <input type="text" id="sd-label" name="label" value="{{.Label}}" placeholder="(blank = the site name)">
-      <span class="field-hint">The name monbooru shows as the source. Images already sent keep the old one.</span>
+      <span class="field-hint">The source name monbooru shows.</span>
     </div>
     <div class="field"><label>Extra hosts</label>
       <div class="maprows" id="sd-hosts">
@@ -45,7 +45,7 @@
         {{end}}
       </div>
       <button type="button" class="btn-link-accent add-maprow" data-rows="sd-hosts">[+ add host]</button>
-      <span class="field-hint">Links on these hosts count as this site, subdomains included.</span>
+      <span class="field-hint">Links on these hosts count as this site.</span>
     </div>
   </div>
 
@@ -54,7 +54,7 @@
       <select name="auth" id="sd-auth">{{range .Auths}}<option value="{{.}}"{{if eq . $.Profile.Auth}} selected{{end}}>{{authLabel .}}</option>{{end}}</select>
     </div>
     <p class="field-hint auth-field auth-none">This site needs no login.</p>
-    <p class="field-hint auth-field auth-oauth">Run gallery-dl oauth:{{.Category}} once and put the tokens in the advanced tab's private options</p>
+    <p class="field-hint auth-field auth-oauth">Run gallery-dl oauth:{{.Category}}, then paste the tokens in advanced (private).</p>
     <div class="field auth-field auth-username"><label for="sd-username">Username</label><input type="text" id="sd-username" name="username" value="{{.Username}}">
       <span class="field-hint auth-field auth-keyuser">The API key is only sent with a username.</span></div>
     <div class="field auth-field auth-password"><label for="sd-password">Password</label><input type="password" id="sd-password" name="password" autocomplete="off" placeholder="{{if .HasPassword}}(set - leave blank to keep){{else}}(unset){{end}}">{{if .HasPassword}}<button type="submit" form="sd-clear-password" class="btn-link-accent">clear</button>{{end}}</div>
@@ -68,15 +68,14 @@
   </div>
 
   <div class="dialog-panel" id="sd-profile" hidden>
-    <p class="field-hint">How monloader reads this site: its ratings, its categories and its links.</p>
     <div class="settings-cols">
       <div class="field"><label for="sd-family">Family</label>
         <select name="family" id="sd-family">{{range .Families}}<option value="{{.}}"{{if eq . $.Profile.Family}} selected{{end}}>{{.}}</option>{{end}}</select>
-        <span class="field-hint">How this site's ratings and tags are read. Generic fits most sites.</span>
+        <span class="field-hint">Generic fits most sites.</span>
       </div>
       <div class="field"><label for="sd-kind">Kind</label>
         <select id="sd-kind" name="kind">{{range .Kinds}}<option value="{{.}}"{{if eq . $.Profile.Kind}} selected{{end}}>{{.}}</option>{{end}}</select>
-        <span class="field-hint">Which list the site appears under. A manga gallery is saved as one .cbz.</span>
+        <span class="field-hint">Manga galleries are saved as one .cbz.</span>
       </div>
       <div class="field"><label for="sd-default-rating">Default rating</label>
         <select id="sd-default-rating" name="default_rating">
@@ -93,16 +92,16 @@
       <input type="text" id="sd-md5-search" name="md5_search_template" value="{{.Profile.MD5Search}}" placeholder="https://site.example/posts?tags=md5:{md5}  (blank = no hash lookup)"></div>
     <div class="field"><label for="sd-older-tag">Older posts tag</label>
       <input type="text" id="sd-older-tag" name="older_tag" value="{{.Profile.OlderTag}}" placeholder="id:<{id}  (blank = the registry's tag, or count from the first post)">
-      <span class="field-hint">A search tag for the posts older than {id}. A long search continues with it</span></div>
+      <span class="field-hint">The site's search tag for posts older than {id}.</span></div>
     <div class="field"><label for="sd-example">Test URL</label>
       <input type="text" id="sd-example" name="example" value="{{.Profile.Example}}" placeholder="a post URL the Test button uses"></div>
     <div class="field">
       <label class="checkbox-inline"><input type="checkbox" name="needs_tags"{{if .Profile.NeedsTags}} checked{{end}}> Fetch tag categories</label>
-      <span class="field-hint">For sites that only give categories this way. One extra request per post.</span>
+      <span class="field-hint">One extra request per post.</span>
     </div>
     <div class="field">
       <label class="checkbox-inline"><input type="checkbox" name="has_notes"{{if .Profile.HasNotes}} checked{{end}}> Fetch note boxes</label>
-      <span class="field-hint">Sent to monbooru as annotations. One extra request per post with notes.</span>
+      <span class="field-hint">One extra request per post with notes.</span>
     </div>
     {{template "site_maps" .}}
     {{if .Custom}}<div class="field"><button type="submit" form="sd-reset-form" class="btn-danger" title="Delete the user profile file; the registry's or generic mapping applies again">Reset profile</button></div>{{end}}
@@ -119,7 +118,7 @@
   {{if not .PTR}}
   <div class="dialog-panel" id="sd-advanced" hidden>
     <div class="field"><label for="sd-user-agent">User agent</label><input type="text" id="sd-user-agent" name="user_agent" value="{{.UserAgent}}" placeholder="{{.DefaultAgent}}">
-      <span class="field-hint">Text sent as written, or a gallery-dl preset: +firefox, +chrome, +gallery-dl</span></div>
+      <span class="field-hint">Or a gallery-dl preset: +firefox, +chrome, +gallery-dl</span></div>
     <div class="field"><label>gallery-dl options (private){{if .HasOptions}} <button type="button" class="btn-sm" id="sd-options-reveal"
           hx-get="/sites/{{.Category}}/options" hx-target="#sd-options" hx-swap="innerHTML"
           hx-on::after-request="if (event.detail.successful) { document.getElementById('sd-options-edit').value = '1'; this.remove() }">Reveal</button>{{end}}</label>
