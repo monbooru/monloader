@@ -176,7 +176,7 @@ func (s *Server) profilesMissing() string {
 	if s.mapper.Synced() {
 		return ""
 	}
-	return "The site profiles are missing: a download can get wrong ratings and categories. " + cmp.Or(s.profilesState(), "They are being fetched from the registry.")
+	return "The site profiles are missing. " + cmp.Or(s.profilesState(), "They are being fetched from the registry.")
 }
 
 type profilesBanner struct{ Why string }
