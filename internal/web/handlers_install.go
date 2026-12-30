@@ -31,9 +31,13 @@ const (
 const installsOff = "Installs into monbooru are turned off in the options."
 
 type appCell struct {
-	Target      string
-	State       string
-	Warn        bool
+	// Target is empty when the line stands for every one of them.
+	Target string
+	State  string
+	// Why is the reason of State, on the line below it.
+	Why string
+	// Dim is a state that says nothing is there yet.
+	Dim, Warn   bool
 	Action      string
 	ActionLabel string
 	Confirm     string
@@ -55,7 +59,6 @@ type appCell struct {
 	// Options points to the options dialog, where what the cell lacks is set.
 	Options         bool
 	Warning         string
-	StateLink       string
 	Open, OpenLabel string
 	Disable         string
 	// Use makes an installed theme the one monloader shows.
@@ -69,7 +72,40 @@ func (c appCell) Acts() bool {
 	return c.Link != "" || c.Options || c.Action != "" || c.Remove != "" || c.Open != "" || c.Disable != "" || c.Use != ""
 }
 
-func (c appCell) StateOut() bool { return !strings.HasPrefix(c.StateLink, "/") }
+func (c appCell) same(o appCell) bool {
+	return c.State == o.State && c.Why == o.Why && c.Warn == o.Warn && c.Options == o.Options
+}
+
+// oneLine is a single cell for all when each says the same and none has an
+// action of its own.
+func oneLine(cells []appCell) []appCell {
+	for _, c := range cells {
+		own := c
+		own.Options = false
+		if own.Acts() || c.JobID > 0 || c.State == "" || !c.same(cells[0]) {
+			return cells
+		}
+	}
+	if len(cells) < 2 {
+		return cells
+	}
+	one := cells[0]
+	one.Target = ""
+	return []appCell{one}
+}
+
+func (c *appCell) because(why string) {
+	if why != "" && c.Why != "" {
+		c.Why += "; "
+	}
+	c.Why += why
+}
+
+// withdrawn reads what withdrawnState says.
+func (c *appCell) withdrawn(gone string) {
+	c.State, c.Why, _ = strings.Cut(gone, ": ")
+	c.Warn = true
+}
 
 func (s *Server) monbooruSettings(query url.Values, section string) string {
 	base := s.monbooruWebBase()
@@ -130,9 +166,9 @@ func (s *Server) jobCell(c *appCell, kind, name string) bool {
 	}
 	switch j.State {
 	case registry.JobQueued, registry.JobRunning:
-		c.State, c.JobID = jobState(j), j.ID
+		c.State, c.JobID, c.Dim = jobState(j), j.ID, true
 	case registry.JobFailed:
-		c.State, c.Warn = "failed: "+j.Reason, true
+		c.State, c.Why, c.Warn = "failed", j.Reason, true
 		return false
 	default:
 		return false
@@ -171,9 +207,9 @@ func withdrawnState(v registry.View, kind, name string) string {
 func offNote(reason string, off bool) string {
 	switch {
 	case reason == install.ReasonWithdrawn:
-		return "; monbooru turned it off"
+		return "monbooru turned it off"
 	case off:
-		return "; monbooru turns it off"
+		return "monbooru turns it off"
 	}
 	return ""
 }
@@ -262,7 +298,7 @@ func (s *Server) themeRows(v registry.View, st install.View, banner string) []in
 					break
 				}
 				kept = true
-				c.State, c.Warn = gone, true
+				c.withdrawn(gone)
 				if inUse {
 					c.State += ", in use"
 				} else {
@@ -298,6 +334,7 @@ func (s *Server) themeRows(v registry.View, st install.View, banner string) []in
 		if gone != "" && !kept {
 			continue
 		}
+		row.Cells = oneLine(row.Cells)
 		rows = append(rows, row)
 	}
 	return rows
@@ -344,6 +381,7 @@ func (s *Server) taggerRows(v registry.View, st install.View, banner string) []i
 			if gone != "" && !kept {
 				continue
 			}
+			row.Cells = oneLine(row.Cells)
 		}
 		rows = append(rows, row)
 	}
@@ -359,7 +397,8 @@ func (s *Server) taggerCell(w install.Worker, name string, on installer.TaggerSt
 	i := slices.IndexFunc(w.Models, func(m install.Model) bool { return m.Name == name })
 	if gone != "" {
 		if i >= 0 {
-			c.State, c.Warn = gone+offNote(w.Models[i].Reason, off), true
+			c.withdrawn(gone)
+			c.because(offNote(w.Models[i].Reason, off))
 			if !old {
 				c.Remove, c.RemoveConfirm = removeAction(registry.KindTaggers, name, w.Name), "Remove "+name+" from "+w.Name+"? Once no worker holds it, its thresholds and galleries go too."
 			}
@@ -373,7 +412,7 @@ func (s *Server) taggerCell(w install.Worker, name string, on installer.TaggerSt
 		if c.State == "" {
 			c.State = "installed"
 			if w.Models[i].Enabled {
-				c.State = "installed, enabled"
+				c.State = "enabled"
 			} else if c.Open = s.monbooruSettings(nil, "tagger-config-summary-"+name); c.Open != "" {
 				c.OpenLabel = "Turn on ↗"
 			}
@@ -384,7 +423,8 @@ func (s *Server) taggerCell(w install.Worker, name string, on installer.TaggerSt
 		}
 		switch on.Stand {
 		case installer.NeedsToken:
-			c.State, c.Options = c.State+"; its update needs a Hugging Face token", true
+			c.because("its update needs a Hugging Face token")
+			c.Options = true
 		case installer.Ready:
 			c.Action, c.ActionLabel = installAction(registry.KindTaggers, name, w.Name, "Update")
 			if w.State == install.WorkerAsleep {
@@ -399,6 +439,7 @@ func (s *Server) taggerCell(w install.Worker, name string, on installer.TaggerSt
 		}
 		return c
 	}
+	c.Dim = true
 	switch on.Stand {
 	case installer.OldMonworker:
 		c.State = "needs monworker v1.1.0"
@@ -407,7 +448,7 @@ func (s *Server) taggerCell(w install.Worker, name string, on installer.TaggerSt
 		c.State = cmp.Or(unsigned, "not in this worker's list")
 		return c
 	case installer.Offline:
-		c.State, c.Warn = "offline", true
+		c.State = "offline"
 		return c
 	case installer.Paused:
 		c.State = "paused"
@@ -416,7 +457,7 @@ func (s *Server) taggerCell(w install.Worker, name string, on installer.TaggerSt
 		c.State, c.Warn = "read-only", true
 		return c
 	case installer.NeedsToken:
-		c.State, c.Options = "needs a Hugging Face token", true
+		c.State, c.StateTitle, c.Options = "needs a token", "needs a Hugging Face token", true
 		return c
 	case installer.NoSpace:
 		c.State, c.Warn = "no space", true
@@ -424,10 +465,7 @@ func (s *Server) taggerCell(w install.Worker, name string, on installer.TaggerSt
 	}
 	label := "Install"
 	if i >= 0 {
-		c.State, c.Warn = string(w.Models[i].State), true
-		if w.Models[i].Reason != "" {
-			c.State += " " + w.Models[i].Reason
-		}
+		c.State, c.Why, c.Warn = string(w.Models[i].State), w.Models[i].Reason, true
 	}
 	if j, ok := s.jobFor(registry.KindTaggers, name, w.Name); ok && j.State == registry.JobFailed {
 		label = "Retry"
@@ -627,35 +665,38 @@ func (s *Server) pluginRows(v registry.View, st install.View, banner string) []i
 		on := installer.PluginOn(v, st, name)
 		switch {
 		case gone != "":
-			c.State, c.Warn = gone, true
+			c.withdrawn(gone)
 			if up := st.Plugins[i].State; installer.PluginUp(up) {
 				c.State += ", " + string(up)
-				c.StateLink = s.monbooruSettings(nil, registry.KindPlugins)
+				if c.Open = s.monbooruSettings(nil, registry.KindPlugins); c.Open != "" {
+					c.OpenLabel = "Settings ↗"
+				}
 				c.Disable = "/registry/disable?" + url.Values{"name": {name}}.Encode()
 			} else {
 				remove()
 			}
-			c.State += offNote(st.Plugins[i].Reason, st.Signed && v.Manifest.IsWithdrawn(registry.KindPlugins, name))
+			c.because(offNote(st.Plugins[i].Reason, st.Signed && v.Manifest.IsWithdrawn(registry.KindPlugins, name)))
 		case s.jobCell(&c, registry.KindPlugins, name):
 		case i >= 0:
-			failed := c.State
-			c.Warn = false
-			enable := s.monbooruSettings(url.Values{"enable": {name}}, "plugins")
+			failed := c
+			c.Why, c.Warn = "", false
+			enable := func() {
+				if c.Open = s.monbooruSettings(url.Values{"enable": {name}}, "plugins"); c.Open != "" {
+					c.OpenLabel = "Enable ↗"
+				}
+			}
 			switch c.State = string(st.Plugins[i].State); st.Plugins[i].State {
 			case install.Waiting:
-				c.State, c.StateLink = "waiting for approval", enable
+				c.State = "waiting for approval"
+				enable()
 			case install.AsksMore:
-				c.State, c.StateLink = "asks for more", enable
-				if why := st.Plugins[i].Reason; why != "" {
-					c.State += ": " + why
-				}
+				c.State, c.Why = "asks for more", st.Plugins[i].Reason
+				enable()
 			case install.Failing:
-				c.State, c.Warn = "failing "+st.Plugins[i].Reason, true
+				c.State, c.Why, c.Warn = "failing", st.Plugins[i].Reason, true
 			case install.Installed, install.Stopped:
-				c.State = "installed · stopped"
-				if enable != "" {
-					c.Open, c.OpenLabel = enable, "Enable ↗"
-				}
+				c.State, c.StateTitle = "stopped", "installed, not enabled in monbooru"
+				enable()
 			case install.Running, install.Starting:
 				c.State, c.Disable = string(install.Running), "/registry/disable?"+url.Values{"name": {name}}.Encode()
 			}
@@ -667,15 +708,15 @@ func (s *Server) pluginRows(v registry.View, st install.View, banner string) []i
 			case on.Stand == installer.MustStop:
 				c.State += " · update waits"
 			case on.Stand == installer.NeedsMonbooru:
-				c.State += "; its update needs monbooru " + p.Monbooru
+				c.because("its update needs monbooru " + p.Monbooru)
 			case on.Stand == installer.Ready:
 				c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "Update")
 				c.confirmPlugin("Update", name, p, row.Models)
 				if installer.PluginUp(st.Plugins[i].State) {
 					c.ConfirmNote = "monbooru stops it for the update and starts it again.\n" + c.ConfirmNote
 				}
-				if failed != "" {
-					c.State, c.Warn = failed, true
+				if failed.State != "" {
+					c.State, c.StateTitle, c.Why, c.Warn = failed.State, "", failed.Why, true
 				}
 			}
 		case on.Stand == installer.ByHand:
@@ -695,6 +736,7 @@ func (s *Server) pluginRows(v registry.View, st install.View, banner string) []i
 			c.Action, c.ActionLabel = installAction(registry.KindPlugins, name, targetMonbooru, "Install")
 			c.confirmPlugin("Install", name, p, row.Models)
 		}
+		c.Dim = c.Dim || i < 0
 		for j := range row.Models {
 			m := &row.Models[j]
 			m.Warn = i >= 0 && m.missing()
@@ -704,7 +746,7 @@ func (s *Server) pluginRows(v registry.View, st install.View, banner string) []i
 			for k := range m.Rows {
 				m.Rows[k].Warn = m.Rows[k].Warn || m.Warn && !m.busy
 				if gone != "" || installer.TooOld(p, st) || m.missing() && i < 0 && c.Action != "" {
-					m.Rows[k].Act = nil
+					m.Rows[k].Action = ""
 				}
 			}
 		}

@@ -1,10 +1,10 @@
 {{define "reg_votes"}}{{if .VoteURL}} <a href="{{.VoteURL}}" target="_blank" rel="noopener" class="status-dim" title="Thumbs up and down on its discussion">+{{.Up}}{{if .Down}} −{{.Down}}{{end}}</a>{{else if or .Up .Down}} <span class="status-dim">+{{.Up}}{{if .Down}} −{{.Down}}{{end}}</span>{{end}}{{if .Stars}} <span class="status-dim" title="Stars of its repository">★{{.Stars}}</span>{{end}}{{end}}
 
-{{define "reg_votes_inline"}}{{if or .VoteURL .Up .Down .Stars}}<span class="reg-inline-votes">{{template "reg_votes" .}}</span>{{end}}{{end}}
+{{define "reg_votes_inline"}}{{if or .By .VoteURL .Up .Down .Stars}}<span class="reg-inline-votes{{if .By}} has-by{{end}}">{{with .By}}<span class="status-dim">by {{.}}</span>{{end}}{{template "reg_votes" .}}</span>{{end}}{{end}}
 
-{{define "reg_votes_heads"}}<th class="c-votes" title="Thumbs up and down on its discussion">{{template "reg_sort" dict "Place" . "By" "votes" "Label" "Votes"}}</th><th class="c-stars" title="Stars of its repository">{{template "reg_sort" dict "Place" . "By" "stars" "Label" "Stars"}}</th>{{end}}
+{{define "reg_votes_heads"}}<th class="c-votes" title="Thumbs up and down on its discussion">{{template "reg_sort" dict "Place" .Place "By" "votes" "Label" "Votes"}}</th>{{if .Stars}}<th class="c-stars" title="Stars of its repository">{{template "reg_sort" dict "Place" .Place "By" "stars" "Label" "Stars"}}</th>{{end}}{{end}}
 
-{{define "reg_votes_cells"}}<td class="c-votes">{{if .VoteURL}}<a href="{{.VoteURL}}" target="_blank" rel="noopener" title="Thumbs up and down on its discussion">+{{.Up}}{{if .Down}} −{{.Down}}{{end}}</a>{{else if or .Up .Down}}+{{.Up}}{{if .Down}} −{{.Down}}{{end}}{{else}}<span class="status-dim">-</span>{{end}}</td><td class="c-stars">{{if .Stars}}{{.Stars}}{{else}}<span class="status-dim">-</span>{{end}}</td>{{end}}
+{{define "reg_votes_cells"}}{{with .Row}}<td class="c-votes">{{if .VoteURL}}<a href="{{.VoteURL}}" target="_blank" rel="noopener"{{if not (or .Up .Down)}} class="status-dim"{{end}} title="Thumbs up and down on its discussion">+{{.Up}}{{if .Down}} −{{.Down}}{{end}}</a>{{else if or .Up .Down}}+{{.Up}}{{if .Down}} −{{.Down}}{{end}}{{else if not .Newer}}<span class="status-dim">-</span>{{end}}</td>{{if $.Stars}}<td class="c-stars">{{if .Stars}}{{.Stars}}{{else if not .Newer}}<span class="status-dim">-</span>{{end}}</td>{{end}}{{end}}{{end}}
 
 {{define "reg_sort"}}<a class="th-sort" href="{{.Place.By .By}}">{{.Label}}{{if eq .Place.Sort .By}}<span class="sort-arrow">{{if eq .Place.Order "asc"}}▲{{else}}▼{{end}}</span>{{end}}</a>{{end}}
 

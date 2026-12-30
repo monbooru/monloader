@@ -1,4 +1,16 @@
-{{define "reg_install"}}{{with .Cell}}{{if or (gt (len .Workers) 1) .Warning (and .Source .Action)}}<button type="button" class="chip do" onclick="document.getElementById('{{$.ID}}').showModal()">{{.ActionLabel}}</button>{{else if .Action}}<form method="POST" action="{{.Action}}" hx-post="{{.Action}}"{{if .Confirm}} hx-confirm="{{.Confirm}}"{{with .ConfirmNote}} data-confirm-note="{{.}}"{{end}} data-confirm-ok="{{.OK}}"{{end}}>{{template "reg_back" $.Place}}{{range .Workers}}<input type="hidden" name="worker" value="{{.Name}}">{{end}}<button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{end}}{{end}}{{end}}
+{{define "reg_line"}}{{with .Cell}}{{if or .State .Acts}}
+        {{if and $.Places .Target}}<span class="reg-at" title="{{.Target}}">{{.Target}}</span>{{end}}<span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="reg-st{{if .JobID}} reg-job-st{{end}}{{if and $.Places (not .Target)}} reg-all{{end}}{{if not .Acts}} reg-wide{{end}}{{if .Warn}} o-warn{{else if .Dim}} status-dim{{end}}"{{with .StateTitle}} title="{{.}}"{{end}}>{{.State}}</span>
+        {{- if .Acts}}<span class="reg-acts">
+        {{- with .Link}}<a href="{{.}}" target="_blank" rel="noopener" class="chip do">Its repository ↗</a>{{end}}
+        {{- if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal();document.getElementById('reg-hf-token').focus()">Set token</button>{{end}}
+        {{- template "reg_install" dict "Cell" . "ID" $.ID "Place" $.Place}}
+        {{- if .Use}}<form method="POST" action="{{.Use}}" hx-post="{{.Use}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">Use</button></form>{{end}}
+        {{- if .Open}}<a href="{{.Open}}" target="_blank" rel="noopener" class="chip do">{{.OpenLabel}}</a>{{end}}
+        {{- if .Disable}}<form method="POST" action="{{.Disable}}" hx-post="{{.Disable}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">Disable</button></form>{{end}}
+        {{- if .Remove}}<form method="POST" action="{{.Remove}}" hx-post="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted.{{with .RemoveNote}} {{.}}{{end}}" class="reg-rm">{{template "reg_back" $.Place}}<button type="submit" class="rm" title="Remove {{$.Name}} from {{.Target}}">[x]</button></form>{{end}}</span>{{end}}
+        {{- with .Why}}<span class="reg-why {{if $.Cell.Warn}}o-warn{{else}}status-dim{{end}}">{{.}}</span>{{end}}{{end}}{{end}}{{end}}
+
+{{define "reg_install"}}{{with .Cell}}{{if or (gt (len .Workers) 1) .Warning (and .Source .Action)}}<button type="button" class="chip do{{if eq .OK "Update"}} reg-new{{end}}" onclick="document.getElementById('{{$.ID}}').showModal()">{{.ActionLabel}}</button>{{else if .Action}}<form method="POST" action="{{.Action}}" hx-post="{{.Action}}"{{if .Confirm}} hx-confirm="{{.Confirm}}"{{with .ConfirmNote}} data-confirm-note="{{.}}"{{end}} data-confirm-ok="{{.OK}}"{{end}}>{{template "reg_back" $.Place}}{{range .Workers}}<input type="hidden" name="worker" value="{{.Name}}">{{end}}<button type="submit" class="chip do{{if eq .OK "Update"}} reg-new{{end}}">{{.ActionLabel}}</button></form>{{end}}{{end}}{{end}}
 
 {{define "reg_ask"}}{{with .Cell}}{{if or (gt (len .Workers) 1) .Warning (and .Source .Action)}}
   <dialog id="{{$.ID}}" class="reg-ask">

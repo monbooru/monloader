@@ -19,6 +19,8 @@ import (
 // declares.
 const jobModel = "model"
 
+const otherFiles = "changed in the registry"
+
 type pluginModel struct {
 	Name  string
 	Size  int64
@@ -35,12 +37,9 @@ type pluginModel struct {
 	free []install.Worker
 }
 
+// modelRow is where a model stands on the worker its Target names.
 type modelRow struct {
-	Worker, State                 string
-	Warn, Options                 bool
-	JobID                         int
-	Act                           *appCell
-	Remove, RemoveConfirm, Danger string
+	appCell
 
 	held bool
 }
@@ -114,17 +113,16 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st install.View, pl
 	}
 	token := m.entry.Gated && s.Conf.Current().Registry.HFToken == ""
 	action := "/registry/models?" + url.Values{"plugin": {plugin}, "model": {m.Name}}.Encode()
-	act := func(w install.Worker, label, verb string) *appCell {
-		c := &appCell{Action: action, ActionLabel: label, Confirm: verb + " " + m.Name + " on " + w.Name + "?",
-			ConfirmNote: webui.HumanBytes(m.Size) + ", fetched from Hugging Face.", Workers: []install.Worker{w}}
+	act := func(c *modelRow, w install.Worker, label, verb string) {
+		c.Action, c.ActionLabel, c.Confirm = action, label, verb+" "+m.Name+" on "+w.Name+"?"
+		c.ConfirmNote, c.Workers = webui.HumanBytes(m.Size)+", fetched from Hugging Face.", []install.Worker{w}
 		if w.State == install.WorkerAsleep {
 			c.noteBilled(w.Name)
 		}
-		return c
 	}
 	var refused []string
 	for _, w := range st.Workers {
-		row := modelRow{Worker: w.Name}
+		row := modelRow{appCell: appCell{Target: w.Name}}
 		no := refusesModel(w, m.Size)
 		away := w.State == install.WorkerOffline || w.State == install.WorkerPaused
 		fixed := away || installer.OldWorker(w) || !w.Writable && w.State != install.WorkerAsleep
@@ -134,6 +132,7 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st install.View, pl
 		why := strings.NewReplacer("is paused", "paused in monbooru", "has no space", "no space", "is ", "").Replace(no)
 		i := slices.IndexFunc(w.Models, func(x install.Model) bool { return x.Name == m.Name && worker.Kind(x.Kind) == m.entry.Kind })
 		row.held = i >= 0 && w.Models[i].State == install.Installed
+		row.Dim = !row.held
 		j, _ := s.jobFor(jobModel, m.Name, w.Name)
 		failed := j.State == registry.JobFailed
 		switch {
@@ -144,50 +143,53 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st install.View, pl
 			case !listed:
 				changed = "the plugin it came with was withdrawn"
 			case len(running.Registry) > 0 && installer.OtherModel(running, m.entry):
-				changed = "changed in the registry"
+				changed = otherFiles
 			}
 			row.State = "installed"
 			switch {
 			case fixed:
-				row.State, row.Warn = "installed, "+why, true
+				row.State, row.Warn = "installed, "+why, !away
 			case changed == "":
 			case no != "":
-				row.State += "; " + changed + ", " + why
+				row.Why = changed + ", " + why
 			case token:
-				row.State, row.Options = row.State+"; its update needs a Hugging Face token", true
+				row.Why, row.Options = "its update needs a Hugging Face token", true
 			default:
-				row.State, row.Act = row.State+"; "+changed, act(w, "Update", "Update")
+				if changed != otherFiles {
+					row.Why = changed
+				}
+				act(&row, w, "Update", "Update")
 			}
 			if failed && changed == "" {
 				s.transfers.Forget(jobModel, m.Name, w.Name)
 			} else if failed && !away {
-				row.State, row.Warn = "failed: "+j.Reason, true
+				row.State, row.Why, row.Warn = "failed", j.Reason, true
 			}
 			if !fixed {
 				row.Remove, row.RemoveConfirm = removeAction(jobModel, m.Name, w.Name), "Remove "+m.Name+" from "+w.Name+"?"
 			}
 			m.on = append(m.on, w.Name)
 		case away:
-			row.State, row.Warn = why, true
+			row.State = why
 		default:
 			row.State = "not installed"
 			label := "Install"
 			if failed {
-				row.State, row.Warn, label = "failed: "+j.Reason, true, "Retry"
+				row.State, row.Why, row.Warn, label = "failed", j.Reason, true, "Retry"
 			} else if i >= 0 {
-				row.State, row.Warn, label = strings.TrimSuffix(string(w.Models[i].State)+": "+w.Models[i].Reason, ": "), true, "Retry"
+				row.State, row.Why, row.Warn, label = string(w.Models[i].State), w.Models[i].Reason, true, "Retry"
 			}
 			switch {
 			case unsigned != "":
-				row.State = unsigned
+				row.State, row.Why = unsigned, ""
 			case no != "" && row.Warn:
-				row.State += ", " + why
+				row.because(why)
 			case no != "":
 				row.State, row.Warn = why, true
 			case token:
-				row.State, row.Options = "needs a Hugging Face token", true
+				row.State, row.StateTitle, row.Why, row.Options = "needs a token", "needs a Hugging Face token", "", true
 			default:
-				row.Act = act(w, label, "Install")
+				act(&row, w, label, "Install")
 				m.free = append(m.free, w)
 			}
 		}
@@ -196,7 +198,7 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st install.View, pl
 		}
 		if j.State == registry.JobQueued || j.State == registry.JobRunning {
 			m.busy = true
-			row = modelRow{Worker: w.Name, State: jobState(j), JobID: j.ID, held: row.held}
+			row = modelRow{appCell{Target: w.Name, State: jobState(j), JobID: j.ID, Dim: true}, row.held}
 		}
 		m.Rows = append(m.Rows, row)
 	}
@@ -204,9 +206,8 @@ func (s *Server) placeModel(m *pluginModel, v registry.View, st install.View, pl
 		m.free = nil
 	}
 	for j := range m.Rows {
-		m.Rows[j].Danger = "Its files are deleted."
 		if len(m.on) == 1 {
-			m.Rows[j].Danger += " " + plugin + " will not run until a worker has it."
+			m.Rows[j].RemoveNote = plugin + " will not run until a worker has it."
 		}
 	}
 	switch {
@@ -301,7 +302,7 @@ func (s *Server) modelsPost(w http.ResponseWriter, r *http.Request) {
 	st, banner := s.Installs.State(r.Context(), registry.KindPlugins)
 	queued := false
 	for _, m := range s.pluginModels(v, st, name) {
-		if banner == "" && (model == "" || m.Name == model) && slices.ContainsFunc(m.Rows, func(row modelRow) bool { return row.Worker == to && row.Act != nil }) {
+		if banner == "" && (model == "" || m.Name == model) && slices.ContainsFunc(m.Rows, func(row modelRow) bool { return row.Target == to && row.Action != "" }) {
 			s.queueModel(name, m.Name, to)
 			queued = true
 		}

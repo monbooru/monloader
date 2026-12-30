@@ -15,34 +15,22 @@
   {{else if eq .View "apps"}}<p class="flash reg-note">These are unofficial third-party apps made by the community. Give each one its own token, so you can revoke it.</p>
   {{end}}{{with .SiteSync}}<div class="flash reg-sync{{if .Missing}} flash-warn{{end}}"><span>{{.Line}}</span>{{if .N}}<form method="POST" action="/registry/sites/sync" hx-post="/registry/sites/sync">{{template "reg_back" $.Place}}<button type="submit" class="chip do">Sync {{.N}} profile{{if ne .N 1}}s{{end}}</button></form>{{end}}</div>
   {{end}}<div class="search-input-wrap reg-search" id="reg-search-box" hx-preserve><input type="search" id="reg-search" aria-label="Search the registry" placeholder="Search {{.View}} by name or description" autocomplete="off"></div>
-  {{if .Install}}{{$heads := .AppHeads}}
+  {{if .Install}}{{$heads := .AppHeads}}{{$places := gt (len $heads) 1}}
   <div class="table-scroll">
-  <table class="grid-table registry-table stack-table reg-install"{{with $heads}} style="--reg-targets: {{len .}}"{{end}}>
-    <thead><tr><th class="c-name">{{template "reg_sort" dict "Place" .Place "By" "name" "Label" "Name"}}</th><th>Description</th><th class="c-by">By</th>{{template "reg_votes_heads" .Place}}{{range $heads}}<th class="c-target">{{.}}</th>{{end}}</tr></thead>
+  <table class="grid-table registry-table stack-table rt-{{.View}}{{if $places}} rt-places" style="--place: {{.PlaceWidth}}px"{{else}}"{{end}}>
+    <thead><tr><th class="c-name">{{template "reg_sort" dict "Place" .Place "By" "name" "Label" "Name"}}</th><th>Description</th><th class="c-by">By</th>{{template "reg_votes_heads" .}}{{if $heads}}<th class="c-status">Status</th><th class="c-action">Action</th>{{end}}</tr></thead>
     <tbody>
     {{range .InstallRows}}{{$name := .Name}}
     <tr id="reg-{{.Name}}" class="reg-row{{if or .Newer .Off}} lk-off{{end}}" data-search="{{.Name}} {{.Description}}">
       <td class="stack-head">{{template "reg_name" .}}{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes_inline" .}}{{if .Preview}}<div class="reg-peek"><iframe src="/internal/theme-preview/{{.Name}}/monbooru" sandbox="allow-same-origin" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><button type="button" title="Preview {{.Name}}" aria-label="Preview {{.Name}}" onclick="document.getElementById('reg-preview-{{.Name}}').showModal()"></button></div>{{end}}</td>
-      {{if .Newer}}<td data-label="Description" class="status-dim">{{.State}}</td><td></td><td></td><td></td>{{range $heads}}<td></td>{{end}}{{else}}
-      <td data-label="Description">{{.Description}}{{if .Size}} <span class="status-dim reg-size">· {{humanBytes .Size}}</span>{{end}}{{range .Models}}{{$m := .Name}}{{$warn := .Warn}}<div class="reg-model"><span class="status-dim">runs {{.Name}} <span class="reg-size">· {{humanBytes .Size}}</span>{{if .Rows}}, on{{if gt (len .Rows) 1}} one of{{end}}:{{end}}</span>
+      <td class="c-desc">{{.Description}}{{if and .Newer (not $heads)}}{{.State}}{{end}}{{if .Size}} <span class="status-dim reg-size">· {{humanBytes .Size}}</span>{{end}}{{range .Models}}{{$m := .Name}}{{$warn := .Warn}}<div class="reg-model"><span class="status-dim">runs {{.Name}} <span class="reg-size">· {{humanBytes .Size}}</span>{{if .Rows}}, on{{if gt (len .Rows) 1}} one of{{end}}:{{end}}</span>
         {{- with .State}}<span class="status-dim"> · </span><span class="{{if $warn}}o-warn{{else}}status-dim{{end}}">{{.}}</span>{{end}}
-        {{- if .Rows}}<div class="reg-workers">{{range .Rows}}<span>{{.Worker}}</span><span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{.State}}">{{.State}}</span><span class="reg-acts">
-          {{- if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal();document.getElementById('reg-hf-token').focus()">Set token</button>{{end}}
-          {{- with .Act}}{{template "reg_install" dict "Cell" . "ID" "" "Place" $.Place}}{{end}}
-          {{- if .Remove}}<form method="POST" action="{{.Remove}}" hx-post="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="{{.Danger}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do" title="Remove {{$m}} from {{.Worker}}">Remove</button></form>{{end}}</span>{{end}}</div>{{end}}</div>{{end}}</td>
-      <td data-label="By" class="status-dim c-by" title="{{.By}}">{{.By}}</td>{{template "reg_votes_cells" .}}{{end}}
-      {{range .Cells}}<td data-label="{{.Target}}" class="reg-cell"><span class="actions">
-        {{if .State}}<span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{or .StateTitle .State}}">{{if .StateLink}}<a href="{{.StateLink}}"{{if .StateOut}} target="_blank" rel="noopener"{{end}}>{{.State}}{{if .StateOut}} ↗{{end}}</a>{{else}}{{.State}}{{end}}</span>{{end}}
-        {{if .Acts}}<span class="reg-acts">
-        {{with .Link}}<a href="{{.}}" target="_blank" rel="noopener" class="reg-get">install from its repository ↗</a>{{end}}
-        {{if .Options}}<button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal();document.getElementById('reg-hf-token').focus()">Set token</button>{{end}}
-        {{template "reg_install" dict "Cell" . "ID" (printf "reg-install-%s" $name) "Place" $.Place}}
-        {{if .Use}}<form method="POST" action="{{.Use}}" hx-post="{{.Use}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">Use</button></form>{{end}}
-        {{if .Open}}<a href="{{.Open}}" target="_blank" rel="noopener" class="chip do">{{.OpenLabel}}</a>{{end}}
-        {{if .Disable}}<form method="POST" action="{{.Disable}}" hx-post="{{.Disable}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">Disable</button></form>{{end}}
-        {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-post="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted.{{with .RemoveNote}} {{.}}{{end}}">{{template "reg_back" $.Place}}<button type="submit" class="chip do">Remove</button></form>{{end}}
-        </span>{{end}}
-      </span></td>{{end}}
+        {{- if .Rows}}<div class="reg-lines reg-workers">{{range .Rows}}{{template "reg_line" dict "Cell" . "Name" $m "ID" "" "Place" $.Place "Places" true}}{{end}}</div>{{end}}</div>{{end}}</td>
+      <td class="status-dim c-by" title="{{.By}}">{{.By}}</td>{{template "reg_votes_cells" dict "Row" . "Stars" $.Stars}}
+      {{if $heads}}<td class="c-state" colspan="2"><div class="reg-lines">
+        {{- if .Newer}}<span class="reg-st reg-all reg-wide status-dim">{{.State}}</span>{{end}}
+        {{- range .Cells}}{{template "reg_line" dict "Cell" . "Name" $name "ID" (printf "reg-install-%s" $name) "Place" $.Place "Places" $places}}{{end}}
+      </div></td>{{end}}
     </tr>
     {{else}}
     <tr><td colspan="{{.Cols}}" class="status-dim">Nothing here yet.</td></tr>
@@ -55,25 +43,24 @@
     <p class="dlg-title">{{.Name}}{{template "webui/dialog_x"}}</p>
     <iframe src="/internal/theme-preview/{{.Name}}/monbooru" title="monbooru in {{.Name}}" sandbox="allow-same-origin" loading="lazy" tabindex="-1"></iframe>
     <iframe src="/internal/theme-preview/{{.Name}}/monloader" title="monloader in {{.Name}}" sandbox="allow-same-origin" loading="lazy" tabindex="-1"></iframe>
-    <div class="dialog-actions">{{range .Cells}}<span class="reg-preview-app">{{.Target}}{{if .State}} <span class="{{if .Warn}}o-warn{{else}}status-dim{{end}}">{{.State}}</span>{{end}}{{template "reg_install" dict "Cell" . "ID" "" "Place" $.Place}}</span>{{end}}<button type="button" autofocus onclick="this.closest('dialog').close()">Close</button></div>
+    <div class="dialog-actions">{{range .Cells}}<span class="reg-preview-app">{{.Target}}{{if .State}} <span class="{{if .Warn}}o-warn{{else}}status-dim{{end}}">{{.State}}{{with .Why}}: {{.}}{{end}}</span>{{end}}{{template "reg_install" dict "Cell" . "ID" "" "Place" $.Place}}</span>{{end}}<button type="button" autofocus onclick="this.closest('dialog').close()">Close</button></div>
   </dialog>{{end}}{{end}}
   {{else}}
   <div class="table-scroll">
-  <table class="grid-table registry-table stack-table">
-    <thead><tr><th class="c-name">{{template "reg_sort" dict "Place" .Place "By" "name" "Label" "Name"}}</th><th>Description</th>{{if ne .View "sites"}}<th class="c-by">By</th>{{end}}{{template "reg_votes_heads" .Place}}{{if eq .View "apps"}}<th class="c-plat">Platform</th><th class="c-for">For</th>{{else}}<th class="c-act"></th>{{end}}</tr></thead>
+  <table class="grid-table registry-table stack-table rt-{{.View}}{{if ne .View "apps"}} rt-side{{end}}">
+    <thead><tr><th class="c-name">{{template "reg_sort" dict "Place" .Place "By" "name" "Label" "Name"}}</th><th>Description</th>{{if ne .View "sites"}}<th class="c-by">By</th>{{end}}{{template "reg_votes_heads" .}}{{if eq .View "apps"}}<th class="c-plat">Platform</th><th class="c-for">For</th>{{else}}<th class="c-status">Status</th><th class="c-action">Action</th>{{end}}</tr></thead>
     <tbody>
     {{range .Rows}}
     <tr id="reg-{{.Name}}" class="reg-row{{if .Newer}} lk-off{{end}}" data-search="{{.Name}} {{.Title}} {{.Description}}">
       <td class="stack-head">{{template "reg_name" .}}{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes_inline" .}}</td>
-      <td data-label="Description">{{if .Title}}<b>{{.Title}}</b> {{end}}{{if and .Newer (eq $.View "apps")}}{{.State}}{{else}}{{.Description}}{{end}}</td>
-      {{if ne $.View "sites"}}<td data-label="By" class="status-dim c-by" title="{{.By}}">{{.By}}</td>{{end}}{{template "reg_votes_cells" .}}
+      <td class="c-desc">{{if and .Newer (eq $.View "apps")}}{{.State}}{{else}}{{.Description}}{{end}}</td>
+      {{if ne $.View "sites"}}<td class="status-dim c-by" title="{{.By}}">{{.By}}</td>{{end}}{{template "reg_votes_cells" dict "Row" . "Stars" $.Stars}}
       {{if eq $.View "apps"}}<td data-label="Platform">{{.Platform}}</td><td data-label="For" class="status-dim">{{.For}}</td>{{else}}
-      <td class="c-act"><span class="actions">
-        {{if .State}}<span class="reg-st {{if .Warn}}o-warn{{else}}status-dim{{end}}" title="{{or .Why .State}}">{{.State}}</span>{{end}}
-        {{if or .Action .Show}}<span class="reg-acts">
-        {{if .Action}}<form method="POST" action="{{.Action}}" hx-post="{{.Action}}">{{template "reg_back" $.Place}}<input type="hidden" name="from" value="registry"><button type="submit" class="chip do">{{.ActionLabel}}</button></form>{{else}}<a class="chip do" href="{{.Show}}" title="What {{.Name}}'s profile has in the registry">Show</a>{{end}}
-        </span>{{end}}
-      </span></td>{{end}}
+      <td class="c-state" colspan="2"><div class="reg-lines">
+        {{- if or .State .Action}}<span class="reg-st{{if not (or .Action .Show)}} reg-wide{{end}}{{if .Warn}} o-warn{{else if .Newer}} status-dim{{end}}">{{.State}}</span>{{end}}
+        {{- if .Action}}<span class="reg-acts"><form method="POST" action="{{.Action}}" hx-post="{{.Action}}">{{template "reg_back" $.Place}}<input type="hidden" name="from" value="registry"><button type="submit" class="chip do{{if eq .ActionLabel "Update"}} reg-new{{end}}">{{.ActionLabel}}</button></form></span>
+        {{- else if .Show}}<span class="reg-acts"><a class="chip do" href="{{.Show}}" title="What {{.Name}}'s profile has in the registry">Show</a></span>{{end}}
+        {{- with .Why}}<span class="reg-why status-dim">{{.}}</span>{{end}}</div></td>{{end}}
     </tr>
     {{else}}
     <tr><td colspan="{{.Cols}}" class="status-dim">Nothing here yet.</td></tr>
@@ -107,4 +94,4 @@
 </div>
 {{template "shell/layout_end" .}}{{end}}
 
-{{define "reg_name"}}<b>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{with .Link}}<a href="{{.}}" target="_blank" rel="noopener" class="reg-ext" title="Source of {{$.Name}}" aria-label="Source of {{$.Name}}">&nbsp;↗</a>{{end}}{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">{{.Name}}<span class="reg-ext">&nbsp;↗</span></a>{{else}}{{.Name}}{{end}}</b>{{end}}
+{{define "reg_name"}}<b>{{if .Href}}<a href="{{.Href}}">{{or .Title .Name}}</a>{{with .Link}}<a href="{{.}}" target="_blank" rel="noopener" class="reg-ext" title="Source of {{$.Name}}" aria-label="Source of {{$.Name}}">&nbsp;↗</a>{{end}}{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">{{or .Title .Name}}<span class="reg-ext">&nbsp;↗</span></a>{{else}}{{or .Title .Name}}{{end}}</b>{{end}}

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
@@ -147,6 +148,9 @@ type registryRow struct {
 	Newer               bool
 }
 
+// shown is what the row is called: an app has a title besides its name.
+func (r registryRow) shown() string { return strings.ToLower(cmp.Or(r.Title, r.Name)) }
+
 type registryPlace struct {
 	CSRF, View, Sort, Order string
 }
@@ -210,7 +214,7 @@ func (p registryPlace) compare(a, b registryRow) int {
 	first, second := votes, stars
 	switch p.Sort {
 	case "name":
-		first, second = strings.Compare(a.Name, b.Name), 0
+		first, second = strings.Compare(a.shown(), b.shown()), 0
 	case "stars":
 		first, second = stars, votes
 	}
@@ -224,7 +228,7 @@ func (p registryPlace) compare(a, b registryRow) int {
 			picks = -1
 		}
 	}
-	return cmp.Or(first, second, picks, strings.Compare(a.Name, b.Name))
+	return cmp.Or(first, second, picks, strings.Compare(a.shown(), b.shown()))
 }
 
 func (s *Server) registryScreen(w http.ResponseWriter, r *http.Request) {
@@ -283,14 +287,8 @@ func (s *Server) fillRegistry(data map[string]any, place registryPlace) {
 	}
 	slices.SortFunc(rows, place.compare)
 	data["Rows"] = rows
-	cols := 6
-	switch view {
-	case registry.KindSites:
-		cols = 5
-	case registry.KindApps:
-		cols = 7
-	}
-	data["Cols"] = cols
+	stars := place.Sort == "stars" || slices.ContainsFunc(rows, func(row registryRow) bool { return row.Stars > 0 })
+	data["Stars"], data["Cols"] = stars, registryCols(view, stars, true)
 }
 
 func registryState(v registry.View) string {
@@ -327,7 +325,7 @@ func (s *Server) ruleSetRows(v registry.View) []registryRow {
 		block, isAdded := added[name]
 		switch {
 		case isAdded && reason != "":
-			row.State, row.Warn = "withdrawn: "+reason, true
+			row.State, row.Why, row.Warn = "withdrawn", reason, true
 		case isAdded && block.SHA256 != sets.Hash(v.Copy.Raw[registry.KindRules+"/"+name]):
 			row.State, row.Action, row.ActionLabel = "added", "/rules/sets/"+name+"/update", "Update"
 		case isAdded:
@@ -346,7 +344,7 @@ func (s *Server) ruleSetRows(v registry.View) []registryRow {
 		if _, listed := v.Copy.Rules[rs.Name]; !listed {
 			row := registryRow{Name: rs.Name, State: "not in the registry", Href: "/rules#set-" + rs.Name}
 			if reason := v.Copy.Index.IsWithdrawn(registry.KindRules, rs.Name); reason != "" {
-				row.State, row.Warn = "withdrawn: "+reason, true
+				row.State, row.Why, row.Warn = "withdrawn", reason, true
 			}
 			rows = append(rows, row)
 		}
@@ -594,12 +592,40 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, place registr
 		rows = s.pluginRows(v, st, banner)
 	}
 	heads, _ := data["AppHeads"].([]string)
-	data["Cols"] = 5 + len(heads)
+	data["AppHeads"], data["PlaceWidth"] = heads, placeWidth(heads)
 	for _, name := range v.Copy.Newer[view] {
 		rows = append(rows, installRow{registryRow: registryRow{Name: name, State: "needs a newer monloader", Newer: true}})
 	}
 	slices.SortFunc(rows, func(a, b installRow) int { return place.compare(a.registryRow, b.registryRow) })
 	data["InstallRows"] = rows
+	stars := place.Sort == "stars" || slices.ContainsFunc(rows, func(row installRow) bool { return row.Stars > 0 })
+	data["Stars"], data["Cols"] = stars, registryCols(view, stars, len(heads) > 0)
+}
+
+// registryCols counts a table's columns: name, description, by and votes, then
+// the stars and the last two when they are shown.
+func registryCols(view string, stars, last bool) int {
+	n := 4
+	if view == registry.KindSites {
+		n--
+	}
+	if stars {
+		n++
+	}
+	if last {
+		n += 2
+	}
+	return n
+}
+
+// placeWidth is the width in pixels the longest of the places a line starts
+// with takes, between 9 and 14 characters and the gap after it.
+func placeWidth(places []string) int {
+	longest := 9
+	for _, p := range places {
+		longest = max(longest, utf8.RuneCountInString(p))
+	}
+	return (min(longest, 14)*72 + 81) / 10
 }
 
 func (s *Server) endedJobs(ctx context.Context) []flashLine {
