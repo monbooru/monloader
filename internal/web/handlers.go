@@ -44,7 +44,7 @@ func (s *Server) enqueueForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if md5, ok := hashImportTarget(target); ok {
-		if len(s.mapper.LookupSites()) == 0 {
+		if s.noLookupSite() {
 			cornerRefused(w, "MD5 lookup is off: no site in the lookup chain. Add one on Sites.")
 			return
 		}
@@ -72,7 +72,7 @@ func (s *Server) enqueueList(w http.ResponseWriter, r *http.Request, fields []st
 		cornerRefused(w, "Pick how many posts to fetch.")
 		return
 	}
-	lookupOff := len(s.mapper.LookupSites()) == 0
+	lookupOff := s.noLookupSite()
 	seen := map[string]bool{}
 	var queued, repeats int
 	var notURL, sha256s, md5Off []string
@@ -247,6 +247,12 @@ func parseItems(v string) (int, bool) {
 	}
 	n, err := strconv.Atoi(v)
 	return n, err == nil && n > 0
+}
+
+// noLookupSite is false while the site profiles are awaited: the order's sites get their
+// md5 search with them.
+func (s *Server) noLookupSite() bool {
+	return !s.mapper.Waiting() && len(s.mapper.LookupSites()) == 0
 }
 
 func (s *Server) md5LookupOff() bool {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping/mappingtest"
+	"github.com/monbooru/monloader/internal/queue"
 )
 
 type registryHost struct {
@@ -205,6 +206,20 @@ func TestAConfigThatCannotBeWrittenStillDownloads(t *testing.T) {
 	srv.reg.RefreshNow(host.url)
 	if v := srv.reg.View(); len(v.Copy.Sites) == 0 || host.hits.Load() != asked+1 {
 		t.Errorf("%d sites after a reread and a refresh", len(v.Copy.Sites))
+	}
+}
+
+func TestAnMD5WaitsForTheSiteProfiles(t *testing.T) {
+	srv := newRegistryHost(t).server(t, filepath.Join(t.TempDir(), "profiles"), t.TempDir())
+	ts := newTestServer(t, srv)
+	const a, b = "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"
+	for _, add := range []string{a, b + " https://example.com/1"} {
+		if body := readBody(t, postForm(t, ts, srv, "/", url.Values{"url": {add}})); strings.Contains(body, "lookup") {
+			t.Errorf("%s: %s", add, body)
+		}
+	}
+	if _, n := srv.queue.List(queue.ListOptions{}); n != 3 {
+		t.Errorf("%d jobs wait, want 3", n)
 	}
 }
 
