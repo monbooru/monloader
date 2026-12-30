@@ -58,9 +58,9 @@
       {{if eq $.View "apps"}}<td data-label="Platform">{{.Platform}}</td><td data-label="For" class="status-dim">{{.For}}</td>{{else}}
       <td class="c-state" colspan="2"><div class="reg-lines">
         {{- if or .State .Action}}<span class="reg-st{{if not (or .Action .Show)}} reg-wide{{end}}{{if .Warn}} o-warn{{else if .Newer}} status-dim{{end}}">{{.State}}</span>{{end}}
-        {{- if .Action}}<span class="reg-acts"><form method="POST" action="{{.Action}}" hx-post="{{.Action}}">{{template "reg_back" $.Place}}<input type="hidden" name="from" value="registry"><button type="submit" class="chip do{{if eq .ActionLabel "Update"}} reg-new{{end}}">{{.ActionLabel}}</button></form></span>
-        {{- else if .Show}}<span class="reg-acts"><a class="chip do" href="{{.Show}}" title="What {{.Name}}'s profile has in the registry">Show</a></span>{{end}}
-        {{- with .Why}}<span class="reg-why status-dim">{{.}}</span>{{end}}</div></td>{{end}}
+        {{if .Action}}<span class="reg-acts"><form method="POST" action="{{.Action}}" hx-post="{{.Action}}">{{template "reg_back" $.Place}}<input type="hidden" name="from" value="registry"><button type="submit" class="chip do{{if eq .ActionLabel "Update"}} reg-new{{end}}">{{.ActionLabel}}</button></form></span>
+        {{else if .Show}}<span class="reg-acts"><a class="chip do" href="{{.Show}}" title="What {{.Name}}'s profile has in the registry">Show</a></span>{{end}}
+        {{with .Why}}<span class="reg-why status-dim">{{.}}</span>{{end}}</div></td>{{end}}
     </tr>
     {{else}}
     <tr><td colspan="{{.Cols}}" class="status-dim">Nothing here yet.</td></tr>
