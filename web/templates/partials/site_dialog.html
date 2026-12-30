@@ -212,7 +212,7 @@
           {{end}}
         </div>
         <button type="button" class="btn-link-accent add-maprow" data-rows="sd-cats">{{if .PTR}}[+ add namespace]{{else}}[+ add category]{{end}}</button>
-        {{if .PTR}}<span class="field-hint">A namespace with no row keeps its usual category, and "general" covers tags with no namespace.</span>{{end}}
+        {{if .PTR}}<span class="field-hint">"general" is for tags with no namespace.</span>{{end}}
         {{range .TagOverrides}}<span class="hint-warn">monloader.toml [[tag_overrides]] {{if .To}}sends {{.From}} to {{.To}}{{else}}drops {{.From}}{{end}} and wins over this map</span>{{end}}
         {{if not .CategoriesKnown}}<span class="field-hint">{{or .GalleriesRefused "monbooru is unreachable"}}: only the built-in categories are listed</span>{{end}}
       </div>

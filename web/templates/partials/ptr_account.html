@@ -2,7 +2,7 @@
 <section class="settings-section">
   <div class="settings-section-header"><h3>Account</h3></div>
   {{if not .HasKey}}
-  <p class="field-hint">To send tags to the PTR you need a personal account. Janitors review what you send and can ban accounts that send junk.</p>
+  <p class="field-hint">To send tags to the PTR. Sending junk can get you banned.</p>
   <button hx-post="/ptr/account" hx-target="#ptr-account" hx-swap="innerHTML">Create contribution account</button>
   {{else}}
   {{if .Paused}}
