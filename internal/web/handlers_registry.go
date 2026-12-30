@@ -73,6 +73,7 @@ func (s *Server) openRegistry() {
 	if !s.mapper.Synced() && s.reg.View().Fetched {
 		_, _ = s.syncProfiles()
 	}
+	s.holdForProfiles()
 	s.Installs = &installer.Installer{
 		Conf: s.Conf, Client: s.client, Store: s.reg, WorkRoot: s.workRoot, Web: s.registryWeb,
 		Paired:   func() bool { return s.hasPairedToken(monwire.AppMonbooru) },

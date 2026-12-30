@@ -27,6 +27,8 @@ type syncMark struct {
 	// Version is the monloader the registry last answered for this list.
 	Version string    `json:"version"`
 	At      time.Time `json:"at"`
+	// Without says to download with no profiles until a sync brings them.
+	Without bool `json:"without,omitempty"`
 }
 
 func markPath(syncedDir string) string { return filepath.Join(filepath.Dir(syncedDir), "sync.json") }
@@ -79,7 +81,27 @@ func loadSynced(dir string) map[string]Profile {
 // Synced says whether the registry's profiles are here.
 func (m *Mapper) Synced() bool {
 	v := m.view()
-	return v.mark != nil && len(v.synced) > 0
+	return v.mark != nil && !v.mark.Without && len(v.synced) > 0
+}
+
+// Waiting says whether downloads wait for the registry's profiles.
+func (m *Mapper) Waiting() bool {
+	mark := m.view().mark
+	return !m.Synced() && (mark == nil || !mark.Without)
+}
+
+// GoWithout lets downloads run with no profiles until the next sync.
+func (m *Mapper) GoWithout() error {
+	m.syncMu.Lock()
+	defer m.syncMu.Unlock()
+	if m.syncedDir == "" || m.Synced() {
+		return nil
+	}
+	if err := os.MkdirAll(m.syncedDir, 0o755); err != nil {
+		return err
+	}
+	defer m.reload()
+	return writeJSON(markPath(m.syncedDir), syncMark{Without: true})
 }
 
 // SyncedAt is when the registry's profiles were last taken.

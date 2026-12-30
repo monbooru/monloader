@@ -77,6 +77,8 @@ type Server struct {
 	gdlJob       *gdlJob
 	gdlSwitching bool
 
+	profiles profilesWait
+
 	tagSuggestWarn suggestWarning
 }
 
@@ -185,6 +187,9 @@ func (s *Server) Handler() http.Handler {
 	rt.Free("GET /registry", s.registryScreen)
 	rt.Free("POST /registry/refresh", s.settingsForm(s.registryRefresh))
 	rt.Free("POST /registry/sites/sync", s.settingsForm(s.syncSitesPost))
+	rt.Free("GET /internal/profiles-wait", s.profilesWaitFragment)
+	rt.Free("POST /internal/profiles-wait/try", s.tryProfiles)
+	rt.Free("POST /internal/profiles-wait/without", s.goWithoutProfiles)
 	rt.Free("POST /registry/options", s.settingsForm(s.registryOptionsPost))
 	rt.Free("GET /internal/registry-refresh", s.registryStateFragment)
 	rt.Free("POST /registry/install", s.settingsForm(s.installPost))
@@ -437,6 +442,7 @@ func (s *Server) base(r *http.Request, nav, title string) map[string]any {
 	data["LandingFace"] = landingFace(conn)
 	data["MonbooruLight"] = s.monbooruLight(conn, connVer)
 	data["Paused"] = s.queue.Paused()
+	data["ProfilesWait"] = s.profilesBanner()
 	data["MonbooruPaired"] = s.hasPairedToken(monwire.AppMonbooru)
 	data["MonbooruConfigured"] = s.monbooruConfigured()
 	data["MonbooruWebURL"] = s.monbooruWebBase()

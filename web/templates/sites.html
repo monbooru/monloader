@@ -10,6 +10,7 @@
   </div>
   <div id="site-lines">
   <p class="field-hint sites-lead">A lookup asks the numbered sites from top to bottom until one finds the image.</p>
+  {{with .ProfilesMissing}}<p class="field-hint o-warn">{{.}}</p>{{end}}
   {{range .UnreadProfiles}}<p class="field-hint o-warn">{{.}}</p>{{end}}
   <div class="table-scroll">
   <table class="grid-table sites-table stack-table">

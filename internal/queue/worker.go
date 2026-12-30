@@ -76,7 +76,7 @@ func (q *Queue) worker() {
 func (q *Queue) nextJob() (*Job, context.Context, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	for (len(q.pending) == 0 || q.paused || q.held) && !q.closed {
+	for (len(q.pending) == 0 || q.paused || q.holds > 0) && !q.closed {
 		q.cond.Wait()
 	}
 	if q.closed {

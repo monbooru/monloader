@@ -13,7 +13,7 @@
   <div id="registry-jobs"{{if .Busy}} hx-get="{{.Place.Status}}" hx-trigger="every 1s" hx-target="this" hx-select="unset" hx-swap="innerHTML"{{end}}>{{template "registry_jobs" (dict "Jobs" .Jobs "Busy" .Busy "Place" .Place)}}</div>
   {{if eq .View "plugins"}}<p class="flash reg-note">These are plugins made by the community. The ones monloader installs get a review first, but read their source before you install one. The others are links to a repository, which its author can change at any time.</p>
   {{else if eq .View "apps"}}<p class="flash reg-note">These are unofficial third-party apps made by the community. Give each one its own token, so you can revoke it.</p>
-  {{end}}{{with .SiteSync}}<div class="flash reg-sync"><span>{{.Line}}</span>{{if .N}}<form method="POST" action="/registry/sites/sync" hx-post="/registry/sites/sync">{{template "reg_back" $.Place}}<button type="submit" class="chip do">Sync {{.N}} profile{{if ne .N 1}}s{{end}}</button></form>{{end}}</div>
+  {{end}}{{with .SiteSync}}<div class="flash reg-sync{{if .Missing}} flash-warn{{end}}"><span>{{.Line}}</span>{{if .N}}<form method="POST" action="/registry/sites/sync" hx-post="/registry/sites/sync">{{template "reg_back" $.Place}}<button type="submit" class="chip do">Sync {{.N}} profile{{if ne .N 1}}s{{end}}</button></form>{{end}}</div>
   {{end}}<div class="search-input-wrap reg-search" id="reg-search-box" hx-preserve><input type="search" id="reg-search" aria-label="Search the registry" placeholder="Search {{.View}} by name or description" autocomplete="off"></div>
   {{if .Install}}{{$heads := .AppHeads}}
   <div class="table-scroll">

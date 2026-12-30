@@ -4,14 +4,17 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/mapping/mappingtest"
 )
 
 type registryHost struct {
@@ -108,5 +111,93 @@ func TestACopyHeldGivesTheProfilesWithNoNetwork(t *testing.T) {
 	srv := newWebServerIn(t, "http://127.0.0.1:1", "", filepath.Join(t.TempDir(), "profiles"), state)
 	if !srv.mapper.Synced() || !srv.mapper.SyncDue(Version) {
 		t.Errorf("synced %v, due %v: an older version's copy is taken, then asked for again", srv.mapper.Synced(), srv.mapper.SyncDue(Version))
+	}
+}
+
+func TestDownloadsWaitForTheSiteProfiles(t *testing.T) {
+	host, profiles, state := newRegistryHost(t), filepath.Join(t.TempDir(), "profiles"), t.TempDir()
+	srv := host.server(t, profiles, state)
+	ts := newTestServer(t, srv)
+	if !srv.queue.Held() {
+		t.Fatal("the queue runs with no site profile")
+	}
+	for _, path := range []string{"/", "/queue", "/watches"} {
+		if _, body := get(t, ts, path); !strings.Contains(body, "Downloads wait for the site profiles") || !strings.Contains(body, "being fetched from the registry") || !strings.Contains(body, "Download without them") || strings.Contains(body, "Try now") || strings.Contains(body, "MD5 lookup is off") {
+			t.Errorf("%s does not say what downloads wait for", path)
+		}
+	}
+	srv.reg.RefreshNow(host.url)
+	srv.profiles.retryAt(time.Now().Add(5*time.Minute + 30*time.Second))
+	if _, body := get(t, ts, "/internal/profiles-wait"); !strings.Contains(body, "Registry answered 502 Bad Gateway, next try in 5m.") || !strings.Contains(body, "Try now") {
+		t.Errorf("after a failed fetch: %s", body)
+	}
+	if _, body := get(t, ts, "/sites"); !strings.Contains(body, "The site profiles are missing") {
+		t.Error("the Sites page does not say the profiles are missing")
+	}
+
+	srv.queue.Hold()
+	srv.queue.Release()
+	if !srv.queue.Held() {
+		t.Error("the end of a gallery-dl switch starts the downloads")
+	}
+
+	host.up.Store(true)
+	readBody(t, postForm(t, ts, srv, "/internal/profiles-wait/try", url.Values{}))
+	for i := 0; i < 100 && srv.queue.Held(); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if srv.queue.Held() || !srv.mapper.Synced() {
+		t.Fatalf("held %v, synced %v after the profiles came", srv.queue.Held(), srv.mapper.Synced())
+	}
+	if _, body := get(t, ts, "/internal/profiles-wait"); strings.TrimSpace(body) != "" {
+		t.Errorf("the banner stays: %s", body)
+	}
+	if _, body := get(t, ts, "/sites"); strings.Contains(body, "are missing") {
+		t.Error("the Sites page still says the profiles are missing")
+	}
+}
+
+func TestDownloadsRunWithoutTheProfilesWhenAsked(t *testing.T) {
+	host, profiles, state := newRegistryHost(t), filepath.Join(t.TempDir(), "profiles"), t.TempDir()
+	srv := host.server(t, profiles, state)
+	ts := newTestServer(t, srv)
+	if body := readBody(t, postForm(t, ts, srv, "/internal/profiles-wait/without", url.Values{})); strings.TrimSpace(body) != "" {
+		t.Errorf("the banner stays: %s", body)
+	}
+	if srv.queue.Held() {
+		t.Error("the queue waits still")
+	}
+
+	again := host.server(t, profiles, state)
+	ts = newTestServer(t, again)
+	if again.queue.Held() || again.mapper.Synced() {
+		t.Errorf("after a restart: held %v, synced %v", again.queue.Held(), again.mapper.Synced())
+	}
+	for _, path := range []string{"/sites", "/registry?view=sites"} {
+		if _, body := get(t, ts, path); !strings.Contains(body, "The site profiles are missing") {
+			t.Errorf("%s forgets that the profiles are missing", path)
+		}
+	}
+	host.up.Store(true)
+	fetchProfiles(t, again)
+	if !again.mapper.Synced() || again.queue.Held() {
+		t.Errorf("synced %v, held %v once the registry is back", again.mapper.Synced(), again.queue.Held())
+	}
+}
+
+func TestAFailedSyncOfANewVersionHoldsNothing(t *testing.T) {
+	host := newRegistryHost(t)
+	profiles := filepath.Join(t.TempDir(), "profiles")
+	mappingtest.Seed(t, profiles)
+	was := Version
+	Version = "v9.9.9"
+	t.Cleanup(func() { Version = was })
+	srv := host.server(t, profiles, t.TempDir())
+	srv.reg.RefreshNow(host.url)
+	if srv.queue.Held() || len(srv.mapper.SyncedSites()) < 60 || !srv.mapper.SyncDue(Version) {
+		t.Errorf("held %v, %d profiles, due %v", srv.queue.Held(), len(srv.mapper.SyncedSites()), srv.mapper.SyncDue(Version))
+	}
+	if _, body := get(t, newTestServer(t, srv), "/queue"); strings.Contains(body, "Downloads wait") {
+		t.Error("the queue page says downloads wait")
 	}
 }

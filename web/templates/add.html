@@ -1,6 +1,7 @@
 {{define "add"}}{{template "shell/doc_head" .}}
 {{template "webui/page_notice"}}
 {{template "monbooru_banner" .}}
+{{template "profiles_wait" .ProfilesWait}}
 {{template "queue_paused" .}}
 <main id="landing">
   {{with index .Mascot .LandingFace}}<img src="{{.}}" alt="" class="mascot">{{else}}<img src="{{.Logo}}" alt="" class="landing-logo">{{end}}

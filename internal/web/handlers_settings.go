@@ -226,6 +226,7 @@ func (s *Server) sitesData(r *http.Request) map[string]any {
 	data["Cfg"] = s.Conf.Current()
 	data["Defaults"] = config.Default()
 	data["UnreadProfiles"] = s.unreadProfiles()
+	data["ProfilesMissing"] = s.profilesMissing()
 	data["SiteLines"] = s.siteLines()
 	data["LookupPanel"] = s.lookupPanel()
 	data["HostLabels"] = postedHostLabels(r, s.Conf.Current().HostLabels)

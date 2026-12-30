@@ -39,6 +39,9 @@
 .pause-toggle, .pause-toggle form { display: inline-flex; }
 .pause-btn.paused { color: var(--warning); }
 
+.profiles-wait { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 12px; }
+.profiles-acts { display: flex; gap: 8px; }
+.profiles-acts .chip { width: auto; margin: 0; white-space: nowrap; }
 #landing {
   flex: 1;
   min-height: 0;

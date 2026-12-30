@@ -250,6 +250,9 @@ func parseItems(v string) (int, bool) {
 }
 
 func (s *Server) md5LookupOff() bool {
+	if s.mapper.Waiting() {
+		return false
+	}
 	for _, src := range s.mapper.LookupChain() {
 		if !src.Similarity && s.mapper.SourceQueryable(src, s.sim.Missing) {
 			return false

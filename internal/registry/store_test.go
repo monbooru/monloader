@@ -243,7 +243,7 @@ func TestWithTheNetworkOffNothingIsListed(t *testing.T) {
 	s := OpenStore(t.TempDir(), "v1.16.0", storeOpts(t))
 	s.RefreshNow("http://127.0.0.1:1/")
 	v := s.View()
-	if v.Fetched || len(v.Copy.Sites) != 0 || v.Err != "127.0.0.1 unreachable" {
+	if v.Fetched || len(v.Copy.Sites) != 0 || v.Err != "Registry unreachable" {
 		t.Errorf("fetched %v, sites %d, err %q", v.Fetched, len(v.Copy.Sites), v.Err)
 	}
 }
@@ -671,7 +671,7 @@ func TestStatsReadBackAtStartKeepOnlyHTTPSLinks(t *testing.T) {
 	}
 }
 
-func TestAFailedRefreshNamesTheHostItAsked(t *testing.T) {
+func TestAFailedRefreshNamesTheRegistry(t *testing.T) {
 	down := func(*http.Request) (*http.Response, error) { return nil, errors.New("dial: refused") }
 	notFound := func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
@@ -681,10 +681,10 @@ func TestAFailedRefreshNamesTheHostItAsked(t *testing.T) {
 		rt   func(*http.Request) (*http.Response, error)
 		want string
 	}{
-		{DefaultArchive, down, "GitHub unreachable"},
-		{DefaultArchive, notFound, "GitHub answered 404 Not Found"},
-		{"https://git.example.org/registry/archive/main.tar.gz", down, "git.example.org unreachable"},
-		{"https://git.example.org/registry/archive/main.tar.gz", notFound, "git.example.org answered 404 Not Found"},
+		{DefaultArchive, down, "Registry unreachable"},
+		{DefaultArchive, notFound, "Registry answered 404 Not Found"},
+		{"https://git.example.org/registry/archive/main.tar.gz", down, "Registry unreachable"},
+		{"https://git.example.org/registry/archive/main.tar.gz", notFound, "Registry answered 404 Not Found"},
 	} {
 		s := OpenStore(t.TempDir(), "v1.16.0", storeOpts(t))
 		s.client = &http.Client{Transport: roundTrip(c.rt)}

@@ -1,5 +1,6 @@
 {{define "watches"}}{{template "shell/layout_head" .}}
 {{template "monbooru_banner" .}}
+{{template "profiles_wait" .ProfilesWait}}
 <div class="content-scroll">
 <main id="content" class="content-wide">
   <form class="add-bar" hx-post="/watches" hx-target="#watch-flash" hx-swap="innerHTML">

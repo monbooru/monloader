@@ -438,7 +438,7 @@ func (s *Store) fetchArchive(ctx context.Context, archiveURL, etag string) (fres
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return false, nil, "", noAnswer{hostLabel(req.URL), err}
+		return false, nil, "", noAnswer{err}
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
@@ -446,7 +446,7 @@ func (s *Store) fetchArchive(ctx context.Context, archiveURL, etag string) (fres
 		return false, nil, etag, nil
 	case http.StatusOK:
 	default:
-		return false, nil, "", fmt.Errorf("%s answered %s", hostLabel(req.URL), resp.Status)
+		return false, nil, "", badAnswer(resp.Status)
 	}
 	data, err = io.ReadAll(io.LimitReader(resp.Body, maxArchive+1))
 	if err != nil {
@@ -458,21 +458,14 @@ func (s *Store) fetchArchive(ctx context.Context, archiveURL, etag string) (fres
 	return true, data, resp.Header.Get("ETag"), nil
 }
 
-type noAnswer struct {
-	host string
-	err  error
-}
+type noAnswer struct{ err error }
 
-func (e noAnswer) Error() string { return e.host + " unreachable" }
+func (e noAnswer) Error() string { return "Registry unreachable" }
 func (e noAnswer) Unwrap() error { return e.err }
 
-func hostLabel(u *url.URL) string {
-	h := u.Hostname()
-	if h == "github.com" || strings.HasSuffix(h, ".github.com") || strings.HasSuffix(h, ".githubusercontent.com") {
-		return "GitHub"
-	}
-	return h
-}
+type badAnswer string
+
+func (e badAnswer) Error() string { return "Registry answered " + string(e) }
 
 // fetchSmall reads a file of at most 1 MiB.
 func (s *Store) fetchSmall(ctx context.Context, address string) ([]byte, error) {

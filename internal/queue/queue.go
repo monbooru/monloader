@@ -116,7 +116,7 @@ type Queue struct {
 	paused           bool
 	// The app's own hold, apart from the operator's pause, so neither can undo
 	// the other.
-	held bool
+	holds int
 
 	// Mirrored to the store: a crash loop must not refill a spent budget.
 	budgetLimit int
@@ -292,15 +292,16 @@ func (q *Queue) Resume() {
 	q.mu.Unlock()
 }
 
+// Hold parks the workers until as many Release as Hold were called.
 func (q *Queue) Hold() {
 	q.mu.Lock()
-	q.held = true
+	q.holds++
 	q.mu.Unlock()
 }
 
 func (q *Queue) Release() {
 	q.mu.Lock()
-	q.held = false
+	q.holds--
 	q.cond.Broadcast()
 	q.mu.Unlock()
 }
@@ -308,7 +309,7 @@ func (q *Queue) Release() {
 func (q *Queue) Held() bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.held
+	return q.holds > 0
 }
 
 func (q *Queue) Paused() bool {

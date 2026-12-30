@@ -125,11 +125,6 @@ func serve(st *app.Start, provider *appconfig.Provider[config.Config]) (*app.Run
 		proc.UseBooks(qs)
 		closers = append(closers, func() { _ = qs.Close() })
 	}
-	q.Start()
-	watchCtx, stopWatches := context.WithCancel(context.Background())
-	closers = append(closers, stopWatches)
-	go q.RunWatches(watchCtx, func() bool { return provider.Current().Monbooru.Held() })
-
 	profile := shell.Desktop{Active: st.Desktop, LogDir: st.Layout.LogDir}
 	srv, err := internalweb.NewServer(provider, st.ConfigPath, state, workRoot, q, client, runner, mapper, catalog, siteState, ptrEngine, sim, profile, st.Build.Label())
 	if err != nil {
@@ -137,6 +132,12 @@ func serve(st *app.Start, provider *appconfig.Provider[config.Config]) (*app.Run
 	}
 
 	closers = append(closers, srv.EndWaits)
+
+	// After the server, which holds the queue while no site profile is here.
+	q.Start()
+	watchCtx, stopWatches := context.WithCancel(context.Background())
+	closers = append(closers, stopWatches)
+	go q.RunWatches(watchCtx, func() bool { return provider.Current().Monbooru.Held() })
 
 	offerCtx, stopOffer := context.WithCancel(context.Background())
 	closers = append(closers, stopOffer)
