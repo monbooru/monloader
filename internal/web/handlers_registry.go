@@ -288,7 +288,7 @@ func (s *Server) fillRegistry(data map[string]any, place registryPlace) {
 	slices.SortFunc(rows, place.compare)
 	data["Rows"] = rows
 	stars := place.Sort == "stars" || slices.ContainsFunc(rows, func(row registryRow) bool { return row.Stars > 0 })
-	data["Stars"], data["Cols"] = stars, registryCols(view, stars, true)
+	data["Stars"], data["Cols"] = stars, registryCols(view != registry.KindSites, stars, false, true)
 }
 
 func registryState(v registry.View) string {
@@ -385,7 +385,7 @@ func (s *Server) registrySiteRows(v registry.View, plan mapping.SyncPlan) []regi
 		case row.State == "changed":
 			row.First, row.Warn, row.Show = true, true, row.Href+"&update=1"
 		case row.State == "gone":
-			row.First, row.Why = true, "the registry no longer lists it"
+			row.First, row.Warn, row.Why = true, true, "the registry no longer lists it"
 		case why != "":
 			row.State, row.Why, row.Warn = "kept", why, true
 		case s.mapper.ProfileEdited(name):
@@ -592,25 +592,33 @@ func (s *Server) fillInstall(r *http.Request, data map[string]any, place registr
 		rows = s.pluginRows(v, st, banner)
 	}
 	heads, _ := data["AppHeads"].([]string)
-	data["AppHeads"], data["PlaceWidth"] = heads, placeWidth(heads)
+	places := slices.Clone(heads)
+	for _, row := range rows {
+		for _, m := range row.Models {
+			for _, on := range m.Rows {
+				places = append(places, on.Target)
+			}
+		}
+	}
+	several := len(heads) > 0 && len(places) > 1
+	data["AppHeads"], data["Places"], data["PlaceWidth"] = heads, several, placeWidth(places)
 	for _, name := range v.Copy.Newer[view] {
 		rows = append(rows, installRow{registryRow: registryRow{Name: name, State: "needs a newer monloader", Newer: true}})
 	}
 	slices.SortFunc(rows, func(a, b installRow) int { return place.compare(a.registryRow, b.registryRow) })
 	data["InstallRows"] = rows
 	stars := place.Sort == "stars" || slices.ContainsFunc(rows, func(row installRow) bool { return row.Stars > 0 })
-	data["Stars"], data["Cols"] = stars, registryCols(view, stars, len(heads) > 0)
+	data["Stars"], data["Cols"] = stars, registryCols(false, stars, several, len(heads) > 0)
 }
 
-// registryCols counts a table's columns: name, description, by and votes, then
-// the stars and the last two when they are shown.
-func registryCols(view string, stars, last bool) int {
-	n := 4
-	if view == registry.KindSites {
-		n--
-	}
-	if stars {
-		n++
+// registryCols counts a table's columns: name, description and votes, then by,
+// the stars, the place and the last two where they are shown.
+func registryCols(by, stars, places, last bool) int {
+	n := 3
+	for _, shown := range []bool{by, stars, places} {
+		if shown {
+			n++
+		}
 	}
 	if last {
 		n += 2

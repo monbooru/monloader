@@ -34,7 +34,7 @@ type appCell struct {
 	// Target is empty when the line stands for every one of them.
 	Target string
 	State  string
-	// Why is the reason of State, on the line below it.
+	// Why is the reason of State, under the description.
 	Why string
 	// Dim is a state that says nothing is there yet.
 	Dim, Warn   bool
@@ -134,6 +134,46 @@ type installRow struct {
 	Off bool
 	// Preview says a theme holds the sheet its preview is drawn from.
 	Preview bool
+}
+
+// placeLine is where an entry, or a model it runs, stands in one place.
+type placeLine struct {
+	appCell
+	// Of is what the line acts on, Dialog the id of what its action asks.
+	Of, Dialog string
+}
+
+// Lines are the row's places, those of a plugin's models after its own, named
+// where it runs several.
+func (r installRow) Lines() []placeLine {
+	var out []placeLine
+	add := func(c appCell, of, dialog string) {
+		if c.State != "" || c.Acts() {
+			out = append(out, placeLine{c, of, dialog})
+		}
+	}
+	for _, c := range r.Cells {
+		add(c, r.Name, "reg-install-"+r.Name)
+	}
+	for _, m := range r.Models {
+		for _, row := range m.Rows {
+			c := row.appCell
+			switch {
+			case len(r.Models) > 1:
+				c.StateTitle = cmp.Or(c.StateTitle, c.State) + ": " + m.Name
+				c.State += ": " + m.Name
+				if c.Why != "" {
+					c.Why = m.Name + ": " + c.Why
+				}
+			case c.State == "installed":
+				c.State = "model installed"
+			case c.State == "not installed":
+				c.State = "no model"
+			}
+			add(c, m.Name, "")
+		}
+	}
+	return out
 }
 
 func (s *Server) jobFor(kind, name, target string) (registry.Job, bool) {

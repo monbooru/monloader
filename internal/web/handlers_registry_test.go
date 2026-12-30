@@ -140,7 +140,7 @@ func TestASetWithdrawnWithItsFileGoneReadsWithdrawn(t *testing.T) {
 	tree["registry.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("WITHDRAWN", `{"kind": "rules", "name": "names", "reason": "replaced by starter", "since": "2026-12-01"}`, "NOTICE", "").Replace(regIndex))}
 	seedRegistry(t, srv, tree)
 	_, body := get(t, ts, "/registry?view=rules")
-	if row := cellOf(body, "names"); told(row) != "withdrawn: replaced by starter" || strings.Contains(row, "not in the registry") {
+	if row := cellOf(body, "names"); told(row) != "withdrawn" || !strings.Contains(row, ">replaced by starter</span>") || strings.Contains(row, "not in the registry") {
 		t.Errorf("a set withdrawn with its file gone: %s", row)
 	}
 }
@@ -240,7 +240,7 @@ func TestTheSyncButtonTakesWhatTheCopyChanges(t *testing.T) {
 			}
 		}
 	}
-	if row := cellOf(body, "yandere"); strings.Contains(row, "reg-st") || strings.Contains(row, "update=1") {
+	if row := cellOf(body, "yandere"); told(row) != "" || strings.Contains(row, "update=1") {
 		t.Errorf("a profile as the registry's says something: %s", row)
 	}
 	if top := regexp.MustCompile(`<tr id="reg-([^"]+)"`).FindAllStringSubmatch(body, 3); len(top) < 3 || top[0][1] != "onlyhere" || top[1][1] != "safebooru" || top[2][1] != "weasyl" {
@@ -445,7 +445,7 @@ func TestTheRegistrysAddressIsCheckedBeforeItLeavesTheBrowser(t *testing.T) {
 func TestAnEmptyViewsLineSpansEveryColumn(t *testing.T) {
 	tree := fstest.MapFS{"registry.json": registryTree(t, "", "")["registry.json"]}
 	_, ts := registryServer(t, tree)
-	for view, cols := range map[string]int{"rules": 6, "sites": 5, "apps": 6, "themes": 6} {
+	for view, cols := range map[string]int{"rules": 6, "sites": 5, "apps": 6, "themes": 5} {
 		_, body := get(t, ts, "/registry?view="+view)
 		head := body[strings.Index(body, "<thead>"):]
 		head = head[:strings.Index(head, "</thead>")]

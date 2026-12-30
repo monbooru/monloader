@@ -314,7 +314,7 @@ func TestAPluginsCellReadsEveryState(t *testing.T) {
 	_, body := get(t, ts, "/registry?view=plugins")
 	for name, want := range map[string]string{
 		"fresh": ">Install<", "idle": "installed", "busy": "running", "halted": "stopped",
-		"broken": ">exits at once<", "pending": "waiting for approval", "unlisted": "not yet signed by the registry", "scripted": "repository ↗",
+		"broken": ">exits at once<", "pending": "waiting for approval", "unlisted": "not yet signed by the registry", "scripted": ">Repository ↗<",
 	} {
 		if row := cellOf(body, name); !strings.Contains(row, want) {
 			t.Errorf("%s: %q lacks %q", name, row, want)
@@ -797,7 +797,7 @@ func TestTheBuiltInLightThemeOffersUseAndDisable(t *testing.T) {
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "http://booru.lan/" })
 	_, body := get(t, ts, "/registry?view=themes")
 	row := cellOf(body, "light")
-	for target, want := range map[string]string{targetMonloader: `action="/settings/theme?theme=light"`, targetMonbooru: `<a href="http://booru.lan/settings#themes" target="_blank" rel="noopener" class="chip do">Use ↗</a>`} {
+	for target, want := range map[string]string{targetMonloader: `action="/settings/theme?theme=light"`, targetMonbooru: `<a href="http://booru.lan/settings#themes" target="_blank" rel="noopener" class="lnk">Use ↗</a>`} {
 		if cell := cellFor(row, target); !strings.Contains(cell, ">built in<") || !strings.Contains(cell, want) || strings.Contains(cell, "/registry/remove?") {
 			t.Errorf("%s, light not in use: %s", target, cell)
 		}
@@ -808,7 +808,7 @@ func TestTheBuiltInLightThemeOffersUseAndDisable(t *testing.T) {
 	fake.mu.Unlock()
 	_, body = get(t, ts, "/registry?view=themes")
 	row = cellOf(body, "light")
-	for target, want := range map[string]string{targetMonloader: `action="/settings/theme"`, targetMonbooru: `class="chip do">Disable ↗</a>`} {
+	for target, want := range map[string]string{targetMonloader: `action="/settings/theme"`, targetMonbooru: `class="lnk">Disable ↗</a>`} {
 		if cell := cellFor(row, target); !strings.Contains(cell, ">in use<") || !strings.Contains(cell, want) || strings.Contains(cell, "/registry/remove?") {
 			t.Errorf("%s, light in use: %s", target, cell)
 		}
@@ -1184,7 +1184,7 @@ func TestAWithdrawnPluginThatRunsKeepsItsDisable(t *testing.T) {
 	mustUpdate(t, srv, func(c *config.Config) { c.Monbooru.WebURL = "http://booru.lan/" })
 	_, body := get(t, ts, "/registry?view=plugins")
 	row := cellOf(body, "simple-edit")
-	for _, want := range []string{`<a href="http://booru.lan/settings#plugins" target="_blank" rel="noopener" class="chip do">Settings ↗</a>`, ">withdrawn, running<", ">malware<", `action="/registry/disable?name=simple-edit"`} {
+	for _, want := range []string{`<a href="http://booru.lan/settings#plugins" target="_blank" rel="noopener" class="lnk">Settings ↗</a>`, ">withdrawn, running<", ">malware<", `action="/registry/disable?name=simple-edit"`} {
 		if !strings.Contains(row, want) {
 			t.Errorf("a withdrawn plugin that runs lacks %s: %s", want, row)
 		}
@@ -1289,7 +1289,7 @@ func TestWithInstallsNotOfferedThemesInstallIntoMonloaderAlone(t *testing.T) {
 	srv, ts := installWeb(t, fake)
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.Install = false })
 	_, body := get(t, ts, "/registry?view=themes")
-	if row := cellOf(body, "mine"); strings.Contains(row, "reg-at") || strings.Contains(row, "target=monbooru") || !strings.Contains(row, "target=monloader") {
+	if row := cellOf(body, "mine"); strings.Contains(row, `class="c-where"`) || strings.Contains(row, "target=monbooru") || !strings.Contains(row, "target=monloader") {
 		t.Errorf("the themes view keeps monbooru's column: %s", row)
 	}
 	for _, path := range []string{"/registry/install?kind=themes&name=mine&target=monbooru", "/registry/remove?kind=themes&name=mine&target=monbooru"} {
@@ -1326,7 +1326,7 @@ func TestAPluginNotInGoIsItsRepositoryLink(t *testing.T) {
 	_, body := get(t, ts, "/registry?view=plugins")
 	row := cellOf(body, "scripted")
 	cell := cellFor(row, targetMonbooru)
-	if !strings.Contains(cell, `<a href="https://github.com/x/scripted" target="_blank" rel="noopener" class="chip do">Its repository ↗</a>`) || strings.Count(row, "https://github.com/x/scripted") != 2 {
+	if !strings.Contains(cell, `<a href="https://github.com/x/scripted" target="_blank" rel="noopener" class="lnk">Repository ↗</a>`) || strings.Count(row, "https://github.com/x/scripted") != 2 {
 		t.Errorf("the cell is not the repository's link: %s", cell)
 	}
 	if strings.Contains(cell, "source ↗") {
@@ -1389,7 +1389,7 @@ func TestEachViewsBannerSaysWhatItMeansThere(t *testing.T) {
 		if !strings.Contains(body, want) || strings.Contains(body, "dial tcp") {
 			t.Errorf("%s: the banner is not plain", view)
 		}
-		if strings.Contains(body, "reg-at") || strings.Contains(body, `<th class="c-status">`) != (view == "themes") {
+		if strings.Contains(body, `<th class="c-where">`) || strings.Contains(body, `<th class="c-status">`) != (view == "themes") {
 			t.Errorf("%s keeps monbooru's column under the banner", view)
 		}
 	}
@@ -1813,31 +1813,69 @@ func taggerFiles(tree fstest.MapFS) map[string][]byte {
 	return files
 }
 
-func cellFor(row, target string) string {
-	_, cell, _ := strings.Cut(row, `<td class="c-state"`)
-	_, line, ok := strings.Cut(cell, `<span class="reg-at" title="`+target+`">`)
-	switch {
-	case !ok && strings.Contains(cell, "reg-at"):
-		return ""
-	case !ok:
-		return cell
+type lineOf struct{ place, state, why, acts string }
+
+func column(row, class string) []string {
+	_, cell, ok := strings.Cut(row, `<td class="`+class+`"`)
+	if !ok {
+		return nil
 	}
-	line, _, _ = strings.Cut(line, `<span class="reg-at"`)
-	return line
+	cell, _, _ = strings.Cut(cell, "</td>")
+	lines := strings.Split(cell, `class="reg-ln`)[1:]
+	for i := range lines {
+		if i < len(lines)-1 {
+			lines[i] = lines[i][:strings.LastIndex(lines[i], "<span")]
+		}
+	}
+	return lines
+}
+
+func linesOf(row string) []lineOf {
+	where, acts := column(row, "c-where"), column(row, "c-do")
+	whys := whyText.FindAllStringSubmatch(row, -1)
+	var out []lineOf
+	states := column(row, "c-state")
+	for i, state := range states {
+		l := lineOf{state: `<span class="reg-ln` + state}
+		if i < len(acts) {
+			l.acts = `<span class="reg-ln` + acts[i]
+		}
+		if len(where) > 0 {
+			l.place = html.UnescapeString(titleText.FindStringSubmatch(where[i])[1])
+		}
+		if k := slices.IndexFunc(whys, func(m []string) bool { return len(states) == 1 || strings.HasPrefix(m[1], l.place+": ") }); k >= 0 {
+			l.why = strings.Replace(whys[k][0], l.place+": ", "", 1)
+			whys = slices.Delete(whys, k, k+1)
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+func (l lineOf) html() string { return l.state + l.acts + l.why }
+
+func cellFor(row, target string) string {
+	for _, l := range linesOf(row) {
+		if l.place == target || l.place == "" {
+			return l.html()
+		}
+	}
+	return ""
 }
 
 var (
-	stateText = regexp.MustCompile(`class="reg-st[^>]*>([^<]*)<`)
-	whyText   = regexp.MustCompile(`class="reg-why[^>]*>([^<]*)<`)
+	titleText = regexp.MustCompile(`title="([^"]*)"`)
+	stateText = regexp.MustCompile(`class="reg-ln[^>]*>([^<]*)<`)
+	whyText   = regexp.MustCompile(`<div class="reg-why[^>]*>([^<]*)</div>`)
 )
 
 func told(line string) string {
-	if _, cell, ok := strings.Cut(line, `<td class="c-state"`); ok {
-		line = cell
+	if lines := linesOf(line); len(lines) > 0 {
+		line = lines[0].html()
 	}
 	var out []string
 	for _, re := range []*regexp.Regexp{stateText, whyText} {
-		if m := re.FindStringSubmatch(line); m != nil && m[1] != "" {
+		if m := re.FindStringSubmatch(line); m != nil && m[1] != "" && m[1] != "-" {
 			out = append(out, html.UnescapeString(m[1]))
 		}
 	}
@@ -2066,9 +2104,9 @@ func TestEveryStateOfAnInstallHasItsWayBackFromTheTab(t *testing.T) {
 
 	_, body := get(t, ts, "/registry?view=plugins")
 	for name, want := range map[string]string{
-		"idle":    `<a href="http://booru.lan/settings?enable=idle#plugins" target="_blank" rel="noopener" class="chip do">Enable ↗</a>`,
+		"idle":    `<a href="http://booru.lan/settings?enable=idle#plugins" target="_blank" rel="noopener" class="lnk">Enable ↗</a>`,
 		"busy":    `<form method="POST" action="/registry/disable?name=busy" hx-post="/registry/disable?name=busy">`,
-		"pending": `<a href="http://booru.lan/settings?enable=pending#plugins" target="_blank" rel="noopener" class="chip do">Enable ↗</a>`,
+		"pending": `<a href="http://booru.lan/settings?enable=pending#plugins" target="_blank" rel="noopener" class="lnk">Enable ↗</a>`,
 	} {
 		if row := cellOf(body, name); !strings.Contains(row, want) {
 			t.Errorf("%s lacks %s: %s", name, want, row)
@@ -2078,7 +2116,7 @@ func TestEveryStateOfAnInstallHasItsWayBackFromTheTab(t *testing.T) {
 		t.Errorf("a running plugin: %s", row)
 	}
 	_, body = get(t, ts, "/registry?view=taggers")
-	if row := cellOf(body, "wd-swinv2"); !strings.Contains(row, `<a href="http://booru.lan/settings#tagger-config-summary-wd-swinv2" target="_blank" rel="noopener" class="chip do">Turn on ↗</a>`) {
+	if row := cellOf(body, "wd-swinv2"); !strings.Contains(row, `<a href="http://booru.lan/settings#tagger-config-summary-wd-swinv2" target="_blank" rel="noopener" class="lnk">Turn on ↗</a>`) {
 		t.Errorf("a tagger not turned on: %s", row)
 	}
 	fake.mu.Lock()
@@ -2088,7 +2126,7 @@ func TestEveryStateOfAnInstallHasItsWayBackFromTheTab(t *testing.T) {
 		t.Error("a tagger turned on offers to turn it on")
 	}
 	_, body = get(t, ts, "/registry?view=themes")
-	if row := cellFor(cellOf(body, "mine"), targetMonbooru); !strings.Contains(row, `>in use</span>`) || !strings.Contains(row, `<a href="http://booru.lan/settings#themes" target="_blank" rel="noopener" class="chip do">Disable ↗</a>`) {
+	if row := cellFor(cellOf(body, "mine"), targetMonbooru); !strings.Contains(row, `>in use</span>`) || !strings.Contains(row, `<a href="http://booru.lan/settings#themes" target="_blank" rel="noopener" class="lnk">Disable ↗</a>`) {
 		t.Errorf("monbooru's theme in use: %s", row)
 	}
 
@@ -2376,7 +2414,7 @@ func TestALineThatIsTheSameOnEveryWorkerIsSaidOnce(t *testing.T) {
 	fake := &installMonbooru{st: wireinstall.View{Allowed: true, Workers: []wireinstall.Worker{at("attic", wireinstall.WorkerOffline), at("a-worker-of-24-characters", wireinstall.WorkerOffline)}}}
 	_, ts := installWeb(t, fake)
 	_, body := get(t, ts, "/registry?view=taggers")
-	if row := cellOf(body, "wd-swinv2"); strings.Count(row, ">offline<") != 1 || strings.Contains(row, "reg-at") {
+	if row := cellOf(body, "wd-swinv2"); strings.Count(row, ">offline<") != 1 || len(linesOf(row)) != 1 || linesOf(row)[0].place != "" {
 		t.Errorf("two workers offline: %s", row)
 	}
 	if !strings.Contains(body, `style="--place: 108px"`) {
