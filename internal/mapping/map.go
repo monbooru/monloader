@@ -49,9 +49,10 @@ type Mapper struct {
 	// a custom category is as good a target or rule as a built-in one.
 	overridesChecked sync.Once
 	extractorHosts   func() map[string]string
-	// syncMu is held while the registry's profiles are written.
-	syncMu    sync.Mutex
+	// writeMu is held while a profile, yours or the registry's, is written and read back.
+	writeMu   sync.Mutex
 	syncedDir string
+	unsaved   *unsavedSync
 	setsDir   string
 	sets      setCache
 }
@@ -266,7 +267,10 @@ func (m *Mapper) LearnCustomCategories(names []string, complete bool) {
 }
 
 func (m *Mapper) reload() {
-	synced := loadSynced(m.syncedDir)
+	synced, mark := loadSynced(m.syncedDir), readMark(m.syncedDir)
+	if m.unsaved != nil {
+		synced, mark = m.unsaved.sites, &m.unsaved.mark
+	}
 	profiles := maps.Clone(synced)
 	files, unread := loadUserProfiles(m.userDir)
 	maps.DeleteFunc(files, func(category string, f userFile) bool {
@@ -284,7 +288,7 @@ func (m *Mapper) reload() {
 		profiles[category] = p
 		custom[category] = true
 	}
-	m.ps.Store(&profileSet{profiles: profiles, hostSite: hostIndex(profiles), aliasSite: aliasIndex(synced, user), custom: custom, synced: synced, mark: readMark(m.syncedDir), files: files, unread: unread})
+	m.ps.Store(&profileSet{profiles: profiles, hostSite: hostIndex(profiles), aliasSite: aliasIndex(synced, user), custom: custom, synced: synced, mark: mark, files: files, unread: unread})
 }
 
 type LookupSource struct {

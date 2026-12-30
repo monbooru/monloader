@@ -31,6 +31,13 @@ type syncMark struct {
 	Without bool `json:"without,omitempty"`
 }
 
+// unsavedSync is what a sync took and the folder would not hold; it lasts until a
+// restart.
+type unsavedSync struct {
+	sites map[string]Profile
+	mark  syncMark
+}
+
 func markPath(syncedDir string) string { return filepath.Join(filepath.Dir(syncedDir), "sync.json") }
 
 func readMark(syncedDir string) *syncMark {
@@ -91,17 +98,18 @@ func (m *Mapper) Waiting() bool {
 }
 
 // GoWithout lets downloads run with no profiles until the next sync.
-func (m *Mapper) GoWithout() error {
-	m.syncMu.Lock()
-	defer m.syncMu.Unlock()
+func (m *Mapper) GoWithout() {
+	m.writeMu.Lock()
+	defer m.writeMu.Unlock()
 	if m.syncedDir == "" || m.Synced() {
-		return nil
+		return
 	}
-	if err := os.MkdirAll(m.syncedDir, 0o755); err != nil {
-		return err
+	mark := syncMark{Without: true}
+	if err := m.writeSync(nil, nil, mark); err != nil {
+		logx.Warnf("profiles: downloads run without the profiles until a restart only: %v", err)
+		m.unsaved = &unsavedSync{sites: m.view().synced, mark: mark}
 	}
-	defer m.reload()
-	return writeJSON(markPath(m.syncedDir), syncMark{Without: true})
+	m.reload()
 }
 
 // SyncedAt is when the registry's profiles were last taken.
@@ -139,7 +147,7 @@ type SyncPlan struct {
 func (p SyncPlan) Len() int { return len(p.New) + len(p.Changed) + len(p.Gone) }
 
 // PlanSync says what Sync would do. A site in the lookup order keeps its md5
-// search: a list that takes it away waits until the site leaves the order.
+// search: a list that takes it, or the site, away waits until the site leaves the order.
 func (m *Mapper) PlanSync(list RegistryList) SyncPlan {
 	plan := SyncPlan{Kept: map[string]string{}}
 	if len(list.Sites) == 0 {
@@ -169,6 +177,10 @@ func (m *Mapper) PlanSync(list RegistryList) SyncPlan {
 			plan.Kept[name] = why
 			continue
 		}
+		if site := cfg.FindSite(name); synced[name].MD5Search != "" && site != nil && site.LookupOrder > 0 {
+			plan.Kept[name] = "it is in the lookup order, and the registry no longer lists it"
+			continue
+		}
 		plan.Gone = append(plan.Gone, name)
 	}
 	return plan
@@ -185,8 +197,8 @@ func SameProfile(a, b Profile) bool {
 // Sync makes the registry's profiles those of list; your files keep what you changed.
 // version is the monloader the registry answered.
 func (m *Mapper) Sync(list RegistryList, version string) (SyncPlan, error) {
-	m.syncMu.Lock()
-	defer m.syncMu.Unlock()
+	m.writeMu.Lock()
+	defer m.writeMu.Unlock()
 	if m.syncedDir == "" {
 		return SyncPlan{}, errors.New("no profiles directory configured")
 	}
@@ -195,46 +207,67 @@ func (m *Mapper) Sync(list RegistryList, version string) (SyncPlan, error) {
 	}
 	plan := m.PlanSync(list)
 	m.listEdits(list)
-	if err := os.MkdirAll(m.syncedDir, 0o755); err != nil {
-		return SyncPlan{}, err
-	}
-	defer m.reload()
+	sites := maps.Clone(m.view().synced)
 	for _, name := range slices.Concat(plan.New, plan.Changed) {
 		p := list.Sites[name]
 		p.TagRules = nil
-		if err := writeJSON(filepath.Join(m.syncedDir, name+".json"), p); err != nil {
-			return SyncPlan{}, err
-		}
+		sites[name] = p
 	}
 	for _, name := range plan.Gone {
-		if err := os.Remove(filepath.Join(m.syncedDir, name+".json")); err != nil && !os.IsNotExist(err) {
-			return SyncPlan{}, err
-		}
+		delete(sites, name)
 	}
-	return plan, writeJSON(markPath(m.syncedDir), syncMark{Version: version, At: time.Now()})
+	mark := syncMark{Version: version, At: time.Now()}
+	if err := m.writeSync(sites, plan.Gone, mark); err != nil {
+		logx.Warnf("profiles: the registry's are in use but not saved, the next start takes them again: %v", err)
+		m.unsaved = &unsavedSync{sites: sites, mark: mark}
+	}
+	m.reload()
+	return plan, nil
 }
 
-// listEdits writes into a file of an older monloader which fields it changed, while the
-// profile it was saved against is still here: after the sync what the registry changed
-// would read as yours.
+// writeSync writes the profiles, removes those gone, and the mark last.
+func (m *Mapper) writeSync(sites map[string]Profile, gone []string, mark syncMark) error {
+	if err := os.MkdirAll(m.syncedDir, 0o755); err != nil {
+		return err
+	}
+	for name, p := range sites {
+		if err := writeJSON(filepath.Join(m.syncedDir, name+".json"), p); err != nil {
+			return err
+		}
+	}
+	for _, name := range gone {
+		if err := os.Remove(filepath.Join(m.syncedDir, name+".json")); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	if err := writeJSON(markPath(m.syncedDir), mark); err != nil {
+		return err
+	}
+	m.unsaved = nil
+	return nil
+}
+
+// listEdits writes into a file that does not say it, one of an older monloader or one
+// placed by hand, which fields it changes, while the profile it was made against is still
+// here: after the sync what the registry changed would read as yours.
 func (m *Mapper) listEdits(list RegistryList) {
-	v := m.view()
-	for _, name := range slices.Sorted(maps.Keys(v.files)) {
-		base, ok := v.synced[name]
+	synced := m.view().synced
+	files, _ := loadUserProfiles(m.userDir)
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		f := files[name]
+		base, ok := synced[name]
 		if !ok {
 			base, ok = list.Sites[name]
 		}
-		path := filepath.Join(m.userDir, name+".json")
-		f, err := readUserFile(path)
-		if !ok || err != nil || f.Edited != nil || registryApplies(base, f.Profile) {
+		if !ok || f.Edited != nil {
 			continue
 		}
-		edited := diffFields(f.Profile, base)
+		edited := editedIn(f, base)
 		if f.OlderTag == "" {
 			edited = slices.DeleteFunc(edited, func(field string) bool { return field == "older_tag" })
 		}
 		f.Edited = &edited
-		if err := writeJSON(path, f); err != nil {
+		if err := writeJSON(filepath.Join(m.userDir, name+".json"), f); err != nil {
 			logx.Warnf("profiles: %s: %v", name, err)
 		}
 	}
@@ -244,6 +277,13 @@ func (m *Mapper) listEdits(list RegistryList) {
 func (m *Mapper) DropSite(category string) error {
 	if m.syncedDir == "" || !ValidCategoryName(category) {
 		return nil
+	}
+	m.writeMu.Lock()
+	defer m.writeMu.Unlock()
+	if m.unsaved != nil {
+		sites := maps.Clone(m.unsaved.sites)
+		delete(sites, category)
+		m.unsaved = &unsavedSync{sites: sites, mark: m.unsaved.mark}
 	}
 	if err := os.Remove(filepath.Join(m.syncedDir, category+".json")); err != nil && !os.IsNotExist(err) {
 		return err

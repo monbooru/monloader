@@ -185,6 +185,29 @@ func TestDownloadsRunWithoutTheProfilesWhenAsked(t *testing.T) {
 	}
 }
 
+func TestAConfigThatCannotBeWrittenStillDownloads(t *testing.T) {
+	host, root := newRegistryHost(t), t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "registry"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := host.server(t, filepath.Join(root, "profiles"), root)
+	ts := newTestServer(t, srv)
+	if body := readBody(t, postForm(t, ts, srv, "/internal/profiles-wait/without", url.Values{})); strings.TrimSpace(body) != "" || srv.queue.Held() {
+		t.Errorf("held %v, the banner: %s", srv.queue.Held(), body)
+	}
+	host.up.Store(true)
+	fetchProfiles(t, srv)
+	if !srv.mapper.Synced() || srv.reg.View().Err != "" {
+		t.Errorf("synced %v, the registry says %q", srv.mapper.Synced(), srv.reg.View().Err)
+	}
+	asked := host.hits.Load()
+	srv.reg.Reread()
+	srv.reg.RefreshNow(host.url)
+	if v := srv.reg.View(); len(v.Copy.Sites) == 0 || host.hits.Load() != asked+1 {
+		t.Errorf("%d sites after a reread and a refresh", len(v.Copy.Sites))
+	}
+}
+
 func TestAFailedSyncOfANewVersionHoldsNothing(t *testing.T) {
 	host := newRegistryHost(t)
 	profiles := filepath.Join(t.TempDir(), "profiles")

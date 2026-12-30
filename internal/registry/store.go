@@ -184,6 +184,8 @@ type Store struct {
 	mu         sync.Mutex
 	copy       Copy
 	fromDisk   bool
+	// unsaved is the archive in use when the folder would not hold it.
+	unsaved    []byte
 	meta       meta
 	stats      Stats
 	checkedAt  time.Time
@@ -266,11 +268,13 @@ func (s *Store) Sign(f func() Signing) {
 func (s *Store) Reread() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if data, err := os.ReadFile(filepath.Join(s.dir, "registry.tar.gz")); err == nil {
-		if fsys, err := unpack(data); err == nil {
-			s.copy, _ = Read(fsys, s.opts())
-			s.fromDisk = true
-		}
+	data := s.unsaved
+	if data == nil {
+		data, _ = os.ReadFile(filepath.Join(s.dir, "registry.tar.gz"))
+	}
+	if fsys, err := unpack(data); err == nil {
+		s.copy, _ = Read(fsys, s.opts())
+		s.fromDisk = true
 	}
 }
 
@@ -329,11 +333,17 @@ func (s *Store) refresh(archiveURL, etag string) {
 	defer cancel()
 	fresh, data, newTag, err := s.fetchArchive(ctx, archiveURL, etag)
 	var cp Copy
+	var unsaved []byte
 	if err == nil && fresh {
 		var fsys fs.FS
 		if fsys, err = unpack(data); err == nil {
 			cp, _ = Read(fsys, s.opts())
-			err = s.save(data)
+		}
+	}
+	if err == nil && fresh {
+		if e := s.save(data); e != nil {
+			logx.Warnf("registry: the copy is in use but not saved, the next start fetches it again: %v", e)
+			unsaved = data
 		}
 	}
 	s.mu.Lock()
@@ -350,10 +360,10 @@ func (s *Store) refresh(archiveURL, etag string) {
 	s.err = ""
 	s.meta.FetchedAt = s.now()
 	if fresh {
-		s.copy, s.fromDisk, s.meta.ETag = cp, true, newTag
+		s.copy, s.fromDisk, s.unsaved, s.meta.ETag = cp, true, unsaved, newTag
 	}
 	s.meta.Version = s.version
-	m := s.meta
+	m, saved := s.meta, s.unsaved == nil
 	hooks, answered := slices.Clone(s.onNew), slices.Clone(s.onAnswer)
 	statsURL := s.copy.Index.Stats
 	var signing Signing
@@ -361,7 +371,7 @@ func (s *Store) refresh(archiveURL, etag string) {
 		signing = s.signing()
 	}
 	s.mu.Unlock()
-	if data, err := json.MarshalIndent(m, "", "  "); err == nil {
+	if data, err := json.MarshalIndent(m, "", "  "); err == nil && saved {
 		_ = fsx.WriteFile(filepath.Join(s.dir, "meta.json"), append(data, '\n'))
 	}
 	if fresh {

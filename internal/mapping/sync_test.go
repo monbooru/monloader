@@ -5,10 +5,25 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
+	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/mapping/mappingtest"
 )
+
+func unsyncedMapper(t *testing.T) (*Mapper, string) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "profiles")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m, err := New(config.NewProvider(config.Default()), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m, dir
+}
 
 func TestASyncTakesTheRegistrysList(t *testing.T) {
 	m, dir := profilesMapper(t, nil)
@@ -87,5 +102,135 @@ func TestAListWithNoSiteChangesNothing(t *testing.T) {
 	m.reload()
 	if m.Synced() {
 		t.Error("profiles with no mark are a sync that never ended, or the updates of an older monloader")
+	}
+}
+
+func TestWhatYouSaveBeforeTheFirstSyncIsAllThatStaysYours(t *testing.T) {
+	list := mappingtest.Profiles[Profile](t)
+	for _, older := range []bool{false, true} {
+		m, dir := unsyncedMapper(t)
+		rules := map[string]string{"smile": "smiling"}
+		mine := blankProfile(AuthNone)
+		mine.TagRules = rules
+		for _, site := range []string{"pixiv", "danbooru"} {
+			if older {
+				writeFile(t, dir, site, mine)
+				continue
+			}
+			if err := m.SaveUserProfile(site, mine); err != nil {
+				t.Fatalf("%s: %v", site, err)
+			}
+		}
+		rated := blankProfile(AuthNone)
+		rated.DefaultRating = "explicit"
+		if err := m.SaveUserProfile("gelbooru", rated); err != nil {
+			t.Fatal(err)
+		}
+		m.reload()
+		if _, err := m.Sync(RegistryList{Sites: list}, "dev"); err != nil {
+			t.Fatal(err)
+		}
+		for _, site := range []string{"pixiv", "danbooru"} {
+			p, _ := m.Lookup(site)
+			if !SameProfile(p, list[site]) || p.TagRules["smile"] != "smiling" || !m.RulesOnly(site) {
+				t.Errorf("older %v, %s in use = %+v: the registry's with your rule", older, site, p)
+			}
+		}
+		if got := m.EditedFields("gelbooru"); !slices.Equal(got, []string{"default_rating"}) {
+			t.Errorf("gelbooru edits %v, want the rating you set", got)
+		}
+	}
+}
+
+func TestAnOlderFileSavedBeforeTheFirstSyncIsStillComparedOnce(t *testing.T) {
+	m, dir := unsyncedMapper(t)
+	mine := fixture(t, "gelbooru")
+	mine.DefaultRating = "explicit"
+	writeFile(t, dir, "gelbooru", mine)
+	m.reload()
+	mine.TagRules = map[string]string{"smile": "smiling"}
+	if err := m.SaveUserProfile("gelbooru", mine); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Sync(RegistryList{Sites: mappingtest.Profiles[Profile](t)}, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := readUserFile(filepath.Join(dir, "gelbooru.json")); err != nil || f.Edited == nil || !slices.Equal(*f.Edited, []string{"default_rating"}) {
+		t.Errorf("your file lists %v: %v", f.Edited, err)
+	}
+}
+
+func TestAFilePlacedByHandFollowsTheRegistry(t *testing.T) {
+	m, dir := profilesMapper(t, nil)
+	writeFile(t, dir, "gelbooru", fixture(t, "gelbooru"))
+	m.reload()
+	updated := fixture(t, "gelbooru")
+	updated.Hosts, updated.DefaultRating = []string{"img.gelbooru.com"}, "explicit"
+	syncSite(t, m, "gelbooru", updated)
+	if p, _ := m.Lookup("gelbooru"); !SameProfile(p, updated) || len(m.EditedFields("gelbooru")) != 0 {
+		t.Errorf("in use = %+v, edits %v: you changed nothing", p, m.EditedFields("gelbooru"))
+	}
+}
+
+func TestASiteInTheLookupOrderStaysWhenTheRegistryDropsIt(t *testing.T) {
+	m, _ := profilesMapper(t, nil)
+	list := RegistryList{Sites: maps.Clone(m.view().synced)}
+	delete(list.Sites, "danbooru")
+	delete(list.Sites, "weasyl")
+	plan, err := m.Sync(list, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(plan.Gone, []string{"weasyl"}) || plan.Kept["danbooru"] == "" || m.LookupURL("danbooru", "0") == "" {
+		t.Errorf("gone %v, kept %v", plan.Gone, plan.Kept)
+	}
+}
+
+func TestAFolderThatCannotBeWrittenKeepsTheProfilesInMemory(t *testing.T) {
+	m, dir := unsyncedMapper(t)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(dir), "registry"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.GoWithout()
+	if m.Waiting() || m.Synced() {
+		t.Errorf("waiting %v, synced %v after going without", m.Waiting(), m.Synced())
+	}
+	list := mappingtest.Profiles[Profile](t)
+	if _, err := m.Sync(RegistryList{Sites: list}, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Synced() || m.SyncDue("dev") || len(m.SyncedSites()) != len(list) {
+		t.Errorf("synced %v, due %v, %d profiles", m.Synced(), m.SyncDue("dev"), len(m.SyncedSites()))
+	}
+	if err := m.SaveUserProfile("mybooru", blankProfile(AuthNone)); err != nil || !m.Synced() {
+		t.Errorf("a save after it: %v, synced %v", err, m.Synced())
+	}
+}
+
+func TestASaveDuringASyncIsKept(t *testing.T) {
+	list := mappingtest.Profiles[Profile](t)
+	mine := list["gelbooru"]
+	mine.DefaultRating = "explicit"
+	for range 20 {
+		m, dir := unsyncedMapper(t)
+		writeFile(t, dir, "gelbooru", mine)
+		m.reload()
+		saved := mine
+		saved.TagRules = map[string]string{"smile": "smiling"}
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			if _, err := m.Sync(RegistryList{Sites: list}, "dev"); err != nil {
+				t.Error(err)
+			}
+		})
+		wg.Go(func() {
+			if err := m.SaveUserProfile("gelbooru", saved); err != nil {
+				t.Error(err)
+			}
+		})
+		wg.Wait()
+		if f, err := readUserFile(filepath.Join(dir, "gelbooru.json")); err != nil || f.TagRules["smile"] != "smiling" {
+			t.Fatalf("the save is gone from the file: %v", err)
+		}
 	}
 }

@@ -81,8 +81,11 @@ type userFile struct {
 // A file blank but for its auth, or equal to the registry's profile, is
 // ignored where the registry has one.
 func registryApplies(base, p Profile) bool {
-	blank := Profile{Family: FamilyGeneric, Kind: KindOther, Auth: p.Auth}
-	return reflect.DeepEqual(p, base) || reflect.DeepEqual(p, blank)
+	return reflect.DeepEqual(p, base) || reflect.DeepEqual(p, blankProfile(p.Auth))
+}
+
+func blankProfile(auth string) Profile {
+	return Profile{Family: FamilyGeneric, Kind: KindOther, Auth: auth}
 }
 
 // inUse lays your file over the registry's profile: the fields you changed and your
@@ -102,7 +105,33 @@ func editedIn(f userFile, base Profile) []string {
 	if f.Edited != nil {
 		return *f.Edited
 	}
-	return diffFields(f.Profile, base)
+	p := f.Profile
+	p.TagRules = nil
+	if registryApplies(base, p) {
+		return []string{}
+	}
+	return diffFields(p, base)
+}
+
+// editsOf lists the fields a save of p makes yours. With no registry profile yet they are
+// the ones you set, so the others follow the registry's the day it comes.
+func (m *Mapper) editsOf(category string, p Profile) *[]string {
+	var edited []string
+	if base, ok := m.RegistryProfile(category); ok {
+		edited = diffFields(p, base)
+	} else if f, had := m.view().files[category]; !had {
+		edited = diffFields(p, blankProfile(AuthNone))
+	} else if f.Edited == nil {
+		return nil
+	} else {
+		edited = diffFields(p, f.Profile)
+		for _, field := range *f.Edited {
+			if !slices.Contains(edited, field) {
+				edited = append(edited, field)
+			}
+		}
+	}
+	return &edited
 }
 
 // EditedFields names the fields of the site's profile in use that your

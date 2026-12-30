@@ -182,7 +182,9 @@ func (m *Mapper) checkUserFile(category string) error {
 
 func (m *Mapper) UnreadProfiles() []error {
 	if len(m.view().unread) > 0 {
+		m.writeMu.Lock()
 		m.reload()
+		m.writeMu.Unlock()
 	}
 	unread := m.view().unread
 	var out []error
@@ -209,7 +211,7 @@ func (m *Mapper) RulesOnly(category string) bool {
 	}
 	p := f.Profile
 	p.TagRules = nil
-	return reflect.DeepEqual(p, Profile{Family: FamilyGeneric, Kind: KindOther, Auth: AuthNone})
+	return reflect.DeepEqual(p, blankProfile(AuthNone))
 }
 
 func (m *Mapper) CustomCategories() []string {
@@ -227,7 +229,7 @@ func (m *Mapper) CheckUserProfile(category string, p Profile) error {
 	if err := ValidateProfile(p); err != nil {
 		return err
 	}
-	if p.MD5Search == "" {
+	if p.MD5Search == "" && m.profileFor(category).MD5Search != "" {
 		if site := m.cfg.Current().FindSite(category); site != nil && site.LookupOrder > 0 {
 			return fmt.Errorf("site %s is in the lookup chain; remove it there (settings, lookup section) before dropping its md5 search template", category)
 		}
@@ -238,20 +240,18 @@ func (m *Mapper) CheckUserProfile(category string, p Profile) error {
 // Saving the registry's profile deletes the file, so "differs from the
 // registry's" needs no bookkeeping.
 func (m *Mapper) SaveUserProfile(category string, p Profile) error {
+	m.writeMu.Lock()
+	defer m.writeMu.Unlock()
 	if err := m.CheckUserProfile(category, p); err != nil {
 		return err
 	}
 	if err := m.checkUserFile(category); err != nil {
 		return err
 	}
-	f := userFile{Profile: p}
-	if base, ok := m.RegistryProfile(category); ok {
-		if registryApplies(base, p) {
-			return m.DeleteUserProfile(category)
-		}
-		edited := diffFields(p, base)
-		f.Edited = &edited
+	if base, ok := m.RegistryProfile(category); ok && registryApplies(base, p) {
+		return m.deleteUserProfile(category)
 	}
+	f := userFile{Profile: p, Edited: m.editsOf(category, p)}
 	if err := os.MkdirAll(m.userDir, 0o755); err != nil {
 		return fmt.Errorf("creating profiles directory: %w", err)
 	}
@@ -278,6 +278,8 @@ func (m *Mapper) KeepUserProfile(category string) (restore func() error, err err
 	}
 	had := err == nil
 	return func() error {
+		m.writeMu.Lock()
+		defer m.writeMu.Unlock()
 		defer m.reload()
 		if had {
 			return fsx.WriteFile(path, data)
@@ -290,6 +292,12 @@ func (m *Mapper) KeepUserProfile(category string) (restore func() error, err err
 }
 
 func (m *Mapper) DeleteUserProfile(category string) error {
+	m.writeMu.Lock()
+	defer m.writeMu.Unlock()
+	return m.deleteUserProfile(category)
+}
+
+func (m *Mapper) deleteUserProfile(category string) error {
 	if m.userDir == "" {
 		return fmt.Errorf("no profiles directory configured")
 	}
@@ -301,7 +309,7 @@ func (m *Mapper) DeleteUserProfile(category string) error {
 	}
 	// Reverting can drop a user md5 template the lookup chain relies on.
 	if site := m.cfg.Current().FindSite(category); site != nil && site.LookupOrder > 0 {
-		if b, ok := m.RegistryProfile(category); !ok || b.MD5Search == "" {
+		if b, _ := m.RegistryProfile(category); b.MD5Search == "" && m.profileFor(category).MD5Search != "" {
 			return fmt.Errorf("site %s is in the lookup chain; remove it there (settings, lookup section) before resetting its profile", category)
 		}
 	}

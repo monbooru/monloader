@@ -198,10 +198,7 @@ func (s *Server) tryProfiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) goWithoutProfiles(w http.ResponseWriter, r *http.Request) {
-	if err := s.mapper.GoWithout(); err != nil {
-		s.profiles.syncEnded(err)
-	} else {
-		s.profiles.release(s.queue)
-	}
+	s.mapper.GoWithout()
+	s.profiles.release(s.queue)
 	s.profilesWaitFragment(w, r)
 }
