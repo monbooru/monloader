@@ -4,7 +4,7 @@ Download images from the web into [monbooru](https://github.com/monbooru/monboor
 
 Paste a URL from a booru, a gallery, [any site gallery-dl supports](https://github.com/mikf/gallery-dl/blob/master/docs/supportedsites.md), or a direct image link: monloader fetches the files with their tags, rating and source, and pushes them into a monbooru gallery. For a file monbooru already holds, it looks up tags online, by exact match or image similarity, or in an optional local copy of the [Hydrus Public Tag Repository](https://hydrusnetwork.github.io/hydrus/PTR.html).
 
-monloader never touches your files directly: everything goes through monbooru's API. It can add images and tags and, for an upgrade monbooru asks for, swap in a better file.
+monloader never touches your files directly: everything goes through monbooru's API. It can add images and tags and, for an upgrade monbooru asks for, swap in a better file. It also sends monbooru the themes, taggers and plugins you install from the registry.
 
 **[Documentation](https://docs.monbooru.com/addons/monloader/index.html)** · **[Install](#install)** · **[Releases](https://github.com/monbooru/monloader/releases)** · **[Changelog](CHANGELOG.md)**
 
@@ -28,8 +28,8 @@ monloader never touches your files directly: everything goes through monbooru's 
 - **Download** a booru post, pool, tag search or artist page, or a direct image link
 - **Pools and manga**: a booru pool imports as an ordered collection; a manga or comic gallery becomes one `.cbz` for monbooru's reader
 - **Tags mapped to monbooru**: tags by category (artist, character, copyright, meta...), rating and source
-- **Rules**: rename, move or drop tags as they come in, for one site or all
-- **50+ site profiles** for boorus and manga/comic sites; every other gallery-dl site works through a generic fallback
+- **Rules**: rename, move or drop tags as they come in, for one site or all; add the rule sets users share
+- **60+ site profiles** for boorus and manga/comic sites, taken from the registry; every other gallery-dl site works through a generic fallback
 - **Update gallery-dl** from the app, or roll it back, when a site fix lands, without waiting for a monloader release
 - **Queue** that shows whether each item was added, already in your library, skipped, or failed
 - **Watched searches**: save a tag search or an artist page and monloader checks it on a schedule, fetching only new posts
@@ -84,7 +84,7 @@ Machine Learning worker`"]
 - **monloader**: this application; fetches images and their tags from the web into monbooru, and finds tags for the files already in it.
 - **[monsender](https://github.com/monbooru/monsender)**: browser extension; sends the URL of the page you're browsing to monloader.
 - **[monworker](https://github.com/monbooru/monworker)**: Machine Learning worker; runs the auto-tagging models for monbooru and the models its plugins ask for, on the same machine or on another one.
-- **[monbooru registry](https://github.com/monbooru/registry)**: plugins, themes, taggers, rule sets, site profiles and apps shared by the community.
+- **[monbooru registry](https://github.com/monbooru/registry)**: themes, taggers, plugins, rule sets, site profiles and apps shared by the community.
 
 ## Install
 
@@ -110,7 +110,7 @@ Beside the portable archives, Windows builds also ship as an installer, Linux bu
 ### Pair it with monbooru
 
 1. In monloader's **Settings**, check the **API URL** under **Monbooru**. The default, `http://monbooru:8455`, is right when both run from monbooru's compose file.
-2. Under **Pairing**, click **Connect to monbooru**, then approve the request in monbooru under **Settings > Plugins**.
+2. Under **Pairing**, click **Connect to monbooru**, then approve the request in monbooru under **Settings > Plugins and themes**.
 3. Back in monloader, pick the **Default gallery** and save.
 
 Then paste a URL into the add bar on the home page.
@@ -118,7 +118,6 @@ Then paste a URL into the add bar on the home page.
 ## Warning
 
 > **Intended for trusted local network use.** Monloader is not designed to be exposed directly to the public internet. If you need remote access, use an appropriately secured private network.
-
 
 ## License
 
