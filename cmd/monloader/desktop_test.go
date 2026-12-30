@@ -255,3 +255,31 @@ func TestWorkRootDoesNotCreateTheMount(t *testing.T) {
 		t.Errorf("a bare host's writable /work is not this app's: resolveWorkRoot(false) = %q, want %q", got, want)
 	}
 }
+
+func TestTheArchivesMarkerSelectsPortableMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("APPIMAGE stands in for the program's folder")
+	}
+	script, err := os.ReadFile("../../packaging/build-binaries.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const marker = appName + ".portable"
+	if !strings.Contains(string(script), `"$dir/`+marker+`"`) {
+		t.Fatalf("the archives do not carry %s", marker)
+	}
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("FLATPAK_ID", "")
+	t.Setenv("APPIMAGE", filepath.Join(dir, "monloader"))
+	if err := os.WriteFile(filepath.Join(dir, marker), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	layout, err := desktop.Resolve(appName, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !layout.Portable || layout.ConfigDir != dir {
+		t.Errorf("layout = %+v, want a portable one in %s", layout, dir)
+	}
+}
