@@ -1,7 +1,7 @@
 {{define "site_dialog"}}
 <form method="POST" action="/sites/{{.Category}}" hx-post="/sites/{{.Category}}"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML"{{with .RefusedTab}} data-refused-tab="{{.}}"{{end}}>
   <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-  <p class="dlg-title"><span id="site-dialog-title">Edit <strong>{{.Category}}</strong></span>{{if and .Custom (not .PTR)}} <span class="dlg-title-sub" title="A user profile file overrides the shipped mapping">(custom profile)</span>{{end}}{{template "webui/dialog_x"}}</p>
+  <p class="dlg-title"><span id="site-dialog-title">Edit <strong>{{.Category}}</strong></span>{{if and .Custom (not .PTR)}} <span class="dlg-title-sub" title="A user profile file overrides the registry's">(custom profile)</span>{{end}}{{template "webui/dialog_x"}}</p>
   {{with .Refusal}}<div class="flash flash-err">{{.}}</div>{{end}}
   {{if .PTR}}
   <input type="hidden" id="sd-family" name="family" value="{{.Profile.Family}}">
@@ -92,7 +92,7 @@
     <div class="field"><label for="sd-md5-search">MD5 search template</label>
       <input type="text" id="sd-md5-search" name="md5_search_template" value="{{.Profile.MD5Search}}" placeholder="https://site.example/posts?tags=md5:{md5}  (blank = no hash lookup)"></div>
     <div class="field"><label for="sd-older-tag">Older posts tag</label>
-      <input type="text" id="sd-older-tag" name="older_tag" value="{{.Profile.OlderTag}}" placeholder="id:<{id}  (blank = the shipped tag, or count from the first post)">
+      <input type="text" id="sd-older-tag" name="older_tag" value="{{.Profile.OlderTag}}" placeholder="id:<{id}  (blank = the registry's tag, or count from the first post)">
       <span class="field-hint">A search tag for the posts older than {id}. A long search continues with it</span></div>
     <div class="field"><label for="sd-example">Test URL</label>
       <input type="text" id="sd-example" name="example" value="{{.Profile.Example}}" placeholder="a post URL the Test button uses"></div>
@@ -105,7 +105,7 @@
       <span class="field-hint">Sent to monbooru as annotations. One extra request per post with notes.</span>
     </div>
     {{template "site_maps" .}}
-    {{if .Custom}}<div class="field"><button type="submit" form="sd-reset-form" class="btn-danger" title="Delete the user profile file; the shipped or generic mapping applies again">Reset profile</button></div>{{end}}
+    {{if .Custom}}<div class="field"><button type="submit" form="sd-reset-form" class="btn-danger" title="Delete the user profile file; the registry's or generic mapping applies again">Reset profile</button></div>{{end}}
   </div>
 
   {{end}}
@@ -171,7 +171,7 @@
 {{end}}
 {{if and .Custom (not .PTR)}}
 <form method="POST" id="sd-reset-form" action="/sites/{{.Category}}/profile/reset" hx-post="/sites/{{.Category}}/profile/reset"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML"
-      hx-confirm="Reset the mapping for {{.Category}} to the shipped one?" data-confirm-ok="Reset"
+      hx-confirm="Reset the mapping for {{.Category}} to the registry's?" data-confirm-ok="Reset"
       data-confirm-danger="Deletes your profiles/{{.Category}}.json; the tag rules and templates in it are gone.">
   <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
 </form>

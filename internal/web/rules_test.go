@@ -131,7 +131,7 @@ func TestRulesSaveWritesEachRowWhereItLived(t *testing.T) {
 		t.Errorf("removing every row should clear every list: %+v %q", cfg.Tags, srv.mapper.SiteTagRules("e621"))
 	}
 	if srv.mapper.CustomProfile("e621") {
-		t.Error("e621 with no rule of its own should be back on its shipped profile")
+		t.Error("e621 with no rule of its own should be back on the registry's profile")
 	}
 }
 

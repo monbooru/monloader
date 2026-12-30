@@ -79,7 +79,7 @@ func (s Site) Profile() mapping.Profile {
 	}
 }
 
-// SiteFromProfile is the written form of a shipped profile moved to the registry.
+// SiteFromProfile is the written form of a profile shared to the registry.
 func SiteFromProfile(p mapping.Profile, description string) Site {
 	return Site{
 		Format: Format, Description: description, Family: p.Family, Kind: p.Kind, PostURL: p.PostURL,

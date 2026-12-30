@@ -946,9 +946,9 @@ var apiSchemas = []apiSchema{
 		{Name: "example", Type: "string"},
 		{Name: "hosts", Type: "array", Items: &prop{Type: "string"}, Description: "The hosts the site's profile claims: of its post URL, of its example and its extra hosts (file CDNs, mirror instances); a host covers its subdomains"},
 		{Name: "kind", Type: "string", Description: "booru, manga, other"},
-		{Name: "curated", Type: "boolean", Description: "Has a mapping profile (shipped or user)"},
+		{Name: "curated", Type: "boolean", Description: "Has a mapping profile (the registry's or yours)"},
 		{Name: "configured", Type: "boolean", Description: "Carries user-set site data or a custom profile (the settings tables' visibility rule)"},
-		{Name: "custom_profile", Type: "boolean", Description: "A user profile file overrides the shipped mapping"},
+		{Name: "custom_profile", Type: "boolean", Description: "A user profile file overrides the registry's mapping"},
 		{Name: "auth", Type: "string", Description: "none, api_optional, api_required, username_password, cookies, oauth"},
 	}},
 	{Name: "TaggerRules", Props: []prop{

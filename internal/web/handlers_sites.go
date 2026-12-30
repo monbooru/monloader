@@ -604,7 +604,7 @@ func (s *Server) resetSiteProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.refreshSiteLists()
-	s.redirectFlash(w, r, "ok", "Profile for "+name+" reset to the shipped mapping.")
+	s.redirectFlash(w, r, "ok", "Profile for "+name+" reset to the registry's mapping.")
 }
 
 // A browser export marks http-only cookies "#HttpOnly_", which reads as a
