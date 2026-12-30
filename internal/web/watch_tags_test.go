@@ -86,7 +86,7 @@ func TestWatchTagsDialog(t *testing.T) {
 	}{
 		{"a row's opens on its tags and saves to it, suggesting from its site's gallery before its first check", "id=" + strconv.FormatInt(id, 10),
 			[]string{`hx-post="/watches/` + strconv.FormatInt(id, 10) + `/tags"`, `value="artist:user_a wip"`, `https://danbooru.donmai.us/posts?tags=a`,
-				`hx-get="/internal/tags/suggest?gallery=art"`, `id="watch-tags-suggest"`, `Separated by spaces or commas`},
+				`hx-get="/internal/tags/suggest?gallery=art"`, `id="watch-tags-suggest"`, `Separate with spaces or commas`},
 			[]string{`hx-post="/internal/watch-tags"`}},
 		{"a row for a site with no gallery of its own asks the default one", "id=" + strconv.FormatInt(other, 10),
 			[]string{`hx-get="/internal/tags/suggest?gallery=main"`}, nil},

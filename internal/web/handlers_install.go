@@ -827,7 +827,7 @@ func needsNote(p registry.Plugin, runs string) string {
 	return b.String()
 }
 
-const pluginReach = "A plugin is a program: read its source and make sure you trust it before you run it."
+const pluginReach = "A plugin is a program. Only run one you trust."
 
 // confirmPlugin has the cell's dialog say what a plugin asks for and what it
 // adds before it is installed, and which worker gets the models it lacks.

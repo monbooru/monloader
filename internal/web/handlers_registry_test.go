@@ -417,16 +417,16 @@ func TestTheOptionsCountOneFileNotReadInTheSingular(t *testing.T) {
 	tree["apps/broken.json"] = &fstest.MapFile{Data: []byte("{")}
 	srv, ts := registryServer(t, tree)
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.ArchiveURL = registry.DefaultArchive })
-	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "1 entry skipped: this monloader cannot read it; a newer one may.") {
+	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "1 entry skipped: it may need a newer monloader.") {
 		t.Error("one file not read is not said in the singular")
 	}
 	tree["apps/broken2.json"] = &fstest.MapFile{Data: []byte("{")}
 	seedRegistry(t, srv, tree)
-	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "2 entries skipped: this monloader cannot read them; a newer one may.") {
+	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "2 entries skipped: they may need a newer monloader.") {
 		t.Error("two files not read")
 	}
 	mustUpdate(t, srv, func(c *config.Config) { c.Registry.ArchiveURL = "https://git.example.org/registry/archive/main.tar.gz" })
-	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "2 entries skipped: they break the registry's rules.") || strings.Contains(body, "a newer one may") {
+	if _, body := get(t, ts, "/registry?view=rules"); !strings.Contains(body, "2 entries skipped: they break the registry's rules.") || strings.Contains(body, "a newer monloader.") {
 		t.Error("files a registry elsewhere serves broken are blamed on this monloader")
 	}
 	_, ts = registryServer(t, registryTree(t, "", ""))

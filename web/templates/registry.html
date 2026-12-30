@@ -79,7 +79,7 @@
         <div class="field-hint">For gated models. Sent only to huggingface.co.{{if .RegCfg.HFToken}} <label class="checkbox-inline"><input type="checkbox" name="clear_hf_token" value="1"> clear it</label>{{end}}</div></div>
       <div class="field"><label for="reg-web-url">The registry's address</label>
         <input id="reg-web-url" type="url" name="web_url" pattern="https://.+" title="An https address" value="{{.RegCfg.WebURL}}" placeholder="{{.RegWeb}}"></div>
-      {{with .Reg.Copy.NotRead}}<p class="field-hint">{{if $.RegElsewhere}}{{if eq . 1}}1 entry skipped: it breaks the registry's rules.{{else}}{{.}} entries skipped: they break the registry's rules.{{end}}{{else if eq . 1}}1 entry skipped: this monloader cannot read it; a newer one may.{{else}}{{.}} entries skipped: this monloader cannot read them; a newer one may.{{end}}</p>{{end}}
+      {{with .Reg.Copy.NotRead}}<p class="field-hint">{{if $.RegElsewhere}}{{if eq . 1}}1 entry skipped: it breaks the registry's rules.{{else}}{{.}} entries skipped: they break the registry's rules.{{end}}{{else if eq . 1}}1 entry skipped: it may need a newer monloader.{{else}}{{.}} entries skipped: they may need a newer monloader.{{end}}</p>{{end}}
       <div id="registry-options-flash"></div>
       {{template "webui/dialog_actions" dict "ID" "registry-options" "Submit" "Save"}}
     </form>

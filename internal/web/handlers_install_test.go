@@ -385,7 +385,7 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 		t.Error("a contract 2 plugin waits for an approval")
 	}
 	dialog := askOf(body, "fresh")
-	for _, want := range []string{"Install fresh?", "A plugin is a program: read its source and make sure you trust it before you run it.\nmay: read the library; edit tags and fields, move and rename files; run models on your workers\n",
+	for _, want := range []string{"Install fresh?", "A plugin is a program. Only run one you trust.\nmay: read the library; edit tags and fields, move and rename files; run models on your workers\n",
 		"runs: realesrgan-x4 (5 B)\n", "reacts to: images added; images deleted\n", "shows: 4x; upscale now\n",
 		`<p class="o-warn confirm-dialog-warn">realesrgan-x4 cannot be installed now: monbooru has no worker. fresh will not run until a worker has it.</p>`} {
 		if !strings.Contains(dialog, want) {
@@ -395,7 +395,7 @@ func TestAContract2PluginsCellReadsEveryState(t *testing.T) {
 	if row := cellOf(body, "idle"); !strings.Contains(row, "Its tags, data and settings stay until you remove it in monbooru too.") {
 		t.Errorf("the remove does not say what stays: %s", row)
 	}
-	if ask := askOf(body, "old"); !strings.Contains(ask, "old asks for read and write. It adds two buttons.") || !strings.Contains(ask, `<p class="confirm-dialog-danger confirm-dialog-note">A plugin is a program: read its source and make sure you trust it before you run it.</p>`) || !strings.Contains(ask, "Read its source ↗") {
+	if ask := askOf(body, "old"); !strings.Contains(ask, "old asks for read and write. It adds two buttons.") || !strings.Contains(ask, `<p class="confirm-dialog-danger confirm-dialog-note">A plugin is a program. Only run one you trust.</p>`) || !strings.Contains(ask, "Read its source ↗") {
 		t.Errorf("a contract 1 plugin's dialog: %s", ask)
 	}
 

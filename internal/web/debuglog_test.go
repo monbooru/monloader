@@ -31,7 +31,7 @@ func TestItemDebugOffersTheRun(t *testing.T) {
 	if !strings.Contains(body, "Run with debug log") {
 		t.Errorf("body = %q, want the run button", truncate(body))
 	}
-	if !strings.Contains(body, "Nothing goes to monbooru") {
+	if !strings.Contains(body, "Nothing is sent to monbooru") {
 		t.Errorf("body = %q, want the note that nothing is pushed", truncate(body))
 	}
 
@@ -46,7 +46,7 @@ func TestItemDebugNamesAURLGalleryDLNeverFetched(t *testing.T) {
 
 	body := readBody(t, postForm(t, ts, srv, "/internal/item-debug",
 		url.Values{"url": {"http://cdn.example/avatar"}}))
-	if !strings.Contains(body, "monloader fetched the file itself") {
+	if !strings.Contains(body, "monloader fetched it itself") {
 		t.Errorf("body = %q, want the panel to explain the refusal", truncate(body))
 	}
 }

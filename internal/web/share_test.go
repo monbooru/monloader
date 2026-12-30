@@ -115,7 +115,7 @@ func TestASharedGroupStartsFromItsRulesAndKeepsItsDescription(t *testing.T) {
 	for _, want := range []string{
 		`<h2 class="share-title">Share group touhou-names</h2>`,
 		`id="share-name" type="text" name="name"`, `value="touhou-names"`,
-		`value="Touhou characters" required><p class="field-hint">Build saves this description to the group. Rename the group on Rules.</p>`,
+		`value="Touhou characters" required><p class="field-hint">Also saved on the group.</p>`,
 		`<option value="touhou-names" selected>group touhou-names</option>`,
 		`<b>Rules</b> <span class="share-ticked">2</span> of 3 ticked`,
 		`not shareable: a set names only the nine built-in categories`,
@@ -375,9 +375,9 @@ func TestProposeSaysWhatItOpens(t *testing.T) {
 	}
 	site := html.UnescapeString(readBody(t, postForm(t, ts, srv, "/sites/danbooru/share", url.Values{"share_description": {"Danbooru"}})))
 	for what, c := range map[string][2]string{
-		"a new set":             {build("mine"), "Propose copies the file and opens the registry's new file page: paste it there, then open the pull request."},
-		"a set it has":          {build("hair"), "Propose copies the file and opens the registry's page to edit the one it has: replace its text with the copy, then open the pull request."},
-		"a site in the address": {site, "Propose opens the registry's new file page with the file filled in: open the pull request there."},
+		"a new set":             {build("mine"), "Propose copies the file. Paste it in the page that opens."},
+		"a set it has":          {build("hair"), "Propose copies the file. Paste it over the registry's."},
+		"a site in the address": {site, "Propose opens the registry with the file filled in."},
 	} {
 		if !strings.Contains(c[0], `<p class="field-hint">`+c[1]+`</p>`) || !strings.Contains(c[0], `>Propose on the registry `) {
 			t.Errorf("%s: want %q, got %s", what, c[1], truncate(c[0]))
