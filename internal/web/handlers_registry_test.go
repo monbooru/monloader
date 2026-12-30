@@ -127,8 +127,8 @@ func TestTheRegistryTabListsRowsWithTheirState(t *testing.T) {
 		}
 	}
 	_, body = get(t, ts, "/registry?view=sites")
-	if !strings.Contains(body, "/sites/onlyhere/update") || !strings.Contains(body, "/sites?site=safebooru&amp;update=1") {
-		t.Error("sites view: a site only in the copy can be added, a changed one updated")
+	if !strings.Contains(body, "/sites?site=onlyhere&amp;update=1") || !strings.Contains(body, "/sites?site=safebooru&amp;update=1") {
+		t.Error("sites view: a new site and a changed one show what they bring")
 	}
 }
 
@@ -198,32 +198,76 @@ func TestASetIsAddedEditedUpdatedWithdrawnAndOutlivesTheCopy(t *testing.T) {
 	}
 }
 
-func TestASiteIsUpdatedOrAddedFromTheCopy(t *testing.T) {
-	srv, ts := registryServer(t, registryTree(t, "", ""))
-	_, body := get(t, ts, "/sites/safebooru/update")
-	if !strings.Contains(body, "example") || !strings.Contains(body, "id=7") {
-		t.Fatalf("the update dialog does not show the changed field: %s", truncate(body))
+func TestTheSyncButtonTakesWhatTheCopyChanges(t *testing.T) {
+	tree := registryTree(t, "", "")
+	own := mappingtest.Profiles[mapping.Profile](t)
+	for name, p := range own {
+		switch name {
+		case "safebooru", "weasyl":
+			continue
+		case "danbooru":
+			p.MD5Search = ""
+		case "konachan":
+			tree["sites/konachan.json"] = &fstest.MapFile{Data: []byte("{")}
+			continue
+		}
+		tree["sites/"+name+".json"] = &fstest.MapFile{Data: registry.WrittenSite(registry.SiteFromProfile(p, name))}
 	}
-	postClosed(t, ts, srv, "/sites/safebooru/update", url.Values{})
-	if p, _ := srv.mapper.Lookup("safebooru"); !strings.HasSuffix(p.Example, "id=7") {
-		t.Errorf("after update, example = %q", p.Example)
+	srv, ts := registryServer(t, tree)
+	p := own["gelbooru"]
+	p.Auth = mapping.AuthCookies
+	if err := srv.mapper.SaveUserProfile("gelbooru", p); err != nil {
+		t.Fatal(err)
 	}
-	if got := srv.siteProfileState(srv.reg.View(), "safebooru"); got != "up to date" {
-		t.Errorf("profile state = %q", got)
+	_, body := get(t, ts, "/registry?view=sites")
+	for _, want := range []string{"62 site profiles, synced ", "The registry has 1 new, 1 changed and 1 gone since.", "Sync 3 profiles</button>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the sites view lacks %q", want)
+		}
 	}
-	resp := postForm(t, ts, srv, "/sites/onlyhere/update", url.Values{})
+	for name, want := range map[string][]string{
+		"onlyhere":  {">new<", "/sites?site=onlyhere&amp;update=1"},
+		"safebooru": {">changed<", "/sites?site=safebooru&amp;update=1"},
+		"weasyl":    {">gone<"},
+		"danbooru":  {">kept<", "it is in the lookup order", "/sites?site=danbooru&amp;update=1"},
+		"konachan":  {">kept<", "cannot be read"},
+		"gelbooru":  {">edited<", "/sites?site=gelbooru&amp;update=1"},
+	} {
+		row := cellOf(body, name)
+		for _, w := range want {
+			if !strings.Contains(row, w) {
+				t.Errorf("%s lacks %q: %s", name, w, row)
+			}
+		}
+	}
+	if row := cellOf(body, "yandere"); strings.Contains(row, "reg-st") || strings.Contains(row, "update=1") {
+		t.Errorf("a profile as the registry's says something: %s", row)
+	}
+	if top := regexp.MustCompile(`<tr id="reg-([^"]+)"`).FindAllStringSubmatch(body, 3); len(top) < 3 || top[0][1] != "onlyhere" || top[1][1] != "safebooru" || top[2][1] != "weasyl" {
+		t.Errorf("the first rows are %v", top)
+	}
+	if _, body := get(t, ts, "/sites/safebooru/update"); !strings.Contains(body, "id=7") || !strings.Contains(body, "Sync takes the others") {
+		t.Errorf("Show lacks the changed field: %s", truncate(body))
+	}
+
+	resp := postForm(t, ts, srv, "/registry/sites/sync", url.Values{"view": {"sites"}})
+	loc, _ := url.QueryUnescape(resp.Header.Get("Location"))
 	resp.Body.Close()
-	if loc := resp.Header.Get("Location"); loc != "/sites?site=onlyhere" {
-		t.Errorf("adding a site from the copy goes to %q, want its dialog", loc)
-	}
-	if _, ok := srv.mapper.Lookup("onlyhere"); !ok {
-		t.Error("the added site has no profile")
+	if !strings.Contains(loc, "view=sites") || !strings.Contains(loc, "Synced 3 site profiles.") {
+		t.Errorf("the sync goes to %s", loc)
 	}
 	_, body = get(t, ts, "/registry?view=sites")
-	for _, name := range []string{"safebooru", "onlyhere"} {
-		if row := cellOf(body, name); !strings.Contains(row, `<b><a href="/sites?site=`+name+`">`+name+`</a>`) || !strings.Contains(row, "up to date") || strings.Contains(row, "chip") {
-			t.Errorf("an added site does not link to its page: %s", row)
-		}
+	if strings.Contains(body, "since.") || strings.Contains(body, "/registry/sites/sync") {
+		t.Error("the button stays once all is taken")
+	}
+	if p, _ := srv.mapper.Lookup("safebooru"); !strings.HasSuffix(p.Example, "id=7") {
+		t.Errorf("safebooru's example = %q", p.Example)
+	}
+	if _, held := srv.mapper.Lookup("weasyl"); held {
+		t.Error("weasyl stays")
+	}
+	if got := srv.mapper.EditedFields("gelbooru"); !slices.Equal(got, []string{"auth"}) {
+		t.Errorf("gelbooru's edits = %v", got)
 	}
 }
 
@@ -243,7 +287,7 @@ func TestARegistryChangeToASiteReachesGalleryDL(t *testing.T) {
 		}
 		return strings.Contains(string(data), "onlyhere")
 	}
-	postClosed(t, ts, srv, "/sites/onlyhere/update", url.Values{})
+	postClosed(t, ts, srv, "/registry/sites/sync", url.Values{})
 	if !asksTags() {
 		t.Error("an added site's options are not in gallery-dl's config")
 	}

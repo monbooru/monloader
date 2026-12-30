@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -133,14 +132,18 @@ type registryRow struct {
 	Pick                         bool
 	Up, Down, Stars              int
 	VoteURL                      string
-	State                        string
+	State, Why                   string
 	Warn                         bool
-	Action, ActionLabel          string
-	Href                         string
-	Link                         string
-	Platform                     string
-	For                          string
-	Newer                        bool
+	// First puts the row above the others, whatever the sort.
+	First bool
+	// Show opens what the registry's site profile changes.
+	Show                string
+	Action, ActionLabel string
+	Href                string
+	Link                string
+	Platform            string
+	For                 string
+	Newer               bool
 }
 
 type registryPlace struct {
@@ -196,6 +199,12 @@ func (p registryPlace) By(sort string) string {
 }
 
 func (p registryPlace) compare(a, b registryRow) int {
+	if a.First != b.First {
+		if a.First {
+			return -1
+		}
+		return 1
+	}
 	votes, stars := cmp.Compare(b.Up-b.Down, a.Up-a.Down), cmp.Compare(b.Stars, a.Stars)
 	first, second := votes, stars
 	switch p.Sort {
@@ -262,7 +271,9 @@ func (s *Server) fillRegistry(data map[string]any, place registryPlace) {
 	case registry.KindRules:
 		rows = s.ruleSetRows(v)
 	case registry.KindSites:
-		rows = s.registrySiteRows(v)
+		plan := s.mapper.PlanSync(profileList(v.Copy))
+		data["SiteSync"] = s.siteSync(plan)
+		rows = s.registrySiteRows(v, plan)
 	case registry.KindApps:
 		rows = appRows(v)
 	}
@@ -342,36 +353,51 @@ func (s *Server) ruleSetRows(v registry.View) []registryRow {
 	return rows
 }
 
-func (s *Server) registrySiteRows(v registry.View) []registryRow {
+func (s *Server) registrySiteRows(v registry.View, plan mapping.SyncPlan) []registryRow {
+	state := map[string]string{}
+	for as, names := range map[string][]string{"new": plan.New, "changed": plan.Changed, "gone": plan.Gone} {
+		for _, name := range names {
+			state[name] = as
+		}
+	}
+	names := map[string]bool{}
+	for name := range v.Copy.Sites {
+		names[name] = v.Copy.Index.IsWithdrawn(registry.KindSites, name) == ""
+	}
+	if len(v.Copy.Sites) > 0 {
+		for _, name := range s.mapper.SyncedSites() {
+			names[name] = true
+		}
+	}
 	var rows []registryRow
-	for name, site := range v.Copy.Sites {
-		if v.Copy.Index.IsWithdrawn(registry.KindSites, name) != "" {
+	for name, shown := range names {
+		if !shown {
 			continue
 		}
-		row := registryRow{Name: name, Description: site.Description, Link: registry.EntryPage(s.registryWeb(), registry.KindSites, name)}
-		row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindSites, name)
-		shipped, ok := s.mapper.RegistryProfile(name)
-		switch {
-		case !ok:
-			row.Action, row.ActionLabel = "/sites/"+name+"/update", "Add"
-		case reflect.DeepEqual(withoutTagRules(shipped), site.Profile()):
-			row.State, row.Href = "up to date", "/sites?site="+url.QueryEscape(name)
-		default:
-			row.Href, row.ActionLabel = "/sites?site="+url.QueryEscape(name)+"&update=1", "Update"
+		site, listed := v.Copy.Sites[name]
+		row := registryRow{Name: name, Description: site.Description, State: state[name], Href: "/sites?site=" + url.QueryEscape(name)}
+		if listed {
+			row.Link = registry.EntryPage(s.registryWeb(), registry.KindSites, name)
+			row.Up, row.Down, row.Stars, row.VoteURL = vote(v, registry.KindSites, name)
+		}
+		switch why := plan.Kept[name]; {
+		case row.State == "new":
+			row.First, row.Warn, row.Show, row.Href = true, true, row.Href+"&update=1", ""
+		case row.State == "changed":
+			row.First, row.Warn, row.Show = true, true, row.Href+"&update=1"
+		case row.State == "gone":
+			row.First, row.Why = true, "the registry no longer lists it"
+		case why != "":
+			row.State, row.Why, row.Warn = "kept", why, true
+		case s.mapper.ProfileEdited(name):
+			row.State = "edited"
+		}
+		if listed && (row.State == "kept" || row.State == "edited") {
+			row.Show = row.Href + "&update=1"
 		}
 		rows = append(rows, row)
 	}
-	for _, name := range s.mapper.SyncedSites() {
-		if _, listed := v.Copy.Sites[name]; !listed && len(v.Copy.Sites) > 0 {
-			rows = append(rows, registryRow{Name: name, State: "not in the registry", Href: "/sites?site=" + url.QueryEscape(name)})
-		}
-	}
 	return rows
-}
-
-func withoutTagRules(p mapping.Profile) mapping.Profile {
-	p.TagRules = nil
-	return p
 }
 
 func appRows(v registry.View) []registryRow {
@@ -457,24 +483,8 @@ func (s *Server) registryFlashTo(w http.ResponseWriter, r *http.Request, kind, m
 }
 
 type fieldRow struct {
-	Field, Shipped, Theirs, Yours string
-	Edited, Changed, Warn         bool
-}
-
-// siteProfileState says what the registry's copy offers against the profile
-// monloader ships.
-func (s *Server) siteProfileState(v registry.View, name string) string {
-	site, listed := v.Copy.Sites[name]
-	shipped, ok := s.mapper.RegistryProfile(name)
-	switch {
-	case !listed && ok && v.Fetched:
-		return "not in the registry"
-	case !listed || !ok || v.Copy.Index.IsWithdrawn(registry.KindSites, name) != "":
-		return ""
-	case reflect.DeepEqual(withoutTagRules(shipped), site.Profile()):
-		return "up to date"
-	}
-	return "update"
+	Field, Now, Theirs, Yours string
+	Edited, Changed, Warn     bool
 }
 
 func (s *Server) siteUpdateDialog(w http.ResponseWriter, r *http.Request) {
@@ -491,68 +501,33 @@ func (s *Server) siteUpdateData(r *http.Request, name string) (map[string]any, b
 		return nil, false
 	}
 	theirs := site.Profile()
-	shipped, _ := s.mapper.RegistryProfile(name)
+	synced, _ := s.mapper.RegistryProfile(name)
 	inUse, _ := s.mapper.Lookup(name)
 	edited := s.mapper.EditedFields(name)
 	var rows []fieldRow
 	for _, f := range mapping.ProfileFields() {
-		row := fieldRow{Field: f, Shipped: fieldText(shipped, f), Theirs: fieldText(theirs, f), Edited: slices.Contains(edited, f)}
+		row := fieldRow{Field: f, Now: fieldText(synced, f), Theirs: fieldText(theirs, f), Edited: slices.Contains(edited, f)}
 		if row.Edited {
 			row.Yours = fieldText(inUse, f)
 		}
-		row.Changed = row.Shipped != row.Theirs
+		row.Changed = row.Now != row.Theirs
 		if !row.Changed && !row.Edited {
 			continue
 		}
 		switch f {
 		case "hosts":
-			row.Warn = slices.ContainsFunc(theirs.Hosts, func(h string) bool { return !slices.Contains(shipped.Hosts, h) })
+			row.Warn = slices.ContainsFunc(theirs.Hosts, func(h string) bool { return !slices.Contains(synced.Hosts, h) })
 		case "options":
 			for k := range theirs.Options {
-				if _, had := shipped.Options[k]; !had {
+				if _, had := synced.Options[k]; !had {
 					row.Warn = true
 				}
 			}
 		}
 		rows = append(rows, row)
 	}
-	return map[string]any{"Name": name, "Rows": rows, "CSRF": s.csrf(r), "Description": site.Description}, true
-}
-
-// siteUpdate makes the registry's profile the site's shipped one; for a
-// site the release does not ship it adds it, and its dialog opens.
-func (s *Server) siteUpdate(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	v := s.reg.View()
-	site, ok := v.Copy.Sites[name]
-	if !mapping.ValidCategoryName(name) || !ok || v.Copy.Index.IsWithdrawn(registry.KindSites, name) != "" {
-		http.NotFound(w, r)
-		return
-	}
-	_, shipped := s.mapper.RegistryProfile(name)
-	if err := s.mapper.UpdateSite(name, site.Profile()); err != nil {
-		if r.FormValue("from") == "registry" {
-			s.registryFlash(w, r, "err", err.Error())
-			return
-		}
-		s.redirectFlash(w, r, "err", err.Error())
-		return
-	}
-	s.refreshSiteLists()
-	s.reg.Reread()
-	if !shipped && inPlace(r) && r.FormValue("from") == "registry" {
-		w.Header().Set("HX-Redirect", "/sites?site="+url.QueryEscape(name))
-		return
-	}
-	if !shipped {
-		http.Redirect(w, r, "/sites?site="+url.QueryEscape(name), http.StatusSeeOther)
-		return
-	}
-	if r.FormValue("from") == "registry" {
-		s.registryFlash(w, r, "ok", "Updated "+name+".")
-		return
-	}
-	s.redirectFlash(w, r, "ok", "Updated "+name+".")
+	changed := slices.ContainsFunc(rows, func(row fieldRow) bool { return row.Changed })
+	return map[string]any{"Name": name, "Rows": rows, "Changed": changed, "Kept": s.mapper.PlanSync(profileList(s.reg.View().Copy)).Kept[name], "CSRF": s.csrf(r), "Description": site.Description}, true
 }
 
 func (s *Server) siteUseRegistry(w http.ResponseWriter, r *http.Request) {

@@ -19,7 +19,6 @@ import (
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
-	"github.com/monbooru/monloader/internal/registry"
 	"github.com/monbooru/monwire/send"
 )
 
@@ -42,7 +41,6 @@ type siteSearchRow struct {
 	Name     string
 	Login    string
 	Listed   bool
-	Registry bool
 }
 
 func (s *Server) searchSites(w http.ResponseWriter, r *http.Request) {
@@ -75,13 +73,6 @@ func (s *Server) searchSites(w http.ResponseWriter, r *http.Request) {
 			matches[cat] = true
 		}
 	}
-	v := s.reg.View()
-	fromCopy := map[string]bool{}
-	for name, site := range v.Copy.Sites {
-		if _, held := s.mapper.RegistryProfile(name); !held && v.Copy.Index.IsWithdrawn(registry.KindSites, name) == "" && mapping.MatchesQuery(q, name, site.Description) {
-			matches[name], fromCopy[name] = true, true
-		}
-	}
 	cats := slices.Sorted(maps.Keys(matches))
 
 	total := len(cats)
@@ -92,7 +83,7 @@ func (s *Server) searchSites(w http.ResponseWriter, r *http.Request) {
 	for _, cat := range cats {
 		rows = append(rows, siteSearchRow{
 			Category: cat, Name: supported[cat].Name, Login: authLabel(s.siteView(cat).Auth),
-			Listed: s.onSites(cat), Registry: fromCopy[cat],
+			Listed: s.onSites(cat),
 		})
 	}
 	s.RenderTemplate(w, "site_search", map[string]any{"Rows": rows, "More": total - len(cats), "CSRF": s.csrf(r)})

@@ -1422,10 +1422,6 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 });
 
-onClick(".update-site", function (btn) {
-  htmx.ajax("GET", "/sites/" + encodeURIComponent(btn.dataset.site) + "/update", "#site-dialog-body");
-});
-
 var shareWait = document.getElementById("share-result");
 shareWait = shareWait && shareWait.innerHTML;
 function shareStale() {

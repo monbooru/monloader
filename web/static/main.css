@@ -542,7 +542,6 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
 .sites-table .rm { width: 26px; height: 26px; font-size: 13px; }
 .sites-table .lk-by { font-size: 13px; white-space: nowrap; }
 .sites-table .lk + .lk-by { margin-left: 12px; }
-.sites-table .chip.site-update { min-width: 0; margin-left: 6px; font-weight: normal; }
 @media (min-width: 601px) {
   .sites-table:not(.search-table) td { padding-top: 10px; padding-bottom: 10px; }
   .sites-table:not(.search-table) :is(th, td):not(.c-act) { padding-right: 18px; }
@@ -678,7 +677,8 @@ button.chip.do { background: var(--bg-input); cursor: pointer; }
   .reg-view { padding: 4px 3px; }
   .reg-state { flex: 1 1 0; min-width: 0; text-align: right; }
 }
-.reg-note { margin: 0 0 12px; border-color: var(--border); }
+.reg-note, .reg-sync { margin: 0 0 12px; border-color: var(--border); }
+.reg-sync { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .reg-search { margin-bottom: 8px; }
 .reg-size { white-space: nowrap; }
 .registry-table tr.lk-off > td:nth-child(n) { color: var(--fg-dim); }

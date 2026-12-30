@@ -47,7 +47,6 @@ type siteLine struct {
 	CanEdit        bool
 	Removable      bool
 	BlacklistRules int
-	Profile        string
 }
 
 func (s *Server) siteLines() []siteLine {
@@ -90,12 +89,6 @@ func (s *Server) siteLines() []siteLine {
 		}
 	}
 	ptr := siteLine{Name: config.SitePTR, PTR: true, FindsBy: "sha256", PTRState: string(s.ptr.Status().State), CanEdit: true}
-	v := s.reg.View()
-	for i := range lines {
-		if !lines[i].Service {
-			lines[i].Profile = s.siteProfileState(v, lines[i].Name)
-		}
-	}
 	return append(lines, ptr)
 }
 

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -225,35 +224,6 @@ func (m *Mapper) DropSite(category string) error {
 		return nil
 	}
 	if err := os.Remove(filepath.Join(m.syncedDir, category+".json")); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	m.reload()
-	return nil
-}
-
-// UpdateSite takes the registry's profile of one site; your file keeps the fields you
-// changed. One that takes the md5 search from a site in the lookup order is refused, as
-// a save is.
-func (m *Mapper) UpdateSite(category string, p Profile) error {
-	if m.syncedDir == "" {
-		return errors.New("no profiles directory configured")
-	}
-	if !ValidCategoryName(category) {
-		return fmt.Errorf("invalid site name %q", category)
-	}
-	p.TagRules = nil
-	if err := ValidateProfile(p); err != nil {
-		return err
-	}
-	if p.MD5Search == "" {
-		if site := m.cfg.Current().FindSite(category); site != nil && site.LookupOrder > 0 {
-			return fmt.Errorf("site %s is in the lookup order; the registry's profile has no md5 search", category)
-		}
-	}
-	if err := os.MkdirAll(m.syncedDir, 0o755); err != nil {
-		return err
-	}
-	if err := writeJSON(filepath.Join(m.syncedDir, category+".json"), p); err != nil {
 		return err
 	}
 	m.reload()

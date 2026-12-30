@@ -2343,14 +2343,14 @@ func TestSiteSearch(t *testing.T) {
 	}
 }
 
-func TestSiteSearchOffersEditForARegistrySiteOnceListed(t *testing.T) {
+func TestSiteSearchFindsARegistrySiteGalleryDLDoesNotList(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
-	if _, body := get(t, ts, "/sites/-/search?q=onlyhere"); !strings.Contains(body, "from the registry") {
-		t.Fatalf("a registry site is not offered: %q", body)
+	postClosed(t, ts, srv, "/registry/sites/sync", url.Values{})
+	if _, body := get(t, ts, "/sites/-/search?q=onlyhere"); !strings.Contains(body, `title="Set up this site" aria-label="Add onlyhere">Add</button>`) {
+		t.Fatalf("a synced site is not offered: %q", body)
 	}
-	postClosed(t, ts, srv, "/sites/onlyhere/update", url.Values{})
 	postClosed(t, ts, srv, "/sites/onlyhere", url.Values{"label": {"Only here"}})
-	if _, body := get(t, ts, "/sites/-/search?q=onlyhere"); !strings.Contains(body, ">Edit</button> <span class=\"status-dim\">listed</span>") || strings.Contains(body, "from the registry") {
+	if _, body := get(t, ts, "/sites/-/search?q=onlyhere"); !strings.Contains(body, ">Edit</button> <span class=\"status-dim\">listed</span>") {
 		t.Errorf("a listed registry site is offered for adding again: %q", body)
 	}
 }
@@ -2834,21 +2834,15 @@ func TestSitesTableRows(t *testing.T) {
 	}
 }
 
-func TestAProfileUpdateShowsBesideTheSiteName(t *testing.T) {
+func TestTheSitesPageLeavesTheRegistrysChangesToItsOwn(t *testing.T) {
 	srv, ts := registryServer(t, registryTree(t, "", ""))
 	mustUpdate(t, srv, func(c *config.Config) {
 		c.Sites = append(c.Sites, config.Site{Name: "safebooru", Gallery: "art"})
 	})
 	_, body := get(t, ts, "/sites")
-	row := body[strings.Index(body, `id="lookup-safebooru"`):]
-	row = row[:strings.Index(row, "</tr>")]
-	chip := strings.Index(row, `class="chip do warn update-site site-update" data-site="safebooru"`)
-	if chip < 0 || chip > strings.Index(row, `data-label="Lookup"`) {
-		t.Errorf("the update chip should sit in the Site cell, got %q", row)
-	}
-	for _, gone := range []string{`data-label="Profile"`, `data-label="Finds by"`, "up to date"} {
+	for _, gone := range []string{"update=1", "/sites/safebooru/update", `data-label="Profile"`, `data-label="Finds by"`, "up to date"} {
 		if strings.Contains(body, gone) {
-			t.Errorf("the Sites table still carries %q", gone)
+			t.Errorf("the Sites table carries %q", gone)
 		}
 	}
 }

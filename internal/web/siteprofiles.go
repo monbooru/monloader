@@ -2,12 +2,56 @@ package web
 
 import (
 	"context"
+	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/registry"
 )
+
+// siteSync is the line above the registry's sites, N the profiles its button takes.
+type siteSync struct {
+	Line string
+	N    int
+}
+
+func profiles(n int) string {
+	if n == 1 {
+		return "1 site profile"
+	}
+	return strconv.Itoa(n) + " site profiles"
+}
+
+func (s *Server) siteSync(plan mapping.SyncPlan) siteSync {
+	line := "No site profiles yet."
+	if s.mapper.Synced() {
+		line = profiles(len(s.mapper.SyncedSites())) + ", synced " + humanSince(s.mapper.SyncedAt()) + "."
+	}
+	var has []string
+	for _, p := range []struct {
+		names []string
+		as    string
+	}{{plan.New, "new"}, {plan.Changed, "changed"}, {plan.Gone, "gone"}} {
+		if len(p.names) > 0 {
+			has = append(has, strconv.Itoa(len(p.names))+" "+p.as)
+		}
+	}
+	if len(has) > 0 {
+		line += " The registry has " + joinAnd(has) + " since."
+	}
+	return siteSync{Line: line, N: plan.Len()}
+}
+
+func (s *Server) syncSitesPost(w http.ResponseWriter, r *http.Request) {
+	plan, err := s.syncProfiles()
+	if err != nil {
+		s.registryFlash(w, r, "err", "Could not sync: "+err.Error()+".")
+		return
+	}
+	s.registryFlash(w, r, "ok", "Synced "+profiles(plan.Len())+".")
+}
 
 var profilesRetryMin, profilesRetryMax = time.Minute, time.Hour
 
