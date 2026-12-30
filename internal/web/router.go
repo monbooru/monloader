@@ -253,7 +253,7 @@ func (s *Server) shellOptions(conf *appconfig.Provider[config.Config], configPat
 			LogoChord: "g g", SettingsChord: "g s",
 			StartHint: "Retries and nightly lookups only run while monloader is open.",
 			NotFound: shell.NotFoundText{
-				Hint: "The page you asked for doesn't exist (anymore). It may have been removed, or it never existed in the first place.",
+				Hint: "This page doesn't exist, or not anymore.",
 				Back: "monloader", Chord: "g q", ChordFor: "for the queue",
 			},
 		},

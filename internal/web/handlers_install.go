@@ -617,7 +617,7 @@ func (s *Server) removePost(w http.ResponseWriter, r *http.Request) {
 	if kind == registry.KindPlugins && s.reg.View().Copy.Plugins[name].Format == registry.PluginFormat {
 		msg := strings.TrimSpace("Removed "+name+". "+kept) + " Its tags, data and settings are still in monbooru:"
 		if s.monbooruWebBase() == "" {
-			s.registryFlash(w, r, "ok", msg+" Settings > Plugins.")
+			s.registryFlash(w, r, "ok", msg+" Settings > Plugins and themes.")
 			return
 		}
 		s.registryFlashTo(w, r, "ok", msg, registry.KindPlugins)

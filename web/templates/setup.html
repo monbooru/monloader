@@ -3,7 +3,7 @@
     {{if .Found}}
     <p>Found monbooru{{if .FoundVersion}} {{.FoundVersion}}{{end}} at this address.</p>
     {{else}}
-    <p class="field-hint">Start monbooru and reload this page, or type its address if it is on another machine. You can also do this later in Settings.</p>
+    <p class="field-hint">Start monbooru and reload this page, or type its address.</p>
     {{end}}
     <div class="field">
       <label for="setup-api-url">monbooru API URL</label>
@@ -12,7 +12,7 @@
     {{if not .Paired}}
     <div class="field">
       <label><input type="checkbox" name="pair" {{if .Pair}}checked{{end}}> Pair with monbooru</label>
-      <p class="field-hint">Approve the request in monbooru, under Settings > Plugins.</p>
+      <p class="field-hint">Approve it in monbooru: Settings > Plugins and themes.</p>
     </div>
     {{end}}
 {{end}}

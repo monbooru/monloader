@@ -221,7 +221,7 @@ func TestAnInstallWhoseModelNoWorkerCanTakeEndsWithAWarning(t *testing.T) {
 	})
 	waitJobs(t, srv)
 	_, body := get(t, ts, "/registry?view=plugins")
-	if !strings.Contains(body, `<div class="flash flash-ok">Installed upscale. Enable it in monbooru: Settings &gt; Plugins.</div>`) ||
+	if !strings.Contains(body, `<div class="flash flash-ok">Installed upscale. Enable it in monbooru: Settings &gt; Plugins and themes.</div>`) ||
 		!strings.Contains(body, `<div class="flash flash-warn">realesrgan-x4 cannot be installed now: box is offline. upscale will not run until a worker has it.</div>`) {
 		t.Errorf("no warning after the install: %s", truncate(body))
 	}
@@ -518,7 +518,7 @@ func TestRemovingAPluginSaysItsModelStays(t *testing.T) {
 	}
 	resp := postForm(t, ts, srv, "/registry/remove?kind=plugins&name=upscale&target=monbooru", url.Values{})
 	resp.Body.Close()
-	if to, _ := url.QueryUnescape(resp.Header.Get("Location")); !strings.HasSuffix(to, "Removed upscale. "+stays+" Its tags, data and settings are still in monbooru: Settings > Plugins.") {
+	if to, _ := url.QueryUnescape(resp.Header.Get("Location")); !strings.HasSuffix(to, "Removed upscale. "+stays+" Its tags, data and settings are still in monbooru: Settings > Plugins and themes.") {
 		t.Errorf("the flash: %s", to)
 	}
 

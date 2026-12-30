@@ -13,7 +13,7 @@
         <div class="field">
           <label for="mb-web-url">Web URL</label>
           <input id="mb-web-url" type="text" name="web_url" value="{{draft .Draft "web_url" .Cfg.Monbooru.WebURL}}" placeholder="http://localhost:8455">
-          <p class="field-hint">The address your browser uses to open monbooru. Blank = the API URL when both run on this computer and monloader is not open to the LAN.</p>
+          <p class="field-hint">How your browser opens monbooru. Needed on a LAN.</p>
         </div>
       </div>
       {{template "monbooru_gallery" (dict "Paired" .MonbooruPaired "Galleries" .Galleries "DefaultGallery" (draft .Draft "default_gallery" .Cfg.Monbooru.DefaultGallery) "GalleryWarn" .GalleryWarn "GalleryMissing" .GalleryMissing "GalleriesRefused" .GalleriesRefused)}}
@@ -36,7 +36,7 @@
       </div>
       <div class="settings-sub">
         <h4>Apps</h4>
-        <p class="field-hint">Lets the browser extension, or another app, send URLs to monloader.</p>
+        <p class="field-hint">Lets monsender or another app send URLs to monloader.</p>
         {{template "monsender_pairing" (dict "Requests" .MonsenderPending "Awaiting" .MonsenderAwaiting "Paired" .MonsenderPaired "Sender" .MonsenderOffer "PairKey" .PairNotice.Key)}}
       </div>
     </div>
@@ -91,11 +91,11 @@
                     hx-swap="innerHTML">Browse</button>
             {{end}}
           </div>
-          <span class="field-hint">Folder for the index. A running sync picks up a change after a restart (default {{.Defaults.PTR.DataPath}})</span>
+          <span class="field-hint">Default {{.Defaults.PTR.DataPath}}. A running sync needs a restart.</span>
         </div>
         {{template "field" (dict "ID" "ptr-address" "Label" "Address" "Name" "address"
           "Value" (draft .Draft "address" .Cfg.PTR.Address)
-          "Hint" (printf "Repository to sync from. A running sync picks up a change after a restart (default %v)" .Defaults.PTR.Address))}}
+          "Hint" (printf "Default %v. A running sync needs a restart." .Defaults.PTR.Address))}}
         {{template "field" (dict "ID" "ptr-access-key" "Label" "Access key" "Name" "access_key" "Type" "password" "Value" ""
           "Placeholder" (or (and .Cfg.PTR.AccessKey "(set - leave blank to keep)") "(unset - public read-only key)")
           "Hint" "Key of a private repository or of your contribution account")}}

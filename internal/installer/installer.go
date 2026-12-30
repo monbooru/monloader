@@ -79,7 +79,7 @@ func (in *Installer) State(ctx context.Context, view string) (install.View, stri
 		logx.Warnf("registry: asking monbooru what it holds: %v", err)
 		return st, "monbooru does not answer."
 	case !st.Allowed:
-		return st, "The installs switch is off in monbooru: Settings > Plugins, monloader's row."
+		return st, "The installs switch is off in monbooru: Settings > Plugins and themes, monloader's row."
 	}
 	return st, ""
 }

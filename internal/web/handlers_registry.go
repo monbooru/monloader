@@ -656,7 +656,7 @@ func (s *Server) endedJobs(ctx context.Context) []flashLine {
 			ended = append(ended, flashLine{Kind: "ok", Msg: "Updated " + j.Name + "; monbooru started it again."})
 			continue
 		}
-		line := flashLine{Kind: "ok", Msg: did + j.Name + ". Enable it in monbooru: Settings > Plugins."}
+		line := flashLine{Kind: "ok", Msg: did + j.Name + ". Enable it in monbooru: Settings > Plugins and themes."}
 		if link := s.monbooruSettings(url.Values{"enable": {j.Name}}, "plugins"); link != "" {
 			line.Msg, line.Link, line.LinkText = did+j.Name+".", link, "Enable it in monbooru ↗"
 		}

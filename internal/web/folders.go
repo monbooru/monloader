@@ -65,7 +65,7 @@ var folderPickerKinds = map[string]webui.FolderPicker{
 	},
 	"default": {
 		Route: folderPickerRoute, Kind: "default", ID: "dl-folder", Name: "default_folder", Label: "Default folder", Blank: "(monbooru's default)", ScopeID: "mb-default-gallery", ScopeParam: "gallery", CountWord: "images",
-		Hint:        "Subfolder in monbooru. Blank = monbooru's \"Where received files go\"",
+		Hint:        "Subfolder in monbooru.",
 		NewHint:     "Not in monbooru yet; the first send there creates it.",
 		Unavailable: "monbooru unreachable",
 	},
