@@ -10,8 +10,8 @@ github.com/hashicorp/golang-lru/v2 v2.0.7 h1:a+bsQ5rvGLjzHuww6tVxozPZFVghXaHOwFs
 github.com/hashicorp/golang-lru/v2 v2.0.7/go.mod h1:QeFd9opnmA6QUJc5vARoKUSoFhyfM2/ZepoAG6RGpeM=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=
 github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
-github.com/monbooru/moncore v0.0.0-20261229192649-0927e8e3a3d0 h1:N9wB7+juhNmvWW5WWWLxVUk5PWXsW1gs1gKjnNiFg78=
-github.com/monbooru/moncore v0.0.0-20261229192649-0927e8e3a3d0/go.mod h1:WIvsm4J/Ob7ZK9rERkPcrma82KEZ+75nTXmXb4UuZ9k=
+github.com/monbooru/moncore v0.0.0-20261230095713-878be3dafcdf h1:K3XN22C7W5pJn4M7FWez5fgA40gRxyGga2lU72/wdJs=
+github.com/monbooru/moncore v0.0.0-20261230095713-878be3dafcdf/go.mod h1:WIvsm4J/Ob7ZK9rERkPcrma82KEZ+75nTXmXb4UuZ9k=
 github.com/monbooru/monwire v0.0.0-20261229191309-ac907840ebdf h1:urR3c2ewOlnAwW7Cfh5rcjngJmTNSuspQPlS/EGI8nA=
 github.com/monbooru/monwire v0.0.0-20261229191309-ac907840ebdf/go.mod h1:jaWd+YABf1Ua+m5yOeWZnXRRgIz5YDlJlN3Csr/ji1c=
 github.com/ncruces/go-strftime v1.1.0 h1:vtPmPWMkb539RGV9WpWT9EwJGvrOCKvMNI4obWL47Hk=
