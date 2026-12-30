@@ -246,7 +246,7 @@ func TestTheSyncButtonTakesWhatTheCopyChanges(t *testing.T) {
 	if top := regexp.MustCompile(`<tr id="reg-([^"]+)"`).FindAllStringSubmatch(body, 3); len(top) < 3 || top[0][1] != "onlyhere" || top[1][1] != "safebooru" || top[2][1] != "weasyl" {
 		t.Errorf("the first rows are %v", top)
 	}
-	if _, body := get(t, ts, "/sites/safebooru/update"); !strings.Contains(body, "id=7") || !strings.Contains(body, "Sync takes the others") {
+	if _, body := get(t, ts, "/sites/safebooru/update"); !strings.Contains(body, "id=7") || !strings.Contains(body, "Sync on the Registry page updates it") {
 		t.Errorf("Show lacks the changed field: %s", truncate(body))
 	}
 

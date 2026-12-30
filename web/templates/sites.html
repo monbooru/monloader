@@ -9,7 +9,7 @@
     <div id="site-search-results"></div>
   </div>
   <div id="site-lines">
-  <p class="field-hint sites-lead">A lookup asks the numbered sites from top to bottom until one finds the image.</p>
+  <p class="field-hint sites-lead">Lookups try the numbered sites from top to bottom.</p>
   {{with .ProfilesMissing}}<p class="field-hint o-warn">{{.}}</p>{{end}}
   {{range .UnreadProfiles}}<p class="field-hint o-warn">{{.}}</p>{{end}}
   <div class="table-scroll">
@@ -20,7 +20,7 @@
     </tbody>
   </table>
   </div>
-  <p class="field-hint">Every supported site works without being listed here. <a href="https://github.com/mikf/gallery-dl/blob/master/docs/supportedsites.md" target="_blank" rel="noopener">gallery-dl supported sites</a></p>
+  <p class="field-hint">Other <a href="https://github.com/mikf/gallery-dl/blob/master/docs/supportedsites.md" target="_blank" rel="noopener">supported sites</a> work too.</p>
   </div>
 
   <div class="sites-below">
@@ -36,7 +36,7 @@
     </form>
   </section>
   <section id="host-labels-section">
-    <h3 class="sites-group">Host labels <span class="field-hint">The source name monbooru shows for a direct file link from this host.</span></h3>
+    <h3 class="sites-group">Host labels <span class="field-hint">The source name for direct file links.</span></h3>
     <form method="POST" action="/sites/-/host-labels" hx-post="/sites/-/host-labels"{{template "in_place" "#host-labels-section"}}>
       <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
       <div class="maprows" id="host-labels">
@@ -66,7 +66,7 @@
       <p class="dlg-title"><span id="saucenao-dialog-title">Edit the <strong>saucenao</strong> API key</span>{{template "webui/dialog_x"}}</p>
       <div class="field"><label for="saucenao-key">API key</label>
         <input id="saucenao-key" type="password" name="api_key" autocomplete="off" placeholder="{{if .LookupPanel.SaucenaoKeySet}}(set - leave blank to keep){{else}}(unset){{end}}"></div>
-      <p class="field-hint">From your saucenao.com account settings. Queries send the image's thumbnail to saucenao.com.</p>
+      <p class="field-hint">From your saucenao.com account. Lookups send it the thumbnail.</p>
       {{$side := ""}}{{if .LookupPanel.SaucenaoKeySet}}{{$side = dict "Form" "saucenao-clear-form" "Label" "Clear key"}}{{end}}
       {{template "webui/dialog_actions" dict "ID" "saucenao-dialog" "Submit" "Save" "Side" $side}}
     </form>
