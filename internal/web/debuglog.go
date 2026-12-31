@@ -17,12 +17,12 @@ func (s *Server) itemDebug(w http.ResponseWriter, r *http.Request) {
 	url := strings.TrimSpace(r.FormValue("url"))
 	if !config.IsHTTPURL(url) {
 		data["Error"] = "This item has no source link to re-run."
-		s.render(w, "item_debug", data)
+		s.RenderTemplate(w, "item_debug", data)
 		return
 	}
 	data["URL"] = url
 	if r.Method == http.MethodGet {
-		s.render(w, "item_debug", data)
+		s.RenderTemplate(w, "item_debug", data)
 		return
 	}
 
@@ -31,16 +31,16 @@ func (s *Server) itemDebug(w http.ResponseWriter, r *http.Request) {
 	log, noExtractor, err := s.runner.DebugLog(ctx, url, s.workRoot)
 	if err != nil {
 		data["Error"] = err.Error()
-		s.render(w, "item_debug", data)
+		s.RenderTemplate(w, "item_debug", data)
 		return
 	}
 	data["NoExtractor"] = noExtractor
 	// gallery-dl logs request URLs verbatim, and some boorus take the API
 	// key as a query parameter.
-	text, redacted := config.RedactSecrets(log, s.cfg.Current().Secrets())
+	text, redacted := config.RedactSecrets(log, s.Conf.Current().Secrets())
 	data["Log"] = debugHeader(url, s.catalog.Version()) + text
 	data["Redacted"] = redacted
-	s.render(w, "item_debug", data)
+	s.RenderTemplate(w, "item_debug", data)
 }
 
 // gallery-dl writes its banner before the log file exists, so the log lacks it.

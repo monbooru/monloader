@@ -19,11 +19,11 @@ modules:
     sources:
       - type: file
         only-arches: [x86_64]
-        url: https://codeberg.org/mikf/gallery-dl/releases/download/v1.32.22/gallery-dl.bin
-        sha256: f9f8826628f6787ebec03a1077b318b11131ff2e3bbb37abfabf535c78f801f5
+        url: https://codeberg.org/mikf/gallery-dl/releases/download/v1.32.23/gallery-dl.bin
+        sha256: 17ce7be7a4a2d203cba100eb90bfae3b6f30d19fd6a69fee086554d7abdc21c0
       - type: file
         dest-filename: LICENSE.gallery-dl
-        url: https://codeberg.org/mikf/gallery-dl/raw/tag/v1.32.22/LICENSE
+        url: https://codeberg.org/mikf/gallery-dl/raw/tag/v1.32.23/LICENSE
         sha256: 8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643
 
   - name: monloader
@@ -53,6 +53,8 @@ modules:
         path: ../..
         skip:
           - .git
+          - go.work
+          - go.work.sum
           - monloader
           - dist
           - stage

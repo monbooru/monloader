@@ -1,12 +1,12 @@
 package mapping
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/monbooru/monloader/internal/kwdict"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/loader"
 )
 
 type blacklistToken struct {
@@ -21,13 +21,17 @@ type blacklistRule struct {
 	list   string
 	text   string
 	tokens []blacklistToken
+	// set names the set a skip line comes from; setSite is the one site
+	// the set's line names, if any.
+	set     string
+	setSite string
 }
 
 var blacklistRatings = map[string]string{
-	"g": RatingGeneral, RatingGeneral: RatingGeneral,
-	"s": RatingSensitive, RatingSensitive: RatingSensitive,
-	"q": RatingQuestionable, RatingQuestionable: RatingQuestionable,
-	"e": RatingExplicit, RatingExplicit: RatingExplicit,
+	"g": booru.RatingGeneral, booru.RatingGeneral: booru.RatingGeneral,
+	"s": booru.RatingSensitive, booru.RatingSensitive: booru.RatingSensitive,
+	"q": booru.RatingQuestionable, booru.RatingQuestionable: booru.RatingQuestionable,
+	"e": booru.RatingExplicit, booru.RatingExplicit: booru.RatingExplicit,
 }
 
 func parseBlacklistToken(raw string) (blacklistToken, bool) {
@@ -72,22 +76,6 @@ func parseBlacklistRule(line string) (rule blacklistRule, bad string) {
 		rule.tokens = append(rule.tokens, t)
 	}
 	return rule, ""
-}
-
-// CleanBlacklist reads a textarea into the config's lines: comments stay, blank lines go.
-func CleanBlacklist(text string) ([]string, error) {
-	var lines []string
-	for i, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		if _, bad := parseBlacklistRule(line); bad != "" {
-			return nil, fmt.Errorf("blacklist line %d: %q is not a tag, a category:name or a rating", i+1, bad)
-		}
-		lines = append(lines, line)
-	}
-	return lines, nil
 }
 
 // globMatch has no ? or [ ]: both are ordinary characters in a tag name.
@@ -155,11 +143,11 @@ func parseBlacklistRules(list string, lines []string) []blacklistRule {
 
 func (m *Mapper) blacklistRules(category string) []blacklistRule {
 	cfg := m.cfg.Current()
-	rules := parseBlacklistRules(contract.ListGlobal, cfg.Tags.Blacklist)
+	rules := parseBlacklistRules(loader.ListGlobal, cfg.Tags.Blacklist)
 	if site := cfg.FindSite(category); site != nil {
 		rules = append(rules, parseBlacklistRules(site.Name, site.Blacklist)...)
 	}
-	return rules
+	return append(rules, m.setSkips(category)...)
 }
 
 // Blacklisted names the first matching rule and its list, reading every tag before
@@ -172,7 +160,7 @@ func (m *Mapper) Blacklisted(meta map[string]any) (note string, blacklisted bool
 		return "", false
 	}
 	profile := m.profileFor(category)
-	tagRules := m.rulesFor(profile)
+	tagRules := m.rulesFor(category, profile)
 	var tags []postTag
 	m.eachTag(category, profile, meta, func(_, s string) {
 		for _, read := range blacklistReads(tagRules, s) {
@@ -200,7 +188,7 @@ func blacklistReads(rules tagRules, tag string) []string {
 }
 
 func (m *Mapper) flatOnly(profile Profile, meta map[string]any) bool {
-	return len(tagSuffixes(meta)) == 0 && (needsTagsFamily(profile.Family) || profile.NeedsTags)
+	return len(tagSuffixes(meta)) == 0 && (sendsPostPage(profile.Family) || profile.NeedsTags)
 }
 
 func firstBlacklistRule(rules []blacklistRule, tags []postTag, rating string, flatOnly bool) (blacklistRule, bool) {

@@ -1,5 +1,43 @@
 # Changelog
 
+## [v2.0.0] - 2026-12-31
+### Added
+- A Registry page to browse and install the themes, auto-tagger models, plugins, rule sets and site profiles that users share; installing into monbooru needs monbooru v2.0.0. ([#44](https://github.com/monbooru/monloader/issues/44), thanks @IkariDevGIT for the suggestion)
+- A rule set is a list of tag rules someone shared: you can add one from the Registry page, turn off or edit single rules in it, and share your own rules or a site profile from monloader. ([#47](https://github.com/monbooru/monloader/issues/47), thanks @IkariDevGIT for the suggestion)
+  - A set can carry tagger rules, which monbooru applies; needs monbooru v2.0.0.
+- A `drop category` rule can be for one site, and has an `every category` choice to drop all the tags of a site. ([#62](https://github.com/monbooru/monloader/issues/62), thanks @victorhobdev for the code, @CeareDelafont for the suggestion)
+- `.m4v` videos are downloaded and sent to monbooru; some need monbooru v2.0.0. ([#69](https://github.com/monbooru/monloader/pull/69), thanks @IkariDevGIT for the code)
+- API: `GET /api/v1/` answers `monbooru_url` and `monloader_url`, the addresses of both apps. ([monbooru#190](https://github.com/monbooru/monbooru/issues/190), thanks @IkariDevGIT for the suggestion)
+- Rules can be put in named groups, to turn off or share together.
+- Your tagger rules (what monbooru does with an auto-tagger's tags) show on the Rules page and can go in groups; needs monbooru v2.0.0.
+- Settings shows a preview of each theme and can remove an installed one.
+
+### Changed
+- A queue row that cannot link to monbooru shows `set web url`, which opens the setting. ([#51](https://github.com/monbooru/monloader/issues/51), thanks @vivalaunravel for the suggestion)
+- A tag rule that names a category keeps its tag even when that category is dropped: `*_(va)` to `va:*` works with `va` dropped. ([#61](https://github.com/monbooru/monloader/issues/61), thanks @CeareDelafont for the suggestion)
+- Rules and Sites have their own pages, out of Settings. All your rules are in one list with a search, and the lookup order is set in the Sites table.
+- Site profiles now come from the registry: monloader fetches them at the first start of a new version.
+- Unpacking an update over the old folder keeps the settings: the archives carry a `monloader.portable` file in place of an empty `monloader.toml`.
+- The Linux archives are now `.tar.xz` instead of `.tar.gz`.
+- Saving in Settings no longer reloads the page, and leaving with unsaved edits asks first.
+- Bundled gallery-dl updated to 1.32.23.
+
+### Fixed
+- With gallery-dl 1.32.23, Rule34 downloads no longer stop on a Cloudflare challenge. They no longer carry translation notes, which are only on the blocked page. ([#36](https://github.com/monbooru/monloader/issues/36), thanks @spry-key for the report)
+- After a cancel, the queue row only offers Retry, which starts again from the canceled posts; Get next and Get all skipped them. ([#80](https://github.com/monbooru/monloader/issues/80), thanks @GideonLovecraft for the report)
+- A password saved before switching a site to an API key is no longer sent in place of the key, which Danbooru refused. ([#82](https://github.com/monbooru/monloader/issues/82), thanks @ScrammedEggs for the report)
+- A long Gelbooru search or watch no longer downloads again the posts it already had.
+- A pool with missing pages ends as partial and lists them, instead of looking complete.
+- When some posts of a job fail, each one shows its own reason.
+- Civitai downloads no longer fail with `403 Forbidden`.
+
+### Internal
+- The code shared with monbooru and monworker lives in two modules, [moncore](https://github.com/monbooru/moncore) and [monwire](https://github.com/monbooru/monwire). ([monbooru#303](https://github.com/monbooru/monbooru/issues/303))
+- Building from source needs Go 1.27.5 or newer.
+
+Co-authored-by: IkariDevGIT <90197782+IkariDevGIT@users.noreply.github.com>
+Co-authored-by: victorhobdev <214196026+victorhobdev@users.noreply.github.com>
+
 ## [v1.15.1] - 2026-12-06
 ### Changed
 - A file link from a site gallery-dl knows takes that site's name, gallery and folder, even when the site has no monloader profile.

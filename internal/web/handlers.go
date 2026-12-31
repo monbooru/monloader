@@ -2,43 +2,36 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"html"
+	"html/template"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/monbooru/monloader/internal/api"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/logx"
-	"github.com/monbooru/monloader/internal/shared/webui"
+	"github.com/monbooru/monwire"
 )
 
 func (s *Server) addScreen(w http.ResponseWriter, r *http.Request) {
-	data := s.base(r, "add", s.titleName())
+	data := s.base(r, "add", s.TitleName())
 	data["MD5LookupOff"] = s.md5LookupOff()
 	data["ItemChoices"] = s.itemsChoices(0)
-	s.render(w, "add", data)
-}
-
-func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, "/api/") {
-		api.NotFound(w)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusNotFound)
-	s.render(w, "notfound", s.base(r, "", "not found"))
+	s.RenderTemplate(w, "add", data)
 }
 
 func (s *Server) enqueueForm(w http.ResponseWriter, r *http.Request) {
 	if msg := s.monbooruBlocked(); msg != "" {
-		flashFragment(w, "err", msg)
+		cornerRefused(w, msg)
 		return
 	}
 	if fields := strings.Fields(r.FormValue("url")); len(fields) > 1 {
@@ -47,25 +40,25 @@ func (s *Server) enqueueForm(w http.ResponseWriter, r *http.Request) {
 	}
 	target := config.NormalizeURL(strings.TrimSpace(r.FormValue("url")))
 	if target == "" {
-		flashFragment(w, "err", "Enter a URL or an MD5 hash.")
+		cornerRefused(w, "Enter a URL or an MD5 hash.")
 		return
 	}
 	if md5, ok := hashImportTarget(target); ok {
-		if len(s.mapper.LookupSites()) == 0 {
-			flashFragment(w, "err", "MD5 lookup is off: no site in the lookup chain. Add one in Settings.")
+		if s.noLookupSite() {
+			cornerRefused(w, "MD5 lookup is off: no site in the lookup chain. Add one on Sites.")
 			return
 		}
 		s.queue.EnqueueHashImport(md5, queue.Options{})
 	} else if looksLikeSHA256(target) {
-		flashFragment(w, "err", sha256AddHint(s.ptr.Status()))
+		cornerRefused(w, sha256AddHint(s.ptr.Status()))
 		return
 	} else if !config.IsHTTPURL(target) {
-		flashFragment(w, "err", "Enter a valid http(s) URL or an MD5 hash.")
+		cornerRefused(w, "Enter a valid http(s) URL or an MD5 hash.")
 		return
 	} else {
 		items, ok := parseItems(r.FormValue("items"))
 		if !ok {
-			flashFragment(w, "err", "Pick how many posts to fetch.")
+			cornerRefused(w, "Pick how many posts to fetch.")
 			return
 		}
 		s.queue.Enqueue(target, queue.Options{}.WithItems(items))
@@ -76,10 +69,10 @@ func (s *Server) enqueueForm(w http.ResponseWriter, r *http.Request) {
 func (s *Server) enqueueList(w http.ResponseWriter, r *http.Request, fields []string) {
 	items, ok := parseItems(r.FormValue("items"))
 	if !ok {
-		flashFragment(w, "err", "Pick how many posts to fetch.")
+		cornerRefused(w, "Pick how many posts to fetch.")
 		return
 	}
-	lookupOff := len(s.mapper.LookupSites()) == 0
+	lookupOff := s.noLookupSite()
 	seen := map[string]bool{}
 	var queued, repeats int
 	var notURL, sha256s, md5Off []string
@@ -110,14 +103,14 @@ func (s *Server) enqueueList(w http.ResponseWriter, r *http.Request, fields []st
 			queued++
 		}
 	}
-	var lines []flashLine
-	if queued > 0 {
-		msg := fmt.Sprintf("Queued %d.", queued)
-		if repeats > 0 {
-			msg = fmt.Sprintf("Queued %d, repeats left out: %d.", queued, repeats)
-		}
-		lines = append(lines, flashLine{"ok", msg})
+	msg := fmt.Sprintf("Queued %d.", queued)
+	if repeats > 0 {
+		msg = fmt.Sprintf("Queued %d, repeats left out: %d.", queued, repeats)
 	}
+	if queued > 0 {
+		cornerSaid(w, "ok", msg)
+	}
+	var lines []flashLine
 	kind := "warn"
 	if queued == 0 {
 		kind = "err"
@@ -127,18 +120,18 @@ func (s *Server) enqueueList(w http.ResponseWriter, r *http.Request, fields []st
 		entries []string
 	}{
 		{"not an http(s) URL or an MD5 hash", notURL},
-		{"a SHA-256 looks tags up from the PTR and is not imported here", sha256s},
+		{"a SHA-256 cannot be imported", sha256s},
 		{"MD5 lookup is off, no site is in the lookup chain", md5Off},
 	} {
 		if len(refused.entries) > 0 {
-			lines = append(lines, flashLine{kind, "Not queued, " + refused.why + ": " + listShort(refused.entries)})
+			lines = append(lines, flashLine{Kind: kind, Msg: "Not queued, " + refused.why + ": " + listShort(refused.entries)})
 		}
 	}
 	if queued == 0 {
 		flashLines(w, lines)
 		return
 	}
-	if len(lines) > 1 && !onQueueScreen(r) {
+	if len(lines) > 0 && !onQueueScreen(r) {
 		w.Header().Set("HX-Retarget", "#add-flash")
 		flashLines(w, lines)
 		return
@@ -185,7 +178,7 @@ func (s *Server) monbooruBlocked() string {
 	if !s.monbooruConfigured() {
 		return "No monbooru address set, so downloads are off. Set it in Settings."
 	}
-	if s.cfg.Current().Monbooru.Unconfigured() {
+	if s.Conf.Current().Monbooru.Unconfigured() {
 		return "Not paired with monbooru, so downloads are off. Pair it in Settings."
 	}
 	if s.monbooruPaused() {
@@ -209,18 +202,10 @@ func looksLikeSHA256(s string) bool {
 }
 
 func sha256AddHint(st ptr.Status) string {
-	switch {
-	case !st.Enabled:
-		return "A SHA-256 looks tags up from the PTR, which is off - enable it on the PTR page."
-	case st.Queryable:
+	if st.Enabled && st.Queryable {
 		return "A SHA-256 is for looking tags up from the PTR (via monbooru), not for importing here - paste an MD5 or a URL."
-	case st.State == ptr.StateError:
-		return "A SHA-256 looks tags up from the PTR, whose sync stopped on an error - see the PTR page."
-	case st.State == ptr.StatePaused:
-		return "A SHA-256 looks tags up from the PTR, whose sync is paused - resume it on the PTR page."
-	default:
-		return "A SHA-256 looks tags up from the PTR, which answers once it has finished syncing - follow it on the PTR page."
 	}
+	return "A SHA-256 cannot be imported. Paste an MD5 hash or a URL."
 }
 
 type itemsChoice struct {
@@ -233,7 +218,7 @@ var itemsPresets = []int{1, 5, 10, 20, 50, 100, 200, 500, 1000}
 
 // A pick past the cap is offered because the queue fetches it in cap-sized windows.
 func (s *Server) itemsChoices(current int) []itemsChoice {
-	limit := s.cfg.Current().Downloader.MaxItemsPerJob
+	limit := s.Conf.Current().Downloader.MaxItemsPerJob
 	nums := slices.Clone(itemsPresets)
 	for _, n := range []int{limit, current} {
 		if n > 0 && !slices.Contains(nums, n) {
@@ -264,7 +249,16 @@ func parseItems(v string) (int, bool) {
 	return n, err == nil && n > 0
 }
 
+// noLookupSite is false while the site profiles are awaited: the order's sites get their
+// md5 search with them.
+func (s *Server) noLookupSite() bool {
+	return !s.mapper.Waiting() && len(s.mapper.LookupSites()) == 0
+}
+
 func (s *Server) md5LookupOff() bool {
+	if s.mapper.Waiting() {
+		return false
+	}
 	for _, src := range s.mapper.LookupChain() {
 		if !src.Similarity && s.mapper.SourceQueryable(src, s.sim.Missing) {
 			return false
@@ -276,22 +270,57 @@ func (s *Server) md5LookupOff() bool {
 func retargetFlash(w http.ResponseWriter, target, msg string) {
 	w.Header().Set("HX-Retarget", target)
 	w.Header().Set("HX-Reswap", "innerHTML")
+	w.Header().Set("HX-Reselect", "unset")
 	flashFragment(w, "err", msg)
 }
 
-func writeInlineFlash(w http.ResponseWriter, kind, msg string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprintf(w, `<div class="flash flash-%s">%s</div>`, kind, html.EscapeString(msg))
+type flashLine struct{ Kind, Msg, Link, LinkText string }
+
+func flashHTML(lines []flashLine) template.HTML {
+	var b strings.Builder
+	for _, l := range lines {
+		fmt.Fprintf(&b, `<div class="flash flash-%s">%s`, l.Kind, html.EscapeString(l.Msg))
+		if l.Link != "" {
+			fmt.Fprintf(&b, ` <a href="%s" target="_blank" rel="noopener">%s</a>`, html.EscapeString(l.Link), html.EscapeString(l.LinkText))
+		}
+		b.WriteString("</div>")
+	}
+	return template.HTML(b.String())
 }
 
-type flashLine struct{ kind, msg string }
+func cornerFlash(w http.ResponseWriter, lines []flashLine, events map[string]any) {
+	triggers := map[string]any{"action-flash": map[string]any{"text": flashHTML(lines)}}
+	maps.Copy(triggers, events)
+	if b, err := json.Marshal(triggers); err == nil {
+		w.Header().Set("HX-Trigger", shell.ASCIIJSON(b))
+	}
+}
+
+func cornerSaid(w http.ResponseWriter, kind, msg string) {
+	cornerFlash(w, []flashLine{{Kind: kind, Msg: msg}}, nil)
+}
+
+func capital(msg string) string {
+	if msg == "" {
+		return ""
+	}
+	return strings.ToUpper(msg[:1]) + msg[1:]
+}
+
+func sentence(msg string) string { return strings.TrimSuffix(capital(msg), ".") + "." }
+
+func cornerRefused(w http.ResponseWriter, msg string) {
+	cornerSaid(w, "err", msg)
+	w.Header().Set("HX-Reswap", "none")
+	shell.WriteInlineFlash(w, "err", msg)
+}
 
 func flashLines(w http.ResponseWriter, lines []flashLine) {
 	for i, l := range lines {
 		if i > 0 {
 			fmt.Fprint(w, "<br>")
 		}
-		flashFragment(w, l.kind, l.msg)
+		flashFragment(w, l.Kind, l.Msg)
 	}
 }
 
@@ -301,15 +330,15 @@ func flashFragment(w http.ResponseWriter, kind, msg string) {
 }
 
 func (s *Server) monbooruWebBase() string {
-	return s.cfg.Current().MonbooruWebBase()
+	return s.Conf.Current().MonbooruWebBase()
 }
 
 func (s *Server) monbooruStatus(w http.ResponseWriter, r *http.Request) {
 	// The pairing panel renders on Settings alone, and an approval must not
 	// wait for the operator to open it. A paused link stays unprobed.
-	if att := s.getPairAttempt(); att != nil && !s.monbooruPaused() {
+	if att := s.ask.Current(); att != nil && !s.monbooruPaused() {
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
-		s.claimMonbooruPair(ctx, att)
+		s.ask.Claim(ctx, att)
 		cancel()
 	}
 	status, version := s.monbooruStatusCached(r.Context())
@@ -318,24 +347,22 @@ func (s *Server) monbooruStatus(w http.ResponseWriter, r *http.Request) {
 	// notice too, swapped only when the pending set moved.
 	if n := s.pairNotice(); r.FormValue("seen") != n.Key() {
 		n.OOB = true
-		s.render(w, "webui/pair_notice", n)
+		s.RenderTemplate(w, "link/notice", n)
 	}
 }
 
 func (s *Server) setMonbooruPaused(paused bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if err := s.cfg.Update(func(c *config.Config) error { c.Monbooru.Paused = paused; return nil }); err != nil {
+		if err := s.Conf.Update(func(c *config.Config) error { c.Monbooru.Paused = paused; return nil }); err != nil {
 			logx.Errorf("monbooru: could not persist the link hold: %v", err)
 		}
 		// What was stored, not what was asked: a failed save leaves the old
 		// state in force. A live link renders checking, whose swap probes a
 		// second later rather than at the next 15 s poll, on a fresh check.
-		status := webui.ConnPaused
+		status := link.ConnPaused
 		if !s.monbooruPaused() {
 			status = connChecking
-			s.statusMu.Lock()
-			s.monbooruConn = ""
-			s.statusMu.Unlock()
+			s.watch.Forget()
 		}
 		s.renderConnLight(w, status, "")
 	}
@@ -344,16 +371,16 @@ func (s *Server) setMonbooruPaused(paused bool) http.HandlerFunc {
 func (s *Server) renderConnLight(w http.ResponseWriter, status, version string) {
 	// The poll must answer a resolved state: "checking" arms the load
 	// trigger, so each swap would poll again a second later.
-	s.render(w, "webui/peer_light", s.monbooruLight(status, version))
+	s.RenderTemplate(w, "link/light", s.monbooruLight(status, version))
 }
 
-func (s *Server) monbooruLight(conn, version string) webui.PeerLight {
-	return webui.PeerLight{
-		Peer: contract.AppMonbooru, Href: s.monbooruWebBase(), Conn: conn, Version: version,
-		Mismatch: s.monbooruAPIMismatch(), OffReason: monbooruOffReason(conn),
+func (s *Server) monbooruLight(conn, version string) link.Light {
+	return link.Light{
+		Peer: monwire.AppMonbooru, Href: s.monbooruWebBase(), Conn: conn, Version: version,
+		Mismatch: s.watch.Mismatch(), OffReason: monbooruOffReason(conn),
 		StatusURL: "/internal/monbooru-status",
 		PauseURL:  "/internal/monbooru/pause", ResumeURL: "/internal/monbooru/resume",
-		CheckNow: conn == connChecking, Paired: s.hasPairedToken(contract.AppMonbooru),
+		CheckNow: conn == connChecking, Paired: s.hasPairedToken(monwire.AppMonbooru),
 		Seen: s.pairNotice().Key(),
 	}
 }

@@ -29,6 +29,7 @@ if ! err=$(bwrap --ro-bind / / --unshare-user --unshare-pid --proc /proc true 2>
 fi
 
 fbver=$(flatpak-builder --version | awk '{print $NF}')
+fbver=${fbver##*-}
 fbrest=${fbver#*.}
 if [ "${fbver%%.*}" -lt 1 ] || { [ "${fbver%%.*}" -eq 1 ] && [ "${fbrest%%.*}" -lt 4 ]; }; then
   echo "flatpak-builder $fbver is too old for the $runtime runtime; 1.4 or newer" >&2
@@ -44,7 +45,7 @@ fi
 
 ok=0
 for attempt in 1 2 3; do
-  if flatpak install --user -y --noninteractive flathub \
+  if flatpak install --user -y --noninteractive --no-related flathub \
        "org.freedesktop.Platform//$runtime" "org.freedesktop.Sdk//$runtime" \
        "org.freedesktop.Sdk.Extension.golang//$runtime"; then
     ok=1

@@ -18,12 +18,13 @@ import (
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/queue"
+	"github.com/monbooru/monwire/send"
 )
 
 // The file is a working artifact, never a library entry, so the download
 // bypasses the archive.
 func (p *Processor) processReplace(ctx context.Context, job, snap *queue.Job) error {
-	job.SetItems([]queue.Item{{URL: snap.URL, Status: queue.ItemPending}})
+	job.SetItems([]queue.Item{{URL: snap.URL, Status: send.ItemPending}})
 	res, err := p.runner.Resolve(ctx, snap.URL, "", false)
 	if err != nil {
 		p.failEnrichFetch(ctx, job, snap, err)
@@ -35,23 +36,23 @@ func (p *Processor) processReplace(ctx context.Context, job, snap *queue.Job) er
 	switch {
 	case len(res.Items) == 0:
 		p.failEnrichFetch(ctx, job, snap, &outcome.CodedError{
-			Code: outcome.ErrCodeDownloadFailed, Msg: "the post resolved to no downloadable file"})
+			Code: send.CodeDownloadFailed, Msg: "the post resolved to no downloadable file"})
 		return nil
 	case len(res.Items) > 1:
 		p.failEnrichFetch(ctx, job, snap, &outcome.CodedError{
-			Code: outcome.ErrCodeUnsupportedURL, Msg: "the url names more than one post"})
+			Code: send.CodeUnsupportedURL, Msg: "the url names more than one post"})
 		return nil
 	}
 	job.SetSite(res.Items[0].Category)
 
 	workDir := filepath.Join(p.workRoot, fmt.Sprintf("job-%d", snap.ID))
 	if mkErr := os.MkdirAll(workDir, 0o755); mkErr != nil {
-		job.Fail(outcome.ErrCodeDownloadFailed, mkErr.Error(), time.Now())
+		job.Fail(send.CodeDownloadFailed, mkErr.Error(), time.Now())
 		return mkErr
 	}
 	defer os.RemoveAll(workDir)
 
-	downloaded, dlErr := p.runner.Download(ctx, snap.URL, "", workDir, gdl.ArchiveBypass, nil, false)
+	downloaded, dlErr := p.runner.Download(ctx, snap.URL, "", workDir, nil, gdl.ArchiveBypass, nil, false)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -59,7 +60,7 @@ func (p *Processor) processReplace(ctx context.Context, job, snap *queue.Job) er
 	if i < 0 {
 		dlErr = cmp.Or(dlErr, entryErr(downloaded))
 		if dlErr == nil {
-			dlErr = &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: "the post's file did not download"}
+			dlErr = &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: "the post's file did not download"}
 		}
 		p.failEnrichFetch(ctx, job, snap, dlErr)
 		return nil
@@ -69,18 +70,18 @@ func (p *Processor) processReplace(ctx context.Context, job, snap *queue.Job) er
 		p.failEnrichFetch(ctx, job, snap, err)
 		return nil
 	}
-	job.UpdateItem(0, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
+	job.UpdateItem(0, func(it *queue.Item) { it.Status = send.ItemDownloaded })
 
 	// The site's md5 claim guards against a corrupted or swapped download.
 	if claim := kwdict.String(w.Meta, "md5"); claim != "" {
 		got, hashErr := md5OfFile(w.Path)
 		if hashErr != nil {
-			p.failEnrichFetch(ctx, job, snap, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: hashErr.Error()})
+			p.failEnrichFetch(ctx, job, snap, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: hashErr.Error()})
 			return nil
 		}
 		if !strings.EqualFold(got, claim) {
 			p.failEnrichFetch(ctx, job, snap, &outcome.CodedError{
-				Code: outcome.ErrCodeHashMismatch,
+				Code: send.CodeHashMismatch,
 				Msg:  "the downloaded file does not match the md5 the source claims; nothing was pushed"})
 			return nil
 		}
@@ -98,10 +99,10 @@ func (p *Processor) processReplace(ctx context.Context, job, snap *queue.Job) er
 		}
 		return nil
 	}
-	job.UpdateItem(0, func(it *queue.Item) { it.Status = queue.ItemUploaded })
+	job.UpdateItem(0, func(it *queue.Item) { it.Status = send.ItemUploaded })
 	job.UpdateItem(0, func(it *queue.Item) {
-		it.Status = queue.ItemDone
-		it.Outcome = outcome.Replaced
+		it.Status = send.ItemDone
+		it.Outcome = send.OutcomeReplaced
 		it.MonbooruID = snap.ImageID
 		// monbooru re-keys the image to the pushed file, so the link
 		// needs its digest.

@@ -1,0 +1,28 @@
+{{define "reg_status"}}<span{{with .JobID}} id="reg-job-{{.}}"{{end}} class="reg-ln{{if .Warn}} o-warn{{else if or .Dim (not .State)}} status-dim{{end}}" title="{{or .StateTitle .State}}">{{or .State "-"}}</span>{{end}}
+
+{{define "reg_do"}}{{with .Cell}}<span class="reg-ln">
+        {{with .Link}}<a href="{{.}}" target="_blank" rel="noopener" class="lnk">Repository ↗</a>{{end}}
+        {{if .Options}}<button type="button" class="lnk" onclick="document.getElementById('registry-options').showModal();document.getElementById('reg-hf-token').focus()">Set token</button>{{end}}
+        {{template "reg_install" dict "Cell" . "ID" $.ID "Place" $.Place}}
+        {{if .Use}}<form method="POST" action="{{.Use}}" hx-post="{{.Use}}">{{template "reg_back" $.Place}}<button type="submit" class="lnk">Use</button></form>{{end}}
+        {{if .Open}}<a href="{{.Open}}" target="_blank" rel="noopener" class="lnk">{{.OpenLabel}}</a>{{end}}
+        {{if .Disable}}<form method="POST" action="{{.Disable}}" hx-post="{{.Disable}}">{{template "reg_back" $.Place}}<button type="submit" class="lnk">Disable</button></form>{{end}}
+        {{if .Remove}}<form method="POST" action="{{.Remove}}" hx-post="{{.Remove}}" hx-confirm="{{.RemoveConfirm}}" data-confirm-ok="Remove" data-confirm-danger="Its files are deleted.{{with .RemoveNote}} {{.}}{{end}}">{{template "reg_back" $.Place}}<button type="submit" class="rm" title="Remove {{$.Name}} from {{.Target}}">[x]</button></form>{{end}}</span>{{end}}{{end}}
+
+{{define "reg_install"}}{{with .Cell}}{{if or (gt (len .Workers) 1) .Warning (and .Source .Action)}}<button type="button" class="{{or $.As "lnk"}}{{if eq .OK "Update"}} reg-new{{end}}" onclick="document.getElementById('{{$.ID}}').showModal()">{{.ActionLabel}}</button>{{else if .Action}}<form method="POST" action="{{.Action}}" hx-post="{{.Action}}"{{if .Confirm}} hx-confirm="{{.Confirm}}"{{with .ConfirmNote}} data-confirm-note="{{.}}"{{end}} data-confirm-ok="{{.OK}}"{{end}}>{{template "reg_back" $.Place}}{{range .Workers}}<input type="hidden" name="worker" value="{{.Name}}">{{end}}<button type="submit" class="{{or $.As "lnk"}}{{if eq .OK "Update"}} reg-new{{end}}">{{.ActionLabel}}</button></form>{{end}}{{end}}{{end}}
+
+{{define "reg_ask"}}{{with .Cell}}{{if or (gt (len .Workers) 1) .Warning (and .Source .Action)}}
+  <dialog id="{{$.ID}}" class="reg-ask">
+    <form method="POST" action="{{.Action}}" hx-post="{{.Action}}">
+      {{template "reg_back" $.Place}}
+      <p class="dlg-title">{{.Confirm}}{{template "webui/dialog_x"}}</p>
+      <p class="confirm-dialog-danger confirm-dialog-note">{{.ConfirmNote}}</p>
+      {{with .Source}}<p class="field-hint"><a href="{{.}}" target="_blank" rel="noopener">Read its source ↗</a></p>{{end}}
+      {{if gt (len .Workers) 1}}<div class="field"><label for="{{$.ID}}-worker">Worker</label>
+        <select id="{{$.ID}}-worker" name="worker" autocomplete="off">{{range .Workers}}<option value="{{.Name}}">{{.Name}}</option>{{end}}</select>
+        {{range $i, $w := .Workers}}{{if eq .State "asleep"}}<div class="field-hint" data-worker-note="{{.Name}}"{{if $i}} hidden{{end}}>{{.Name}} is started for it and billed while it runs.</div>{{end}}{{end}}</div>
+      {{else}}{{range .Workers}}<input type="hidden" name="worker" value="{{.Name}}">{{end}}{{end}}
+      {{with .Warning}}<p class="o-warn confirm-dialog-warn">{{.}}</p>{{end}}
+      {{template "webui/dialog_actions" dict "ID" $.ID "Submit" .OK}}
+    </form>
+  </dialog>{{end}}{{end}}{{end}}

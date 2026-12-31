@@ -1,0 +1,92 @@
+{{define "registry"}}{{template "shell/layout_head" .}}
+<div class="content-scroll">
+<main id="content" class="content-wide registry-page">
+  <div id="reg-body" hx-get="{{.Place.URL}}" hx-trigger="registry-changed[!document.querySelector('dialog[open]')] from:body" hx-target="#reg-body" hx-select="#reg-body" hx-swap="outerHTML">
+  {{with .RegNotice}}<div class="flash flash-warn">{{.}}</div>{{end}}
+  <div class="reg-head">
+    <nav class="reg-views" aria-label="Kinds">{{range .Views}}<a href="{{$.Place.In .}}" class="reg-view{{if eq . $.View}} active{{end}}">{{.}}</a>{{end}}</nav>
+    <span class="reg-state{{if .RegWarn}} o-warn{{else}} field-hint{{end}}"{{if .Reg.Refreshing}} hx-get="/internal/registry-refresh" hx-trigger="every 1s" hx-target="this" hx-select="unset" hx-swap="innerHTML"{{end}}>{{.RegState}}</span>
+    <form method="POST" action="/registry/refresh" hx-post="/registry/refresh" class="reg-refresh">{{template "reg_back" .Place}}<button type="submit" class="chip do"{{if .Reg.Refreshing}} disabled{{end}}>Refresh</button></form>
+    <button type="button" class="chip do" onclick="document.getElementById('registry-options').showModal()">Options</button>
+  </div>
+  {{with .InstallBanner}}<div class="flash flash-warn reg-banner">{{.}}{{if and $.MonbooruWeb (eq (slice . 0 7) "The ins")}} <a href="{{$.MonbooruWeb}}/settings#plugins-monloader" target="_blank" rel="noopener">Open monbooru's Settings ↗</a>{{end}}</div>{{end}}
+  <div id="registry-jobs"{{if .Busy}} hx-get="{{.Place.Status}}" hx-trigger="every 1s" hx-target="this" hx-select="unset" hx-swap="innerHTML"{{end}}>{{template "registry_jobs" (dict "Jobs" .Jobs "Busy" .Busy "Place" .Place)}}</div>
+  {{if eq .View "plugins"}}<p class="flash reg-note">These are plugins made by the community. The ones monloader installs get a review first, but read their source before you install one. The others are links to a repository, which its author can change at any time.</p>
+  {{else if eq .View "apps"}}<p class="flash reg-note">These are unofficial third-party apps made by the community. Give each one its own token, so you can revoke it.</p>
+  {{end}}{{with .SiteSync}}<div class="flash reg-sync{{if .Missing}} flash-warn{{end}}"><span>{{.Line}}</span>{{if .N}}<form method="POST" action="/registry/sites/sync" hx-post="/registry/sites/sync">{{template "reg_back" $.Place}}<button type="submit" class="chip do">Sync {{.N}} profile{{if ne .N 1}}s{{end}}</button></form>{{end}}</div>
+  {{end}}<div class="search-input-wrap reg-search" id="reg-search-box" hx-preserve><input type="search" id="reg-search" aria-label="Search the registry" placeholder="Search {{.View}} by name or description" autocomplete="off"></div>
+  {{if .Install}}{{$heads := .AppHeads}}{{$places := .Places}}
+  <div class="table-scroll">
+  <table class="grid-table registry-table stack-table rt-{{.View}}{{if $places}} rt-places" style="--place: {{.PlaceWidth}}px"{{else}}"{{end}}>
+    <thead><tr><th class="c-name">{{template "reg_sort" dict "Place" .Place "By" "name" "Label" "Name"}}</th><th>Description</th>{{template "reg_votes_heads" .}}{{if $heads}}{{if $places}}<th class="c-where">{{if eq .View "themes"}}App{{else if eq .View "taggers"}}Worker{{else}}Where{{end}}</th>{{end}}<th class="c-status">Status</th><th class="c-action">Action</th>{{end}}</tr></thead>
+    <tbody>
+    {{range .InstallRows}}{{$name := .Name}}
+    <tr id="reg-{{.Name}}" class="reg-row{{if or .Newer .Off}} lk-off{{end}}" data-search="{{.Name}} {{.Description}}">
+      <td class="stack-head">{{template "reg_name" .}}{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{if .By}}<div class="reg-by">by {{.By}}{{template "reg_votes_inline" .}}</div>{{else}}{{template "reg_votes_inline" .}}{{end}}{{if .Preview}}<div class="reg-peek"><iframe src="/internal/theme-preview/{{.Name}}/monbooru" sandbox="allow-same-origin" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><button type="button" title="Preview {{.Name}}" aria-label="Preview {{.Name}}" onclick="document.getElementById('reg-preview-{{.Name}}').showModal()"></button></div>{{end}}</td>
+      <td class="c-desc">{{.Description}}{{if .Newer}}{{.State}}{{end}}{{if .Size}} <span class="status-dim reg-size">· {{humanBytes .Size}}</span>{{end}}{{range .Models}}{{$warn := .Warn}}<div class="status-dim">runs {{.Name}} <span class="reg-size">· {{humanBytes .Size}}</span>{{with .State}} · <span{{if $warn}} class="o-warn"{{end}}>{{.}}</span>{{end}}</div>{{end}}
+        {{- $lines := .Lines}}{{range $lines}}{{if .Why}}<div class="reg-why {{if .Warn}}o-warn{{else}}status-dim{{end}}">{{if gt (len $lines) 1}}{{.Target}}: {{end}}{{.Why}}</div>{{end}}{{end}}</td>
+      {{template "reg_votes_cells" dict "Row" . "Stars" $.Stars}}
+      {{if $heads}}{{if $places}}<td class="c-where">{{range .Lines}}<span class="reg-ln" title="{{.Target}}">{{.Target}}</span>{{end}}</td>{{end}}
+      <td class="c-state">{{range .Lines}}{{template "reg_status" .}}{{end}}</td>
+      <td class="c-do">{{range .Lines}}{{template "reg_do" dict "Cell" . "Name" .Of "ID" .Dialog "Place" $.Place}}{{end}}</td>{{end}}
+    </tr>
+    {{else}}
+    <tr><td colspan="{{.Cols}}" class="status-dim">Nothing here yet.</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{range .InstallRows}}{{$name := .Name}}{{range .Cells}}{{template "reg_ask" dict "Cell" . "ID" (printf "reg-install-%s" $name) "Place" $.Place}}{{end}}{{if .Preview}}
+  <dialog id="reg-preview-{{.Name}}" class="reg-preview">
+    <p class="dlg-title">{{.Name}}{{template "webui/dialog_x"}}</p>
+    <iframe src="/internal/theme-preview/{{.Name}}/monbooru" title="monbooru in {{.Name}}" sandbox="allow-same-origin" loading="lazy" tabindex="-1"></iframe>
+    <iframe src="/internal/theme-preview/{{.Name}}/monloader" title="monloader in {{.Name}}" sandbox="allow-same-origin" loading="lazy" tabindex="-1"></iframe>
+    <div class="dialog-actions">{{range .Cells}}<span class="reg-preview-app">{{.Target}}{{if .State}} <span class="{{if .Warn}}o-warn{{else}}status-dim{{end}}">{{.State}}{{with .Why}}: {{.}}{{end}}</span>{{end}}{{template "reg_install" dict "Cell" . "ID" "" "Place" $.Place "As" "chip do"}}</span>{{end}}<button type="button" autofocus onclick="this.closest('dialog').close()">Close</button></div>
+  </dialog>{{end}}{{end}}
+  {{else}}
+  <div class="table-scroll">
+  <table class="grid-table registry-table stack-table rt-{{.View}}">
+    <thead><tr><th class="c-name">{{template "reg_sort" dict "Place" .Place "By" "name" "Label" "Name"}}</th><th>Description</th>{{if ne .View "sites"}}<th class="c-by">By</th>{{end}}{{template "reg_votes_heads" .}}{{if eq .View "apps"}}<th class="c-plat">Platform</th><th class="c-for">For</th>{{else}}<th class="c-status">Status</th><th class="c-action">Action</th>{{end}}</tr></thead>
+    <tbody>
+    {{range $row := .Rows}}
+    <tr id="reg-{{.Name}}" class="reg-row{{if .Newer}} lk-off{{end}}" data-search="{{.Name}} {{.Title}} {{.Description}}">
+      <td class="stack-head">{{template "reg_name" .}}{{if .Pick}} <span class="reg-pick" title="Picked by the registry's maintainer">pick</span>{{end}}{{template "reg_votes_inline" .}}{{with .By}}<span class="reg-by reg-inline-votes">by {{.}}</span>{{end}}</td>
+      <td class="c-desc">{{if .Newer}}{{.State}}{{else}}{{.Description}}{{with .Why}} <span class="status-dim">{{if $row.Description}}· {{end}}{{.}}</span>{{end}}{{end}}</td>
+      {{if ne $.View "sites"}}<td class="status-dim c-by" title="{{.By}}">{{.By}}</td>{{end}}{{template "reg_votes_cells" dict "Row" . "Stars" $.Stars}}
+      {{if eq $.View "apps"}}<td data-label="Platform">{{.Platform}}</td><td data-label="For" class="status-dim">{{.For}}</td>{{else}}
+      <td class="c-state">{{if and .State (not .Newer)}}<span class="reg-ln{{if .Warn}} o-warn{{end}}">{{.State}}</span>{{end}}</td>
+      <td class="c-do">{{if .Action}}<span class="reg-ln"><form method="POST" action="{{.Action}}" hx-post="{{.Action}}">{{template "reg_back" $.Place}}<input type="hidden" name="from" value="registry"><button type="submit" class="lnk{{if eq .ActionLabel "Update"}} reg-new{{end}}">{{.ActionLabel}}</button></form></span>{{else if .Show}}<span class="reg-ln"><a class="lnk" href="{{.Show}}" title="What {{.Name}}'s profile has in the registry">Show</a></span>{{end}}</td>{{end}}
+    </tr>
+    {{else}}
+    <tr><td colspan="{{.Cols}}" class="status-dim">Nothing here yet.</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{end}}
+  <p class="field-hint reg-none" hidden>Nothing matches.</p>
+  <p class="field-hint"><a href="{{.RegWeb}}" target="_blank" rel="noopener">See the registry repository ↗</a></p>
+
+  <dialog id="registry-options">
+    <form method="POST" action="/registry/options" hx-post="/registry/options">
+      {{template "reg_back" .Place}}
+      <p class="dlg-title">Registry options{{template "webui/dialog_x"}}</p>
+      <div class="field"><label class="checkbox-inline"><input type="checkbox" name="check_on_open" value="1"{{if .RegCfg.CheckOnOpen}} checked{{end}}> Check for changes when this page opens</label></div>
+      <div class="field"><label class="checkbox-inline"><input type="checkbox" name="check_daily" value="1"{{if .RegCfg.CheckDaily}} checked{{end}}> Check for withdrawn plugins once a day</label></div>
+      <div class="field"><label class="checkbox-inline"><input type="checkbox" name="install" value="1"{{if .RegCfg.Install}} checked{{end}}> Offer installs into monbooru</label></div>
+      <div class="field"><label for="reg-hf-token">Hugging Face token</label>
+        <input id="reg-hf-token" type="password" name="hf_token" autocomplete="off" placeholder="{{if .RegCfg.HFToken}}(set - leave blank to keep){{else}}(unset){{end}}">
+        <div class="field-hint">For gated models. Sent only to huggingface.co.{{if .RegCfg.HFToken}} <label class="checkbox-inline"><input type="checkbox" name="clear_hf_token" value="1"> clear it</label>{{end}}</div></div>
+      <div class="field"><label for="reg-web-url">The registry's address</label>
+        <input id="reg-web-url" type="url" name="web_url" pattern="https://.+" title="An https address" value="{{.RegCfg.WebURL}}" placeholder="{{.RegWeb}}"></div>
+      {{with .Reg.Copy.NotRead}}<p class="field-hint">{{if $.RegElsewhere}}{{if eq . 1}}1 entry skipped: it breaks the registry's rules.{{else}}{{.}} entries skipped: they break the registry's rules.{{end}}{{else if eq . 1}}1 entry skipped: it may need a newer monloader.{{else}}{{.}} entries skipped: they may need a newer monloader.{{end}}</p>{{end}}
+      <div id="registry-options-flash"></div>
+      {{template "webui/dialog_actions" dict "ID" "registry-options" "Submit" "Save"}}
+    </form>
+  </dialog>
+  </div>
+</main>
+</div>
+{{template "shell/layout_end" .}}{{end}}
+
+{{define "reg_name"}}<b>{{if .Href}}<a href="{{.Href}}">{{or .Title .Name}}</a>{{with .Link}}<a href="{{.}}" target="_blank" rel="noopener" class="reg-ext" title="Source of {{$.Name}}" aria-label="Source of {{$.Name}}">&nbsp;↗</a>{{end}}{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">{{or .Title .Name}}<span class="reg-ext">&nbsp;↗</span></a>{{else}}{{or .Title .Name}}{{end}}</b>{{end}}

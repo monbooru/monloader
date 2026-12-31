@@ -1,64 +1,32 @@
-{{define "doc_head"}}<!DOCTYPE html>
-<html lang="en" data-app="monloader">
-<head>
-{{template "webui/head" .}}
-  <script src="{{static "/static/shared/htmx.min.js"}}" defer></script>
-  <script src="{{static "/static/shared/base.js"}}" defer></script>
-  <script src="{{static "/static/main.js"}}" defer></script>
-</head>
-<body{{with .CanonicalURL}} data-canonical-url="{{.}}"{{end}}>
-{{end}}
+{{define "in_place"}} hx-target="{{.}}" hx-select="{{.}}" hx-swap="outerHTML" hx-disinherit="*"{{end}}
 
-{{define "topbar"}}
-  <div id="topbar">
-    <a href="/" id="logo" data-chord="g g"><img src="{{.BooruLogo}}" alt="" class="topbar-logo"><span>{{wordmark .BooruName}}</span></a>
-    <nav id="nav">
-      <a data-chord="g q" href="/queue" class="nav-queue{{if eq .ActiveNav "queue"}} active{{end}}">Queue</a>
+{{define "slot/body"}}{{with .CanonicalURL}} data-canonical-url="{{.}}"{{end}}{{end}}
+
+{{define "slot/nav"}}<a data-chord="g q" href="/queue" class="nav-queue{{if eq .ActiveNav "queue"}} active{{end}}">Queue</a>
       <a data-chord="g w" href="/watches" class="nav-watches{{if eq .ActiveNav "watches"}} active{{end}}">Watched</a>
+      <a data-chord="g i" href="/sites" class="nav-sites{{if eq .ActiveNav "sites"}} active{{end}}">Sites</a>
+      <a data-chord="g r" href="/rules" class="nav-rules{{if eq .ActiveNav "rules"}} active{{end}}">Rules</a>
       <a data-chord="g p" href="/ptr" title="Public Tag Repository: an offline copy of Hydrus's shared tags" class="nav-ptr{{if eq .ActiveNav "ptr"}} active{{end}}">PTR</a>
-      <a data-chord="g s" href="/settings" class="nav-settings{{if eq .ActiveNav "settings"}} active{{end}}">Settings</a>
-      {{template "webui/pair_notice" .PairNotice}}
-    </nav>
-    <div id="topbar-right">
-      {{template "pause_toggle" .}}
-      {{if .AuthEnabled}}
-      {{template "webui/logout" .CSRFToken}}
+      <a data-chord="g y" href="/registry" class="nav-registry{{if eq .ActiveNav "registry"}} active{{end}}">Registry</a>
       {{end}}
-    </div>
-  </div>
-  {{template "webui/page_notice"}}
+
+{{define "slot/nav_notices"}}
+      {{template "link/notice" .PairNotice}}{{end}}
+
+{{define "slot/topbar_right"}}{{template "pause_toggle" .}}{{end}}
+
+{{define "slot/footer_before"}}  {{template "webui/action_flash" (flashes .Flash)}}
 {{end}}
 
-{{define "footer"}}
-  <footer id="footer">
-    <div id="footer-left"></div>
-    <div id="footer-right">{{template "webui/peer_light" .MonbooruLight}}{{if .MonbooruPaired}}<span class="footer-peer-sep"> &middot; </span>{{end}}<span class="footer-wide"><a href="{{.RepoURL}}" target="_blank" rel="noopener">monloader{{if .Build}} ({{.Build}}){{end}}</a> {{.Version}}{{if .GalleryDLVersion}} &middot; <a href="https://github.com/mikf/gallery-dl" target="_blank" rel="noopener">gallery-dl</a> {{.GalleryDLVersion}}{{end}} &middot; </span>{{template "webui/footer_links" .DocURL}}</div>
-  </footer>
-{{end}}
+{{define "slot/footer_right"}}{{template "link/light" .MonbooruLight}}{{if .MonbooruPaired}}<span class="footer-peer-sep"> &middot; </span>{{end}}<span class="footer-wide">{{template "shell/version_link" .}}{{if .GalleryDLVersion}} &middot; <a href="https://github.com/mikf/gallery-dl" target="_blank" rel="noopener">gallery-dl</a> {{.GalleryDLVersion}}{{end}} &middot; </span>{{end}}
 
-{{define "doc_foot"}}
-{{template "webui/confirm_dialog"}}
-<dialog id="shortcuts-help">
-  <h3 class="dlg-title">Keyboard Shortcuts{{template "webui/dialog_x"}}</h3>
-  <div class="shortcuts-help-grid">
-    <section data-surface="anywhere">
-      <h4>Anywhere</h4>
-      <ul>
-        <li><kbd>?</kbd><span>Toggle this overlay</span></li>
-        <li data-when=".add-bar input[name=url]"><kbd>s</kbd><kbd>/</kbd><span>Focus the URL box</span></li>
+{{define "slot/keys"}}<li data-when=".add-bar input[name=url]"><kbd>s</kbd><kbd>/</kbd><span>Focus the URL box</span></li>
         <li><kbd>Esc</kbd><span>Close dialog &middot; leave a field</span></li>
         <li data-when="#logo"><kbd>g</kbd><kbd>g</kbd><span>Home</span></li>
         <li><kbd>g</kbd><kbd>q</kbd><span>Queue</span></li>
         <li><kbd>g</kbd><kbd>w</kbd><span>Watched</span></li>
+        <li><kbd>g</kbd><kbd>i</kbd><span>Sites</span></li>
+        <li><kbd>g</kbd><kbd>r</kbd><span>Rules</span></li>
         <li><kbd>g</kbd><kbd>p</kbd><span>PTR</span></li>
-        <li><kbd>g</kbd><kbd>s</kbd><span>Settings</span></li>
-      </ul>
-    </section>
-  </div>
-  <div class="dialog-actions">
-    <button type="button" onclick="document.getElementById('shortcuts-help').close()">Close</button>
-  </div>
-</dialog>
-</body>
-</html>
-{{end}}
+        <li><kbd>g</kbd><kbd>y</kbd><span>Registry</span></li>
+        {{end}}

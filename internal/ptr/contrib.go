@@ -7,8 +7,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monwire/loader"
 )
 
 var ErrAccountExists = errors.New("a personal account key is already set")
@@ -16,10 +17,10 @@ var ErrAccountExists = errors.New("a personal account key is already set")
 var errNoAutoCreation = errors.New("the repository offers no auto-creatable account type")
 
 type ContribStatus struct {
-	Account bool `json:"account"`
-	Banned  bool `json:"banned"`
-	Unsent  int  `json:"unsent"`
-	Failed  int  `json:"failed"`
+	Account bool
+	Banned  bool
+	Unsent  int
+	Failed  int
 }
 
 const accountCacheTTL = time.Minute
@@ -46,6 +47,10 @@ func (e *Engine) AccessKey() string {
 
 func (e *Engine) SetAccessKey(key string) {
 	e.mu.Lock()
+	if key == e.cfg.AccessKey {
+		e.mu.Unlock()
+		return
+	}
 	e.cfg.AccessKey = key
 	e.account = nil
 	e.accountAt = time.Time{}
@@ -87,7 +92,7 @@ func (e *Engine) CreateContribAccount(ctx context.Context) (string, error) {
 	// The first authenticated use materializes the account server-side
 	// and seeds the cached state. A failed read is no failed creation: the
 	// redemption is single-use, so the caller must still save the key.
-	if _, err := e.ContribAccount(ctx); err != nil {
+	if _, err := e.RefreshAccount(ctx); err != nil {
 		logx.Warnf("ptr: account created but not yet readable: %v", err)
 	}
 	return accessKey, nil
@@ -106,6 +111,14 @@ func (e *Engine) fetchAccount(ctx context.Context, fresh bool) (*Account, error)
 	if !fresh && e.account != nil && time.Since(e.accountAt) < accountCacheTTL {
 		acc := e.account
 		e.mu.Unlock()
+		return acc, nil
+	}
+	if !fresh && e.paused {
+		acc := e.account
+		e.mu.Unlock()
+		if acc == nil {
+			return nil, ErrPaused
+		}
 		return acc, nil
 	}
 	e.mu.Unlock()
@@ -267,11 +280,11 @@ func (e *Engine) trackContribOutcomes() {
 	for _, row := range rows {
 		var cur bool
 		switch row.Kind {
-		case ContribSibling, ContribSiblingPetition:
+		case loader.ContribSibling, loader.ContribSiblingPetition:
 			cur, err = store.SiblingCurrent(row.Tag, row.Tag2)
-		case ContribParent, ContribParentPetition:
+		case loader.ContribParent, loader.ContribParentPetition:
 			cur, err = store.ParentCurrent(row.Tag, row.Tag2)
-		case ContribMappingPetition:
+		case loader.ContribMappingPetition:
 			cur, err = store.HashHasRaw(hex.EncodeToString(row.Hash), row.Tag)
 			if err == nil && !cur {
 				// An add committed past coverage is live on the server, whatever the index says.
@@ -280,7 +293,7 @@ func (e *Engine) trackContribOutcomes() {
 		default:
 			continue
 		}
-		suggestion := row.Kind == ContribSibling || row.Kind == ContribParent
+		suggestion := row.Kind == loader.ContribSibling || row.Kind == loader.ContribParent
 		if err != nil || cur != suggestion {
 			continue
 		}

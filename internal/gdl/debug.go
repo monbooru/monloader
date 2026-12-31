@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/monbooru/monloader/internal/outcome"
+	"github.com/monbooru/monwire/send"
 )
 
 // The head names the extractor gallery-dl chose and the tail holds the
@@ -20,11 +21,11 @@ const maxDebugLog = 256 << 10
 // fetched that file itself and the log's refusal is not what happened.
 func (t *Tool) DebugLog(ctx context.Context, url, workRoot string) (log string, noExtractor bool, err error) {
 	if err := os.MkdirAll(workRoot, 0o755); err != nil {
-		return "", false, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: err.Error()}
+		return "", false, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: err.Error()}
 	}
 	dir, err := os.MkdirTemp(workRoot, "debug-")
 	if err != nil {
-		return "", false, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: err.Error()}
+		return "", false, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: err.Error()}
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	path := filepath.Join(dir, "debug.log")
@@ -35,17 +36,17 @@ func (t *Tool) DebugLog(ctx context.Context, url, workRoot string) (log string, 
 		"-D", dir, "--range", "1-1", "--", url)
 	res, runErr := t.run(ctx, args...)
 	if ctx.Err() != nil {
-		return "", false, &outcome.CodedError{Code: outcome.ErrCodeCanceled, Msg: ctx.Err().Error()}
+		return "", false, &outcome.CodedError{Code: send.CodeCanceled, Msg: ctx.Err().Error()}
 	}
 	if runErr != nil {
-		return "", false, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: runErr.Error()}
+		return "", false, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: runErr.Error()}
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", false, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: err.Error()}
+		return "", false, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: err.Error()}
 	}
 	noExtractor = res.exitCode != 0 &&
-		classifyError(res.exitCode, res.stderr).Code == outcome.ErrCodeUnsupportedURL
+		classifyError(res.exitCode, res.stderr).Code == send.CodeUnsupportedURL
 	// An error can reach stderr alone with a zero exit; it usually lands
 	// in the file too, so only a missing one is appended.
 	out := string(data)

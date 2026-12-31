@@ -19,7 +19,7 @@ func (e Extras) Empty() bool {
 }
 
 // The post's own commentary and any claimed source label win, so one
-// booru cannot land under two names; Via is only the mapper's constant,
+// booru cannot land under two names; loader.Via is only the mapper's constant,
 // so a client's always wins.
 func MergeExtras(pf PushFields, e Extras, sourceClaimed bool) PushFields {
 	if e.Via != "" {

@@ -19,6 +19,8 @@ import (
 // are only on Codeberg.
 var releaseBase = "https://codeberg.org/mikf/gallery-dl/releases/download/v"
 
+var sitesBase = "https://raw.githubusercontent.com/mikf/gallery-dl/v"
+
 // Only this falls back to the venv; a download that starts and then fails
 // never does.
 var errNoAsset = errors.New("no published build for this platform")

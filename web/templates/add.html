@@ -1,18 +1,19 @@
-{{define "add"}}{{template "doc_head" .}}
+{{define "add"}}{{template "shell/doc_head" .}}
 {{template "webui/page_notice"}}
 {{template "monbooru_banner" .}}
+{{template "profiles_wait" .ProfilesWait}}
 {{template "queue_paused" .}}
 <main id="landing">
-  {{with index .Mascot .LandingFace}}<img src="{{.}}" alt="" class="mascot">{{else}}<img src="{{.BooruLogo}}" alt="" class="landing-logo">{{end}}
-  <h1>{{wordmark .BooruName}}</h1>
+  {{with index .Mascot .LandingFace}}<img src="{{.}}" alt="" class="mascot">{{else}}<img src="{{.Logo}}" alt="" class="landing-logo">{{end}}
+  <h1>{{wordmark .AppName}}</h1>
   <form id="add-form" class="add-form" hx-post="/" hx-target="#add-flash" hx-swap="innerHTML"
-        hx-on::after-request="if (event.detail.xhr.getResponseHeader('HX-Retarget')) this.reset();">
+        hx-on::before-request="document.getElementById('add-flash').textContent = ''">
     <div class="add-row">
       <div class="search-input-wrap">
         <input id="add-input" type="text" name="url" autocomplete="off" data-peer-title=""{{if not .MonbooruConfigured}} disabled{{end}}
                placeholder="Paste post, pool, search or artist URLs, or MD5 hashes" data-short-placeholder="Paste URLs or MD5 hashes">
       </div>
-      <select name="items" aria-label="Posts to fetch" title="How many posts to fetch from a search. A pool or a manga gallery always comes whole.">{{template "items_options" .ItemChoices}}</select>
+      <select name="items" aria-label="Posts to fetch" title="For a search. A pool or a manga gallery always comes whole.">{{template "items_options" .ItemChoices}}</select>
       <button type="submit" data-peer-title=""{{if not .MonbooruConfigured}} disabled{{end}}>Download</button>
     </div>
   </form>
@@ -22,11 +23,13 @@
   <div class="links">
     <a data-chord="g q" href="/queue">[queue]</a>
     <a data-chord="g w" href="/watches">[watched]</a>
+    <a data-chord="g i" href="/sites">[sites]</a>
+    <a data-chord="g r" href="/rules">[rules]</a>
     <a data-chord="g p" href="/ptr" title="Public Tag Repository: an offline copy of Hydrus's shared tags">[PTR]</a>
+    <a data-chord="g y" href="/registry">[registry]</a>
     <a data-chord="g s" href="/settings">[settings]</a>
     {{if .MonbooruWebURL}}<a href="{{.MonbooruWebURL}}">[monbooru]</a>{{end}}
   </div>
-  {{template "webui/pair_notice" .PairNotice}}
+  {{template "link/notice" .PairNotice}}
 </main>
-{{template "footer" .}}
-{{template "doc_foot" .}}{{end}}
+{{template "shell/layout_end" .}}{{end}}

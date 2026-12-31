@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+
+	"github.com/monbooru/monwire/loader"
 )
 
 const (
@@ -252,13 +254,13 @@ func (a AccountType) CanSend(kind string) bool {
 		return ok
 	}
 	switch kind {
-	case ContribMappingAdd:
+	case loader.ContribMappingAdd:
 		return a.CanCreateMappings()
-	case ContribMappingPetition:
+	case loader.ContribMappingPetition:
 		return listed(contentTypeMappings)
-	case ContribSibling, ContribSiblingPetition:
+	case loader.ContribSibling, loader.ContribSiblingPetition:
 		return listed(contentTypeSiblings)
-	case ContribParent, ContribParentPetition:
+	case loader.ContribParent, loader.ContribParentPetition:
 		return listed(contentTypeParents)
 	}
 	return false

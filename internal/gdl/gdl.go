@@ -3,6 +3,7 @@ package gdl
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,11 +17,13 @@ import (
 	"sync"
 	"time"
 
+	appconfig "github.com/monbooru/moncore/app/config"
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/kwdict"
 	"github.com/monbooru/monloader/internal/outcome"
-	"github.com/monbooru/monloader/internal/shared/desktop"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monwire/send"
 )
 
 type Item struct {
@@ -93,7 +96,7 @@ type Runner interface {
 	Resolve(ctx context.Context, url, rng string, deep bool) (ResolveResult, error)
 	FetchMeta(ctx context.Context, url string) (map[string]any, error)
 	FirstPost(ctx context.Context, url string) (map[string]any, error)
-	Download(ctx context.Context, url, rng, workDir string, archive Archive, onFile func(Downloaded), deep bool) ([]Downloaded, error)
+	Download(ctx context.Context, url, rng, workDir string, search *string, archive Archive, onFile func(Downloaded), deep bool) ([]Downloaded, error)
 	ListExtractors(ctx context.Context) ([]Extractor, error)
 	Probe(ctx context.Context, exampleURL string) (ProbeResult, error)
 	DebugLog(ctx context.Context, url, workRoot string) (log string, noExtractor bool, err error)
@@ -106,13 +109,13 @@ type Runner interface {
 // Tool resolves the binary on every run, so a managed install takes over
 // without a restart.
 type Tool struct {
-	cfg         *config.Provider
+	cfg         *appconfig.Provider[config.Config]
 	mu          sync.RWMutex
 	managedRoot string
 	lists       SiteLists
 }
 
-func New(cfg *config.Provider, lists SiteLists) *Tool {
+func New(cfg *appconfig.Provider[config.Config], lists SiteLists) *Tool {
 	return &Tool{cfg: cfg, lists: lists}
 }
 
@@ -142,7 +145,11 @@ func recoded(err error, msg func(string) string) error {
 	if !errors.As(err, &ce) {
 		return err
 	}
-	return &outcome.CodedError{Code: ce.Code, Msg: msg(ce.Msg)}
+	out := &outcome.CodedError{Code: ce.Code, Msg: msg(ce.Msg)}
+	for _, f := range ce.Files {
+		out.Files = append(out.Files, &outcome.CodedError{Code: f.Code, Msg: msg(f.Msg)})
+	}
+	return out
 }
 
 func (t *Tool) binary() string {
@@ -291,11 +298,15 @@ const (
 // so sits among older ones.
 const catchUpSkips = 20
 
-func downloadArgs(workDir, rng, url string, archive Archive, deep bool) []string {
+func downloadArgs(workDir, rng, url string, search *string, archive Archive, deep bool) []string {
 	args := []string{"-D", workDir}
 	args = append(args, rangeArgs(rng, deep)...)
 	if archive == ArchiveBypass {
 		args = append(args, "-o", "archive=")
+	}
+	if search != nil {
+		name, _ := json.Marshal(*search)
+		args = append(args, "-o", "keywords.search_tags="+string(name))
 	}
 	return append(args, "--", url)
 }
@@ -303,10 +314,10 @@ func downloadArgs(workDir, rng, url string, archive Archive, deep bool) []string
 func (t *Tool) runOut(ctx context.Context, args ...string) ([]byte, error) {
 	res, err := t.run(ctx, args...)
 	if ctx.Err() != nil {
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeCanceled, Msg: ctx.Err().Error()}
+		return nil, &outcome.CodedError{Code: send.CodeCanceled, Msg: ctx.Err().Error()}
 	}
 	if err != nil {
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: err.Error()}
+		return nil, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: err.Error()}
 	}
 	if res.exitCode != 0 {
 		return nil, t.runError(res.exitCode, res.stderr)
@@ -336,7 +347,7 @@ func (t *Tool) resolve(ctx context.Context, url, rng string, deep bool) (Resolve
 	out, err := t.runOut(ctx, args...)
 	if err != nil {
 		var ce *outcome.CodedError
-		if errors.As(err, &ce) && ce.Code == outcome.ErrCodeUnsupportedURL {
+		if errors.As(err, &ce) && ce.Code == send.CodeUnsupportedURL {
 			if items, ok := directlinkResolve(ctx, url); ok {
 				return ResolveResult{Items: items}, nil
 			}
@@ -359,7 +370,7 @@ func (t *Tool) FirstPost(ctx context.Context, url string) (map[string]any, error
 	var ce *outcome.CodedError
 	if errors.As(err, &ce) && ce.Msg == noPostMsg {
 		if _, sub := t.ExtractorInfo(ctx, url); sub == "post" {
-			return nil, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: NoFileMsg}
+			return nil, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: NoFileMsg}
 		}
 	}
 	return meta, err
@@ -388,29 +399,29 @@ func firstPostMeta(data []byte) (map[string]any, error) {
 		if errors.As(err, &ce) {
 			return nil, err
 		}
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: err.Error()}
+		return nil, &outcome.CodedError{Code: send.CodeMappingFailed, Msg: err.Error()}
 	}
 	if len(res.Items) == 0 {
 		if len(res.Queue) > 0 {
-			return nil, &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: "this URL lists galleries or chapters, with no post of its own: paste one of them"}
+			return nil, &outcome.CodedError{Code: send.CodeMappingFailed, Msg: "this URL lists galleries or chapters, with no post of its own: paste one of them"}
 		}
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: noPostMsg}
+		return nil, &outcome.CodedError{Code: send.CodeMappingFailed, Msg: noPostMsg}
 	}
 	return res.Items[0].Meta, nil
 }
 
 // The download always follows Message.Queue handoffs; deep only moves the
 // window to --chapter-range.
-func (t *Tool) Download(ctx context.Context, url, rng, workDir string, archive Archive, onFile func(Downloaded), deep bool) ([]Downloaded, error) {
-	dls, err := t.download(ctx, url, rng, workDir, archive, onFile, deep)
+func (t *Tool) Download(ctx context.Context, url, rng, workDir string, search *string, archive Archive, onFile func(Downloaded), deep bool) ([]Downloaded, error) {
+	dls, err := t.download(ctx, url, rng, workDir, search, archive, onFile, deep)
 	return dls, t.redact(err)
 }
 
-func (t *Tool) download(ctx context.Context, url, rng, workDir string, archive Archive, onFile func(Downloaded), deep bool) ([]Downloaded, error) {
+func (t *Tool) download(ctx context.Context, url, rng, workDir string, search *string, archive Archive, onFile func(Downloaded), deep bool) ([]Downloaded, error) {
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: err.Error()}
+		return nil, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: err.Error()}
 	}
-	args := append(t.configArgs(), downloadArgs(workDir, rng, url, archive, deep)...)
+	args := append(t.configArgs(), downloadArgs(workDir, rng, url, search, archive, deep)...)
 	bin := t.binary()
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -420,12 +431,12 @@ func (t *Tool) download(ctx context.Context, url, rng, workDir string, archive A
 	desktop.HideConsole(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: err.Error()}
+		return nil, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: err.Error()}
 	}
 	var errBuf bytes.Buffer
 	cmd.Stderr = &errBuf
 	if err := cmd.Start(); err != nil {
-		return nil, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: fmt.Errorf("running %s: %w", bin, err).Error()}
+		return nil, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: fmt.Errorf("running %s: %w", bin, err).Error()}
 	}
 	caughtUp := false
 	onSkips := func(inARow int) {
@@ -440,25 +451,28 @@ func (t *Tool) download(ctx context.Context, url, rng, workDir string, archive A
 	// A canceled job kills the subprocess, which must not read as a
 	// download failure.
 	if ctx.Err() != nil {
-		return results, &outcome.CodedError{Code: outcome.ErrCodeCanceled, Msg: ctx.Err().Error()}
+		return results, &outcome.CodedError{Code: send.CodeCanceled, Msg: ctx.Err().Error()}
 	}
 	if readErr != nil {
 		return results, readErr
 	}
 	if caughtUp {
 		if stderr := strings.TrimSpace(errBuf.String()); strings.Contains(stderr, "[error]") {
-			return results, t.runError(exit, stderr)
+			cerr := t.runError(exit, stderr)
+			cerr.Files = t.failedFiles(exit, stderr)
+			return results, cerr
 		}
 		return results, nil
 	}
 	if runErr != nil {
 		// Results go back with the error: the pipeline pushes what landed
 		// and fails only the rest.
-		return results, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: runErr.Error()}
+		return results, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: runErr.Error()}
 	}
 	if exit != 0 {
 		cerr := t.runError(exit, strings.TrimSpace(errBuf.String()))
-		if cerr.Code == outcome.ErrCodeUnsupportedURL {
+		cerr.Files = t.failedFiles(exit, errBuf.String())
+		if cerr.Code == send.CodeUnsupportedURL {
 			if dls, ok, derr := directlinkDownload(ctx, url, workDir, onFile); ok {
 				return dls, derr
 			}
@@ -486,6 +500,27 @@ func (t *Tool) runError(exit int, stderr string) *outcome.CodedError {
 	cerr := classifyError(exit, stderr)
 	cerr.Msg = t.stderrSummary(cerr.Msg)
 	return cerr
+}
+
+func (t *Tool) failedFiles(exit int, stderr string) []*outcome.CodedError {
+	var files []*outcome.CodedError
+	var lines []string
+	reason := ""
+	for line := range strings.Lines(stderr) {
+		line = strings.TrimSpace(line)
+		lines = append(lines, line)
+		if strings.HasPrefix(line, "[downloader") {
+			reason = line
+		}
+		if !strings.Contains(line, "[error] Failed to download ") {
+			continue
+		}
+		cerr := classifyError(exit, strings.Join(lines, "\n"))
+		cerr.Msg = t.stderrSummary(cmp.Or(reason, line))
+		files = append(files, cerr)
+		lines, reason = nil, ""
+	}
+	return files
 }
 
 func (t *Tool) summarized(err error) error { return recoded(err, t.stderrSummary) }
@@ -562,7 +597,7 @@ func reportDownloads(r io.Reader, workDir string, onFile func(Downloaded), onSki
 		// and gallery-dl blocks writing, which Wait would then wait out.
 		_, _ = io.Copy(io.Discard, r)
 		// Not a skip: whatever landed past this line is in the archive unpushed.
-		return out, &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: "gallery-dl printed a line too long to read"}
+		return out, &outcome.CodedError{Code: send.CodeMappingFailed, Msg: "gallery-dl printed a line too long to read"}
 	}
 	return out, nil
 }

@@ -2,19 +2,13 @@ package web
 
 import (
 	"context"
-	"crypto/md5"
-	"encoding/hex"
-	"errors"
-	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/mapping"
-	"github.com/monbooru/monloader/internal/outcome"
-	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/similarity"
 )
 
@@ -24,266 +18,66 @@ type simService interface {
 	LimitedUntil(service string) time.Time
 }
 
-// Position 0 marks a site whose order the walk skips (no md5 template).
-type chainRow struct {
-	Position   int
-	Name       string
-	Similarity bool
-	Note       string
-	State      string
-	Warn       bool
-	Site       *siteRow
-}
-
 type lookupPanelView struct {
-	Chain           []chainRow
-	DialogOn        []mapping.LookupSource
-	DialogOff       []mapping.LookupSource
 	MinSimilarity   int
 	SaucenaoKeySet  bool
 	ScheduledBudget int
 	ScheduledLeft   int
 	ScheduledResets int64
-	SaucenaoLimited int64
 }
 
-func (s *Server) lookupPanel(csrf string) lookupPanelView {
-	cfg := s.cfg.Current()
-	now := time.Now()
+func (s *Server) lookupPanel() lookupPanelView {
+	cfg := s.Conf.Current()
 	budget, left, resets := s.queue.LookupBudget()
-	view := lookupPanelView{
+	return lookupPanelView{
 		MinSimilarity:   cfg.Lookup.MinSimilarity,
 		SaucenaoKeySet:  cfg.Lookup.Saucenao.APIKey != "",
 		ScheduledBudget: budget,
 		ScheduledLeft:   left,
 		ScheduledResets: resets.Unix(),
 	}
-	if until := s.sim.LimitedUntil(contract.TrailSauceNAO); now.Before(until) {
-		view.SaucenaoLimited = until.Unix()
-	}
-	for i, src := range s.mapper.LookupChain() {
-		row := chainRow{Position: i + 1, Name: src.Name, Similarity: src.Similarity, State: "ready"}
-		if src.Similarity {
-			label, missing := s.sim.Missing(src.Name)
-			if site := similarity.CredentialSite(src.Name); site != "" {
-				row.Note = "uses the " + site + " site credentials"
-				edit := s.siteRows([]string{site}, csrf)[0]
-				row.Site = &edit
-			} else if missing {
-				row.Note = "API key: not set"
-			} else {
-				row.Note = "API key: set"
-			}
-			if missing {
-				row.State, row.Warn = "needs "+label, true
-			} else if now.Before(s.sim.LimitedUntil(src.Name)) {
-				row.State, row.Warn = "rate limited", true
-			}
-		} else {
-			if v := s.siteView(src.Name); v.NeedsCredential {
-				row.State, row.Warn = "needs "+authLabel(v.Auth), true
-			}
-			edit := s.siteRows([]string{src.Name}, csrf)[0]
-			row.Site = &edit
-		}
-		view.Chain = append(view.Chain, row)
-	}
-	// The walk skips an order on a site whose profile lost its md5
-	// template; list it rather than hide it.
-	for _, site := range cfg.Sites {
-		if site.LookupOrder > 0 && s.mapper.LookupURL(site.Name, "") == "" {
-			edit := s.siteRows([]string{site.Name}, csrf)[0]
-			view.Chain = append(view.Chain, chainRow{
-				Name: site.Name, Note: "the profile carries no md5 search template",
-				State: "no md5 template", Warn: true, Site: &edit,
-			})
-		}
-	}
-	view.DialogOn = s.mapper.LookupChain()
-	inChain := map[string]bool{}
-	for _, src := range view.DialogOn {
-		inChain[src.Name] = true
-	}
-	for _, name := range config.LookupServices {
-		if !inChain[name] {
-			view.DialogOff = append(view.DialogOff, mapping.LookupSource{Name: name, Similarity: true})
-		}
-	}
-	for _, cat := range s.mapper.CuratedCategories() {
-		if !inChain[cat] && s.mapper.LookupURL(cat, "") != "" {
-			view.DialogOff = append(view.DialogOff, mapping.LookupSource{Name: cat})
-		}
-	}
-	// A skipped site sits in the off column so a chain save clears its order.
-	for _, site := range cfg.Sites {
-		if site.LookupOrder > 0 && s.mapper.LookupURL(site.Name, "") == "" {
-			view.DialogOff = append(view.DialogOff, mapping.LookupSource{Name: site.Name})
-		}
-	}
-	return view
 }
 
 // The section's row and the saucenao key dialog both post here, so a
 // field applies only when sent; a blank key keeps the stored one.
 func (s *Server) saveLookup(w http.ResponseWriter, r *http.Request) {
-	minSim := 0
-	if r.Form.Has("min_similarity") {
-		n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("min_similarity")))
-		if err != nil || n < 1 || n > 100 {
-			s.refuseSave(w, r, "Min similarity must be a percentage from 1 to 100.")
-			return
-		}
-		minSim = n
+	f := formEdits{r: r}
+	f.within("min_similarity", "Min similarity must be a percentage from 1 to 100.", 1, 100, func(c *config.Config, n int) { c.Lookup.MinSimilarity = n })
+	f.within("scheduled_daily_budget", "Nightly lookups must be zero or more images.", 0, math.MaxInt, func(c *config.Config, n int) { c.Lookup.ScheduledDailyBudget = n })
+	if len(f.bad) > 0 {
+		s.refuseSave(w, r, f.bad[0])
+		return
 	}
-	scheduled := r.Form.Has("scheduled_daily_budget")
-	budget := 0
-	if scheduled {
-		n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("scheduled_daily_budget")))
-		if err != nil || n < 0 {
-			s.refuseSave(w, r, "Nightly lookups per day must be zero or more images.")
-			return
-		}
-		budget = n
-	}
-	err := s.cfg.Update(func(c *config.Config) error {
-		if minSim > 0 {
-			c.Lookup.MinSimilarity = minSim
-		}
+	err := s.Conf.Update(func(c *config.Config) error {
 		if v := strings.TrimSpace(r.FormValue("api_key")); v != "" {
 			c.Lookup.Saucenao.APIKey = v
 		}
-		if scheduled {
-			c.Lookup.ScheduledDailyBudget = budget
-		}
+		f.apply(c)
 		return nil
 	})
 	s.finishSave(w, r, err)
 }
 
 func (s *Server) clearSaucenaoKey(w http.ResponseWriter, r *http.Request) {
-	err := s.cfg.Update(func(c *config.Config) error { c.Lookup.Saucenao.APIKey = ""; return nil })
+	err := s.Conf.Update(func(c *config.Config) error { c.Lookup.Saucenao.APIKey = ""; return nil })
 	s.saveFlash(w, r, err, "SauceNAO key cleared.")
-}
-
-func (s *Server) saveLookupChain(w http.ResponseWriter, r *http.Request) {
-	orders := map[string]int{}
-	for field := range r.Form {
-		name, ok := strings.CutPrefix(field, "order-")
-		if !ok {
-			continue
-		}
-		order, err := parseLookupOrder(r.FormValue(field))
-		if err != nil {
-			s.redirectFlash(w, r, "err", name+": "+err.Error())
-			return
-		}
-		if order > 0 && s.cfg.Current().Lookup.Service(name) == nil && s.mapper.LookupURL(name, "") == "" {
-			s.redirectFlash(w, r, "err", "Site "+name+" does not support MD5 lookup.")
-			return
-		}
-		orders[name] = order
-	}
-	err := s.cfg.Update(func(c *config.Config) error {
-		for name, order := range orders {
-			if svc := c.Lookup.Service(name); svc != nil {
-				svc.Order = order
-				continue
-			}
-			site := c.FindSite(name)
-			if site == nil {
-				if order == 0 {
-					continue
-				}
-				c.Sites = append(c.Sites, config.Site{Name: name})
-				site = &c.Sites[len(c.Sites)-1]
-			}
-			site.LookupOrder = order
-		}
-		return nil
-	})
-	s.saveFlash(w, r, err, "Saved.")
-}
-
-func (s *Server) testLookupSource(w http.ResponseWriter, r *http.Request) {
-	source := r.PathValue("source")
-	if s.cfg.Current().Lookup.Service(source) != nil {
-		s.testSimilarityService(w, r, source)
-		return
-	}
-	s.testLookupSite(w, r, source)
-}
-
-func (s *Server) testLookupSite(w http.ResponseWriter, r *http.Request, site string) {
-	sum := md5.Sum(similarity.ProbeImage())
-	searchURL := s.mapper.LookupURL(site, hex.EncodeToString(sum[:]))
-	if searchURL == "" {
-		http.NotFound(w, r)
-		return
-	}
-	if v := s.siteView(site); v.NeedsCredential {
-		siteState(w, "warn", "needs "+authLabel(v.Auth), "", time.Time{})
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	_, err := s.runner.FetchMeta(ctx, searchURL)
-	if err != nil {
-		// A miss is expected: the search ran, so the site was reached.
-		var ce *outcome.CodedError
-		if !errors.As(err, &ce) || ce.Code != outcome.ErrCodeMappingFailed {
-			probeFailure(w, err)
-			return
-		}
-	}
-	s.siteState.Reached(site, time.Now())
-	siteState(w, "ok", "ok", "", time.Time{})
-}
-
-func probeFailure(w http.ResponseWriter, err error) {
-	var ce *outcome.CodedError
-	if !errors.As(err, &ce) {
-		siteState(w, "err", "failed", err.Error(), time.Time{})
-		return
-	}
-	switch ce.Code {
-	case outcome.ErrCodeRateLimited:
-		siteState(w, "warn", "rate limited", ce.Msg, time.Time{})
-	case outcome.ErrCodeAuthRequired:
-		siteState(w, "warn", "auth rejected", ce.Msg, time.Time{})
-	case outcome.ErrCodeBlocked:
-		siteState(w, "err", "blocked", ce.Msg, time.Time{})
-	default:
-		siteState(w, "err", "failed", ce.Msg, time.Time{})
-	}
 }
 
 func (s *Server) testSimilarityService(w http.ResponseWriter, r *http.Request, service string) {
 	if label, missing := s.sim.Missing(service); missing {
-		siteState(w, "warn", "needs "+label, "", time.Time{})
+		siteState(w, "warn", "needs "+label, "")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	res, err := s.sim.Search(ctx, service, similarity.ProbeImage())
 	if err != nil {
-		probeFailure(w, err)
+		writeTestResult(w, []stateLine{failureLine(err)})
 		return
 	}
 	msg := "ok"
 	if res.DailyRemaining >= 0 {
 		msg = "ok, " + strconv.Itoa(res.DailyRemaining) + " queries left today"
 	}
-	siteState(w, "ok", msg, "", time.Time{})
-}
-
-func parseLookupOrder(raw string) (int, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return 0, nil
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n < 0 {
-		return 0, fmt.Errorf("lookup order must be a positive number or blank")
-	}
-	return n, nil
+	siteState(w, "ok", msg, "")
 }

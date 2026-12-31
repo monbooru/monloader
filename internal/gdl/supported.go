@@ -29,6 +29,13 @@ var (
 	htmlTagRE = regexp.MustCompile(`<[^>]+>`)
 )
 
+// toolCategories are the extractors gallery-dl lists that are not a site,
+// the ones its own supported-sites page leaves out.
+var toolCategories = map[string]bool{"directlink": true, "generic": true, "noop": true, "oauth": true, "recursive": true, "ytdl": true}
+
+// IsSite is whether an extractor category names a site rather than a tool.
+func IsSite(category string) bool { return category != "" && !toolCategories[category] }
+
 func ParseSupportedSites(path string) (map[string]SupportedSite, error) {
 	if path == "" {
 		return parseSupportedSites(bundledSupportedSites), nil

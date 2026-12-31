@@ -7,7 +7,7 @@ import (
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/ptr"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/tagname"
 )
 
 // MapPTR takes a hash's raw tags through the PTR's own mappings, then the
@@ -22,14 +22,14 @@ func (m *Mapper) MapPTR(raw []string) []string {
 // would otherwise land in. A namespace nothing routes was never going to land.
 func (m *Mapper) MapPTRWithheld(raw []string) (tags, withheld []string) {
 	profile := m.profileFor(config.SitePTR)
-	drop := m.cfg.Current().Tags.DropCategories
-	rules := m.rulesFor(profile)
+	drops := m.dropLists(config.SitePTR)
+	rules := m.rulesFor(config.SitePTR, profile)
 	for _, tag := range raw {
 		mapped := m.ptrMapped(profile, tag)
-		s := rules.apply(mapped)
+		s, key, list, set := rules.matchSet(mapped)
 		switch {
 		case s != "":
-			if !categoryDropped(drop, s) {
+			if !categoryDropped(rules.left(drops, key, list, set), s) {
 				tags = append(tags, s)
 			}
 		case cmp.Or(mapped, MapPTRTag(tag)) != "":
@@ -53,7 +53,7 @@ func (m *Mapper) PTRBlacklisted(raw []string) (note string, blacklisted bool) {
 		return "", false
 	}
 	profile := m.profileFor(config.SitePTR)
-	tagRules := m.rulesFor(profile)
+	tagRules := m.rulesFor(config.SitePTR, profile)
 	var tags []postTag
 	var rating string
 	for _, tag := range raw {
@@ -84,7 +84,7 @@ func (m *Mapper) ptrMapped(profile Profile, tag string) string {
 	}
 	ns = strings.ToLower(ns)
 	if to, ok := m.categoryOverride(config.SitePTR, profile, ns); ok {
-		return normalizeTag(contract.TagForm(to, sub))
+		return normalizeTag(tagname.Form(to, sub))
 	}
 	if ns == "rating" {
 		if level := m.ratingFor(config.SitePTR, profile, sub); level != "" {
@@ -126,7 +126,7 @@ func MapPTRTag(tag string) string {
 	case !keep:
 		return ""
 	default:
-		return normalizeTag(contract.TagForm(cat, sub))
+		return normalizeTag(tagname.Form(cat, sub))
 	}
 }
 

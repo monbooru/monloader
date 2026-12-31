@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/monbooru/monloader/internal/queue"
+	"github.com/monbooru/monwire/send"
 )
 
 func onQueueScreen(r *http.Request) bool {
@@ -18,12 +19,13 @@ func onQueueScreen(r *http.Request) bool {
 }
 
 func (s *Server) queueScreen(w http.ResponseWriter, r *http.Request) {
-	data := s.base(r, "queue", "Queue - "+s.titleName())
+	data := s.base(r, "queue", "Queue - "+s.TitleName())
 	s.fillQueue(r, data)
 	data["ItemChoices"] = s.itemsChoices(0)
 	data["Actions"] = s.queueActions()
 	data["MD5LookupOff"] = s.md5LookupOff()
-	s.render(w, "queue", data)
+	data["SetLines"] = s.setLines(s.reg.View())
+	s.RenderTemplate(w, "queue", data)
 }
 
 type queueActionsView struct {
@@ -49,9 +51,9 @@ func (s *Server) queueCounts() queueStats {
 	// agree on a continued search.
 	for _, g := range groupJobs(jobs) {
 		switch g.Worst.Status {
-		case queue.JobQueued:
+		case send.JobQueued:
 			st.Queued++
-		case queue.JobRunning:
+		case send.JobRunning:
 			st.Running++
 		default:
 			st.Finished++
@@ -61,13 +63,13 @@ func (s *Server) queueCounts() queueStats {
 }
 
 func (s *Server) queueActionsFragment(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "queue_actions", s.queueActions())
+	s.RenderTemplate(w, "queue_actions", s.queueActions())
 }
 
 func (s *Server) queueRows(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{}
 	s.fillQueue(r, data)
-	s.render(w, "queue_rows", data)
+	s.RenderTemplate(w, "queue_rows", data)
 }
 
 func (s *Server) queueRowItems(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +82,7 @@ func (s *Server) queueRowItems(w http.ResponseWriter, r *http.Request) {
 	for _, g := range groupJobs(jobs) {
 		if g.Root == root {
 			s.fillItems(&g)
-			s.render(w, "queue_items_capped", map[string]any{"Items": g.Items, "MonbooruURL": s.monbooruWebBase(), "Site": g.Lead.Site, "ImageID": g.Lead.ImageID, "Kind": g.Lead.Kind, "JobURL": g.Lead.URL, "PageURL": g.Lead.PageURL})
+			s.RenderTemplate(w, "queue_items_capped", map[string]any{"Items": g.Items, "MonbooruURL": s.monbooruWebBase(), "Site": g.Lead.Site, "ImageID": g.Lead.ImageID, "Kind": g.Lead.Kind, "JobURL": g.Lead.URL, "PageURL": g.Lead.PageURL})
 			return
 		}
 	}
@@ -110,13 +112,14 @@ type jobGroup struct {
 	pushing    bool
 	NextWindow int
 	widest     int
+	Stopped    bool
 	Watchable  bool
 	Watched    bool
 }
 
-var rowStatusOrder = []queue.JobStatus{queue.JobRunning, queue.JobQueued, queue.JobFailed, queue.JobPartial, queue.JobInterrupted, queue.JobCanceled}
+var rowStatusOrder = []send.JobState{send.JobRunning, send.JobQueued, send.JobFailed, send.JobInterrupted, send.JobCanceled, send.JobPartial}
 
-func rowStatusRank(s queue.JobStatus) int {
+func rowStatusRank(s send.JobState) int {
 	if i := slices.Index(rowStatusOrder, s); i >= 0 {
 		return i
 	}
@@ -124,22 +127,28 @@ func rowStatusRank(s queue.JobStatus) int {
 }
 
 func continuable(j *queue.Job) bool {
-	return j.Capped && j.Status != queue.JobCanceled && j.Status != queue.JobFailed
+	return j.Capped && j.Status != send.JobCanceled && j.Status != send.JobFailed
+}
+
+func stopped(j *queue.Job) bool {
+	return j.Status == send.JobFailed || j.Status == send.JobInterrupted || j.Status == send.JobCanceled
 }
 
 var (
-	gdlLogPrefix = regexp.MustCompile(`^\[[^\]]+\]\[error\] `)
-	gdlHTTPError = regexp.MustCompile(`^HttpError '([^']+)' for `)
+	gdlLogPrefix = regexp.MustCompile(`^\[[^\]]+\]\[(?:error|warning)\] `)
+	gdlHTTPError = regexp.MustCompile(`^(?:HttpError )?'([^']+)' for `)
 )
 
 func (g jobGroup) Live() bool {
-	return g.Worst.Status == queue.JobQueued || g.Worst.Status == queue.JobRunning
+	return g.Worst.Status == send.JobQueued || g.Worst.Status == send.JobRunning
 }
 
 // A coded error is stored as "<code>: <message>", and the code is
 // printed beside the reason already.
-func (g jobGroup) Reason() string {
-	reason := gdlLogPrefix.ReplaceAllString(strings.TrimPrefix(g.Lead.Error, g.Lead.ErrorCode+": "), "")
+func (g jobGroup) Reason() string { return shortReason(g.Lead.ErrorCode, g.Lead.Error) }
+
+func shortReason(code, msg string) string {
+	reason := gdlLogPrefix.ReplaceAllString(strings.TrimPrefix(msg, code+": "), "")
 	if m := gdlHTTPError.FindStringSubmatch(reason); m != nil {
 		return m[1]
 	}
@@ -160,8 +169,8 @@ func (g jobGroup) Phase() string {
 	}
 	pending, pushing := g.pending, g.pushing
 	for _, it := range g.Items {
-		pending = pending || it.Status == queue.ItemPending
-		pushing = pushing || it.Status == queue.ItemDownloaded || it.Status == queue.ItemUploaded
+		pending = pending || it.Status == send.ItemPending
+		pushing = pushing || it.Status == send.ItemDownloaded || it.Status == send.ItemUploaded
 	}
 	if pushing && !pending {
 		return "pushing"
@@ -189,6 +198,7 @@ func groupJobs(jobs []*queue.Job) []jobGroup {
 				g.Worst = j
 			}
 			g.widest = max(g.widest, j.Cap)
+			g.Stopped = g.Stopped || stopped(j)
 			if continuable(j) && (g.Continue == nil || j.ID > g.Continue.ID) {
 				g.Continue = j
 			}
@@ -204,6 +214,7 @@ func groupJobs(jobs []*queue.Job) []jobGroup {
 			Items:   j.Items,
 			Count:   j.ItemCount(),
 			widest:  j.Cap,
+			Stopped: stopped(j),
 		}
 		if continuable(j) {
 			g.Continue = j
@@ -236,13 +247,13 @@ func (s *Server) fillHead(g *jobGroup) {
 
 func (s *Server) fillQueue(r *http.Request, data map[string]any) {
 	expanded := strings.Split(r.FormValue("more"), ",")
-	data["Mascot"] = s.themes.Mascots(s.themes.Active())
+	data["Mascot"] = s.Themes.Mascots(s.Themes.Active())
 	jobs, _ := s.queue.List(queue.ListOptions{OmitItems: true})
 	groups := groupJobs(jobs)
 	page, totalPages := pageWindow(r, len(groups))
 	lo := (page - 1) * pageSize
 	shown := groups[lo:min(lo+pageSize, len(groups))]
-	configured := s.cfg.Current().Downloader.MaxItemsPerJob
+	configured := s.Conf.Current().Downloader.MaxItemsPerJob
 	watched := s.watchedURLs()
 	for i := range shown {
 		shown[i].Watched = watched[shown[i].Lead.URL]
@@ -287,13 +298,13 @@ func (s *Server) jobAction(action func(id int64) error) http.HandlerFunc {
 		if id, err := strconv.ParseInt(r.PathValue("id"), 10, 64); err == nil {
 			switch err := action(id); {
 			case errors.Is(err, queue.ErrNotFound):
-				addBarFlash(w, "That job is no longer in the queue.")
+				cornerRefused(w, "That job is no longer in the queue.")
 				return
 			case errors.Is(err, queue.ErrNoneRetried):
-				addBarFlash(w, "This download is still running - wait for it to finish.")
+				cornerRefused(w, "This download is still running - wait for it to finish.")
 				return
 			case errors.Is(err, queue.ErrNotCapped):
-				addBarFlash(w, "This search has no more posts to fetch.")
+				cornerRefused(w, "This search has no more posts to fetch.")
 				return
 			}
 		}
@@ -301,17 +312,11 @@ func (s *Server) jobAction(action func(id int64) error) http.HandlerFunc {
 	}
 }
 
-// Retargeted so a refusal does not swap the unchanged rows back in as if
-// it worked.
-func addBarFlash(w http.ResponseWriter, msg string) {
-	retargetFlash(w, "#add-flash", msg)
-}
-
 // force re-runs the whole series: the row's archive skips are summed
 // across its windows.
 func (s *Server) retryJob(w http.ResponseWriter, r *http.Request) {
 	if msg := s.monbooruBlocked(); msg != "" {
-		addBarFlash(w, msg)
+		cornerRefused(w, msg)
 		return
 	}
 	s.jobAction(func(id int64) error {
@@ -329,7 +334,7 @@ func (s *Server) continueAction(run func(id int64) (int64, error)) http.HandlerF
 	})
 	return func(w http.ResponseWriter, r *http.Request) {
 		if msg := s.monbooruBlocked(); msg != "" {
-			addBarFlash(w, msg)
+			cornerRefused(w, msg)
 			return
 		}
 		action(w, r)
@@ -344,7 +349,7 @@ func (s *Server) then(op func(), render http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) renderPauseToggle(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "pause_toggle", map[string]any{
+	s.RenderTemplate(w, "pause_toggle", map[string]any{
 		"Paused": s.queue.Paused(),
 	})
 }

@@ -12,14 +12,13 @@ import (
 	"sync"
 	"sync/atomic"
 
+	appconfig "github.com/monbooru/moncore/app/config"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/kwdict"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/tagname"
 )
-
-// Via lands in monbooru's images.origin and each pushed tag's tagger_name.
-const Via = contract.Via
 
 // CategoryDirectlink is gallery-dl's pseudo-extractor for a bare media
 // URL with no booru behind it.
@@ -28,7 +27,7 @@ const CategoryDirectlink = "directlink"
 // PushFields carries the rating twice: in Tags, and bare in Rating for the cbz
 // strictest-wins rule. The pipeline fills in URL and PostID.
 type PushFields struct {
-	contract.PostFields
+	loader.PostFields
 	Rating          string
 	Via             string
 	Collection      string
@@ -41,9 +40,8 @@ type PushFields struct {
 // Mapper reads the config provider on every call, so a settings save
 // lands without racing the worker goroutine.
 type Mapper struct {
-	builtin map[string]Profile
 	userDir string
-	cfg     *config.Provider
+	cfg     *appconfig.Provider[config.Config]
 	// Swapped whole on a profile save, so a reader never sees a
 	// half-rebuilt map.
 	ps atomic.Pointer[profileSet]
@@ -51,6 +49,12 @@ type Mapper struct {
 	// a custom category is as good a target or rule as a built-in one.
 	overridesChecked sync.Once
 	extractorHosts   func() map[string]string
+	// writeMu is held while a profile, yours or the registry's, is written and read back.
+	writeMu   sync.Mutex
+	syncedDir string
+	unsaved   *unsavedSync
+	setsDir   string
+	sets      setCache
 }
 
 type profileSet struct {
@@ -58,17 +62,18 @@ type profileSet struct {
 	hostSite  map[string]string
 	aliasSite map[string]string
 	custom    map[string]bool
+	// synced holds the registry's profiles, mark what the last sync wrote of them.
+	synced map[string]Profile
+	mark   *syncMark
+	files  map[string]userFile
+	unread map[string]error
 }
 
 // A lookup order on a site with no md5 template only warns: profiles are
 // editable at runtime, so a stale order degrades the chain rather than
 // failing the boot.
-func New(cfg *config.Provider, profilesDir string) (*Mapper, error) {
-	builtin, err := loadProfiles()
-	if err != nil {
-		return nil, err
-	}
-	m := &Mapper{builtin: builtin, userDir: profilesDir, cfg: cfg}
+func New(cfg *appconfig.Provider[config.Config], profilesDir string) (*Mapper, error) {
+	m := &Mapper{userDir: profilesDir, cfg: cfg, setsDir: SetsDir(profilesDir), syncedDir: SyncedDir(profilesDir)}
 	m.reload()
 	for _, o := range cfg.Current().RatingOverrides {
 		if !validRatings[o.To] {
@@ -76,8 +81,15 @@ func New(cfg *config.Provider, profilesDir string) (*Mapper, error) {
 		}
 	}
 	for _, name := range cfg.Current().Tags.DropCategories {
-		if name == "" || !validCategoryTarget(name) {
+		if !ValidDropCategory(name) {
 			logx.Warnf("tags.drop_categories names %q, no tag category (%s); it is skipped", name, strings.Join(TagCategories, ", "))
+		}
+	}
+	for _, site := range cfg.Current().Sites {
+		for _, name := range site.DropCategories {
+			if !ValidDropCategory(name) {
+				logx.Warnf("site %q drop_categories names %q, no tag category (%s); it is skipped", site.Name, name, strings.Join(TagCategories, ", "))
+			}
 		}
 	}
 	for from, to := range cfg.Current().Tags.Rules {
@@ -91,7 +103,7 @@ func New(cfg *config.Provider, profilesDir string) (*Mapper, error) {
 		}
 	}
 	for _, site := range cfg.Current().Sites {
-		if site.LookupOrder > 0 && m.LookupURL(site.Name, "") == "" {
+		if m.Synced() && site.LookupOrder > 0 && m.LookupURL(site.Name, "") == "" {
 			logx.Warnf("site %q has lookup_order set but no md5 lookup support; the lookup chain skips it", site.Name)
 		}
 	}
@@ -99,6 +111,41 @@ func New(cfg *config.Provider, profilesDir string) (*Mapper, error) {
 }
 
 func (m *Mapper) view() *profileSet { return m.ps.Load() }
+
+func (m *Mapper) DropCategoriesFor(site string) []string {
+	drop := m.cfg.Current().DropCategoriesFor(site)
+	sets, _ := m.setDrops(site)
+	for _, name := range sets {
+		if !slices.Contains(drop, name) {
+			drop = append(drop, name)
+		}
+	}
+	return drop
+}
+
+type dropLists struct{ all, own []string }
+
+func (m *Mapper) dropLists(site string) dropLists {
+	d := dropLists{all: m.DropCategoriesFor(site)}
+	if site == "" {
+		return d
+	}
+	if s := m.cfg.Current().FindSite(site); s != nil {
+		d.own = slices.Clone(s.DropCategories)
+	}
+	for _, set := range m.ruleSets() {
+		for _, r := range set.rules {
+			if r.Category != "" && r.Site == site && !slices.Contains(d.own, r.Category) {
+				d.own = append(d.own, r.Category)
+			}
+		}
+	}
+	return d
+}
+
+func (m *Mapper) WithheldCategoriesFor(site string) []string {
+	return ExpandDrops(m.DropCategoriesFor(site))
+}
 
 // Only once a list has been read: before that nothing is known about a name.
 func unknownTargets(profile Profile, global map[string]string, tags []string) []string {
@@ -220,18 +267,28 @@ func (m *Mapper) LearnCustomCategories(names []string, complete bool) {
 }
 
 func (m *Mapper) reload() {
-	profiles := maps.Clone(m.builtin)
-	user := loadUserProfiles(m.userDir)
-	maps.DeleteFunc(user, m.shippedApplies)
+	synced, mark := loadSynced(m.syncedDir), readMark(m.syncedDir)
+	if m.unsaved != nil {
+		synced, mark = m.unsaved.sites, &m.unsaved.mark
+	}
+	profiles := maps.Clone(synced)
+	files, unread := loadUserProfiles(m.userDir)
+	maps.DeleteFunc(files, func(category string, f userFile) bool {
+		base, ok := synced[category]
+		return ok && registryApplies(base, f.Profile)
+	})
+	user := map[string]Profile{}
 	custom := map[string]bool{}
-	for category, p := range user {
-		if p.OlderTag == "" {
-			p.OlderTag = m.builtin[category].OlderTag
+	for category, f := range files {
+		p := f.Profile
+		if base, ok := synced[category]; ok {
+			p = inUse(base, f)
 		}
+		user[category] = p
 		profiles[category] = p
 		custom[category] = true
 	}
-	m.ps.Store(&profileSet{profiles: profiles, hostSite: hostIndex(profiles), aliasSite: aliasIndex(m.builtin, user), custom: custom})
+	m.ps.Store(&profileSet{profiles: profiles, hostSite: hostIndex(profiles), aliasSite: aliasIndex(synced, user), custom: custom, synced: synced, mark: mark, files: files, unread: unread})
 }
 
 type LookupSource struct {
@@ -260,28 +317,11 @@ func (m *Mapper) SourceQueryable(src LookupSource, simMissing func(string) (stri
 // A source without an order is never queried: opting in is as explicit as
 // configuring a credential.
 func (m *Mapper) LookupChain() []LookupSource {
-	type entry struct {
-		src   LookupSource
-		order int
-	}
-	var entries []entry
-	cfg := m.cfg.Current()
-	for _, site := range cfg.Sites {
-		if site.LookupOrder > 0 && m.LookupURL(site.Name, "") != "" {
-			entries = append(entries, entry{LookupSource{Name: site.Name}, site.LookupOrder})
+	var out []LookupSource
+	for _, step := range m.cfg.Current().LookupWalk() {
+		if step.Service || m.LookupURL(step.Name, "") != "" {
+			out = append(out, LookupSource{Name: step.Name, Similarity: step.Service})
 		}
-	}
-	for _, name := range config.LookupServices {
-		if svc := cfg.Lookup.Service(name); svc.Order > 0 {
-			entries = append(entries, entry{LookupSource{Name: name, Similarity: true}, svc.Order})
-		}
-	}
-	slices.SortStableFunc(entries, func(a, b entry) int {
-		return cmp.Or(cmp.Compare(a.order, b.order), cmp.Compare(a.src.Name, b.src.Name))
-	})
-	out := make([]LookupSource, len(entries))
-	for i, e := range entries {
-		out[i] = e.src
 	}
 	return out
 }
@@ -420,23 +460,24 @@ func (m *Mapper) Map(meta map[string]any) PushFields {
 	category := kwdict.String(meta, "category")
 	profile := m.profileFor(category)
 
-	pf := PushFields{PostFields: contract.PostFields{Source: m.SourceLabel(category)}, Via: Via}
+	pf := PushFields{PostFields: loader.PostFields{Source: m.SourceLabel(category)}, Via: loader.Via}
 	if category == CategoryDirectlink {
 		pf.Source = m.SourceLabel(kwdict.String(meta, "domain"))
 	}
 
 	var tags []string
-	drop := m.cfg.Current().Tags.DropCategories
+	drops := m.dropLists(category)
+	pf.WithheldCategories = ExpandDrops(drops.all)
 	var withheld []string
-	rules := m.rulesFor(profile)
+	rules := m.rulesFor(category, profile)
 	add := func(_, s string) {
 		listed := normalizeTag(s)
-		s = rules.apply(listed)
-		if s == "" && listed != "" {
+		after, key, list, set := rules.matchSet(listed)
+		if after == "" && listed != "" {
 			withheld = append(withheld, listed)
 		}
-		if sentTag(drop, s) {
-			tags = append(tags, s)
+		if sentTag(rules.left(drops, key, list, set), after) {
+			tags = append(tags, after)
 		}
 	}
 	dropped := func(_, s string) { withheld = append(withheld, normalizeTag(s)) }
@@ -452,7 +493,7 @@ func (m *Mapper) Map(meta map[string]any) PushFields {
 	pf.Tags = slices.Compact(tags)
 	slices.Sort(withheld)
 	pf.WithheldTags = slices.Compact(withheld)
-	pf.UnknownTargets = unknownTargets(profile, rules.global, pf.Tags)
+	pf.UnknownTargets = unknownTargets(profile, rules.yours().global, pf.Tags)
 
 	if kwdict.String(meta, "subcategory") == "pool" {
 		pf.Collection = PoolName(meta)
@@ -496,13 +537,13 @@ func (m *Mapper) eachTag(category string, profile Profile, meta map[string]any, 
 		if !keep {
 			if base, ok := baseCategory(suffix); ok {
 				for _, name := range parseTagField(meta["tags_"+suffix]) {
-					dropped("tags_"+suffix, contract.TagForm(base, name))
+					dropped("tags_"+suffix, tagname.Form(base, name))
 				}
 			}
 			continue
 		}
 		for _, name := range parseTagField(meta["tags_"+suffix]) {
-			visit("tags_"+suffix, contract.TagForm(cat, name))
+			visit("tags_"+suffix, tagname.Form(cat, name))
 		}
 	}
 	if flat {
@@ -537,11 +578,11 @@ func (m *Mapper) fileTag(site string, profile Profile, field, key, base, name st
 	to, ok := m.categoryOverride(site, profile, key)
 	switch {
 	case !ok:
-		visit(field, contract.TagForm(base, name))
+		visit(field, tagname.Form(base, name))
 	case to == "":
-		dropped(field, contract.TagForm(base, name))
+		dropped(field, tagname.Form(base, name))
 	default:
-		visit(field, contract.TagForm(to, name))
+		visit(field, tagname.Form(to, name))
 	}
 }
 
@@ -576,10 +617,17 @@ func droppedCategory(drop []string, tag string) string {
 	if prefix, _, found := strings.Cut(tag, ":"); found && (isTagCategory(prefix) || slices.Contains(drop, prefix)) {
 		category = prefix
 	}
-	if !slices.Contains(drop, category) {
-		return ""
+	return dropEntry(drop, category)
+}
+
+func dropEntry(drop []string, category string) string {
+	switch {
+	case slices.Contains(drop, category):
+		return category
+	case slices.Contains(drop, EveryCategory):
+		return EveryCategory
 	}
-	return category
+	return ""
 }
 
 // monbooru lets a later rating tag of a push replace an earlier one, so only the
@@ -694,16 +742,16 @@ func joinLines(title, desc string) string {
 
 // Note sources share danbooru's field names; only danbooru and e621 send
 // is_active, the others send active notes only.
-func notesFor(profile Profile, meta map[string]any) []contract.NoteBox {
+func notesFor(profile Profile, meta map[string]any) []loader.NoteBox {
 	if profile.Family != FamilyDanbooru && profile.Family != FamilyE621 &&
-		!needsNotesFamily(profile.Family) && !profile.HasNotes {
+		!sendsPostPage(profile.Family) && !profile.HasNotes {
 		return nil
 	}
 	raw, ok := meta["notes"].([]any)
 	if !ok {
 		return nil
 	}
-	var out []contract.NoteBox
+	var out []loader.NoteBox
 	for _, item := range raw {
 		n, ok := item.(map[string]any)
 		if !ok {
@@ -717,7 +765,7 @@ func notesFor(profile Profile, meta map[string]any) []contract.NoteBox {
 		if body == "" {
 			continue
 		}
-		out = append(out, contract.NoteBox{
+		out = append(out, loader.NoteBox{
 			X: kwdict.Int(n, "x"), Y: kwdict.Int(n, "y"),
 			W: kwdict.Int(n, "width"), H: kwdict.Int(n, "height"),
 			Body: body, BodyHTML: markupHTML(raw, body),
@@ -871,6 +919,6 @@ const FlattenedTagsMsg = "the post came with no per-category tags - the site's p
 func (m *Mapper) SuspectFlattenedTags(meta map[string]any) bool {
 	p := m.profileFor(kwdict.String(meta, "category"))
 	categorized := p.Family == FamilyDanbooru || p.Family == FamilyE621 ||
-		needsTagsFamily(p.Family) || p.NeedsTags
+		sendsPostPage(p.Family) || p.NeedsTags
 	return categorized && len(tagSuffixes(meta)) == 0 && len(parseTagField(flatTags(meta))) > 0
 }

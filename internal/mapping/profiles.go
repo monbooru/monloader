@@ -1,9 +1,6 @@
 package mapping
 
 import (
-	"embed"
-	"encoding/json"
-	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
@@ -82,29 +79,6 @@ type Profile struct {
 	TagRules map[string]string `json:"tag_rules,omitempty"`
 }
 
-//go:embed profiles/*.json
-var profilesFS embed.FS
-
-func loadProfiles() (map[string]Profile, error) {
-	entries, err := profilesFS.ReadDir("profiles")
-	if err != nil {
-		return nil, fmt.Errorf("reading embedded profiles: %w", err)
-	}
-	profiles := make(map[string]Profile, len(entries))
-	for _, e := range entries {
-		data, err := profilesFS.ReadFile("profiles/" + e.Name())
-		if err != nil {
-			return nil, fmt.Errorf("reading embedded profile %s: %w", e.Name(), err)
-		}
-		var p Profile
-		if err := json.Unmarshal(data, &p); err != nil {
-			return nil, fmt.Errorf("decoding embedded profile %s: %w", e.Name(), err)
-		}
-		profiles[strings.TrimSuffix(e.Name(), ".json")] = p
-	}
-	return profiles, nil
-}
-
 func RequiredCredential(auth string, site *config.Site) (label string, missing bool) {
 	switch auth {
 	case AuthAPIRequired:
@@ -144,8 +118,9 @@ func (m *Mapper) Lookup(category string) (Profile, bool) {
 	return p, ok
 }
 
-func (m *Mapper) BuiltinProfile(category string) (Profile, bool) {
-	p, ok := m.builtin[category]
+// RegistryProfile is the registry's profile as last synced, without what your file changes.
+func (m *Mapper) RegistryProfile(category string) (Profile, bool) {
+	p, ok := m.view().synced[category]
 	return p, ok
 }
 
@@ -213,9 +188,9 @@ func hostIndex(profiles map[string]Profile) map[string]string {
 
 // Kept apart from hostIndex: a claimed host labels a site but is never
 // rebuilt into a post URL.
-func aliasIndex(shipped, user map[string]Profile) map[string]string {
+func aliasIndex(synced, user map[string]Profile) map[string]string {
 	idx := map[string]string{}
-	for _, profiles := range []map[string]Profile{shipped, user} {
+	for _, profiles := range []map[string]Profile{synced, user} {
 		for category, p := range profiles {
 			for _, h := range claimedHosts(p) {
 				idx[h] = category
@@ -333,11 +308,7 @@ func (m *Mapper) KindOf(category string) string {
 	return KindBooru
 }
 
-func needsTagsFamily(family string) bool {
-	return family == FamilyMoebooru || family == FamilyGelbooruV02
-}
-
-func needsNotesFamily(family string) bool {
+func sendsPostPage(family string) bool {
 	return family == FamilyMoebooru || family == FamilyGelbooruV02
 }
 
@@ -357,13 +328,17 @@ func (m *Mapper) CuratedCategories() []string {
 }
 
 func (m *Mapper) FlatTagSites() []string {
-	return m.curatedWhere(func(p Profile) bool { return needsTagsFamily(p.Family) || p.NeedsTags })
+	return m.curatedWhere(func(p Profile) bool { return sendsPostPage(p.Family) || p.NeedsTags })
 }
 
 // The danbooru family needs gallery-dl's metadata include for commentary
 // and notes; e621 only for notes, one extra request per noted post.
 func (m *Mapper) MetadataSites() []string {
 	return m.curatedWhere(func(p Profile) bool { return p.Family == FamilyDanbooru || p.Family == FamilyE621 })
+}
+
+func (m *Mapper) KeyLoginSites() []string {
+	return m.curatedWhere(func(p Profile) bool { return p.Auth == AuthAPIOptional || p.Auth == AuthAPIRequired })
 }
 
 func (m *Mapper) UserAgentSites() map[string][]string {
@@ -410,7 +385,7 @@ func profileHosts(p Profile) []string {
 // tags: true fetch already loads; HasNotes sites ask a notes API for
 // posts flagged as noted.
 func (m *Mapper) NotesSites() []string {
-	return m.curatedWhere(func(p Profile) bool { return needsNotesFamily(p.Family) || p.HasNotes })
+	return m.curatedWhere(func(p Profile) bool { return sendsPostPage(p.Family) || p.HasNotes })
 }
 
 func (m *Mapper) SiteOptions() map[string]map[string]any {

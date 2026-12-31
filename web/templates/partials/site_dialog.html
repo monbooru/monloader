@@ -1,7 +1,7 @@
 {{define "site_dialog"}}
-<form method="POST" action="/settings/sites/{{.Category}}"{{with .RefusedTab}} data-refused-tab="{{.}}"{{end}}>
+<form method="POST" action="/sites/{{.Category}}" hx-post="/sites/{{.Category}}"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML"{{with .RefusedTab}} data-refused-tab="{{.}}"{{end}}>
   <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-  <p class="dlg-title">Edit <strong>{{.Category}}</strong>{{if and .Custom (not .PTR)}} <span class="dlg-title-sub" title="A user profile file overrides the shipped mapping">(custom profile)</span>{{end}}{{template "webui/dialog_x"}}</p>
+  <p class="dlg-title"><span id="site-dialog-title">Edit <strong>{{.Category}}</strong></span>{{if and .Custom (not .PTR)}} <span class="dlg-title-sub" title="A user profile file overrides the registry's">(custom profile)</span>{{end}}{{template "webui/dialog_x"}}</p>
   {{with .Refusal}}<div class="flash flash-err">{{.}}</div>{{end}}
   {{if .PTR}}
   <input type="hidden" id="sd-family" name="family" value="{{.Profile.Family}}">
@@ -12,13 +12,12 @@
     <button type="button" class="dialog-tab active" data-panel="sd-monbooru">general</button>
     <button type="button" class="dialog-tab" data-panel="sd-auth-panel">login</button>
     <button type="button" class="dialog-tab" data-panel="sd-profile">profile</button>
-    <button type="button" class="dialog-tab" data-panel="sd-mapping">tags</button>
     <button type="button" class="dialog-tab" data-panel="sd-advanced">advanced</button>
-    <button type="button" class="dialog-tab" data-panel="sd-export">export</button>
+    <button type="button" class="dialog-tab" data-panel="sd-export">share</button>
   </div>
 
   <div class="dialog-panel" id="sd-monbooru">
-    <div class="field"><label>Gallery</label>
+    <div class="field"><label for="sd-gallery">Gallery</label>
       {{if .Galleries}}
       <select id="sd-gallery" name="gallery">
         <option value="">(default gallery)</option>
@@ -30,97 +29,168 @@
       {{end}}
     </div>
     {{template "webui/folder_picker" (.FolderPicker.WithValue .Folder)}}
-    <div class="field"><label>Source label</label>
-      <input type="text" name="label" value="{{.Label}}" placeholder="(blank = the site name)">
-      <span class="field-hint">The name monbooru shows as the source. Images already sent keep the old name, and sending one again adds the new name beside it.</span>
+    <div class="field"><label for="sd-label">Source label</label>
+      <input type="text" id="sd-label" name="label" value="{{.Label}}" placeholder="(blank = the site name)">
+      <span class="field-hint">The source name monbooru shows.</span>
     </div>
     <div class="field"><label>Extra hosts</label>
       <div class="maprows" id="sd-hosts">
         <template>
-          <div class="maprow"><input type="text" name="host_alias" placeholder="cdn.site.example">
+          <div class="maprow"><input type="text" name="host_alias" aria-label="Extra host" placeholder="cdn.site.example">
             <button type="button" class="btn-link-accent maprow-del" title="Remove this row">[x]</button></div>
         </template>
         {{range .Profile.Hosts}}
-        <div class="maprow"><input type="text" name="host_alias" value="{{.}}">
+        <div class="maprow"><input type="text" name="host_alias" aria-label="Extra host" value="{{.}}">
           <button type="button" class="btn-link-accent maprow-del" title="Remove this row">[x]</button></div>
         {{end}}
       </div>
       <button type="button" class="btn-link-accent add-maprow" data-rows="sd-hosts">[+ add host]</button>
-      <span class="field-hint">Links on these hosts count as this site, subdomains included.</span>
+      <span class="field-hint">Links on these hosts count as this site.</span>
     </div>
   </div>
 
   <div class="dialog-panel" id="sd-auth-panel" hidden>
-    <div class="field"><label>Login type</label>
+    <div class="field"><label for="sd-auth">Login type</label>
       <select name="auth" id="sd-auth">{{range .Auths}}<option value="{{.}}"{{if eq . $.Profile.Auth}} selected{{end}}>{{authLabel .}}</option>{{end}}</select>
     </div>
-    <p class="field-hint auth-field auth-none">This site reads without credentials - change the login type if yours needs one</p>
-    <p class="field-hint auth-field auth-oauth">Run gallery-dl's oauth flow once (gallery-dl oauth:{{.Category}}) and put the resulting tokens in the advanced tab's private options</p>
-    <div class="field auth-field auth-username"><label>Username</label><input type="text" name="username" value="{{.Username}}"></div>
-    <div class="field auth-field auth-password"><label>Password</label><input type="password" name="password" autocomplete="off" placeholder="{{if .HasPassword}}(set - leave blank to keep){{else}}(unset){{end}}">{{if .HasPassword}}<button type="submit" form="sd-clear-password" class="btn-link-accent">clear</button>{{end}}</div>
-    <div class="field auth-field auth-userid"><label>User ID</label><input type="text" name="user_id" value="{{.UserID}}">
+    <p class="field-hint auth-field auth-none">This site needs no login.</p>
+    <p class="field-hint auth-field auth-oauth">Run gallery-dl oauth:{{.Category}}, then paste the tokens in advanced (private).</p>
+    <div class="field auth-field auth-username"><label for="sd-username">Username</label><input type="text" id="sd-username" name="username" value="{{.Username}}">
+      <span class="field-hint auth-field auth-keyuser">The API key is only sent with a username.</span></div>
+    <div class="field auth-field auth-password"><label for="sd-password">Password</label><input type="password" id="sd-password" name="password" autocomplete="off" placeholder="{{if .HasPassword}}(set - leave blank to keep){{else}}(unset){{end}}">{{if .HasPassword}}<button type="submit" form="sd-clear-password" class="btn-link-accent">clear</button>{{end}}</div>
+    <div class="field auth-field auth-userid"><label for="sd-user-id">User ID</label><input type="text" id="sd-user-id" name="user_id" value="{{.UserID}}">
       <span class="field-hint">The number on your account's profile page.</span></div>
-    <div class="field auth-field auth-apikey"><label>API key</label><input type="password" name="api_key" autocomplete="off" placeholder="{{if .HasAPIKey}}(set - leave blank to keep){{else}}(unset){{end}}">{{if .HasAPIKey}}<button type="submit" form="sd-clear-api-key" class="btn-link-accent">clear</button>{{end}}</div>
-    <div class="field auth-field auth-cookies"><label>Cookies file</label><input type="text" name="cookies" value="{{.Cookies}}" placeholder="{{.CookiesPlaceholder}}"></div>
-    <div class="field auth-field auth-cookies"><label>Paste cookies (Netscape export)</label>
-      <textarea name="cookies_paste" placeholder="# Netscape HTTP Cookie File&#10;.x.com&#9;TRUE&#9;/&#9;TRUE&#9;1785167999&#9;auth_token&#9;...">{{.CookiesPaste}}</textarea>
-      <span class="field-hint">{{if gt .CookieCount 0}}Cookies file present ({{.CookieCount}} cookies) - replaced on paste, never shown{{else}}Saving a paste writes it as the cookies file above{{end}}</span></div>
+    <div class="field auth-field auth-apikey"><label for="sd-api-key">API key</label><input type="password" id="sd-api-key" name="api_key" autocomplete="off" placeholder="{{if .HasAPIKey}}(set - leave blank to keep){{else}}(unset){{end}}">{{if .HasAPIKey}}<button type="submit" form="sd-clear-api-key" class="btn-link-accent">clear</button>{{end}}</div>
+    <div class="field auth-field auth-cookies"><label for="sd-cookies">Cookies file</label><input type="text" id="sd-cookies" name="cookies" value="{{.Cookies}}" placeholder="{{.CookiesPlaceholder}}"></div>
+    <div class="field auth-field auth-cookies"><label for="sd-cookies-paste">Paste cookies (Netscape export)</label>
+      <textarea id="sd-cookies-paste" name="cookies_paste" placeholder="# Netscape HTTP Cookie File&#10;.x.com&#9;TRUE&#9;/&#9;TRUE&#9;1785167999&#9;auth_token&#9;...">{{.CookiesPaste}}</textarea>
+      {{if gt .CookieCount 0}}<span class="field-hint">{{.CookieCount}} cookies saved. A paste replaces them.</span>{{end}}</div>
   </div>
 
   <div class="dialog-panel" id="sd-profile" hidden>
     <div class="settings-cols">
-      <div class="field"><label>Family</label>
+      <div class="field"><label for="sd-family">Family</label>
         <select name="family" id="sd-family">{{range .Families}}<option value="{{.}}"{{if eq . $.Profile.Family}} selected{{end}}>{{.}}</option>{{end}}</select>
-        <span class="field-hint">How this site's ratings and tags are read. Generic fits most sites.</span>
+        <span class="field-hint">Generic fits most sites.</span>
       </div>
-      <div class="field"><label>Kind</label>
-        <select name="kind">{{range .Kinds}}<option value="{{.}}"{{if eq . $.Profile.Kind}} selected{{end}}>{{.}}</option>{{end}}</select>
-        <span class="field-hint">Which list the site appears under. A manga gallery is saved as one .cbz.</span>
+      <div class="field"><label for="sd-kind">Kind</label>
+        <select id="sd-kind" name="kind">{{range .Kinds}}<option value="{{.}}"{{if eq . $.Profile.Kind}} selected{{end}}>{{.}}</option>{{end}}</select>
+        <span class="field-hint">Manga galleries are saved as one .cbz.</span>
       </div>
-      <div class="field"><label>Default rating</label>
-        <select name="default_rating">
+      <div class="field"><label for="sd-default-rating">Default rating</label>
+        <select id="sd-default-rating" name="default_rating">
           <option value="">(none)</option>
           {{range .Ratings}}<option value="{{.}}"{{if eq . $.Profile.DefaultRating}} selected{{end}}>{{.}}</option>{{end}}
         </select>
         <span class="field-hint">Applies only when the source gives none</span>
       </div>
     </div>
-    <div class="field"><label>Post URL template</label>
-      <input type="text" name="post_url_template" value="{{.Profile.PostURL}}" placeholder="https://site.example/posts/{id}  (blank = gallery-dl's permalink)">
+    <div class="field"><label for="sd-post-url">Post URL template</label>
+      <input type="text" id="sd-post-url" name="post_url_template" value="{{.Profile.PostURL}}" placeholder="https://site.example/posts/{id}  (blank = gallery-dl's permalink)">
       <span class="field-hint">{id} or any gallery-dl keyword, such as {author[handle]}</span></div>
-    <div class="field"><label>MD5 search template</label>
-      <input type="text" name="md5_search_template" value="{{.Profile.MD5Search}}" placeholder="https://site.example/posts?tags=md5:{md5}  (blank = no hash lookup)"></div>
-    <div class="field"><label>Older posts tag</label>
-      <input type="text" name="older_tag" value="{{.Profile.OlderTag}}" placeholder="id:<{id}  (blank = the shipped tag, or count from the first post)">
-      <span class="field-hint">A search tag for the posts older than {id}. A long search continues with it</span></div>
-    <div class="field"><label>Test URL</label>
-      <input type="text" name="example" value="{{.Profile.Example}}" placeholder="a post URL the Test button uses"></div>
+    <div class="field"><label for="sd-md5-search">MD5 search template</label>
+      <input type="text" id="sd-md5-search" name="md5_search_template" value="{{.Profile.MD5Search}}" placeholder="https://site.example/posts?tags=md5:{md5}  (blank = no hash lookup)"></div>
+    <div class="field"><label for="sd-older-tag">Older posts tag</label>
+      <input type="text" id="sd-older-tag" name="older_tag" value="{{.Profile.OlderTag}}" placeholder="id:<{id}  (blank = the registry's tag, or count from the first post)">
+      <span class="field-hint">The site's search tag for posts older than {id}.</span></div>
+    <div class="field"><label for="sd-example">Test URL</label>
+      <input type="text" id="sd-example" name="example" value="{{.Profile.Example}}" placeholder="a post URL the Test button uses"></div>
     <div class="field">
       <label class="checkbox-inline"><input type="checkbox" name="needs_tags"{{if .Profile.NeedsTags}} checked{{end}}> Fetch tag categories</label>
-      <span class="field-hint">For sites that only give categories this way. One extra request per post.</span>
+      <span class="field-hint">One extra request per post.</span>
     </div>
     <div class="field">
       <label class="checkbox-inline"><input type="checkbox" name="has_notes"{{if .Profile.HasNotes}} checked{{end}}> Fetch note boxes</label>
-      <span class="field-hint">Sent to monbooru as annotations. One extra request per post with notes.</span>
+      <span class="field-hint">One extra request per post with notes.</span>
     </div>
+    {{template "site_maps" .}}
+    {{if .Custom}}<div class="field"><button type="submit" form="sd-reset-form" class="btn-danger" title="Delete the user profile file; the registry's or generic mapping applies again">Reset profile</button></div>{{end}}
   </div>
 
   {{end}}
 
-  <div class="dialog-panel tag-flow-scope" id="sd-mapping"{{if not .PTR}} hidden{{end}}>
-    {{template "tag_flow" dict "Site" true "PTR" .PTR "MonbooruURL" .MonbooruURL}}
-    <div class="flow-part-1">
-      <div class="tag-step">1 Mappings: translate ratings, categories and tags {{if .PTR}}<span class="status-badge status-ok">ptr</span><span class="status-badge status-off">incoming tags only</span>{{else}}<span class="status-badge status-ok">this site</span><span class="status-badge status-off">in profile, exported</span>{{end}}</div>
+  {{if .PTR}}<div class="dialog-panel" id="sd-maps">
+    <p class="field-hint">How monloader reads the PTR's ratings and namespaces.</p>
+    {{template "site_maps" .}}
+  </div>
+  {{end}}
+
+  {{if not .PTR}}
+  <div class="dialog-panel" id="sd-advanced" hidden>
+    <div class="field"><label for="sd-user-agent">User agent</label><input type="text" id="sd-user-agent" name="user_agent" value="{{.UserAgent}}" placeholder="{{.DefaultAgent}}">
+      <span class="field-hint">Or a gallery-dl preset: +firefox, +chrome, +gallery-dl</span></div>
+    <div class="field"><label>gallery-dl options (private){{if .HasOptions}} <button type="button" class="btn-sm" id="sd-options-reveal"
+          hx-get="/sites/{{.Category}}/options" hx-target="#sd-options" hx-swap="innerHTML"
+          hx-on::after-request="if (event.detail.successful) { document.getElementById('sd-options-edit').value = '1'; this.remove() }">Reveal</button>{{end}}</label>
+      <textarea id="sd-options" name="options" aria-label="gallery-dl options (private)" placeholder='{{if .HasOptions}}(set - reveal to edit, blank leaves it){{else}}{"retweets": false}{{end}}'>{{.OptionsPrivate}}</textarea>
+      <input type="hidden" id="sd-options-edit" name="options_edit" value="{{if .HasOptions}}0{{else}}1{{end}}">
+      <span class="field-hint">Stay on this machine. Safe for secrets.</span></div>
+    <div class="field"><label for="sd-profile-options">gallery-dl options (public)</label>
+      <textarea id="sd-profile-options" name="profile_options" placeholder='{"retweets": false}'>{{.OptionsPublic}}</textarea>
+      <span class="field-hint">Included in the export. No secrets here.</span></div>
+  </div>
+
+  <div class="dialog-panel" id="sd-export" hidden>
+    <p class="field-hint">Save first to include your edits.</p>
+    <div class="field sd-export-file"><label>Site profile <span class="field-hint">profiles/{{.Category}}.json</span>
+        <button type="button" class="btn-link-accent" data-copy-from="#sd-export-json" title="Copy the profile file">[copy]</button>
+        <span class="copy-flash" hidden>copied</span></label>
+      <pre class="export-block">{{range .ExportLines}}<span{{if .Mark}} class="exp-{{.Mark}}"{{end}}>{{.Text}}</span>{{end}}</pre>
+      <textarea id="sd-export-json" hidden readonly>{{.ExportJSON}}</textarea>
+    </div>
+    <div class="field"><label>Propose it to the registry</label>
+      <div class="sd-propose-row"><input type="text" name="share_description" aria-label="Description" maxlength="120" placeholder="one line on the site">
+      <button type="button" class="chip do" hx-post="/sites/{{.Category}}/share" hx-target="#sd-share-result" hx-swap="innerHTML">Check</button></div>
+      <div id="sd-share-result"></div></div>
+  </div>
+
+  {{end}}
+
+  {{$side := ""}}{{if .Reset}}{{$side = dict "Form" "sd-site-reset-form" "Label" "Reset settings" "Title" "Clear what you set on this site; it stays in the list"}}{{end}}
+  {{template "webui/dialog_actions" dict "ID" "site-edit-dialog" "Submit" "Save" "Side" $side}}
+</form>
+{{if .HasPassword}}
+<form method="POST" id="sd-clear-password" action="/sites/{{.Category}}/clear/password" hx-post="/sites/{{.Category}}/clear/password"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML"
+      hx-confirm="Clear {{.Category}}'s stored password?" data-confirm-ok="Clear" data-confirm-danger>
+  <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+</form>
+{{end}}
+{{if .HasAPIKey}}
+<form method="POST" id="sd-clear-api-key" action="/sites/{{.Category}}/clear/api_key" hx-post="/sites/{{.Category}}/clear/api_key"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML"
+      hx-confirm="Clear {{.Category}}'s stored API key?" data-confirm-ok="Clear" data-confirm-danger>
+  <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+</form>
+{{end}}
+{{if .Reset}}
+<form method="POST" id="sd-site-reset-form" action="/sites/{{.Category}}/reset" hx-post="/sites/{{.Category}}/reset"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML"
+      hx-confirm="Reset {{.Category}}'s settings?" data-confirm-ok="Reset"
+      data-confirm-danger="{{if .PTR}}Your rating and category maps go.{{else}}Its login, gallery, folder, label, cookies, user agent, options and profile changes go.{{end}}">
+  <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+</form>
+{{end}}
+{{if and .Custom (not .PTR)}}
+<form method="POST" id="sd-reset-form" action="/sites/{{.Category}}/profile/reset" hx-post="/sites/{{.Category}}/profile/reset"{{template "in_place" "#site-lines"}} hx-select-oob="#site-dialog-body:innerHTML"
+      hx-confirm="Reset the mapping for {{.Category}} to the registry's?" data-confirm-ok="Reset"
+      data-confirm-danger="Deletes your profiles/{{.Category}}.json; the tag rules and templates in it are gone.">
+  <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+</form>
+{{end}}
+{{end}}
+
+{{define "site_options"}}{{.}}{{end}}
+
+{{define "category_options"}}{{$selected := .Selected}}<optgroup label="built-in">{{range .Categories}}<option value="{{.}}"{{if eq . $selected}} selected{{end}}>{{.}}</option>{{end}}</optgroup>{{with .Custom}}<optgroup label="custom">{{range .}}<option value="{{.Name}}"{{if eq .Name $selected}} selected{{end}}>{{.Name}}{{if .Missing}} (not in monbooru){{end}}</option>{{end}}</optgroup>{{end}}{{if eq $selected ""}}<option value="" selected>(drop these tags)</option>{{end}}{{end}}
+{{define "site_maps"}}
       <div class="field"><label>Rating map <span class="field-hint">({{if .PTR}}rating: value{{else}}site value{{end}} -&gt; monbooru level)</span></label>
         <div class="maprows" id="sd-ratings">
           <template>
-            <div class="maprow"><input type="text" name="rating_from" placeholder="site value"><span class="field-hint">-&gt;</span>
-              <select name="rating_to">{{range .Ratings}}<option value="{{.}}">{{.}}</option>{{end}}</select>
+            <div class="maprow"><input type="text" name="rating_from" aria-label="Site value" placeholder="site value"><span class="field-hint">-&gt;</span>
+              <select name="rating_to" aria-label="monbooru level">{{range .Ratings}}<option value="{{.}}">{{.}}</option>{{end}}</select>
               <button type="button" class="btn-link-accent maprow-del" title="Remove this row">[x]</button></div>
           </template>
           {{range $from, $to := .Profile.RatingOverrides}}
-          <div class="maprow"><input type="text" name="rating_from" value="{{$from}}"><span class="field-hint">-&gt;</span>
-            <select name="rating_to">{{range $.Ratings}}<option value="{{.}}"{{if eq . $to}} selected{{end}}>{{.}}</option>{{end}}</select>
+          <div class="maprow"><input type="text" name="rating_from" aria-label="Site value" value="{{$from}}"><span class="field-hint">-&gt;</span>
+            <select name="rating_to" aria-label="monbooru level">{{range $.Ratings}}<option value="{{.}}"{{if eq . $to}} selected{{end}}>{{.}}</option>{{end}}</select>
             <button type="button" class="btn-link-accent maprow-del" title="Remove this row">[x]</button></div>
           {{end}}
         </div>
@@ -130,103 +200,20 @@
       <div class="field"><label>Category map <span class="field-hint">({{if .PTR}}hydrus namespace{{else}}site's category{{end}} -&gt; monbooru category)</span></label>
         <div class="maprows" id="sd-cats">
           <template>
-            <div class="maprow"><input type="text" name="cat_from" placeholder="{{if .PTR}}namespace{{else}}site category{{end}}"><span class="field-hint">-&gt;</span>
-              <select name="cat_to">{{template "category_options" (dict "Categories" .Categories "Custom" .CustomCategories "Selected" "general")}}</select>
+            <div class="maprow"><input type="text" name="cat_from" aria-label="{{if $.PTR}}Namespace{{else}}Site category{{end}}" placeholder="{{if .PTR}}namespace{{else}}site category{{end}}"><span class="field-hint">-&gt;</span>
+              <select name="cat_to" aria-label="monbooru category">{{template "category_options" (dict "Categories" .Categories "Custom" .CustomCategories "Selected" "general")}}</select>
               <button type="button" class="btn-link-accent maprow-del" title="Remove this row">[x]</button></div>
           </template>
           {{range $from, $to := .Profile.CategoryOverrides}}
-          <div class="maprow"><input type="text" name="cat_from" value="{{$from}}"><span class="field-hint">-&gt;</span>
-            <select name="cat_to">{{template "category_options" (dict "Categories" $.Categories "Custom" $.CustomCategories "Selected" $to)}}</select>
+          <div class="maprow"><input type="text" name="cat_from" aria-label="{{if $.PTR}}Namespace{{else}}Site category{{end}}" value="{{$from}}"><span class="field-hint">-&gt;</span>
+            <select name="cat_to" aria-label="monbooru category">{{template "category_options" (dict "Categories" $.Categories "Custom" $.CustomCategories "Selected" $to)}}</select>
             <button type="button" class="btn-link-accent maprow-del" title="Remove this row">[x]</button>
-            {{with index $.DroppedCats $from}}<span class="hint-warn">{{.}} is unchecked in Rules, so these tags never reach monbooru</span>{{end}}</div>
+            {{with index $.DroppedCats $from}}<span class="hint-warn">{{.}} is dropped on Rules, so these tags never reach monbooru</span>{{end}}</div>
           {{end}}
         </div>
         <button type="button" class="btn-link-accent add-maprow" data-rows="sd-cats">{{if .PTR}}[+ add namespace]{{else}}[+ add category]{{end}}</button>
-        {{if .PTR}}<span class="field-hint">A namespace with no row keeps its usual category, and "general" covers tags with no namespace.</span>{{end}}
+        {{if .PTR}}<span class="field-hint">"general" is for tags with no namespace.</span>{{end}}
         {{range .TagOverrides}}<span class="hint-warn">monloader.toml [[tag_overrides]] {{if .To}}sends {{.From}} to {{.To}}{{else}}drops {{.From}}{{end}} and wins over this map</span>{{end}}
-        {{if not .CategoriesKnown}}<span class="field-hint">monbooru is unreachable, so only the built-in categories are listed; a saved rule keeps its target</span>{{end}}
+        {{if not .CategoriesKnown}}<span class="field-hint">{{or .GalleriesRefused "monbooru is unreachable"}}: only the built-in categories are listed</span>{{end}}
       </div>
-      <div class="field"><label>Tag rules <span class="field-hint">(rename, move to a category, or leave blank to drop the tag{{if not .PTR}}; the post still downloads{{end}})<br>One * in the tag matches any text, and * on the right puts it back.</span></label>
-        <div class="maprows" id="sd-rules">
-          <template>
-            <div class="maprow"><input type="text" name="rule_from" placeholder="tag"><span class="field-hint">-&gt;</span>
-              <input type="text" name="rule_to" placeholder="(blank = drop)">
-              <button type="button" class="btn-link-accent maprow-del" title="Remove this row">[x]</button></div>
-          </template>
-          {{range $from, $to := .Profile.TagRules}}
-          <div class="maprow"><input type="text" name="rule_from" value="{{$from}}"><span class="field-hint">-&gt;</span>
-            <input type="text" name="rule_to" value="{{$to}}" placeholder="(blank = drop)">
-            <button type="button" class="btn-link-accent maprow-del" title="Remove this row">[x]</button>
-            {{with index $.DroppedRules $from}}<span class="hint-warn">{{.}} is unchecked in Rules, so this tag never reaches monbooru</span>{{end}}</div>
-          {{end}}
-        </div>
-        <button type="button" class="btn-link-accent add-maprow" data-rows="sd-rules">[+ add rule]</button>
-        {{with .GlobalTagRules}}<div class="field-hint global-rules">Also applied to a tag no rule here matches, from <a href="/settings#rules" onclick="document.getElementById('site-edit-dialog').close()">Rules</a>:{{range .}}<code>{{.From}} -&gt; {{if .To}}{{.To}}{{else}}(drop){{end}}</code>{{end}}</div>{{end}}
-      </div>
-    </div>
-    <div class="flow-part-2">
-      {{if .PTR}}<div class="tag-step">2 Blacklist: skip images whose PTR tags include these <span class="status-badge status-ok">ptr</span></div>
-      {{else}}<div class="tag-step">2 Blacklist: skip posts with these tags <span class="status-badge status-ok">this site</span><span class="status-badge status-off">before download</span><span class="status-badge status-off">not exported, kept on a profile reset</span></div>
-      {{end}}<div class="field">
-        <textarea id="sd-blacklist" name="blacklist" aria-label="Blacklist">{{.Blacklist}}</textarea>
-        {{if .PTR}}<span class="field-hint">An image that matches gets no tags from the PTR.</span>
-        {{else}}<span class="field-hint">Added to the global blacklist in Rules. Same syntax.</span>
-        {{with .GlobalRules}}<div class="field-hint global-rules">Also applied, from <a href="/settings#rules" onclick="document.getElementById('site-edit-dialog').close()">Rules</a>:{{range .}}<code>{{.}}</code>{{end}}</div>{{end}}{{end}}
-      </div>
-    </div>
-  </div>
-
-  {{if not .PTR}}
-  <div class="dialog-panel" id="sd-advanced" hidden>
-    <div class="field"><label>User agent</label><input type="text" name="user_agent" value="{{.UserAgent}}" placeholder="{{.DefaultAgent}}">
-      <span class="field-hint">Text sent as written, or a gallery-dl preset: +firefox, +chrome, +gallery-dl</span></div>
-    <div class="field"><label>gallery-dl options (private){{if .HasOptions}} <button type="button" class="btn-sm" id="sd-options-reveal"
-          hx-get="/settings/sites/{{.Category}}/options" hx-target="#sd-options" hx-swap="innerHTML"
-          hx-on::after-request="if (event.detail.successful) { document.getElementById('sd-options-edit').value = '1'; this.remove() }">Reveal</button>{{end}}</label>
-      <textarea id="sd-options" name="options" placeholder='{{if .HasOptions}}(set - reveal to edit, blank leaves it){{else}}{"retweets": false}{{end}}'>{{.OptionsPrivate}}</textarea>
-      <input type="hidden" id="sd-options-edit" name="options_edit" value="{{if .HasOptions}}0{{else}}1{{end}}">
-      <span class="field-hint">Stay on this machine. Safe for secrets.</span></div>
-    <div class="field"><label>gallery-dl options (public)</label>
-      <textarea name="profile_options" placeholder='{"retweets": false}'>{{.OptionsPublic}}</textarea>
-      <span class="field-hint">Included in the export. No secrets here.</span></div>
-  </div>
-
-  <div class="dialog-panel" id="sd-export" hidden>
-    <p class="field-hint">Copies the profile as last saved. Save first to include your edits.</p>
-    <div class="field"><label>Site profile <span class="field-hint">profiles/{{.Category}}.json</span>
-        <button type="button" class="btn-link-accent" data-copy-from="#sd-export-json" title="Copy the profile file">[copy]</button>
-        <span class="copy-flash" hidden>copied</span></label>
-      <pre class="export-block">{{range .ExportLines}}<span{{if .Mark}} class="exp-{{.Mark}}"{{end}}>{{.Text}}</span>{{end}}</pre>
-      <textarea id="sd-export-json" hidden readonly>{{.ExportJSON}}</textarea>
-    </div>
-  </div>
-
-  {{end}}
-
-  {{$side := ""}}{{if and .Custom (not .PTR)}}{{$side = dict "Form" "sd-reset-form" "Label" "Reset profile" "Title" "Delete the user profile file; the shipped or generic mapping applies again"}}{{end}}
-  {{template "webui/dialog_actions" dict "ID" "site-edit-dialog" "Submit" "Save site" "Side" $side}}
-</form>
-{{if .HasPassword}}
-<form method="POST" id="sd-clear-password" action="/settings/sites/{{.Category}}/clear/password"
-      hx-confirm="Clear {{.Category}}'s stored password?" data-confirm-ok="Clear" data-confirm-danger>
-  <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-</form>
 {{end}}
-{{if .HasAPIKey}}
-<form method="POST" id="sd-clear-api-key" action="/settings/sites/{{.Category}}/clear/api_key"
-      hx-confirm="Clear {{.Category}}'s stored API key?" data-confirm-ok="Clear" data-confirm-danger>
-  <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-</form>
-{{end}}
-{{if and .Custom (not .PTR)}}
-<form method="POST" id="sd-reset-form" action="/settings/sites/{{.Category}}/profile/reset"
-      hx-confirm="Reset the mapping for {{.Category}} to the shipped one?" data-confirm-ok="Reset"
-      data-confirm-danger="Deletes your profiles/{{.Category}}.json; the tag rules and templates in it are gone.">
-  <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-</form>
-{{end}}
-{{end}}
-
-{{define "site_options"}}{{.}}{{end}}
-
-{{define "category_options"}}{{$selected := .Selected}}<optgroup label="built-in">{{range .Categories}}<option value="{{.}}"{{if eq . $selected}} selected{{end}}>{{.}}</option>{{end}}</optgroup>{{with .Custom}}<optgroup label="custom">{{range .}}<option value="{{.Name}}"{{if eq .Name $selected}} selected{{end}}>{{.Name}}{{if .Missing}} (not in monbooru){{end}}</option>{{end}}</optgroup>{{end}}<option value=""{{if eq $selected ""}} selected{{end}}>(drop these tags)</option>{{end}}

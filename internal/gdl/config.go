@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/fsx"
-	"github.com/monbooru/monloader/internal/shared/logx"
 )
 
 type SiteLists struct {
@@ -18,6 +19,7 @@ type SiteLists struct {
 	UserAgent map[string][]string
 	Hosts     map[string][]string
 	Options   map[string]map[string]any
+	KeyLogin  []string
 }
 
 type siteListSource interface {
@@ -27,6 +29,7 @@ type siteListSource interface {
 	UserAgentSites() map[string][]string
 	SiteHosts() map[string][]string
 	SiteOptions() map[string]map[string]any
+	KeyLoginSites() []string
 }
 
 func ListsFrom(src siteListSource) SiteLists {
@@ -37,6 +40,7 @@ func ListsFrom(src siteListSource) SiteLists {
 		UserAgent: src.UserAgentSites(),
 		Hosts:     src.SiteHosts(),
 		Options:   src.SiteOptions(),
+		KeyLogin:  src.KeyLoginSites(),
 	}
 }
 
@@ -122,7 +126,11 @@ func WriteManagedConfig(cfg *config.Config, lists SiteLists) error {
 		}
 		// The danbooru and e621 family reads the key as the Basic
 		// Auth "password"; gelbooru reads "api-key".
-		if password := cmp.Or(site.Password, site.APIKey); password != "" {
+		password := cmp.Or(site.Password, site.APIKey)
+		if slices.Contains(lists.KeyLogin, site.Name) {
+			password = cmp.Or(site.APIKey, site.Password)
+		}
+		if password != "" {
 			block["password"] = password
 		}
 		if site.UserID != "" {

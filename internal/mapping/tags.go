@@ -2,12 +2,14 @@ package mapping
 
 import (
 	"fmt"
-	"regexp"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/tagname"
 )
 
 // A comma is part of a name on space-joined sites (hello,_happy_world!), so it
@@ -166,42 +168,40 @@ func customCategory(name string) bool {
 	return customCategories[name]
 }
 
+const EveryCategory = "*"
+
+func ExpandDrops(drop []string) []string {
+	if !slices.Contains(drop, EveryCategory) {
+		return drop
+	}
+	customCategoriesMu.RLock()
+	defer customCategoriesMu.RUnlock()
+	out := slices.Concat(drop, TagCategories, slices.Collect(maps.Keys(customCategories)))
+	out = slices.DeleteFunc(out, func(name string) bool { return name == EveryCategory })
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 func isTagCategory(name string) bool {
 	return name != "" && (validTagCategories[name] || customCategory(name))
 }
 
 func foldCategory(name string) bool {
-	return slices.Contains(contract.BuiltinCategories, name) || customCategory(name)
+	return slices.Contains(booru.BuiltinCategories, name) || customCategory(name)
 }
 
 // monbooru's own spelling, so a PTR spelling round-trips instead of minting
 // a duplicate.
-func normalizeTag(tag string) string { return contract.NormalizeTagForm(tag, foldCategory) }
+func normalizeTag(tag string) string { return tagname.NormalizeForm(tag, foldCategory) }
 
-func normalizeName(name string) string { return contract.NormalizeTagName(name) }
+func normalizeName(name string) string { return tagname.Normalize(name) }
 
 // A tag rule's key and target keep the *, which stands for any text.
 const ruleKeeps = "*"
 
-// The pre-widening charset: tags monbooru stored before the punctuation
-// widening were never rewritten and must still match their raw PTR spelling.
-var (
-	legacyDisallowedTagChars = regexp.MustCompile(`[^a-z0-9_()!@#$.~+:?<>=^-]+`)
-	underscoreRuns           = regexp.MustCompile(`_+`)
-)
-
-// LegacyFoldTag returns the spelling an old pull stored for a raw tag: the
-// old fold merged a disallowed character and its neighbouring spaces into
-// one underscore run ("girls' frontline" -> "girls_frontline").
-func LegacyFoldTag(tag string) string {
-	tag = legacyDisallowedTagChars.ReplaceAllString(tag, "_")
-	tag = underscoreRuns.ReplaceAllString(tag, "_")
-	return strings.Trim(tag, "_")
-}
-
 func NormalizeTag(tag string) string { return normalizeTag(tag) }
 
-func NormalizeRuleKey(from string) string { return contract.FoldTagForm(from, ruleKeeps, foldCategory) }
+func NormalizeRuleKey(from string) string { return tagname.FoldForm(from, ruleKeeps, foldCategory) }
 
 // NormalizeRuleTarget keeps a general: prefix, which normalizeTag folds away:
 // as a rule's target it moves a tag out of its category, where a bare name
@@ -209,12 +209,12 @@ func NormalizeRuleKey(from string) string { return contract.FoldTagForm(from, ru
 func NormalizeRuleTarget(to string) string {
 	to = strings.TrimSpace(to)
 	if prefix, rest, ok := strings.Cut(to, ":"); ok && strings.EqualFold(prefix, "general") {
-		if name := contract.FoldTagForm(rest, ruleKeeps, nil); name != "" {
+		if name := tagname.FoldForm(rest, ruleKeeps, nil); name != "" {
 			return "general:" + name
 		}
 		return ""
 	}
-	return contract.FoldTagForm(to, ruleKeeps, foldCategory)
+	return tagname.FoldForm(to, ruleKeeps, foldCategory)
 }
 
 // CheckTagRules refuses what the mapper could not apply as written.
@@ -253,29 +253,21 @@ func splitRuleKey(key string) (category, name string) {
 	return "", key
 }
 
-// DroppedRuleTarget names the dropped category a tag rule moves its tag into.
-// A bare rename stays in a category only the post knows, so it names none.
-func DroppedRuleTarget(drop []string, from, to string) string {
-	if strings.HasPrefix(to, "general:") && slices.Contains(drop, "general") {
-		return "general"
-	}
-	prefix, _, found := strings.Cut(applyTagRule(map[string]string{from: to}, strings.ReplaceAll(from, "*", "x")), ":")
-	if !found || !slices.Contains(drop, prefix) {
-		return ""
-	}
-	return prefix
+// key is the rule that matched, empty when none did.
+func matchTagRule(rules map[string]string, tag string) (after, key string) {
+	return matchRule(rules, tag, true)
+}
+
+// In a set a bare key names a general tag: a Danbooru rename such as error ->
+// artistic_error must leave the artist error alone.
+func matchSetTagRule(rules map[string]string, tag string) (after, key string) {
+	return matchRule(rules, tag, false)
 }
 
 // The full form is tried before the bare name, and a general tag
 // containing a colon matches by its full form. A key holding a * is only
 // read when no exact key names the tag.
-func applyTagRule(rules map[string]string, tag string) string {
-	after, _ := matchTagRule(rules, tag)
-	return after
-}
-
-// key is the rule that matched, empty when none did.
-func matchTagRule(rules map[string]string, tag string) (after, key string) {
+func matchRule(rules map[string]string, tag string, bareAnyCategory bool) (after, key string) {
 	if len(rules) == 0 {
 		return tag, ""
 	}
@@ -283,14 +275,15 @@ func matchTagRule(rules map[string]string, tag string) (after, key string) {
 	if cat, rest, found := strings.Cut(tag, ":"); found && isTagCategory(cat) {
 		prefix, name = cat, rest
 	}
+	bare := bareAnyCategory || prefix == ""
 	repl, ok := rules[tag]
 	key = tag
-	if !ok && prefix != "" {
+	if !ok && prefix != "" && bare {
 		repl, ok = rules[name]
 		key = name
 	}
 	if !ok {
-		repl, key = patternRule(rules, tag, name)
+		repl, key = patternRule(rules, tag, name, bare)
 		ok = key != ""
 	}
 	switch {
@@ -308,12 +301,24 @@ func matchTagRule(rules map[string]string, tag string) (after, key string) {
 	return repl, key
 }
 
-// A site's rules with the list for all sites behind them: a tag a site rule
-// matches never reaches that list.
-type tagRules struct{ site, global map[string]string }
+// A list is your rules or one set's: inside it a site's rule wins over one
+// for all sites. The lists are read in order and the first that matches a tag
+// decides it, so a renamed tag is not looked up again.
+type tagList struct {
+	set          string
+	site, global map[string]string
+}
 
-func (m *Mapper) rulesFor(profile Profile) tagRules {
-	return tagRules{site: profile.TagRules, global: m.globalTagRules()}
+type tagRules struct{ lists []tagList }
+
+func (r tagRules) yours() tagList { return r.lists[0] }
+
+func (m *Mapper) rulesFor(site string, profile Profile) tagRules {
+	r := tagRules{lists: []tagList{{site: profile.TagRules, global: m.globalTagRules()}}}
+	for _, set := range m.ruleSets() {
+		r.lists = append(r.lists, setTagRules(set, site))
+	}
+	return r
 }
 
 // A rule typed into monloader.toml that a save would refuse is left out.
@@ -328,23 +333,57 @@ func (m *Mapper) globalTagRules() map[string]string {
 }
 
 func (r tagRules) apply(tag string) string {
-	after, _, _ := r.match(tag)
+	after, _, _, _ := r.matchSet(tag)
 	return after
 }
 
-func (r tagRules) match(tag string) (after, key, list string) {
-	if after, key = matchTagRule(r.site, tag); key != "" {
-		return after, key, contract.ListSite
+func (r tagRules) through(key, list, set string) bool {
+	if key == "" || set != "" {
+		return false
 	}
-	if after, key = matchTagRule(r.global, tag); key != "" {
-		return after, key, contract.ListGlobal
+	to := r.yours().global[key]
+	if list == loader.ListSite {
+		to = r.yours().site[key]
 	}
-	return tag, "", ""
+	category, name, found := strings.Cut(to, ":")
+	return found && isTagCategory(category) && name != ""
+}
+
+func (r tagRules) left(d dropLists, key, list, set string) []string {
+	switch {
+	case !r.through(key, list, set):
+		return d.all
+	case list == loader.ListSite:
+		return nil
+	}
+	return d.own
+}
+
+// matchSet also names the set whose rule matched, empty for yours. A rating
+// is matched against your rules only: a set could otherwise unrate what the
+// PTR sends.
+func (r tagRules) matchSet(tag string) (after, key, list, set string) {
+	for i, l := range r.lists {
+		if i > 0 && strings.HasPrefix(tag, "rating:") {
+			break
+		}
+		match := matchTagRule
+		if l.set != "" {
+			match = matchSetTagRule
+		}
+		if after, key = match(l.site, tag); key != "" {
+			return after, key, loader.ListSite, l.set
+		}
+		if after, key = match(l.global, tag); key != "" {
+			return after, key, loader.ListGlobal, l.set
+		}
+	}
+	return tag, "", "", ""
 }
 
 // The longest key wins, then the first in key order, so the answer never
 // depends on the map's order.
-func patternRule(rules map[string]string, tag, name string) (repl, best string) {
+func patternRule(rules map[string]string, tag, name string, bare bool) (repl, best string) {
 	for key, to := range rules {
 		head, tail, found := strings.Cut(key, "*")
 		if !found || (best != "" && (len(key) < len(best) || (len(key) == len(best) && key > best))) {
@@ -353,6 +392,8 @@ func patternRule(rules map[string]string, tag, name string) (repl, best string) 
 		subject := name
 		if category, _ := splitRuleKey(key); category != "" {
 			subject = tag
+		} else if !bare {
+			continue
 		}
 		if text, hit := starText(subject, head, tail); hit {
 			best, repl = key, strings.ReplaceAll(to, "*", text)

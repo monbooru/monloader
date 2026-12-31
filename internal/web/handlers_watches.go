@@ -7,11 +7,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/queue"
+	"github.com/monbooru/monwire/send"
 )
 
 type watchInterval struct {
@@ -35,21 +38,21 @@ type watchRow struct {
 }
 
 func (s *Server) watchesScreen(w http.ResponseWriter, r *http.Request) {
-	data := s.base(r, "watches", "Watched - "+s.titleName())
+	data := s.base(r, "watches", "Watched - "+s.TitleName())
 	s.fillWatches(data)
 	data["DefaultWatchHours"] = defaultWatchHours
 	data["WatchAddTags"] = s.watchAddTagsBox(nil)
-	s.render(w, "watches", data)
+	s.RenderTemplate(w, "watches", data)
 }
 
 func (s *Server) watchRows(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{}
 	s.fillWatches(data)
-	s.render(w, "watch_rows", data)
+	s.RenderTemplate(w, "watch_rows", data)
 }
 
 func (s *Server) fillWatches(data map[string]any) {
-	data["Mascot"] = s.themes.Mascots(s.themes.Active())
+	data["Mascot"] = s.Themes.Mascots(s.Themes.Active())
 	held := s.monbooruBlocked() != ""
 	watches := s.queue.Watches()
 	rows := make([]watchRow, len(watches))
@@ -71,11 +74,11 @@ func newWatchRow(wt queue.Watch, held bool) watchRow {
 		row.Result, row.ResultClass = "checking...", "field-hint"
 	case last.JobID == 0:
 		row.Result, row.ResultClass = "-", "field-hint"
-	case last.Status == queue.JobQueued || last.Status == queue.JobRunning:
-		row.Result = string(queue.JobInterrupted)
+	case last.Status == send.JobQueued || last.Status == send.JobRunning:
+		row.Result = string(send.JobInterrupted)
 	case last.ErrorCode != "":
-		row.Result, row.ResultTitle = errorLabel(last.ErrorCode), last.Error
-	case last.Status != queue.JobSucceeded:
+		row.Result, row.ResultTitle = outcome.Label(last.ErrorCode), last.Error
+	case last.Status != send.JobSucceeded:
 		row.Result = string(last.Status)
 	case last.Total == 0:
 		row.Result, row.ResultTitle = "no posts matched", "The site may also hide posts that need a login."
@@ -83,25 +86,24 @@ func newWatchRow(wt queue.Watch, held bool) watchRow {
 	// other, or none recorded, could be a search that matched one.
 	case last.Subcategory == "post":
 		row.Result = "a single post - nothing to watch"
-		row.ResultTitle = "This URL resolves to one post, so a check never finds anything new."
 	case last.Created > 0:
 		row.Result, row.ResultClass = strconv.Itoa(last.Created)+" new", "o-created"
 	case last.Blacklisted == last.Total:
 		row.Result, row.ResultClass = "only blacklisted posts", "field-hint"
-		row.ResultTitle = "Every post checked matches a blacklist rule. Raise the limit to look further back."
+		row.ResultTitle = "Raise the limit to look further back."
 	default:
 		row.Result, row.ResultClass = "nothing new", "field-hint"
 		if last.Duplicate > 0 {
 			row.ResultTitle = strconv.Itoa(last.Duplicate) + " already in monbooru"
 		}
 	}
-	if last.More && !wt.Live && last.Status == queue.JobSucceeded {
+	if last.More && !wt.Live && last.Status == send.JobSucceeded {
 		row.Result += " - more past the limit"
-		row.ResultTitle = cmp.Or(row.ResultTitle, "The site lists more posts than this watch fetches. Raise its limit to reach them.")
+		row.ResultTitle = cmp.Or(row.ResultTitle, "Raise the limit to reach them.")
 	}
 	if last.Owed && !wt.Live {
 		row.Result += " - fetched again next check"
-		row.ResultTitle = cmp.Or(row.ResultTitle, "Some posts did not reach monbooru. The next check fetches them again, past gallery-dl's archive.")
+		row.ResultTitle = cmp.Or(row.ResultTitle, "Some posts did not reach monbooru.")
 	}
 	switch {
 	case wt.Live || wt.IntervalHours == 0:
@@ -122,10 +124,6 @@ func validWatchHours(v string) (int, bool) {
 	return h, err == nil && slices.Contains(queue.WatchIntervals, h)
 }
 
-func watchFlash(w http.ResponseWriter, msg string) {
-	retargetFlash(w, "#watch-flash", msg)
-}
-
 func watchErrMsg(err error) string {
 	switch {
 	case errors.Is(err, queue.ErrNotFound):
@@ -138,36 +136,36 @@ func watchErrMsg(err error) string {
 
 func (s *Server) addWatch(w http.ResponseWriter, r *http.Request) {
 	if msg := s.monbooruBlocked(); msg != "" {
-		flashFragment(w, "err", msg)
+		cornerRefused(w, msg)
 		return
 	}
 	target := config.NormalizeURL(strings.TrimSpace(r.FormValue("url")))
 	if !config.IsHTTPURL(target) {
-		flashFragment(w, "err", "Enter a valid http(s) URL.")
+		cornerRefused(w, "Enter a valid http(s) URL.")
 		return
 	}
 	hours, ok := validWatchHours(r.FormValue("interval_hours"))
 	if !ok {
-		flashFragment(w, "err", "Pick how often to check.")
+		cornerRefused(w, "Pick how often to check.")
 		return
 	}
 	items, ok := parseItems(r.FormValue("items"))
 	if !ok {
-		flashFragment(w, "err", "Pick how many posts to fetch.")
+		cornerRefused(w, "Pick how many posts to fetch.")
 		return
 	}
-	tags, msg := watchTags(strings.Fields(r.FormValue("tags")))
+	tags, msg := watchTags(splitTags(r.FormValue("tags")))
 	if msg != "" {
-		flashFragment(w, "err", msg)
+		cornerRefused(w, msg)
 		return
 	}
 	id, err := s.queue.AddWatch(target, hours, items, tags, nil)
 	if err != nil {
-		flashFragment(w, "err", watchErrMsg(err))
+		cornerRefused(w, watchErrMsg(err))
 		return
 	}
 	_, _ = s.queue.CheckWatch(id, false)
-	w.Header().Set("HX-Trigger", "watch-added")
+	cornerFlash(w, []flashLine{{Kind: "ok", Msg: "Watch added."}}, map[string]any{"watch-added": ""})
 	w.Header().Set("HX-Retarget", "#watch-rows")
 	w.Header().Set("HX-Reswap", "innerHTML")
 	s.watchRows(w, r)
@@ -177,21 +175,25 @@ func (s *Server) watchJob(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	job, err := s.queue.Get(id)
 	if err != nil {
-		addBarFlash(w, "That job is no longer in the queue.")
+		cornerRefused(w, "That job is no longer in the queue.")
 		return
 	}
 	if !s.watchableJob(job, job.Summary.Total) {
-		addBarFlash(w, "Only a finished search can be watched.")
+		cornerRefused(w, "Only a finished search can be watched.")
 		return
 	}
 	// The tags a client sent with the search belong to it, as its count does;
 	// the queue capped them already.
 	tags, _ := watchTags(job.Tags)
 	if _, err := s.queue.AddWatch(job.URL, defaultWatchHours, s.rowItems(job), tags, job); err != nil {
-		addBarFlash(w, watchErrMsg(err))
+		cornerRefused(w, watchErrMsg(err))
 		return
 	}
 	s.queueRows(w, r)
+}
+
+func splitTags(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 }
 
 // A watch keeps its tags as monbooru will get them, so what it shows is what
@@ -221,9 +223,9 @@ type watchTagsDialog struct {
 // read off the URL typed so far, and its tags go back to the bar.
 func (s *Server) watchTagsDialog(w http.ResponseWriter, r *http.Request) {
 	if r.FormValue("id") == "" {
-		s.render(w, "watch_tags_dialog", watchTagsDialog{
+		s.RenderTemplate(w, "watch_tags_dialog", watchTagsDialog{
 			URL:   strings.TrimSpace(r.FormValue("url")),
-			Tags:  strings.Join(strings.Fields(r.FormValue("tags")), " "),
+			Tags:  strings.Join(splitTags(r.FormValue("tags")), " "),
 			Route: tagSuggestURL(s.mapper.Gallery(s.mapper.SiteOfURL(r.FormValue("url")))),
 		})
 		return
@@ -232,13 +234,13 @@ func (s *Server) watchTagsDialog(w http.ResponseWriter, r *http.Request) {
 	watches := s.queue.Watches()
 	i := slices.IndexFunc(watches, func(wt queue.Watch) bool { return wt.ID == id })
 	if i < 0 {
-		watchFlash(w, watchErrMsg(queue.ErrNotFound))
+		cornerRefused(w, watchErrMsg(queue.ErrNotFound))
 		return
 	}
 	wt := watches[i]
 	// A watch never checked yet has only its URL to say its site.
 	site := cmp.Or(wt.Last.Site, s.mapper.SiteOfURL(wt.URL))
-	s.render(w, "watch_tags_dialog", watchTagsDialog{
+	s.RenderTemplate(w, "watch_tags_dialog", watchTagsDialog{
 		ID:    wt.ID,
 		URL:   wt.URL,
 		Tags:  strings.Join(wt.Tags, " "),
@@ -256,32 +258,32 @@ func (s *Server) watchAddTagsBox(tags []string) watchAddTags {
 }
 
 func (s *Server) watchAddTagsReset(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "watch_add_tags", s.watchAddTagsBox(nil))
+	s.RenderTemplate(w, "watch_add_tags", s.watchAddTagsBox(nil))
 }
 
 // The add bar's dialog saves here, so the bar holds its tags as the watch
 // will: the same fold and cap a row's save takes.
 func (s *Server) setWatchAddTags(w http.ResponseWriter, r *http.Request) {
-	tags, msg := watchTags(strings.Fields(r.FormValue("tags")))
+	tags, msg := watchTags(splitTags(r.FormValue("tags")))
 	if msg != "" {
 		retargetFlash(w, "#watch-tags-flash", msg)
 		return
 	}
-	s.render(w, "watch_add_tags", s.watchAddTagsBox(tags))
+	s.RenderTemplate(w, "watch_add_tags", s.watchAddTagsBox(tags))
 }
 
 func (s *Server) setWatchTags(w http.ResponseWriter, r *http.Request) {
-	tags, msg := watchTags(strings.Fields(r.FormValue("tags")))
+	tags, msg := watchTags(splitTags(r.FormValue("tags")))
 	if msg != "" {
 		retargetFlash(w, "#watch-tags-flash", msg)
 		return
 	}
-	// The dialog sits over the page's flash, so a failed save says so in it.
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err := s.queue.SetWatchTags(id, tags); err != nil {
 		retargetFlash(w, "#watch-tags-flash", watchErrMsg(err))
 		return
 	}
+	cornerSaid(w, "ok", "Tags saved.")
 	s.watchRows(w, r)
 }
 
@@ -289,34 +291,35 @@ func (s *Server) setWatchNumber(field, msg string, parse func(string) (int, bool
 	return func(w http.ResponseWriter, r *http.Request) {
 		n, ok := parse(r.FormValue(field))
 		if !ok {
-			watchFlash(w, msg)
+			cornerRefused(w, msg)
 			return
 		}
-		s.watchAction(w, r, func(id int64) error { return set(id, n) })
+		s.watchAction(w, r, "Saved.", func(id int64) error { return set(id, n) })
 	}
 }
 
 func (s *Server) checkWatch(w http.ResponseWriter, r *http.Request) {
 	if msg := s.monbooruBlocked(); msg != "" {
-		watchFlash(w, msg)
+		cornerRefused(w, msg)
 		return
 	}
-	s.watchAction(w, r, func(id int64) error {
+	s.watchAction(w, r, "Check queued.", func(id int64) error {
 		_, err := s.queue.CheckWatch(id, false)
 		return err
 	})
 }
 
 func (s *Server) removeWatch(w http.ResponseWriter, r *http.Request) {
-	s.watchAction(w, r, s.queue.RemoveWatch)
+	s.watchAction(w, r, "Watch removed.", s.queue.RemoveWatch)
 }
 
-func (s *Server) watchAction(w http.ResponseWriter, r *http.Request, act func(id int64) error) {
+func (s *Server) watchAction(w http.ResponseWriter, r *http.Request, done string, act func(id int64) error) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err := act(id); err != nil {
-		watchFlash(w, watchErrMsg(err))
+		cornerRefused(w, watchErrMsg(err))
 		return
 	}
+	cornerSaid(w, "ok", done)
 	s.watchRows(w, r)
 }
 
@@ -326,7 +329,7 @@ func (s *Server) watchAction(w http.ResponseWriter, r *http.Request, act func(id
 // either, and a search that matched nothing resolved with a success. A
 // manga site's listing says what it is outright.
 func (s *Server) watchableJob(j *queue.Job, total int) bool {
-	if j.Status == queue.JobQueued || j.Status == queue.JobRunning {
+	if j.Status == send.JobQueued || j.Status == send.JobRunning {
 		return false
 	}
 	manga := s.mapper.KindOf(j.Site) == mapping.KindManga
@@ -334,13 +337,13 @@ func (s *Server) watchableJob(j *queue.Job, total int) bool {
 		return false
 	}
 	search := manga || (j.Root != 0 && j.Root != j.ID) || j.Capped || total > 1 ||
-		(total == 0 && j.Status == queue.JobSucceeded)
+		(total == 0 && j.Status == send.JobSucceeded)
 	return j.Kind == "" && config.IsHTTPURL(j.URL) && search
 }
 
 // A watch made from a row keeps the count the row was fetched with.
 func (s *Server) rowItems(j *queue.Job) int {
-	limit := s.cfg.Current().Downloader.MaxItemsPerJob
+	limit := s.Conf.Current().Downloader.MaxItemsPerJob
 	switch {
 	case j.Target > 0:
 		return j.Target

@@ -10,7 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/send"
 )
 
 const defaultMaxFinished = 100
@@ -115,7 +116,7 @@ type Queue struct {
 	paused           bool
 	// The app's own hold, apart from the operator's pause, so neither can undo
 	// the other.
-	held bool
+	holds int
 
 	// Mirrored to the store: a crash loop must not refill a spent budget.
 	budgetLimit int
@@ -176,9 +177,9 @@ func (q *Queue) UseStore(st *Store) {
 	now := q.now()
 	for _, j := range jobs {
 		switch j.Status {
-		case JobQueued:
-		case JobRunning:
-			j.Status = JobInterrupted
+		case send.JobQueued:
+		case send.JobRunning:
+			j.Status = send.JobInterrupted
 			j.FinishedAt = now
 			j.StatusChangedAt = now
 			j.finalized = true
@@ -217,7 +218,7 @@ func (q *Queue) UseStore(st *Store) {
 	for _, j := range jobs {
 		q.nextID = max(q.nextID, j.ID)
 		q.indexLocked(j)
-		if j.Status == JobQueued {
+		if j.Status == send.JobQueued {
 			q.pushPendingLocked(j)
 		} else {
 			evicted = append(evicted, q.pushFinishedLocked(j)...)
@@ -291,15 +292,16 @@ func (q *Queue) Resume() {
 	q.mu.Unlock()
 }
 
+// Hold parks the workers until as many Release as Hold were called.
 func (q *Queue) Hold() {
 	q.mu.Lock()
-	q.held = true
+	q.holds++
 	q.mu.Unlock()
 }
 
 func (q *Queue) Release() {
 	q.mu.Lock()
-	q.held = false
+	q.holds--
 	q.cond.Broadcast()
 	q.mu.Unlock()
 }
@@ -307,7 +309,7 @@ func (q *Queue) Release() {
 func (q *Queue) Held() bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.held
+	return q.holds > 0
 }
 
 func (q *Queue) Paused() bool {
@@ -438,9 +440,9 @@ func (q *Queue) LiveHead(id int64, n int) (head []Item, pending, pushing bool, e
 	head = slices.Clone(j.Items[:min(n, len(j.Items))])
 	for i := range j.Items {
 		switch j.Items[i].Status {
-		case ItemPending:
+		case send.ItemPending:
 			pending = true
-		case ItemDownloaded, ItemUploaded:
+		case send.ItemDownloaded, send.ItemUploaded:
 			pushing = true
 		}
 	}
@@ -454,9 +456,9 @@ func (q *Queue) InFlight() (running, queued int) {
 }
 
 type ListOptions struct {
-	Status    JobStatus // "" = every status
-	Limit     int       // 0 = no limit
-	Page      int       // 1-based; <=1 means the first page
+	Status    send.JobState // "" = every status
+	Limit     int           // 0 = no limit
+	Page      int           // 1-based; <=1 means the first page
 	OmitItems bool
 }
 
@@ -608,7 +610,7 @@ func (q *Queue) autoContinue(j *Job) {
 	if (!s.Auto && s.Target == 0 && !forced) || !s.Capped || q.closing() {
 		return
 	}
-	if s.Status != JobSucceeded && s.Status != JobPartial {
+	if s.Status != send.JobSucceeded && s.Status != send.JobPartial {
 		return
 	}
 	// A listing that stopped on an error would stop the next window too; the row keeps get next.
@@ -644,7 +646,7 @@ func (q *Queue) settleEarlierWindow(j *Job) {
 	if furthest == nil {
 		return
 	}
-	if f := furthest.Snapshot(); f.Capped || (f.Status != JobSucceeded && f.Status != JobPartial) {
+	if f := furthest.Snapshot(); f.Capped || (f.Status != send.JobSucceeded && f.Status != send.JobPartial) {
 		return
 	}
 	if j.clearCapped() {
@@ -654,12 +656,30 @@ func (q *Queue) settleEarlierWindow(j *Job) {
 
 // A short continuation means the source ran out; a canceled or failed one
 // proves nothing.
+func (q *Queue) settleCutWindow(j *Job) {
+	s := j.snapshot(false)
+	if s.Status != send.JobSucceeded && s.Status != send.JobPartial {
+		return
+	}
+	q.mu.Lock()
+	var settled []*Job
+	for _, o := range q.series[s.seriesKey()] {
+		if o.ID != s.ID && o.clearCut(s.Offset) {
+			settled = append(settled, o)
+		}
+	}
+	q.mu.Unlock()
+	for _, o := range settled {
+		q.persistKept(o)
+	}
+}
+
 func (q *Queue) reconcileSeries(j *Job) {
 	s := j.Snapshot()
 	if s.Capped || s.Root == 0 || s.Root == s.ID {
 		return
 	}
-	if s.Status != JobSucceeded && s.Status != JobPartial {
+	if s.Status != send.JobSucceeded && s.Status != send.JobPartial {
 		return
 	}
 	q.mu.Lock()
@@ -774,7 +794,7 @@ func (q *Queue) cancel(id int64, liveOnly bool) {
 	}
 	// Only a job still waiting is reported: one in the ring is history, and a
 	// report could overwrite monbooru's record of a fetch that happened.
-	waiting := j.status() == JobQueued
+	waiting := j.status() == send.JobQueued
 	q.removeFromPendingLocked(id)
 	q.removeFromFinishedLocked(id)
 	q.unindexLocked(id)
@@ -894,7 +914,7 @@ func (q *Queue) Wait(ctx context.Context, id int64) (*Job, error) {
 	}
 	// Nothing runs a job accepted during the drain until the next boot; a
 	// running job keeps the drain to finish in.
-	if j.status() == JobQueued {
+	if j.status() == send.JobQueued {
 		return j.Snapshot(), errStopping
 	}
 	select {

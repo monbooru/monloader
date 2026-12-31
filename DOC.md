@@ -1,1 +1,1 @@
-https://monbooru.github.io/mondocs/addons/monloader/index.html
+https://docs.monbooru.com/addons/monloader/index.html

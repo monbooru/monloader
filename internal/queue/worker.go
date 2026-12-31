@@ -6,8 +6,8 @@ import (
 	"runtime/debug"
 	"slices"
 
-	"github.com/monbooru/monloader/internal/outcome"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/send"
 )
 
 func (q *Queue) Start() {
@@ -76,7 +76,7 @@ func (q *Queue) worker() {
 func (q *Queue) nextJob() (*Job, context.Context, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	for (len(q.pending) == 0 || q.paused || q.held) && !q.closed {
+	for (len(q.pending) == 0 || q.paused || q.holds > 0) && !q.closed {
 		q.cond.Wait()
 	}
 	if q.closed {
@@ -99,7 +99,7 @@ func (q *Queue) runJob(j *Job, ctx context.Context) {
 	defer func() {
 		if r := recover(); r != nil {
 			logx.Errorf("queue: job %d panicked: %v", j.ID, r)
-			j.Fail(outcome.ErrCodeDownloadFailed, fmt.Sprintf("internal error: %v", r), q.now())
+			j.Fail(send.CodeDownloadFailed, fmt.Sprintf("internal error: %v", r), q.now())
 		}
 	}()
 
@@ -123,7 +123,7 @@ func (q *Queue) runJob(j *Job, ctx context.Context) {
 		// Fail no-ops once finalized, so a code the processor already set
 		// wins over this fallback.
 		logx.Warnf("queue: job %d failed: %s", j.ID, err.Error())
-		j.Fail(outcome.ErrCodeDownloadFailed, err.Error(), q.now())
+		j.Fail(send.CodeDownloadFailed, err.Error(), q.now())
 	default:
 		j.Finalize(q.now())
 	}
@@ -152,6 +152,7 @@ func (q *Queue) finish(j *Job) {
 	}
 	q.persistDelete(evicted)
 	j.signalDone()
+	q.settleCutWindow(j)
 	q.recordWatch(j)
 	q.autoContinue(j)
 	q.reconcileSeries(j)

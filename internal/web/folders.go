@@ -9,10 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monloader/internal/monbooru"
-	"github.com/monbooru/monloader/internal/outcome"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/webui"
+	"github.com/monbooru/monwire/send"
 )
 
 // A gallery's folders as one render reads them. Pages are asked of monbooru
@@ -44,10 +43,10 @@ func (f *folderReader) page(path string, page int) (webui.FolderPage, error) {
 	}
 	ctx, cancel := context.WithTimeout(f.r.Context(), 4*time.Second)
 	defer cancel()
-	fp, err := f.s.client.ListFolders(ctx, f.gallery, path, page, contract.FolderPageSize)
-	out := webui.FolderPage{Total: fp.Total, Limit: contract.FolderPageSize, Results: make([]webui.FolderEntry, len(fp.Results))}
+	fp, err := f.s.client.ListFolders(ctx, f.gallery, path, page, send.FolderPageSize)
+	out := webui.FolderPage{Total: fp.Total, Limit: send.FolderPageSize, Results: make([]webui.FolderEntry, len(fp.Results))}
 	for i, row := range fp.Results {
-		out.Results[i] = webui.FolderEntry(row)
+		out.Results[i] = folderEntry(row)
 	}
 	f.pages[key] = folderAnswer{page: out, err: err}
 	return out, err
@@ -59,14 +58,14 @@ const folderPickerRoute = "/settings/folder-picker"
 // not listed yet is a text box because monbooru could not be reached.
 var folderPickerKinds = map[string]webui.FolderPicker{
 	"site": {
-		Route: folderPickerRoute, Kind: "site", ID: "sd-folder", Name: "folder", Label: "Folder", Blank: "(default folder)", GalleryID: "sd-gallery",
-		Hint:        "Subfolder in the gallery. A folder picked when sending wins over this one.",
+		Route: folderPickerRoute, Kind: "site", ID: "sd-folder", Name: "folder", Label: "Folder", Blank: "(default folder)", ScopeID: "sd-gallery", ScopeParam: "gallery", CountWord: "images",
+		Hint:        "Subfolder in the gallery.",
 		NewHint:     "Not in monbooru yet; the first send there creates it.",
 		Unavailable: "monbooru unreachable",
 	},
 	"default": {
-		Route: folderPickerRoute, Kind: "default", ID: "dl-folder", Name: "default_folder", Label: "Default folder", Blank: "(monbooru's default)", GalleryID: "mb-default-gallery",
-		Hint:        "Subfolder in monbooru. Blank = monbooru's \"Where received files go\"",
+		Route: folderPickerRoute, Kind: "default", ID: "dl-folder", Name: "default_folder", Label: "Default folder", Blank: "(monbooru's default)", ScopeID: "mb-default-gallery", ScopeParam: "gallery", CountWord: "images",
+		Hint:        "Subfolder in monbooru.",
 		NewHint:     "Not in monbooru yet; the first send there creates it.",
 		Unavailable: "monbooru unreachable",
 	},
@@ -75,22 +74,27 @@ var folderPickerKinds = map[string]webui.FolderPicker{
 // The form field holding the gallery picked beside each kind of field.
 var folderPickerGalleryFields = map[string]string{"site": "gallery", "default": "default_gallery"}
 
+// The field of a page whose galleries could not be listed.
+func unlistedFolders(kind string, page map[string]any) webui.FolderPicker {
+	p := folderPickerKinds[kind]
+	why, _ := page["GalleriesRefused"].(string)
+	p.Unavailable = cmp.Or(why, p.Unavailable)
+	return p
+}
+
 // A site with no gallery of its own sends to the default one, so its
 // folders are listed from there. The field is a plain text box when
 // monbooru cannot list them, saying why when monbooru refused.
 func (s *Server) folderPicker(r *http.Request, kind, gallery string) webui.FolderPicker {
 	p := folderPickerKinds[kind]
 	if kind == "site" {
-		gallery = cmp.Or(gallery, s.cfg.Current().Monbooru.DefaultGallery)
+		gallery = cmp.Or(gallery, s.Conf.Current().Monbooru.DefaultGallery)
 	}
-	p.Gallery = gallery
+	p.Scope = gallery
 	rd := s.folderReader(r, gallery)
 	_, err := rd.page("", 1)
 	p.Listed = err == nil
-	var ce *outcome.CodedError
-	if errors.As(err, &ce) && ce.Code == outcome.ErrCodeMonbooruRejected {
-		p.Unavailable = ce.Msg
-	}
+	p.Unavailable = cmp.Or(refusedWhy(err), p.Unavailable)
 	// Only a clear "not there" marks a folder missing; a failed ask does not.
 	p.Held = func(path string) bool {
 		_, err := rd.page(path, 1)
@@ -115,7 +119,7 @@ func (s *Server) folderPickerFragment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	gallery := strings.TrimSpace(r.FormValue(folderPickerGalleryFields[p.Kind]))
-	s.render(w, "webui/folder_picker", s.folderPicker(r, p.Kind, gallery).WithValue(strings.TrimSpace(r.FormValue(p.Name))))
+	s.RenderTemplate(w, "webui/folder_picker", s.folderPicker(r, p.Kind, gallery).WithValue(strings.TrimSpace(r.FormValue(p.Name))))
 }
 
 // A page of the panel; a path monbooru no longer holds answers no rows.
@@ -125,13 +129,13 @@ func (s *Server) folderPickerLevel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	p.Gallery = q.Get("gallery")
+	p.Scope = q.Get("gallery")
 	page, _ := strconv.Atoi(q.Get("page"))
-	lv, err := p.FolderLevelOf(s.folderReader(r, p.Gallery).page, strings.Trim(q.Get("path"), "/"), max(page, 1), strings.TrimSpace(r.FormValue(p.Name)))
+	lv, err := p.FolderLevelOf(s.folderReader(r, p.Scope).page, strings.Trim(q.Get("path"), "/"), max(page, 1), strings.TrimSpace(r.FormValue(p.Name)))
 	if err != nil {
 		return
 	}
-	s.render(w, "webui/folder_picker_rows", lv)
+	s.RenderTemplate(w, "webui/folder_picker_rows", lv)
 }
 
 func (s *Server) folderPickerSuggest(w http.ResponseWriter, r *http.Request) {
@@ -145,13 +149,17 @@ func (s *Server) folderPickerSuggest(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
-	found, err := s.client.SearchFolders(ctx, r.URL.Query().Get("gallery"), q, contract.FolderSearchLimit)
+	found, err := s.client.SearchFolders(ctx, r.URL.Query().Get("gallery"), q, send.FolderSearchLimit)
 	if err != nil {
 		return
 	}
 	rows := make([]webui.FolderRow, len(found))
 	for i, f := range found {
-		rows[i] = webui.FolderRowOf(webui.FolderEntry(f), "")
+		rows[i] = webui.FolderRowOf(folderEntry(f), "")
 	}
-	s.render(w, "webui/folder_picker_suggest", rows)
+	s.RenderTemplate(w, "webui/folder_picker_suggest", rows)
+}
+
+func folderEntry(f send.Folder) webui.FolderEntry {
+	return webui.FolderEntry{Path: f.Path, Name: f.Name, Count: f.Images, Folders: f.Folders}
 }

@@ -6,11 +6,12 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/contrib"
-	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 type ContribSender interface {
@@ -42,7 +43,7 @@ type contribChunk struct {
 func (p *Processor) processContrib(ctx context.Context, job, snap *queue.Job) error {
 	sender, ok := p.ptr.(ContribSender)
 	if !ok || sender.Contrib() == nil {
-		job.Fail(outcome.ErrCodePTRUnavailable, "the ptr backend is not available", time.Now())
+		job.Fail(send.CodePTRUnavailable, "the ptr backend is not available", time.Now())
 		return nil
 	}
 	store := sender.Contrib()
@@ -55,7 +56,7 @@ func (p *Processor) processContrib(ctx context.Context, job, snap *queue.Job) er
 		items, err = store.ClaimIDs(snap.ContribIDs)
 	}
 	if err != nil {
-		job.Fail(outcome.ErrCodePTRUnavailable, "claiming staged items: "+err.Error(), time.Now())
+		job.Fail(send.CodePTRUnavailable, "claiming staged items: "+err.Error(), time.Now())
 		return nil
 	}
 	if len(items) == 0 {
@@ -75,11 +76,11 @@ func (p *Processor) processContrib(ctx context.Context, job, snap *queue.Job) er
 	}
 
 	if !sender.HasPersonalKey() {
-		failAll(outcome.ErrCodePTRAccountRequired, "no personal account key is set")
+		failAll(send.CodePTRAccountRequired, "no personal account key is set")
 		return nil
 	}
 	if !sender.CaughtUp() {
-		failAll(outcome.ErrCodePTRSyncing, "the ptr index is not fully synced yet")
+		failAll(send.CodePTRSyncing, "the ptr index is not fully synced yet")
 		return nil
 	}
 	acc, err := sender.RefreshAccount(ctx)
@@ -90,15 +91,15 @@ func (p *Processor) processContrib(ctx context.Context, job, snap *queue.Job) er
 			failStore("job canceled")
 			return ctx.Err()
 		}
-		code := outcome.ErrCodePTRAccountRequired
+		code := send.CodePTRAccountRequired
 		if ptr.IsRetryable(err) {
-			code = outcome.ErrCodePTRUnavailable
+			code = send.CodePTRUnavailable
 		}
 		failAll(code, "reading the account: "+err.Error())
 		return nil
 	}
 	if acc.Banned {
-		failAll(outcome.ErrCodePTRBanned, "the account is banned: "+acc.BanReason)
+		failAll(send.CodePTRBanned, "the account is banned: "+acc.BanReason)
 		return nil
 	}
 	var denied []ptr.ContribItem
@@ -113,7 +114,7 @@ func (p *Processor) processContrib(ctx context.Context, job, snap *queue.Job) er
 		return true
 	})
 	if len(items) == 0 {
-		job.Fail(outcome.ErrCodePTRAccountRequired, errContribDenied, time.Now())
+		job.Fail(send.CodePTRAccountRequired, errContribDenied, time.Now())
 		return nil
 	}
 	filter, err := sender.RefreshTagFilter(ctx)
@@ -122,13 +123,13 @@ func (p *Processor) processContrib(ctx context.Context, job, snap *queue.Job) er
 			failStore("job canceled")
 			return ctx.Err()
 		}
-		failAll(outcome.ErrCodePTRUnavailable, "fetching the tag filter: "+err.Error())
+		failAll(send.CodePTRUnavailable, "fetching the tag filter: "+err.Error())
 		return nil
 	}
 
 	survivors, droppedKnown, droppedFiltered, derr := p.reDiffContrib(sender, store, items, filter, sender.Status().CoveredThrough)
 	if derr != nil {
-		failAll(outcome.ErrCodePTRUnavailable, "re-checking against the index: "+derr.Error())
+		failAll(send.CodePTRUnavailable, "re-checking against the index: "+derr.Error())
 		return nil
 	}
 
@@ -157,7 +158,7 @@ func (p *Processor) reDiffContrib(sender ContribSender, store *ptr.ContribStore,
 			dropContrib(store, it.ID)
 			continue
 		}
-		if it.Kind == ptr.ContribMappingAdd {
+		if it.Kind == loader.ContribMappingAdd {
 			if blocked, rule := filter.Blocks(it.Tag); blocked {
 				droppedFiltered++
 				logx.Infof("contrib: %q dropped by the server tag filter (%s)", it.Tag, rule)
@@ -198,7 +199,7 @@ func (p *Processor) newContribUpload(job *queue.Job, sender ContribSender, store
 			jobItems = append(jobItems, queue.Item{
 				PostID: ptr.ContribQueueLabel(cit.Kind, cit.Tag, cit.Tag2),
 				URL:    ptr.ContribItemLink(base, cit.Kind, cit.Tag, cit.Hash),
-				Status: queue.ItemPending,
+				Status: send.ItemPending,
 			})
 		}
 		up.spans[ci][1] = len(jobItems)
@@ -208,8 +209,8 @@ func (p *Processor) newContribUpload(job *queue.Job, sender ContribSender, store
 		jobItems = append(jobItems, queue.Item{
 			PostID: ptr.ContribQueueLabel(it.Kind, it.Tag, it.Tag2),
 			URL:    ptr.ContribItemLink(base, it.Kind, it.Tag, it.Hash),
-			Status: queue.ItemFailed, Outcome: outcome.Failed,
-			ErrorCode: outcome.ErrCodePTRAccountRequired, Error: errContribDenied,
+			Status: send.ItemFailed, Outcome: send.OutcomeFailed,
+			ErrorCode: send.CodePTRAccountRequired, Error: errContribDenied,
 		})
 	}
 	job.SetItems(jobItems)
@@ -226,16 +227,16 @@ func (up *contribUpload) run(ctx context.Context) (sent map[string]int, failed i
 			select {
 			case <-time.After(sleep):
 			case <-ctx.Done():
-				failed += up.failRemainder(i, outcome.ErrCodeCanceled, "job canceled before sending")
+				failed += up.failRemainder(i, send.CodeCanceled, "job canceled before sending")
 				return sent, failed, ctx.Err()
 			}
 		}
 		if perr := up.p.postContribChunk(ctx, up.sender, chunk); perr != nil {
 			if ctx.Err() != nil {
-				failed += up.failRemainder(i, outcome.ErrCodeCanceled, "job canceled before sending")
+				failed += up.failRemainder(i, send.CodeCanceled, "job canceled before sending")
 				return sent, failed, ctx.Err()
 			}
-			failed += up.failRemainder(i, outcome.ErrCodePTRUnavailable, perr.Error())
+			failed += up.failRemainder(i, send.CodePTRUnavailable, perr.Error())
 			break
 		}
 		up.commit(i, chunk, sent)
@@ -254,11 +255,11 @@ func (up *contribUpload) commit(i int, chunk contribChunk, sent map[string]int) 
 		sent[it.Kind]++
 	}
 	for k := up.spans[i][0]; k < up.spans[i][1]; k++ {
-		up.job.UpdateItem(k, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
-		up.job.UpdateItem(k, func(it *queue.Item) { it.Status = queue.ItemUploaded })
+		up.job.UpdateItem(k, func(it *queue.Item) { it.Status = send.ItemDownloaded })
+		up.job.UpdateItem(k, func(it *queue.Item) { it.Status = send.ItemUploaded })
 		up.job.UpdateItem(k, func(it *queue.Item) {
-			it.Status = queue.ItemDone
-			it.Outcome = outcome.Created
+			it.Status = send.ItemDone
+			it.Outcome = send.OutcomeCreated
 		})
 	}
 }
@@ -277,8 +278,8 @@ func (up *contribUpload) failRemainder(i int, code, reason string) int {
 	}
 	for k := up.spans[i][0]; k < up.total; k++ {
 		up.job.UpdateItem(k, func(it *queue.Item) {
-			it.Status = queue.ItemFailed
-			it.Outcome = outcome.Failed
+			it.Status = send.ItemFailed
+			it.Outcome = send.OutcomeFailed
 			it.ErrorCode = code
 			it.Error = reason
 		})
@@ -301,7 +302,7 @@ func packContribChunks(items []ptr.ContribItem) []contribChunk {
 	var petitions, pends []ptr.ContribItem
 	for _, it := range items {
 		switch it.Kind {
-		case ptr.ContribMappingPetition, ptr.ContribSiblingPetition, ptr.ContribParentPetition:
+		case loader.ContribMappingPetition, loader.ContribSiblingPetition, loader.ContribParentPetition:
 			petitions = append(petitions, it)
 		default:
 			pends = append(pends, it)
@@ -312,7 +313,7 @@ func packContribChunks(items []ptr.ContribItem) []contribChunk {
 	mappingUnits := map[string]*contribUnit{}
 	addItem := func(it ptr.ContribItem) {
 		switch it.Kind {
-		case ptr.ContribMappingAdd, ptr.ContribMappingPetition:
+		case loader.ContribMappingAdd, loader.ContribMappingPetition:
 			key := it.Kind + "\x00" + it.Tag + "\x00" + it.Reason
 			u, ok := mappingUnits[key]
 			if !ok {
@@ -348,7 +349,7 @@ func packContribChunks(items []ptr.ContribItem) []contribChunk {
 	}
 	emitMapping := func(u *contribUnit, hashes [][]byte, its []ptr.ContribItem) {
 		action := ptr.ActionPend
-		if u.kind == ptr.ContribMappingPetition {
+		if u.kind == loader.ContribMappingPetition {
 			action = ptr.ActionPetition
 		}
 		cur.update.AddMappings(action, u.tag, hashes, u.reason)
@@ -357,7 +358,7 @@ func packContribChunks(items []ptr.ContribItem) []contribChunk {
 	}
 	for _, u := range units {
 		switch u.kind {
-		case ptr.ContribMappingAdd, ptr.ContribMappingPetition:
+		case loader.ContribMappingAdd, loader.ContribMappingPetition:
 			rest, restItems := u.hashes, u.items
 			for len(rest) > 0 {
 				if weight >= contribChunkWeight {
@@ -373,10 +374,10 @@ func packContribChunks(items []ptr.ContribItem) []contribChunk {
 				cut()
 			}
 			action := ptr.ActionPend
-			if u.kind == ptr.ContribSiblingPetition || u.kind == ptr.ContribParentPetition {
+			if u.kind == loader.ContribSiblingPetition || u.kind == loader.ContribParentPetition {
 				action = ptr.ActionPetition
 			}
-			if u.kind == ptr.ContribSibling || u.kind == ptr.ContribSiblingPetition {
+			if u.kind == loader.ContribSibling || u.kind == loader.ContribSiblingPetition {
 				cur.update.AddSibling(action, u.tag, u.tag2, u.reason)
 			} else {
 				cur.update.AddParent(action, u.tag, u.tag2, u.reason)
@@ -412,9 +413,9 @@ func (p *Processor) postContribChunk(ctx context.Context, sender ContribSender, 
 
 func contribSummary(sent map[string]int, droppedKnown, droppedFiltered, failed int) string {
 	line := fmt.Sprintf("committed %d tag adds, %d removal petitions, %d alias and %d implication suggestions",
-		sent[ptr.ContribMappingAdd],
-		sent[ptr.ContribMappingPetition]+sent[ptr.ContribSiblingPetition]+sent[ptr.ContribParentPetition],
-		sent[ptr.ContribSibling], sent[ptr.ContribParent])
+		sent[loader.ContribMappingAdd],
+		sent[loader.ContribMappingPetition]+sent[loader.ContribSiblingPetition]+sent[loader.ContribParentPetition],
+		sent[loader.ContribSibling], sent[loader.ContribParent])
 	if droppedKnown > 0 || droppedFiltered > 0 {
 		line += fmt.Sprintf("; dropped %d (already on the PTR), %d (server tag filter)", droppedKnown, droppedFiltered)
 	}

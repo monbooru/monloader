@@ -8,13 +8,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/kwdict"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/logx"
 	"github.com/monbooru/monloader/internal/similarity"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 func (p *Processor) processLookup(ctx context.Context, job, snap *queue.Job) error {
@@ -24,14 +26,14 @@ func (p *Processor) processLookup(ctx context.Context, job, snap *queue.Job) err
 		return nil
 	}
 	switch snap.Backend {
-	case queue.BackendBooru:
+	case loader.LookupBooru:
 		return p.lookupBooru(ctx, job, snap)
-	case queue.BackendPTR:
+	case loader.LookupPTR:
 		return p.lookupPTR(ctx, job, snap)
-	case queue.BackendAll:
+	case loader.LookupAll:
 		return p.lookupAll(ctx, job, snap)
 	default:
-		err := &outcome.CodedError{Code: outcome.ErrCodePTRUnavailable, Msg: "unknown lookup backend"}
+		err := &outcome.CodedError{Code: send.CodePTRUnavailable, Msg: "unknown lookup backend"}
 		p.failEnrichFetch(ctx, job, snap, err)
 		return nil
 	}
@@ -49,7 +51,7 @@ func (p *Processor) checkLookupHash(ctx context.Context, snap *queue.Job) error 
 		return nil
 	}
 	return &outcome.CodedError{
-		Code: outcome.ErrCodeHashMismatch,
+		Code: send.CodeHashMismatch,
 		Msg:  fmt.Sprintf("the sha256 is not image %d's; nothing was applied", snap.ImageID),
 	}
 }
@@ -58,7 +60,7 @@ func (p *Processor) lookupAll(ctx context.Context, job, snap *queue.Job) error {
 	var trail []string
 	ptrFields, ptrHit, ptrMiss := p.ptrFieldsFor(snap.SHA256)
 	if ptrMiss != "" {
-		trail = append(trail, contract.TrailPTR+": "+ptrMiss)
+		trail = append(trail, loader.TrailPTR+": "+ptrMiss)
 	}
 	meta, hit, chainTrail, err := p.lookupChain(ctx, snap)
 	if err != nil {
@@ -81,7 +83,7 @@ func (p *Processor) lookupAll(ctx context.Context, job, snap *queue.Job) error {
 	var ptrNote string
 	var warnings, ptrRejected []string
 	if ptrHit {
-		res, enrichErr := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, monbooru.EnrichPayload{
+		res, enrichErr := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, loader.EnrichRequest{
 			PostFields: ptrFields,
 			Verify:     false,
 		})
@@ -99,7 +101,7 @@ func (p *Processor) lookupAll(ctx context.Context, job, snap *queue.Job) error {
 		}
 	}
 
-	var ptrSent monbooru.PostFields
+	var ptrSent loader.PostFields
 	if ptrApplied {
 		ptrSent = ptrFields
 	}
@@ -120,7 +122,7 @@ func (p *Processor) lookupAll(ctx context.Context, job, snap *queue.Job) error {
 			MonbooruID: snap.ImageID, MergeNote: note,
 			TagWarnings:  append(warnings, res.TagWarnings...),
 			RejectedTags: unionTags(ptrRejected, res.RejectedTags),
-		}, url, monbooru.PostFields{
+		}, url, loader.PostFields{
 			Tags:         unionTags(ptrSent.Tags, sent.Tags),
 			WithheldTags: unionTags(ptrSent.WithheldTags, sent.WithheldTags),
 		})
@@ -128,7 +130,7 @@ func (p *Processor) lookupAll(ctx context.Context, job, snap *queue.Job) error {
 		// The PTR tags did land, so a PTR-led trail replaces the "no tags
 		// applied" monbooru recorded for the online failure.
 		p.markEnriched(job, snap, ptrOnly, "", ptrSent)
-		p.reportPTRTrail(ctx, snap, append(chainTrail, site+": "+errorCode(onlineErr)))
+		p.reportPTRTrail(ctx, snap, append(chainTrail, site+": "+outcome.Label(errorCode(onlineErr))))
 	default:
 		p.failOnline(ctx, job, snap, onlineErr)
 	}
@@ -137,12 +139,12 @@ func (p *Processor) lookupAll(ctx context.Context, job, snap *queue.Job) error {
 
 // An off backend reports no miss, since the job never promised one; a syncing
 // one is skipped, since a partial tag set reads like the whole truth.
-func (p *Processor) ptrFieldsFor(sha256 string) (fields monbooru.PostFields, hit bool, miss string) {
+func (p *Processor) ptrFieldsFor(sha256 string) (fields loader.PostFields, hit bool, miss string) {
 	if !p.ptr.Enabled() || sha256 == "" {
 		return fields, false, ""
 	}
 	if !p.ptr.CaughtUp() {
-		return fields, false, contract.TrailSkipped + ", still syncing"
+		return fields, false, loader.TrailSkipped + ", still syncing"
 	}
 	rawTags, ok, err := p.ptr.TagsForHash(sha256)
 	switch {
@@ -163,17 +165,17 @@ func (p *Processor) ptrFieldsFor(sha256 string) (fields monbooru.PostFields, hit
 
 const ptrNoUsableTags = "no usable tags"
 
-func (p *Processor) ptrFields(rawTags []string) monbooru.PostFields {
+func (p *Processor) ptrFields(rawTags []string) loader.PostFields {
 	tags, withheld := p.mapper.MapPTRWithheld(rawTags)
-	return monbooru.PostFields{Tags: tags, WithheldTags: withheld, Source: contract.SourcePTR}
+	return loader.PostFields{Tags: tags, WithheldTags: withheld, WithheldCategories: p.mapper.WithheldCategoriesFor(config.SitePTR), Source: loader.SourcePTR}
 }
 
 func ptrBlacklistedReason(note string) string {
-	return contract.TrailSkipped + ", blacklisted (" + note + ")"
+	return loader.TrailSkipped + ", blacklisted (" + note + ")"
 }
 
 // The caller settles the item, folding in the PTR outcome.
-func (p *Processor) enrichAllOnline(ctx context.Context, job, snap *queue.Job, meta map[string]any, hit *simHit) (*monbooru.Result, monbooru.PostFields, string, string, error) {
+func (p *Processor) enrichAllOnline(ctx context.Context, job, snap *queue.Job, meta map[string]any, hit *simHit) (*monbooru.Result, loader.PostFields, string, string, error) {
 	if meta != nil {
 		var sim float64
 		if hit != nil {
@@ -186,8 +188,8 @@ func (p *Processor) enrichAllOnline(ctx context.Context, job, snap *queue.Job, m
 	}
 	job.SetSite(hit.site)
 	job.UpdateItem(0, func(it *queue.Item) { it.PostID = hit.note + ", source only" })
-	sent := monbooru.PostFields{Source: p.mapper.SourceLabel(hit.site), URL: hit.url}
-	res, err := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, monbooru.EnrichPayload{
+	sent := loader.PostFields{Source: p.mapper.SourceLabel(hit.site), URL: hit.url}
+	res, err := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, loader.EnrichRequest{
 		PostFields: sent,
 		Verify:     false,
 		Similarity: hit.score,
@@ -220,8 +222,8 @@ func composeLookupNote(ptrApplied bool, ptrNote, ptrMiss, site, onlineNote strin
 }
 
 func (p *Processor) reportPTRTrail(ctx context.Context, snap *queue.Job, onlineTrail []string) {
-	report := append([]string{contract.TrailPTR + contract.TrailMatch + ", tags applied"}, onlineTrail...)
-	if rerr := p.client.ReportFetchOutcome(ctx, snap.ImageID, snap.Gallery, string(snap.Kind), snap.Backend, outcome.ErrCodeHashNotFound, strings.Join(report, contract.TrailSeparator)); rerr != nil {
+	report := append([]string{loader.TrailPTR + loader.TrailMatch + ", tags applied"}, onlineTrail...)
+	if rerr := p.client.ReportFetchOutcome(ctx, snap.ImageID, snap.Gallery, string(snap.Kind), snap.Backend, send.CodeHashNotFound, strings.Join(report, loader.TrailSeparator)); rerr != nil {
 		logx.Warnf("queue: job %d fetch-status report failed: %v", snap.ID, rerr)
 	}
 }
@@ -263,39 +265,39 @@ func claimedMD5(meta map[string]any, queryMD5 string, sim float64) string {
 // monbooru splits the joined entries back into a list, so each must
 // stay "source: reason".
 func missError(trail []string) error {
-	return &outcome.CodedError{Code: outcome.ErrCodeHashNotFound, Msg: strings.Join(trail, contract.TrailSeparator)}
+	return &outcome.CodedError{Code: send.CodeHashNotFound, Msg: strings.Join(trail, loader.TrailSeparator)}
 }
 
 func (p *Processor) lookupPTR(ctx context.Context, job, snap *queue.Job) error {
 	if !p.ptr.Enabled() {
-		err := &outcome.CodedError{Code: outcome.ErrCodePTRUnavailable, Msg: "the ptr lookup backend is not available"}
+		err := &outcome.CodedError{Code: send.CodePTRUnavailable, Msg: "the ptr lookup backend is not available"}
 		p.failEnrichFetch(ctx, job, snap, err)
 		return nil
 	}
 	if !p.ptr.CaughtUp() {
-		err := &outcome.CodedError{Code: outcome.ErrCodePTRSyncing, Msg: "the ptr index is not fully synced yet"}
+		err := &outcome.CodedError{Code: send.CodePTRSyncing, Msg: "the ptr index is not fully synced yet"}
 		p.failEnrichFetch(ctx, job, snap, err)
 		return nil
 	}
 	rawTags, ok, err := p.ptr.TagsForHash(snap.SHA256)
 	if err != nil {
-		p.failEnrichFetch(ctx, job, snap, &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: err.Error()})
+		p.failEnrichFetch(ctx, job, snap, &outcome.CodedError{Code: send.CodeMappingFailed, Msg: err.Error()})
 		return nil
 	}
 	if !ok {
-		p.failEnrichFetch(ctx, job, snap, missError([]string{contract.TrailPTR + ": no match"}))
+		p.failEnrichFetch(ctx, job, snap, missError([]string{loader.TrailPTR + ": no match"}))
 		return nil
 	}
 	if note, skip := p.mapper.PTRBlacklisted(rawTags); skip {
-		p.failEnrichFetch(ctx, job, snap, missError([]string{contract.TrailPTR + ": " + ptrBlacklistedReason(note)}))
+		p.failEnrichFetch(ctx, job, snap, missError([]string{loader.TrailPTR + ": " + ptrBlacklistedReason(note)}))
 		return nil
 	}
 	fields := p.ptrFields(rawTags)
 	if len(fields.Tags) == 0 {
-		p.failEnrichFetch(ctx, job, snap, missError([]string{contract.TrailPTR + ": " + ptrNoUsableTags}))
+		p.failEnrichFetch(ctx, job, snap, missError([]string{loader.TrailPTR + ": " + ptrNoUsableTags}))
 		return nil
 	}
-	res, err := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, monbooru.EnrichPayload{
+	res, err := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, loader.EnrichRequest{
 		PostFields: fields,
 		Verify:     false,
 	})
@@ -317,7 +319,7 @@ func (p *Processor) processHashImport(ctx context.Context, job, snap *queue.Job)
 	}
 	postURL := p.mapper.PostURL(meta)
 	if postURL == "" {
-		cerr := &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: "the matched post has no canonical URL"}
+		cerr := &outcome.CodedError{Code: send.CodeMappingFailed, Msg: "the matched post has no canonical URL"}
 		job.Fail(cerr.Code, cerr.Msg, time.Now())
 		return cerr
 	}
@@ -336,7 +338,7 @@ type simHit struct {
 func (p *Processor) lookupChain(ctx context.Context, snap *queue.Job) (map[string]any, *simHit, []string, error) {
 	chain := p.mapper.LookupChain()
 	if len(chain) == 0 {
-		return nil, nil, nil, &outcome.CodedError{Code: outcome.ErrCodeHashNotFound, Msg: "no lookup source has an order set in settings"}
+		return nil, nil, nil, &outcome.CodedError{Code: send.CodeHashNotFound, Msg: "no lookup source has an order set in settings"}
 	}
 	var trail []string
 	var fallback *simHit
@@ -396,7 +398,7 @@ func (p *Processor) lookupChain(ctx context.Context, snap *queue.Job) (map[strin
 func (p *Processor) lookupWalk(ctx context.Context, md5 string) (map[string]any, []string, error) {
 	sites := p.mapper.LookupSites()
 	if len(sites) == 0 {
-		return nil, nil, &outcome.CodedError{Code: outcome.ErrCodeHashNotFound, Msg: "no site has a lookup order set in settings"}
+		return nil, nil, &outcome.CodedError{Code: send.CodeHashNotFound, Msg: "no site has a lookup order set in settings"}
 	}
 	var trail []string
 	for _, site := range sites {
@@ -425,12 +427,12 @@ func (p *Processor) walkSite(ctx context.Context, site, md5 string, trail *[]str
 	if ctx.Err() != nil {
 		return nil
 	}
-	if code := errorCode(err); code == outcome.ErrCodeMappingFailed {
+	if code := errorCode(err); code == send.CodeMappingFailed {
 		// FetchMeta reports an empty resolve as mapping_failed, which
 		// here means no match.
 		*trail = append(*trail, site+": no match")
 	} else {
-		*trail = append(*trail, site+": "+code)
+		*trail = append(*trail, site+": "+outcome.Label(code))
 		logx.Warnf("queue: hash lookup on %s failed: %v", site, err)
 	}
 	return nil
@@ -444,7 +446,7 @@ func (p *Processor) similaritySource(ctx context.Context, service string, thumb 
 		if ctx.Err() != nil {
 			return nil, nil
 		}
-		*trail = append(*trail, service+": "+errorCode(err))
+		*trail = append(*trail, service+": "+outcome.Label(errorCode(err)))
 		logx.Warnf("queue: %s similarity lookup failed: %v", service, err)
 		return nil, nil
 	}
@@ -506,7 +508,7 @@ func (p *Processor) similaritySource(ctx context.Context, service string, thumb 
 		if ctx.Err() != nil {
 			return nil, nil
 		}
-		*trail = append(*trail, cand.Site+": "+errorCode(err))
+		*trail = append(*trail, cand.Site+": "+outcome.Label(errorCode(err)))
 		logx.Warnf("queue: %s candidate %s failed: %v", service, cand.Site, err)
 	}
 	if ctx.Err() != nil {

@@ -1,12 +1,13 @@
 {{define "ptr_account"}}
 <section class="settings-section">
   <div class="settings-section-header"><h3>Account</h3></div>
-  {{if .CreateErr}}<p class="flash-err">{{.CreateErr}}</p>{{end}}
   {{if not .HasKey}}
-  <p class="field-hint">To send tags to the PTR you need a personal account. Janitors review what you send and can ban accounts that send junk.</p>
+  <p class="field-hint">To send tags to the PTR. Sending junk can get you banned.</p>
   <button hx-post="/ptr/account" hx-target="#ptr-account" hx-swap="innerHTML">Create contribution account</button>
   {{else}}
-  {{if .FetchErr}}
+  {{if .Paused}}
+  <p class="field-hint">The sync is paused, so the account was not checked.</p>
+  {{else if .FetchErr}}
   <p class="flash-warn">Account state unavailable: {{.FetchErr}}</p>
   {{else}}{{with .Acc}}
   {{if .Banned}}<p class="flash-err">This account is banned: {{.BanReason}}</p>{{end}}

@@ -1,0 +1,313 @@
+package web
+
+import (
+	"context"
+	"crypto/md5"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"html"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monbooru/monloader/internal/config"
+	"github.com/monbooru/monloader/internal/gdl"
+	"github.com/monbooru/monloader/internal/mapping"
+	"github.com/monbooru/monloader/internal/outcome"
+	"github.com/monbooru/monloader/internal/similarity"
+	"github.com/monbooru/monwire/send"
+)
+
+const (
+	lookupOn      = "on"
+	lookupOff     = "off"
+	lookupSkipped = "skipped"
+)
+
+type siteLine struct {
+	Rank           int
+	Name           string
+	Edited         bool
+	Service        bool
+	PTR            bool
+	Lookup         string
+	CanMove        bool
+	FindsBy        string
+	Login          string
+	LoginWarn      bool
+	LoginDim       bool
+	Gallery        string
+	LastReached    time.Time
+	LimitedUntil   int64
+	PTRState       string
+	CanTest        bool
+	CanEdit        bool
+	Removable      bool
+	BlacklistRules int
+}
+
+func (s *Server) siteLines() []siteLine {
+	cfg := s.Conf.Current()
+	order := cfg.LookupWalk()
+	rank := map[string]int{}
+	for i, e := range order {
+		rank[e.Name] = i + 1
+	}
+	names := map[string]bool{}
+	for _, site := range cfg.Sites {
+		names[site.Name] = true
+	}
+	for _, name := range s.mapper.CustomCategories() {
+		names[name] = true
+	}
+	maps.DeleteFunc(names, func(name string, _ bool) bool { return !s.onSites(name) })
+	delete(names, config.SitePTR)
+	for _, name := range config.LookupServices {
+		delete(names, name)
+	}
+	rest := slices.Sorted(maps.Keys(names))
+	var lines []siteLine
+	for _, e := range order {
+		if e.Service {
+			lines = append(lines, s.serviceLine(e.Name, rank[e.Name]))
+		} else {
+			lines = append(lines, s.siteLine(e.Name, rank[e.Name]))
+		}
+		delete(names, e.Name)
+	}
+	for _, name := range config.LookupServices {
+		if rank[name] == 0 {
+			lines = append(lines, s.serviceLine(name, 0))
+		}
+	}
+	for _, name := range rest {
+		if names[name] {
+			lines = append(lines, s.siteLine(name, 0))
+		}
+	}
+	ptr := siteLine{Name: config.SitePTR, PTR: true, FindsBy: "sha256", PTRState: string(s.ptr.Status().State), CanEdit: true}
+	return append(lines, ptr)
+}
+
+func (s *Server) serviceLine(name string, rank int) siteLine {
+	l := siteLine{Name: name, Service: true, Rank: rank, FindsBy: "similarity", CanTest: true, CanMove: rank > 0}
+	_, missing := s.sim.Missing(name)
+	l.Lookup = lookupOff
+	if rank > 0 {
+		l.Lookup = lookupOn
+		if missing {
+			l.Lookup = lookupSkipped
+		}
+	}
+	if site := similarity.CredentialSite(name); site != "" {
+		l.Login, l.LoginDim = site+"'s login", true
+		if missing {
+			l.Login, l.LoginWarn, l.LoginDim = site+"'s login missing", true, false
+		}
+	} else {
+		l.CanEdit = true
+		l.Login = "API key"
+		if missing {
+			l.Login, l.LoginWarn = "API key missing", true
+		}
+		if until := s.sim.LimitedUntil(name); time.Now().Before(until) {
+			l.LimitedUntil = until.Unix()
+		}
+	}
+	return l
+}
+
+func (s *Server) siteLine(name string, rank int) siteLine {
+	v := s.siteView(name)
+	site := s.Conf.Current().FindSite(name)
+	l := siteLine{Name: name, Rank: rank, CanTest: true, CanEdit: true, LastReached: s.siteState.LastReached(name), CanMove: rank > 0}
+	hasSearch := s.mapper.LookupURL(name, "") != ""
+	if hasSearch {
+		l.FindsBy = "exact md5"
+		l.Lookup = lookupOff
+	}
+	if rank > 0 {
+		l.Lookup = lookupOn
+		if !hasSearch || v.NeedsCredential {
+			l.Lookup = lookupSkipped
+		}
+	}
+	l.Login = authLabel(v.Auth)
+	switch {
+	case v.NeedsCredential:
+		l.Login, l.LoginWarn = authLabel(v.Auth)+" missing", true
+	case v.Auth == mapping.AuthNone || v.Auth == "":
+		l.Login, l.LoginDim = "none", true
+	case authSet(site) != "-":
+		l.Login = authLabel(v.Auth) + ", set"
+	}
+	l.BlacklistRules = s.mapper.SetSkipCount(name)
+	if site != nil {
+		l.Gallery = site.Gallery
+		l.BlacklistRules += len(mapping.BlacklistRuleLines(site.Blacklist))
+	}
+	l.Edited = s.mapper.ProfileEdited(name)
+	l.Removable = !builtinSite(name)
+	return l
+}
+
+// on puts a source last, off takes it out; up and down swap it with its neighbour.
+func (s *Server) moveLookup(w http.ResponseWriter, r *http.Request) {
+	name, dir := r.PathValue("name"), r.PathValue("dir")
+	cfg := s.Conf.Current()
+	service := cfg.Lookup.Service(name) != nil
+	if !service && !mapping.ValidCategoryName(name) {
+		http.NotFound(w, r)
+		return
+	}
+	if dir == lookupOn && !service && s.mapper.LookupURL(name, "") == "" {
+		s.redirectFlash(w, r, "err", name+" cannot be asked: its profile has no hash search.")
+		return
+	}
+	said := map[string]string{lookupOn: "Lookups ask " + name + ".", lookupOff: "Lookups no longer ask " + name + ".", "up": "Moved " + name + " up.", "down": "Moved " + name + " down."}[dir]
+	err := s.Conf.Update(func(c *config.Config) error {
+		order := c.LookupWalk()
+		set := func(name string, n int) {
+			if svc := c.Lookup.Service(name); svc != nil {
+				svc.Order = n
+				return
+			}
+			site := c.FindSite(name)
+			if site == nil {
+				c.Sites = append(c.Sites, config.Site{Name: name})
+				site = &c.Sites[len(c.Sites)-1]
+			}
+			site.LookupOrder = n
+		}
+		at := slices.IndexFunc(order, func(e config.LookupStep) bool { return e.Name == name })
+		switch dir {
+		case lookupOn:
+			if at < 0 {
+				last := 0
+				if len(order) > 0 {
+					last = order[len(order)-1].Order
+				}
+				set(name, last+1)
+			}
+		case lookupOff:
+			if at >= 0 {
+				set(name, 0)
+			}
+		case "up", "down":
+			other := at - 1
+			if dir == "down" {
+				other = at + 1
+			}
+			if at < 0 || other < 0 || other >= len(order) {
+				return nil
+			}
+			order[at], order[other] = order[other], order[at]
+			for i, e := range order {
+				set(e.Name, i+1)
+			}
+		default:
+			return fmt.Errorf("unknown move %q", dir)
+		}
+		return nil
+	})
+	s.saveFlash(w, r, err, said)
+}
+
+type stateLine struct {
+	kind, msg, detail string
+}
+
+// testSource runs what the source is used for: a post for a site, a hash
+// search too when the site is in the lookup order, a query for a service.
+func (s *Server) testSource(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if s.Conf.Current().Lookup.Service(name) != nil {
+		s.testSimilarityService(w, r, name)
+		return
+	}
+	if !mapping.ValidCategoryName(name) {
+		http.NotFound(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	lines := []stateLine{s.probeSite(ctx, name)}
+	if site := s.Conf.Current().FindSite(name); site != nil && site.LookupOrder > 0 && s.mapper.LookupURL(name, "") != "" {
+		l := s.lookupSiteTest(ctx, name)
+		l.msg = "lookup " + l.msg
+		lines = append(lines, l)
+	}
+	writeTestResult(w, lines)
+}
+
+func writeTestResult(w http.ResponseWriter, lines []stateLine) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	worst := lines[0]
+	said := make([]string, 0, len(lines))
+	for _, l := range lines {
+		if testRank(l.kind) > testRank(worst.kind) {
+			worst = l
+		}
+		if l.detail != "" {
+			said = append(said, l.msg+": "+l.detail)
+		} else {
+			said = append(said, l.msg)
+		}
+	}
+	fmt.Fprintf(w, `<span class="test-%s" title="%s">%s</span>`, worst.kind, html.EscapeString(strings.Join(said, " · ")), html.EscapeString(worst.msg))
+}
+
+func testRank(kind string) int {
+	return slices.Index([]string{"ok", "warn", "err"}, kind)
+}
+
+func (s *Server) probeSite(ctx context.Context, name string) stateLine {
+	probeURL := s.mapper.ExampleURL(name, s.catalog.ExampleFor(name))
+	if probeURL == "" {
+		return stateLine{"err", "no example URL", ""}
+	}
+	res, err := s.runner.Probe(ctx, probeURL)
+	if err != nil {
+		return stateLine{"err", "failed", err.Error()}
+	}
+	if res.Status == gdl.ProbeOK {
+		s.siteState.Reached(name, time.Now())
+		return stateLine{"ok", "ok", ""}
+	}
+	kind, msg := s.probeVerdict(name, res.Status)
+	return stateLine{kind, msg, res.Detail}
+}
+
+func (s *Server) lookupSiteTest(ctx context.Context, site string) stateLine {
+	if v := s.siteView(site); v.NeedsCredential {
+		return stateLine{"warn", "needs " + authLabel(v.Auth), ""}
+	}
+	sum := md5.Sum(similarity.ProbeImage())
+	if _, err := s.runner.FetchMeta(ctx, s.mapper.LookupURL(site, hex.EncodeToString(sum[:]))); err != nil {
+		var ce *outcome.CodedError
+		if !errors.As(err, &ce) || ce.Code != send.CodeMappingFailed {
+			return failureLine(err)
+		}
+	}
+	s.siteState.Reached(site, time.Now())
+	return stateLine{"ok", "ok", ""}
+}
+
+func failureLine(err error) stateLine {
+	var ce *outcome.CodedError
+	if !errors.As(err, &ce) {
+		return stateLine{"err", "failed", err.Error()}
+	}
+	switch ce.Code {
+	case send.CodeRateLimited:
+		return stateLine{"warn", "rate limited", ce.Msg}
+	case send.CodeAuthRequired:
+		return stateLine{"warn", "auth rejected", ce.Msg}
+	case send.CodeBlocked:
+		return stateLine{"err", "blocked", ce.Msg}
+	}
+	return stateLine{"err", "failed", ce.Msg}
+}

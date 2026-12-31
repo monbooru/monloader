@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/monbooru/monloader/internal/outcome"
+	"github.com/monbooru/monwire/send"
 )
 
 // A zero exit is not enough: gallery-dl reports auth and extraction
@@ -37,11 +38,11 @@ func (t *Tool) probe(ctx context.Context, exampleURL string) (ProbeResult, error
 func ProbeFromError(e *outcome.CodedError) ProbeResult {
 	status := ProbeFailed
 	switch e.Code {
-	case outcome.ErrCodeAuthRequired:
+	case send.CodeAuthRequired:
 		status = ProbeAuthRequired
-	case outcome.ErrCodeBlocked:
+	case send.CodeBlocked:
 		status = ProbeBlocked
-	case outcome.ErrCodeRateLimited:
+	case send.CodeRateLimited:
 		status = ProbeRateLimited
 	}
 	return ProbeResult{Status: status, Detail: e.Msg}

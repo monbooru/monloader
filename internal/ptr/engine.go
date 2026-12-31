@@ -11,51 +11,70 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/desktop"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/monwire/loader"
 )
 
 type State string
 
 const (
-	StateDisabled State = "disabled"
-	StateOpening  State = "opening"
-	StateSyncing  State = "syncing"
-	StateReady    State = contract.PTRReady
-	StatePaused   State = contract.PTRPaused
-	StateError    State = contract.PTRError
+	StateDisabled = State(loader.PTRDisabled)
+	StateOpening  = State(loader.PTROpening)
+	StateSyncing  = State(loader.PTRSyncing)
+	StateReady    = State(loader.PTRReady)
+	StatePaused   = State(loader.PTRPaused)
+	StateError    = State(loader.PTRError)
 )
 
 const gib = 1 << 30
 
 type Progress struct {
-	UpdateIndex uint64 `json:"update_index"`
-	UpdateCount uint64 `json:"update_count"`
+	UpdateIndex uint64
+	UpdateCount uint64
 	// BlobsDone over BlobsTotal is the bar's fraction: blobs are row-capped,
 	// so their count tracks the work where the update count does not.
-	BlobsDone       uint64 `json:"blobs_done"`
-	BlobsTotal      uint64 `json:"blobs_total"`
-	DownloadedBytes int64  `json:"downloaded_bytes"`
+	BlobsDone       uint64
+	BlobsTotal      uint64
+	DownloadedBytes int64
 	// DownloadRate counts fetch time only, pacing sleep included: a
 	// disk-bound sync must not read as a slow network.
-	DownloadRate  int64 `json:"download_rate"`
-	ProcessRate   int64 `json:"process_rate"`
-	LastAppliedAt int64 `json:"last_applied_at,omitempty"`
+	DownloadRate  int64
+	ProcessRate   int64
+	LastAppliedAt int64
 }
 
 type Status struct {
-	Enabled        bool           `json:"enabled"`
-	State          State          `json:"state"`
-	Progress       Progress       `json:"progress"`
-	Counts         Counts         `json:"counts"`
-	DiskBytes      int64          `json:"disk_bytes"`
-	NextUpdateDue  int64          `json:"next_update_due,omitempty"`
-	CoveredThrough int64          `json:"covered_through,omitempty"`
-	Queryable      bool           `json:"queryable"`
-	Error          string         `json:"error,omitempty"`
-	Contrib        *ContribStatus `json:"contrib,omitempty"`
+	Enabled        bool
+	State          State
+	Progress       Progress
+	Counts         Counts
+	DiskBytes      int64
+	NextUpdateDue  int64
+	CoveredThrough int64
+	Queryable      bool
+	Error          string
+	Contrib        *ContribStatus
+}
+
+func (s Status) Wire() loader.PTRStatus {
+	out := loader.PTRStatus{
+		Enabled:        s.Enabled,
+		State:          loader.PTRState(s.State),
+		Progress:       loader.PTRProgress(s.Progress),
+		Counts:         loader.PTRCounts(s.Counts),
+		DiskBytes:      s.DiskBytes,
+		NextUpdateDue:  s.NextUpdateDue,
+		CoveredThrough: s.CoveredThrough,
+		Queryable:      s.Queryable,
+		Error:          s.Error,
+	}
+	if s.Contrib != nil {
+		c := loader.PTRContrib(*s.Contrib)
+		out.Contrib = &c
+	}
+	return out
 }
 
 type Engine struct {
@@ -505,7 +524,7 @@ func (e *Engine) loop(ctx context.Context, store *Store, done chan struct{}) {
 		switch {
 		case ctx.Err() != nil:
 			return
-		case err == errPaused:
+		case err == ErrPaused:
 			continue
 		case err != nil:
 			e.setState(StateError, err.Error())
@@ -550,7 +569,7 @@ func (e *Engine) readyWait() time.Duration {
 	return e.readyPoll
 }
 
-var errPaused = fmt.Errorf("sync paused")
+var ErrPaused = fmt.Errorf("sync paused")
 
 func (e *Engine) syncPass(ctx context.Context, store *Store) error {
 	// A complete index stays ready until the manifest names updates to replay.
@@ -595,7 +614,7 @@ func (e *Engine) syncPass(ctx context.Context, store *Store) error {
 				return ctx.Err()
 			}
 			if e.isPaused() {
-				return errPaused
+				return ErrPaused
 			}
 			// Replay moves the cursor to each entry's index, so an entry
 			// out of order would drive it backward.
@@ -713,7 +732,7 @@ func (e *Engine) applyEntry(ctx context.Context, store *Store, entry updateEntry
 	for _, h := range entry.Hashes {
 		// An entry replays whole, so a pause drops what it buffered.
 		if e.isPaused() {
-			return errPaused
+			return ErrPaused
 		}
 		raw, cached := e.fetched[h]
 		if !cached {

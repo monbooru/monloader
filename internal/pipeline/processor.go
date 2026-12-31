@@ -18,6 +18,9 @@ import (
 	"strings"
 	"time"
 
+	appconfig "github.com/monbooru/moncore/app/config"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
 	"github.com/monbooru/monloader/internal/kwdict"
@@ -26,10 +29,10 @@ import (
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
-	"github.com/monbooru/monloader/internal/shared/fsx"
-	"github.com/monbooru/monloader/internal/shared/logx"
 	"github.com/monbooru/monloader/internal/similarity"
 	"github.com/monbooru/monloader/internal/sitestate"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 type PTRService interface {
@@ -54,7 +57,7 @@ type Processor struct {
 	runner    gdl.Runner
 	mapper    *mapping.Mapper
 	client    *monbooru.Client
-	cfg       *config.Provider
+	cfg       *appconfig.Provider[config.Config]
 	workRoot  string
 	siteState *sitestate.Tracker
 	ptr       PTRService
@@ -62,7 +65,7 @@ type Processor struct {
 	books     BookLedger
 }
 
-func New(runner gdl.Runner, mapper *mapping.Mapper, client *monbooru.Client, cfg *config.Provider, workRoot string, siteState *sitestate.Tracker, ptr PTRService, sim SimilarityService) *Processor {
+func New(runner gdl.Runner, mapper *mapping.Mapper, client *monbooru.Client, cfg *appconfig.Provider[config.Config], workRoot string, siteState *sitestate.Tracker, ptr PTRService, sim SimilarityService) *Processor {
 	return &Processor{runner: runner, mapper: mapper, client: client, cfg: cfg, workRoot: workRoot, siteState: siteState, ptr: ptr, sim: sim}
 }
 
@@ -84,7 +87,7 @@ func (p *Processor) ReportDropped(ctx context.Context, snap *queue.Job) {
 		return
 	}
 	if err := p.client.ReportFetchOutcome(ctx, snap.ImageID, snap.Gallery, string(snap.Kind), snap.Backend,
-		outcome.ErrCodeCanceled, "the job was dropped before it ran"); err != nil {
+		send.CodeCanceled, "the job was dropped before it ran"); err != nil {
 		logx.Warnf("queue: job %d dropped-state report failed: %v", snap.ID, err)
 	}
 }
@@ -126,13 +129,13 @@ func (p *Processor) learnCategories(ctx context.Context) error {
 	if err != nil {
 		logx.Infof("queue: reading monbooru's categories: %v", err)
 		if p.mapper.CategoryListMissing() {
-			return &outcome.CodedError{Code: outcome.ErrCodeMonbooruUnreachable, Msg: "a rule names a category, and monbooru's category list could not be read: " + err.Error()}
+			return &outcome.CodedError{Code: send.CodeMonbooruUnreachable, Msg: "a rule names a category, and monbooru's category list could not be read: " + err.Error()}
 		}
 		return nil
 	}
 	p.mapper.LearnCustomCategories(names, complete)
 	if !complete && p.mapper.CategoryListMissing() {
-		return &outcome.CodedError{Code: outcome.ErrCodeMonbooruUnreachable, Msg: "a rule names a category, and a gallery's category list could not be read"}
+		return &outcome.CodedError{Code: send.CodeMonbooruUnreachable, Msg: "a rule names a category, and a gallery's category list could not be read"}
 	}
 	return nil
 }
@@ -202,7 +205,7 @@ func (p *Processor) processDownload(ctx context.Context, job, snap *queue.Job) e
 			// A book is one file: bundling the window would push a short
 			// archive as complete.
 			return abortJob(ctx, job, &outcome.CodedError{
-				Code: outcome.ErrCodeDownloadFailed,
+				Code: send.CodeDownloadFailed,
 				Msg:  fmt.Sprintf("re-resolving the whole gallery returned %d pages, fewer than the %d already found", len(whole.Items), len(resolved)),
 			})
 		default:
@@ -220,35 +223,40 @@ func (p *Processor) processDownload(ctx context.Context, job, snap *queue.Job) e
 }
 
 type listing struct {
-	url  string
-	skip int
+	url    string
+	skip   int
+	search *string
 }
 
 func (p *Processor) listingFor(snap *queue.Job) listing {
 	if tag := p.mapper.OlderTag(snap.Site, snap.After); tag != "" {
-		if url, ok := withSearchTag(snap.URL, tag); ok {
-			return listing{url: url, skip: max(snap.Offset-snap.AfterAt, 0)}
+		if url, search, ok := withSearchTag(snap.URL, tag); ok {
+			return listing{url: url, skip: max(snap.Offset-snap.AfterAt, 0), search: &search}
 		}
 	}
 	return listing{url: snap.URL, skip: snap.Offset}
 }
 
-func withSearchTag(raw, tag string) (string, bool) {
+func withSearchTag(raw, tag string) (older, search string, ok bool) {
 	rest, frag, hasFrag := strings.Cut(raw, "#")
 	base, query, ok := strings.Cut(rest, "?")
 	if !ok {
-		return "", false
+		return "", "", false
 	}
 	params := strings.Split(query, "&")
 	i := slices.IndexFunc(params, func(s string) bool { return strings.HasPrefix(s, "tags=") })
 	if i < 0 {
-		return "", false
+		return "", "", false
 	}
 	tags, err := url.QueryUnescape(strings.TrimPrefix(params[i], "tags="))
 	if err != nil || slices.ContainsFunc(strings.Fields(tags), func(t string) bool { return strings.HasPrefix(t, "sort:") }) {
-		return "", false
+		return "", "", false
 	}
-	if tags != "" {
+	switch tags {
+	case "":
+	case "all":
+		params[i] = "tags="
+	default:
 		params[i] += "+"
 	}
 	params[i] += url.QueryEscape(tag)
@@ -256,7 +264,7 @@ func withSearchTag(raw, tag string) (string, bool) {
 	if hasFrag {
 		out += "#" + frag
 	}
-	return out, true
+	return out, tags, true
 }
 
 // An extractor skips a post with no file_url silently, which reads as a search
@@ -272,7 +280,7 @@ func (p *Processor) noPosts(ctx context.Context, job, snap *queue.Job) error {
 	}
 	job.SetSite(site)
 	job.SetSubcategory(sub)
-	return abortJob(ctx, job, &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: gdl.NoFileMsg})
+	return abortJob(ctx, job, &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: gdl.NoFileMsg})
 }
 
 func (p *Processor) processMetadata(ctx context.Context, job *queue.Job, snap *queue.Job) error {
@@ -310,7 +318,7 @@ func (p *Processor) manyPostsErr(ctx context.Context, url string, meta map[strin
 	}
 	// A listing whose first post has two files shows one id here.
 	if len(res.Items) > 1 && (own != "" || res.Items[0].ID == "" || res.Items[0].ID != res.Items[1].ID) {
-		return &outcome.CodedError{Code: outcome.ErrCodeUnsupportedURL, Msg: "the url names more than one post"}
+		return &outcome.CodedError{Code: send.CodeUnsupportedURL, Msg: "the url names more than one post"}
 	}
 	return nil
 }
@@ -328,7 +336,7 @@ func namesPost(url, own string) bool {
 // Best-effort: the sha256 only makes the row's link a /i/<sha256>
 // permalink, where /images/<id> would open that id in the active gallery.
 func (p *Processor) enrichItem(ctx context.Context, snap *queue.Job, url string) queue.Item {
-	it := queue.Item{URL: url, Status: queue.ItemPending, SHA256: snap.SHA256}
+	it := queue.Item{URL: url, Status: send.ItemPending, SHA256: snap.SHA256}
 	if it.SHA256 == "" && snap.ImageID != 0 {
 		if sha, err := p.client.ImageSHA256(ctx, snap.ImageID, snap.Gallery); err == nil {
 			it.SHA256 = sha
@@ -346,7 +354,7 @@ func (p *Processor) flattenedErr(meta map[string]any) error {
 	return errFlattened
 }
 
-var errFlattened = &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: mapping.FlattenedTagsMsg}
+var errFlattened = &outcome.CodedError{Code: send.CodeMappingFailed, Msg: mapping.FlattenedTagsMsg}
 
 // monbooru records an enrich it refused; a post stopped before the enrich it
 // has to be told of.
@@ -362,15 +370,15 @@ func (p *Processor) failOnline(ctx context.Context, job, snap *queue.Job, err er
 
 // A nonzero sim marks the origin similarity-matched; 0 is an exact match
 // or a refetch.
-func (p *Processor) enrichPost(ctx context.Context, job, snap *queue.Job, meta map[string]any, url, md5 string, sim float64) (*monbooru.Result, monbooru.PostFields, error) {
+func (p *Processor) enrichPost(ctx context.Context, job, snap *queue.Job, meta map[string]any, url, md5 string, sim float64) (*monbooru.Result, loader.PostFields, error) {
 	job.SetSite(kwdict.String(meta, "category"))
 	labelEnrichPost(job, meta)
 	if err := p.flattenedErr(meta); err != nil {
-		return nil, monbooru.PostFields{}, err
+		return nil, loader.PostFields{}, err
 	}
 	pf := p.mapper.Map(meta)
 	sent := postFieldsFrom(pf, url, kwdict.ID(meta))
-	res, err := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, monbooru.EnrichPayload{
+	res, err := p.client.EnrichImage(ctx, snap.ImageID, snap.Gallery, loader.EnrichRequest{
 		PostFields: sent,
 		SourceMD5:  md5,
 		Verify:     true,
@@ -383,16 +391,16 @@ func (p *Processor) enrichPost(ctx context.Context, job, snap *queue.Job, meta m
 	return res, sent, nil
 }
 
-func (p *Processor) markEnriched(job, snap *queue.Job, res *monbooru.Result, url string, sent monbooru.PostFields) {
+func (p *Processor) markEnriched(job, snap *queue.Job, res *monbooru.Result, url string, sent loader.PostFields) {
 	note := cmp.Or(res.MergeNote, "no new tags")
 	if snap.URL == "" && url != "" {
 		job.SetURL(url)
 	}
-	job.UpdateItem(0, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
-	job.UpdateItem(0, func(it *queue.Item) { it.Status = queue.ItemUploaded })
+	job.UpdateItem(0, func(it *queue.Item) { it.Status = send.ItemDownloaded })
+	job.UpdateItem(0, func(it *queue.Item) { it.Status = send.ItemUploaded })
 	job.UpdateItem(0, func(it *queue.Item) {
-		it.Status = queue.ItemDone
-		it.Outcome = outcome.Enriched
+		it.Status = send.ItemDone
+		it.Outcome = send.OutcomeEnriched
 		it.MonbooruID = snap.ImageID
 		it.MergeNote = note
 		it.TagWarnings = res.TagWarnings
@@ -488,7 +496,7 @@ func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, from listin
 	// A book is one work, and every page carries its tags.
 	if cbz {
 		if note, hit := p.mapper.Blacklisted(resolved[0].Meta); hit {
-			skipItem(job, 0, outcome.SkippedBlacklist, note)
+			skipItem(job, 0, send.OutcomeSkippedBlacklist, note)
 			return nil
 		}
 	}
@@ -502,7 +510,7 @@ func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, from listin
 
 	workDir := filepath.Join(p.workRoot, fmt.Sprintf("job-%d", snap.ID))
 	if mkErr := os.MkdirAll(workDir, 0o755); mkErr != nil {
-		job.Fail(outcome.ErrCodeDownloadFailed, mkErr.Error(), time.Now())
+		job.Fail(send.CodeDownloadFailed, mkErr.Error(), time.Now())
 		return mkErr
 	}
 	defer os.RemoveAll(workDir)
@@ -512,7 +520,7 @@ func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, from listin
 		rows := rowsByPost(resolved)
 		onFile = func(d gdl.Downloaded) {
 			if i, ok := rows[postKeyOf(d.Meta)]; ok {
-				job.UpdateItem(i, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
+				job.UpdateItem(i, func(it *queue.Item) { it.Status = send.ItemDownloaded })
 			}
 		}
 	}
@@ -522,7 +530,7 @@ func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, from listin
 	stopped := false
 	if anyKept {
 		mode := p.archiveMode(snap, resolved, site, cbz, deep)
-		downloaded, dlErr = p.runner.Download(ctx, from.url, fetchRange, workDir, mode, onFile, deep)
+		downloaded, dlErr = p.runner.Download(ctx, from.url, fetchRange, workDir, from.search, mode, onFile, deep)
 		stopped = mode == gdl.ArchiveCatchUp && gdl.CaughtUp(downloaded)
 	}
 	if ctx.Err() != nil {
@@ -550,6 +558,9 @@ func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, from listin
 	}
 	p.processItems(ctx, job, entries, blacklisted, gallery, snap.URL, snap.PageURL, dlErr, reached)
 	if ctx.Err() == nil {
+		if snap.Watch == 0 && snap.Offset == 0 && listErr == nil && !job.Snapshot().Capped {
+			job.AddItems(missingPages(resolved, snap.URL))
+		}
 		if cut := cutShort(listErr, dlErr, entries, blacklisted, reached); cut != nil {
 			listed := snap.Offset + len(entries)
 			if deep {
@@ -559,6 +570,31 @@ func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, from listin
 		}
 	}
 	return nil
+}
+
+const maxPoolPages = 10000
+
+func missingPages(resolved []gdl.Item, poolURL string) []queue.Item {
+	if resolved[0].Subcategory != "pool" {
+		return nil
+	}
+	pool, _ := resolved[0].Meta["pool"].(map[string]any)
+	last := kwdict.Int(pool, "post_count")
+	seen := make(map[int]bool, len(resolved))
+	for _, it := range resolved {
+		if it.Num <= 0 {
+			return nil
+		}
+		seen[it.Num] = true
+		last = max(last, it.Num)
+	}
+	var missing []queue.Item
+	for n := 1; n <= min(last, maxPoolPages); n++ {
+		if !seen[n] {
+			missing = append(missing, queue.Item{Num: n, URL: poolURL, Status: send.ItemFailed, Outcome: send.OutcomeFailed, ErrorCode: send.CodeDownloadFailed, Error: gdl.NoFileMsg})
+		}
+	}
+	return missing
 }
 
 func lastEntry(entries []*gdl.Downloaded) int {
@@ -604,7 +640,7 @@ func (p *Processor) blacklistedRows(job *queue.Job, resolved []gdl.Item) map[int
 	for i, it := range resolved {
 		if note, hit := p.mapper.Blacklisted(it.Meta); hit {
 			rows[i] = note
-			skipItem(job, i, outcome.SkippedBlacklist, note)
+			skipItem(job, i, send.OutcomeSkippedBlacklist, note)
 		}
 	}
 	return rows
@@ -713,7 +749,7 @@ func writtenOnly(downloaded []gdl.Downloaded) []gdl.Downloaded {
 func entryErr(downloaded []gdl.Downloaded) error {
 	for _, d := range downloaded {
 		if d.Err != "" {
-			return &outcome.CodedError{Code: outcome.ErrCodeMappingFailed, Msg: d.Err}
+			return &outcome.CodedError{Code: send.CodeMappingFailed, Msg: d.Err}
 		}
 	}
 	return nil
@@ -721,11 +757,11 @@ func entryErr(downloaded []gdl.Downloaded) error {
 
 func (p *Processor) initialItems(resolved []gdl.Item, cbz bool, submittedURL, pageURL string) []queue.Item {
 	if cbz {
-		return []queue.Item{{PostID: bundleKey(resolved), Status: queue.ItemPending}}
+		return []queue.Item{{PostID: bundleKey(resolved), Status: send.ItemPending}}
 	}
 	items := make([]queue.Item, len(resolved))
 	for i, it := range resolved {
-		items[i] = queue.Item{PostID: it.ID, Num: it.Num, URL: p.itemURL(it.Meta, submittedURL, pageURL), Status: queue.ItemPending}
+		items[i] = queue.Item{PostID: it.ID, Num: it.Num, URL: p.itemURL(it.Meta, submittedURL, pageURL), Status: send.ItemPending}
 	}
 	return items
 }
@@ -762,6 +798,7 @@ func (p *Processor) rangeFrom(snap *queue.Job, skip int) (string, int) {
 
 func (p *Processor) processItems(ctx context.Context, job *queue.Job, entries []*gdl.Downloaded, blacklisted map[int]string, gallery, submittedURL, pageURL string, dlErr error, reached int) {
 	folder, extras := p.folder(job), p.extras(job)
+	fileErrs := errByRow(entries[:reached], blacklisted, dlErr)
 	for i, d := range entries {
 		if ctx.Err() != nil {
 			return // the worker marks the remaining pending items canceled
@@ -775,38 +812,38 @@ func (p *Processor) processItems(ctx context.Context, job *queue.Job, entries []
 		}
 		if d == nil {
 			if i >= reached {
-				skipItem(job, i, outcome.SkippedArchive, "") // a catch-up stop never got here
+				skipItem(job, i, send.OutcomeSkippedArchive, "") // a catch-up stop never got here
 				continue
 			}
 			// An archive skip prints a line, so with kept positions asked for
 			// by number, a row with none fell outside them: a new post shifted it.
 			if dlErr == nil && len(blacklisted) > 0 {
-				failItem(job, i, outcome.ErrCodeDownloadFailed, "the listing moved between the two passes; retry to fetch it")
+				failItem(job, i, send.CodeDownloadFailed, "the listing moved between the two passes; retry to fetch it")
 				continue
 			}
-			p.markUndownloaded(job, i, dlErr)
+			p.markUndownloaded(job, i, cmp.Or(fileErrs[i], dlErr))
 			continue
 		}
 		// gallery-dl's non-zero exit covers any one failed file, not the
 		// posts its archive held.
 		if d.Skipped {
-			skipItem(job, i, outcome.SkippedArchive, "")
+			skipItem(job, i, send.OutcomeSkippedArchive, "")
 			continue
 		}
 		if d.Err != "" {
 			// A failure with its reason, never an archive skip, which
 			// reads "already in your library".
-			failItem(job, i, outcome.ErrCodeMappingFailed, d.Err)
+			failItem(job, i, send.CodeMappingFailed, d.Err)
 			continue
 		}
 		if !gdl.Ingestable(d.Path) {
-			skipItem(job, i, outcome.SkippedUnsupported, "")
+			skipItem(job, i, send.OutcomeSkippedUnsupported, "")
 			continue
 		}
 		// The sidecar is the first sight of a flat-tag site's categories.
 		if note, hit := p.mapper.Blacklisted(d.Meta); hit {
 			removeScratch(d.Path)
-			skipItem(job, i, outcome.SkippedBlacklist, note)
+			skipItem(job, i, send.OutcomeSkippedBlacklist, note)
 			continue
 		}
 		if err := p.flattenedErr(d.Meta); err != nil {
@@ -845,15 +882,15 @@ func pushMetaFrom(pf mapping.PushFields, path, url string, meta map[string]any) 
 	}
 }
 
-func postFieldsFrom(pf mapping.PushFields, url, postID string) monbooru.PostFields {
+func postFieldsFrom(pf mapping.PushFields, url, postID string) loader.PostFields {
 	fields := pf.PostFields
 	fields.URL, fields.PostID = url, postID
 	return fields
 }
 
 func (p *Processor) pushOne(ctx context.Context, job *queue.Job, i int, path string, meta monbooru.PushMeta, gallery string, warnings []string) {
-	job.UpdateItem(i, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
-	job.UpdateItem(i, func(it *queue.Item) { it.Status = queue.ItemUploaded })
+	job.UpdateItem(i, func(it *queue.Item) { it.Status = send.ItemDownloaded })
+	job.UpdateItem(i, func(it *queue.Item) { it.Status = send.ItemUploaded })
 	res, err := p.client.PushImageFile(ctx, path, meta, gallery)
 	if err != nil {
 		failItem(job, i, errorCode(err), err.Error())
@@ -896,11 +933,11 @@ func (p *Processor) processChapters(ctx context.Context, job, snap *queue.Job, r
 			return // the worker marks the remaining pending items canceled
 		}
 		if p.bookLanded(snap, ch.URL) {
-			skipItem(job, i, outcome.SkippedArchive, "")
+			skipItem(job, i, send.OutcomeSkippedArchive, "")
 			continue
 		}
 		if note, hit := p.bookBlacklisted(snap, ch.URL); hit {
-			skipItem(job, i, outcome.SkippedBlacklist, note)
+			skipItem(job, i, send.OutcomeSkippedBlacklist, note)
 			continue
 		}
 		chapterDir := filepath.Join(p.workRoot, fmt.Sprintf("job-%d-ch%d", snap.ID, i))
@@ -958,7 +995,7 @@ func (p *Processor) markBookBlacklisted(job *queue.Job, url string, meta map[str
 func (p *Processor) importChapter(ctx context.Context, job *queue.Job, i int, chapterURL, gallery, workDir string) {
 	// The link comes from gallery-dl's output, not from the operator.
 	if !config.IsHTTPURL(chapterURL) {
-		failItem(job, i, outcome.ErrCodeUnsupportedURL, "not an http(s) chapter link: "+chapterURL)
+		failItem(job, i, send.CodeUnsupportedURL, "not an http(s) chapter link: "+chapterURL)
 		return
 	}
 	res, err := p.runner.Resolve(ctx, chapterURL, "", false)
@@ -972,17 +1009,17 @@ func (p *Processor) importChapter(ctx context.Context, job *queue.Job, i int, ch
 	// The download follows every handoff, so several would bundle as one book.
 	// A single one is still a book: exhentai hands a removed gallery to hitomi.
 	if len(res.Items) == 0 && len(res.Queue) > 1 {
-		failItem(job, i, outcome.ErrCodeUnsupportedURL, "a listed title is not one book; paste its own URL to fetch its chapters: "+chapterURL)
+		failItem(job, i, send.CodeUnsupportedURL, "a listed title is not one book; paste its own URL to fetch its chapters: "+chapterURL)
 		return
 	}
 	if len(res.Items) > 0 {
 		if note, hit := p.mapper.Blacklisted(res.Items[0].Meta); hit {
 			p.markBookBlacklisted(job, chapterURL, res.Items[0].Meta)
-			skipItem(job, i, outcome.SkippedBlacklist, note)
+			skipItem(job, i, send.OutcomeSkippedBlacklist, note)
 			return
 		}
 	}
-	downloaded, dlErr := p.runner.Download(ctx, chapterURL, "", workDir, gdl.ArchiveBypass, nil, false)
+	downloaded, dlErr := p.runner.Download(ctx, chapterURL, "", workDir, nil, gdl.ArchiveBypass, nil, false)
 	if ctx.Err() != nil {
 		return
 	}
@@ -998,7 +1035,7 @@ func chapterItems(chapters []gdl.QueueItem) []queue.Item {
 		} else {
 			id = chapterLabel(ch.URL)
 		}
-		items[i] = queue.Item{PostID: id, URL: ch.URL, Status: queue.ItemPending}
+		items[i] = queue.Item{PostID: id, URL: ch.URL, Status: send.ItemPending}
 	}
 	return items
 }
@@ -1023,14 +1060,14 @@ func (p *Processor) processCBZ(ctx context.Context, job *queue.Job, itemIdx int,
 	if len(pages) == 0 {
 		// A book bypasses the archive, so nothing here was already fetched.
 		if dlErr == nil {
-			dlErr = &outcome.CodedError{Code: outcome.ErrCodeDownloadFailed, Msg: "the gallery yielded no pages"}
+			dlErr = &outcome.CodedError{Code: send.CodeDownloadFailed, Msg: "the gallery yielded no pages"}
 		}
 		failItem(job, itemIdx, errorCode(dlErr), dlErr.Error())
 		return
 	}
 	if note, hit := p.mapper.Blacklisted(downloaded[0].Meta); hit {
 		p.markBookBlacklisted(job, sourceURL, downloaded[0].Meta)
-		skipItem(job, itemIdx, outcome.SkippedBlacklist, note)
+		skipItem(job, itemIdx, send.OutcomeSkippedBlacklist, note)
 		return
 	}
 	if dlErr != nil {
@@ -1038,19 +1075,19 @@ func (p *Processor) processCBZ(ctx context.Context, job *queue.Job, itemIdx int,
 		return
 	}
 	if len(pages) < total {
-		failItem(job, itemIdx, outcome.ErrCodeDownloadFailed, fmt.Sprintf("bundled %d of %d pages", len(pages), total))
+		failItem(job, itemIdx, send.CodeDownloadFailed, fmt.Sprintf("bundled %d of %d pages", len(pages), total))
 		return
 	}
 
 	dest := filepath.Join(workDir, "bundle.cbz")
 	if err := buildCBZFile(pages, dest); err != nil {
-		failItem(job, itemIdx, outcome.ErrCodeMappingFailed, err.Error())
+		failItem(job, itemIdx, send.CodeMappingFailed, err.Error())
 		return
 	}
-	job.UpdateItem(itemIdx, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
+	job.UpdateItem(itemIdx, func(it *queue.Item) { it.Status = send.ItemDownloaded })
 
 	meta, warnings := p.aggregatePool(downloaded, sourceURL, bundleName, p.folder(job), p.extras(job))
-	job.UpdateItem(itemIdx, func(it *queue.Item) { it.Status = queue.ItemUploaded })
+	job.UpdateItem(itemIdx, func(it *queue.Item) { it.Status = send.ItemUploaded })
 	res, err := p.client.PushImageFile(ctx, dest, meta, gallery)
 	if err != nil {
 		failItem(job, itemIdx, errorCode(err), err.Error())
@@ -1067,7 +1104,7 @@ func (p *Processor) processCBZ(ctx context.Context, job *queue.Job, itemIdx int,
 
 func (p *Processor) aggregatePool(downloaded []gdl.Downloaded, poolURL, poolName, folder string, extras mapping.Extras) (monbooru.PushMeta, []string) {
 	tagSet := map[string]bool{}
-	var withheld, warnings []string
+	var withheld, dropped, warnings []string
 	strictest := ""
 	site, category := "", ""
 	for _, d := range downloaded {
@@ -1076,6 +1113,7 @@ func (p *Processor) aggregatePool(downloaded []gdl.Downloaded, poolURL, poolName
 		category = kwdict.String(d.Meta, "category")
 		strictest = mapping.Stricter(strictest, pf.Rating)
 		withheld = append(withheld, pf.WithheldTags...)
+		dropped = append(dropped, pf.WithheldCategories...)
 		warnings = append(warnings, pf.UnknownTargets...)
 		for _, tag := range pf.Tags {
 			if !strings.HasPrefix(tag, "rating:") {
@@ -1090,20 +1128,23 @@ func (p *Processor) aggregatePool(downloaded []gdl.Downloaded, poolURL, poolName
 	slices.Sort(tags)
 	slices.Sort(withheld)
 	withheld = slices.Compact(withheld)
+	slices.Sort(dropped)
+	dropped = slices.Compact(dropped)
 	slices.Sort(warnings)
 	warnings = slices.Compact(warnings)
-	bundle := p.withExtras(mapping.PushFields{PostFields: monbooru.PostFields{Tags: tags, Source: site}, Rating: strictest, Via: mapping.Via}, extras, category)
+	bundle := p.withExtras(mapping.PushFields{PostFields: loader.PostFields{Tags: tags, Source: site}, Rating: strictest, Via: loader.Via}, extras, category)
 
 	name := cmp.Or(poolName, "pool")
 	// No Collection: monbooru ingests a cbz as one manga, not a
 	// collection member.
 	return monbooru.PushMeta{
-		PostFields: monbooru.PostFields{
-			Tags:         bundle.Tags,
-			WithheldTags: withheld,
-			Source:       bundle.Source,
-			URL:          poolURL,
-			Commentary:   bundle.Commentary,
+		PostFields: loader.PostFields{
+			Tags:               bundle.Tags,
+			WithheldTags:       withheld,
+			WithheldCategories: dropped,
+			Source:             bundle.Source,
+			URL:                poolURL,
+			Commentary:         bundle.Commentary,
 		},
 		Filename:   name + ".cbz",
 		Via:        bundle.Via,
@@ -1112,20 +1153,41 @@ func (p *Processor) aggregatePool(downloaded []gdl.Downloaded, poolURL, poolName
 	}, warnings
 }
 
+func errByRow(entries []*gdl.Downloaded, blacklisted map[int]string, dlErr error) map[int]error {
+	var ce *outcome.CodedError
+	if !errors.As(dlErr, &ce) {
+		return nil
+	}
+	var missing []int
+	for i, d := range entries {
+		if _, out := blacklisted[i]; d == nil && !out {
+			missing = append(missing, i)
+		}
+	}
+	if len(missing) != len(ce.Files) {
+		return nil
+	}
+	errs := make(map[int]error, len(missing))
+	for n, i := range missing {
+		errs[i] = ce.Files[n]
+	}
+	return errs
+}
+
 func (p *Processor) markUndownloaded(job *queue.Job, i int, dlErr error) {
 	if dlErr != nil {
 		failItem(job, i, errorCode(dlErr), dlErr.Error())
 		return
 	}
-	skipItem(job, i, outcome.SkippedArchive, "")
+	skipItem(job, i, send.OutcomeSkippedArchive, "")
 }
 
 // Skipped, not failed: a rule doing its job or a type monbooru cannot ingest
 // leaves a clean job clean. A blacklist's note says which rule on which list,
 // since that is what there is to go and edit.
-func skipItem(job *queue.Job, i int, oc outcome.Outcome, note string) {
+func skipItem(job *queue.Job, i int, oc send.Outcome, note string) {
 	job.UpdateItem(i, func(it *queue.Item) {
-		it.Status = queue.ItemSkipped
+		it.Status = send.ItemSkipped
 		it.Outcome = oc
 		it.MergeNote = note
 	})
@@ -1155,7 +1217,7 @@ func (p *Processor) withExtras(pf mapping.PushFields, e mapping.Extras, labelFro
 	return mapping.MergeExtras(pf, e, p.mapper.SourceClaimed(labelFrom))
 }
 
-func recordSuccess(job *queue.Job, i int, res *monbooru.Result, sent monbooru.PostFields) {
+func recordSuccess(job *queue.Job, i int, res *monbooru.Result, sent loader.PostFields) {
 	job.UpdateItem(i, func(it *queue.Item) {
 		it.Outcome = res.Outcome
 		it.MonbooruID = res.MonbooruID
@@ -1165,17 +1227,17 @@ func recordSuccess(job *queue.Job, i int, res *monbooru.Result, sent monbooru.Po
 		if res.SHA256 != "" {
 			it.SHA256 = res.SHA256
 		}
-		if res.Outcome == outcome.Created {
-			it.Status = queue.ItemDone
+		if res.Outcome == send.OutcomeCreated {
+			it.Status = send.ItemDone
 		} else {
-			it.Status = queue.ItemSkipped
+			it.Status = send.ItemSkipped
 		}
 	})
 }
 
 // A book and its chapters bypass the archive, so a check would fetch them
 // whole every time.
-var errWatchManga = &outcome.CodedError{Code: outcome.ErrCodeUnsupportedURL, Msg: "only a manga listing can be watched: this link's books would download again on every check"}
+var errWatchManga = &outcome.CodedError{Code: send.CodeUnsupportedURL, Msg: "only a manga listing can be watched: this link's books would download again on every check"}
 
 // A book must assemble whole and a lone re-submitted post is a deliberate
 // refresh, so both bypass the archive; a watch check of one post is not.
@@ -1211,8 +1273,8 @@ func abortJob(ctx context.Context, job *queue.Job, err error) error {
 func failItem(job *queue.Job, i int, code, msg string) {
 	post := strconv.Itoa(i)
 	job.UpdateItem(i, func(it *queue.Item) {
-		it.Status = queue.ItemFailed
-		it.Outcome = outcome.Failed
+		it.Status = send.ItemFailed
+		it.Outcome = send.OutcomeFailed
 		it.ErrorCode = code
 		it.Error = msg
 		if it.PostID != "" {
@@ -1309,5 +1371,5 @@ func errorCode(err error) string {
 	if errors.As(err, &ce) {
 		return ce.Code
 	}
-	return outcome.ErrCodeDownloadFailed
+	return send.CodeDownloadFailed
 }

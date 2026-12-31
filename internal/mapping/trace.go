@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/monbooru/monloader/internal/kwdict"
-	"github.com/monbooru/monloader/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 type TraceRead struct {
@@ -17,17 +17,20 @@ type TraceRead struct {
 // MapDropped and RuleDropped end a row early; Sent is empty when the tag never
 // reaches monbooru.
 type TraceRow struct {
-	Field       string
-	Listed      string
-	Category    string
-	Mapped      string
-	MapDropped  bool
-	Ruled       string
-	RuleDropped bool
-	RuleGlobal  bool
-	Reads       []TraceRead
-	Unchecked   string
-	Sent        string
+	Field         string
+	Listed        string
+	Category      string
+	Mapped        string
+	MapDropped    bool
+	Ruled         string
+	RuleDropped   bool
+	RuleSite      string
+	RuleSet       string
+	Reads         []TraceRead
+	Unchecked     string
+	UncheckedSet  string
+	UncheckedSite string
+	Sent          string
 }
 
 // Only a listing's first post is worth a link: a post or a bare file is
@@ -56,7 +59,7 @@ type PostTrace struct {
 func (m *Mapper) Trace(meta map[string]any) PostTrace {
 	category := kwdict.String(meta, "category")
 	profile := m.profileFor(category)
-	drop := m.cfg.Current().Tags.DropCategories
+	drops := m.dropLists(category)
 	mapped := m.Map(meta)
 	t := PostTrace{Site: category, PostURL: m.tracePostURL(meta), RatingListed: listedRating(profile, meta), Tags: mapped.Tags, Warnings: mapped.UnknownTargets}
 
@@ -69,20 +72,41 @@ func (m *Mapper) Trace(meta map[string]any) PostTrace {
 		}
 		t.Rows = append(t.Rows, r)
 	}
-	tagRules := m.rulesFor(profile)
+	tagRules := m.rulesFor(category, profile)
+	cfg := m.cfg.Current()
+	own := cfg.DropCategoriesFor(category)
+	_, dropSets := m.setDrops(category)
 	m.eachTag(category, profile, meta, func(field, s string) {
 		source := normalizeTag(s)
-		after, _, list := tagRules.match(source)
+		after, key, list, set := tagRules.matchSet(source)
+		drop := tagRules.left(drops, key, list, set)
 		mapped := splitPostTag(source)
-		r := TraceRow{Field: field, Listed: mapped.name, Category: mapped.category, Mapped: source, Ruled: after, RuleDropped: after == "" && source != "", RuleGlobal: list == contract.ListGlobal}
+		r := TraceRow{Field: field, Listed: mapped.name, Category: mapped.category, Mapped: source, Ruled: after, RuleDropped: after == "" && source != "", RuleSet: set}
+		if list == loader.ListSite {
+			r.RuleSite = category
+		}
 		if after != "" {
 			r.Unchecked = droppedCategory(drop, after)
+			switch {
+			case r.Unchecked == "", slices.Contains(cfg.Tags.DropCategories, r.Unchecked):
+			case slices.Contains(own, r.Unchecked):
+				r.UncheckedSite = category
+			default:
+				r.UncheckedSet, r.UncheckedSite = dropSets[r.Unchecked].set, dropSets[r.Unchecked].site
+			}
 		}
 		if sentTag(drop, after) {
 			r.Sent = after
 		}
-		if r.Unchecked != "" && r.Unchecked != mapped.category {
-			t.Warnings = append(t.Warnings, fmt.Sprintf("tag rule %s -> %s: %s is unchecked in Rules, so this tag never reaches monbooru", source, after, r.Unchecked))
+		if r.Unchecked != "" && r.Unchecked != EveryCategory && r.Unchecked != mapped.category {
+			why := r.Unchecked + " is dropped on Rules"
+			switch {
+			case r.UncheckedSet != "":
+				why = "set " + r.UncheckedSet + " drops " + r.Unchecked
+			case r.UncheckedSite != "":
+				why = r.UncheckedSite + " drops " + r.Unchecked
+			}
+			t.Warnings = append(t.Warnings, fmt.Sprintf("tag rule %s -> %s: %s, so this tag never reaches monbooru", source, after, why))
 		}
 		row(r, blacklistReads(tagRules, s))
 	}, func(field, s string) {

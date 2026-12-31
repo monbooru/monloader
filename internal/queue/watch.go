@@ -7,8 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monbooru/monloader/internal/outcome"
-	"github.com/monbooru/monloader/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/send"
 )
 
 var (
@@ -23,17 +23,17 @@ var WatchIntervals = []int{0, 6, 12, 24, 72, 168}
 const watchTick = time.Minute
 
 type WatchCheck struct {
-	CheckedAt   time.Time `json:"checked_at"`
-	JobID       int64     `json:"job_id,omitempty"`
-	Site        string    `json:"site,omitempty"`
-	Subcategory string    `json:"subcategory,omitempty"`
-	Status      JobStatus `json:"status,omitempty"`
-	Created     int       `json:"created,omitempty"`
-	Duplicate   int       `json:"duplicate,omitempty"`
-	Total       int       `json:"total,omitempty"`
-	Blacklisted int       `json:"blacklisted,omitempty"`
-	ErrorCode   string    `json:"error_code,omitempty"`
-	Error       string    `json:"error,omitempty"`
+	CheckedAt   time.Time     `json:"checked_at"`
+	JobID       int64         `json:"job_id,omitempty"`
+	Site        string        `json:"site,omitempty"`
+	Subcategory string        `json:"subcategory,omitempty"`
+	Status      send.JobState `json:"status,omitempty"`
+	Created     int           `json:"created,omitempty"`
+	Duplicate   int           `json:"duplicate,omitempty"`
+	Total       int           `json:"total,omitempty"`
+	Blacklisted int           `json:"blacklisted,omitempty"`
+	ErrorCode   string        `json:"error_code,omitempty"`
+	Error       string        `json:"error,omitempty"`
 	// Owed: posts of this check reached gallery-dl's archive but not monbooru,
 	// so a plain next check would read them as already fetched. OwedTo is how
 	// far down the listing they reach.
@@ -47,7 +47,7 @@ type WatchCheck struct {
 // A check still marked live has died with the process, as an interrupted one
 // did: either may have landed a post it never pushed.
 func (c WatchCheck) needsBypass() bool {
-	return c.Owed || c.Status == JobInterrupted || c.Status == JobRunning
+	return c.Owed || c.Status == send.JobInterrupted || c.Status == send.JobRunning
 }
 
 type Watch struct {
@@ -279,7 +279,7 @@ func (q *Queue) stampCanceledCheck(j *Job) {
 		if s.ID < c.JobID {
 			return
 		}
-		*c = WatchCheck{CheckedAt: s.FinishedAt, JobID: s.ID, Site: c.Site, Status: JobCanceled, Owed: c.needsBypass(), OwedTo: c.OwedTo, More: c.More}
+		*c = WatchCheck{CheckedAt: s.FinishedAt, JobID: s.ID, Site: c.Site, Status: send.JobCanceled, Owed: c.needsBypass(), OwedTo: c.OwedTo, More: c.More}
 	})
 }
 
@@ -325,14 +325,14 @@ func (j *Job) owesArchivedPost() bool {
 }
 
 func (j *Job) owesArchivedPostLocked() bool {
-	if j.Status == JobInterrupted {
+	if j.Status == send.JobInterrupted {
 		return true
 	}
 	return slices.ContainsFunc(j.Items, func(it Item) bool {
 		switch it.ErrorCode {
-		case outcome.ErrCodeMonbooruUnreachable, outcome.ErrCodeCanceled:
+		case send.CodeMonbooruUnreachable, send.CodeCanceled:
 			return true
-		case outcome.ErrCodeMonbooruRejected, outcome.ErrCodeMappingFailed:
+		case send.CodeMonbooruRejected, send.CodeMappingFailed:
 			return !j.Force
 		}
 		return false
@@ -348,7 +348,7 @@ func (j *Job) forceCutShort() bool {
 	switch {
 	case !j.Force || j.ForceTo == 0:
 		return false
-	case j.Status == JobSucceeded || j.Status == JobPartial:
+	case j.Status == send.JobSucceeded || j.Status == send.JobPartial:
 		return j.Capped && j.capEndLocked() < j.ForceTo
 	}
 	return len(j.Items) == 0 || j.owesArchivedPostLocked()
@@ -364,17 +364,17 @@ func checkOfSeries(windows []*Job) WatchCheck {
 		JobID:       first.seriesKey(),
 		Site:        first.Site,
 		Subcategory: first.Subcategory,
-		Status:      JobSucceeded,
+		Status:      send.JobSucceeded,
 	}
 	for _, w := range windows {
-		if w.Status == JobQueued || w.Status == JobRunning {
+		if w.Status == send.JobQueued || w.Status == send.JobRunning {
 			continue
 		}
 		c.Created += w.Summary.Created
 		c.Duplicate += w.Summary.Duplicate
 		c.Total += w.Summary.Total
 		c.Blacklisted += w.Summary.Blacklisted
-		if c.Status == JobSucceeded && w.Status != JobSucceeded {
+		if c.Status == send.JobSucceeded && w.Status != send.JobSucceeded {
 			c.Status, c.ErrorCode, c.Error = w.Status, w.ErrorCode, w.Error
 		}
 	}
@@ -388,7 +388,7 @@ func seriesReachesMore(windows []*Job, more bool) bool {
 	switch {
 	case furthest.Capped:
 		return true
-	case furthest.Cap == 0 && (furthest.Status == JobSucceeded || furthest.Status == JobPartial):
+	case furthest.Cap == 0 && (furthest.Status == send.JobSucceeded || furthest.Status == send.JobPartial):
 		return false
 	}
 	return more
@@ -441,5 +441,5 @@ func (j *Job) onlyBlacklistedLocked() bool {
 func (j *Job) quietWatchCheck() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return j.Watch != 0 && j.Root == j.ID && j.Status == JobSucceeded && !j.Capped && j.Summary.Created == 0
+	return j.Watch != 0 && j.Root == j.ID && j.Status == send.JobSucceeded && !j.Capped && j.Summary.Created == 0
 }

@@ -1,0 +1,76 @@
+{{define "rules"}}{{template "shell/layout_head" .}}
+<div class="content-scroll rules-scroll">
+<main id="content" class="content-wide rules-page">
+  {{template "set_lines" .}}
+  <div id="your-rules">
+  <div class="rl-bar">
+    <input type="search" class="rl-find" id="rules-find" aria-label="Find a rule" placeholder="Find a rule" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <div class="rl-for"><span id="rules-for-label">Rules for</span>
+      <input type="hidden" id="rules-for" value="{{.RulesFor}}">
+      <button type="button" class="rl-pick" id="rules-for-pick" aria-labelledby="rules-for-label rules-for-pick" aria-haspopup="true" aria-expanded="false"><span class="rl-pick-name">{{with .RulesFor}}{{viewName .}}{{else}}every site{{end}}</span></button>
+      <div class="rl-pop" id="rules-for-pop" hidden>
+        <input type="search" aria-label="Find a site or a tagger" placeholder="Find a site or a tagger" autocomplete="off">
+        {{template "rule_opts" .}}
+      </div>
+    </div>
+    <span class="rl-links"><a href="#trace" id="rules-to-try">Try a tag ↓</a><a href="#rule-sets" id="rules-to-sets"{{if not .SetBlocks}} hidden{{end}}>{{len .SetBlocks}} set{{if ne (len .SetBlocks) 1}}s{{end}} ↓</a><a href="/registry?view=rules">Get rules in the Registry</a></span>
+  </div>
+  <p class="field-hint rl-order" id="rules-order"{{if not .SetBlocks}} hidden{{end}}>The first list with a rule for a tag wins.</p>
+  <form method="POST" action="/rules" hx-post="/rules"{{template "in_place" "#your-rules"}} id="rules"{{with .RulesSaved}} data-saved="{{.}}"{{end}}>
+    <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+    <input type="hidden" name="site" value="{{.RulesFor}}">
+    {{if .TaggersListed}}<input type="hidden" name="taggers" value="1">{{end}}
+    <div class="rlist">
+      <div class="rl-h"><span class="ord">1</span><span class="nm"><b role="heading" aria-level="3">Your rules</b><span class="sub" id="rules-count"></span><a class="rl-share" href="/rules/share" data-label="Share your rules" data-wait="Share your rules (save first)">Share your rules</a></span></div>
+      <div class="rl-body{{if .RuleGroups}} grouped{{end}}" id="rules-rows">
+        <template id="rules-new">{{template "rule_row" (dict "Row" newRuleRow "Sites" .RuleChooser "Cats" .RuleCategories)}}</template>
+        <template id="rules-hints">
+          <span class="ur-hint" data-action="rename">A <code>*</code> matches any text: <code>*_(va)</code> becomes <code>va:*</code>.</span>
+          <span class="ur-hint" data-action="drop">A <code>*</code> matches any text.</span>
+          <span class="ur-hint" data-action="category">Drops every tag of this category. With every category, only the rating is left.</span>
+          <span class="ur-hint" data-action="skip">Skips a post that has all these tags. <code>-tag</code> means it does not have it.</span>
+          <span class="ur-hint" data-action="tagger">A tagger's rule is kept in monbooru, which reads it when it tags. <a class="btn-link-accent" target="_blank" rel="noopener">Edit it there ↗</a> Its group is saved here.</span>
+        </template>
+        <template id="rules-cats"><select name="r_match" aria-label="Category">{{range .RuleCategories}}<option{{if eq . "*"}} value="*"{{end}}>{{template "category_name" .}}</option>{{end}}</select></template>
+        <template id="rules-group-new">{{template "rule_group_head" (dict "Key" "" "Name" "" "Description" "" "On" true)}}</template>
+        {{with .GroupsProblem}}<p class="field-hint o-warn">{{.}}</p>{{end}}
+        {{range .UnreadProfiles}}<p class="field-hint o-warn">{{.}}</p>{{end}}
+        {{with .TaggerNote.Note}}<p class="field-hint{{if $.TaggerNote.Warn}} o-warn{{end}}">{{.}}</p>{{end}}
+        <div class="ur-cols" aria-hidden="true"><span>Tag</span><span>Action</span><span>Becomes</span><span>Where</span><span>Group</span></div>
+        {{range .RuleGroups}}<div class="ug{{if not .On}} ug-off{{end}}" data-group="{{.Key}}" role="group" aria-label="Group {{.Name}}">{{template "rule_group_head" .}}
+          {{range .Rows}}{{template "rule_row" (dict "Row" . "Sites" $.RuleChooser "Cats" $.RuleCategories)}}{{end}}
+          <button type="button" class="btn-link-accent ug-add">[+ add rule to <span class="ug-to">{{with .Name}}{{.}}{{else}}new group{{end}}</span>]</button>
+        </div>{{end}}
+        <div class="ug ug-none" data-group="" role="group" aria-label="Rules not in a group">
+          <div class="ug-h"{{if not .RuleGroups}} hidden{{end}}><b role="heading" aria-level="4">Not in a group</b><span class="sub ug-count"></span></div>
+          {{range .Rules}}{{template "rule_row" (dict "Row" . "Sites" $.RuleChooser "Cats" $.RuleCategories)}}{{end}}
+        </div>
+        <div class="ur-foot">
+          <button type="button" class="btn-link-accent" id="rules-add">[+ add rule]</button>
+          <button type="button" class="btn-link-accent" id="rules-group-add">[+ new group]</button>
+          <span class="ur-help" id="rules-help"></span>
+          <span class="ur-state{{with .RulesSaid}} {{.Kind}}{{end}}" id="rules-state" role="status">{{with .RulesSaid}}{{.Msg}}{{end}}</span>
+          <button type="submit">Save</button>
+        </div>
+      </div>
+    </div>
+  </form>
+  </div>
+  {{template "rule_sets" .}}
+  <section class="rules-try" id="trace">
+  <h3 class="sites-group">Try your rules</h3>
+  <form class="add-bar rules-box" id="rules-box" hx-post="/rules/test" hx-target="#rules-answer" hx-swap="innerHTML"{{if .RulesQ}} hx-trigger="load, submit"{{end}}
+        hx-on::before-request="document.getElementById('rules-answer').innerHTML='<span class=&quot;field-hint&quot;>testing...</span>'">
+    <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+    <input type="hidden" name="site" value="{{.RulesFor}}">
+    <div class="add-row">
+      <div class="search-input-wrap"><input type="text" name="q" id="rules-q" aria-label="A post address or a tag" placeholder="A post address or a tag" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="{{.RulesQ}}"></div>
+      <button type="submit">Test</button>
+    </div>
+  </form>
+  <div id="rules-answer" aria-live="polite"></div>
+  </section>
+  <dialog id="set-dialog" aria-labelledby="set-dialog-title"{{with .OpenSet}} data-open="{{.}}"{{end}}><div id="set-dialog-body"></div></dialog>
+</main>
+</div>
+{{template "shell/layout_end" .}}{{end}}

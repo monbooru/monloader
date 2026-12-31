@@ -8,6 +8,8 @@ import (
 
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/queue"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 type itemDisplay struct {
@@ -17,8 +19,10 @@ type itemDisplay struct {
 	Outcome      string
 	OutcomeCls   string
 	OutcomeTitle string
+	Reason       string
 	Note         string
 	ViewURL      string
+	NoBase       bool
 	Warnings     []string
 	Sent         string
 	SentTitle    string
@@ -52,6 +56,8 @@ func itemView(it queue.Item, ctx map[string]any) itemDisplay {
 		d.ViewURL = it.URL
 	case base != "" && enrich && imageID != 0:
 		d.ViewURL = fmt.Sprintf("%s/images/%d", base, imageID)
+	case base == "" && kind != queue.KindContrib:
+		d.NoBase = it.SHA256 != "" || it.MonbooruID != 0 || (enrich && imageID != 0)
 	}
 
 	switch {
@@ -83,10 +89,11 @@ func itemView(it queue.Item, ctx map[string]any) itemDisplay {
 	}
 
 	switch {
-	case it.ErrorCode == outcome.ErrCodeCanceled:
+	case it.ErrorCode == send.CodeCanceled:
 		d.Outcome, d.OutcomeCls = "canceled", "o-canceled"
 	case it.ErrorCode != "":
-		d.Outcome, d.OutcomeCls, d.OutcomeTitle = errorLabel(it.ErrorCode), "o-failed", it.Error
+		d.Outcome, d.OutcomeCls, d.OutcomeTitle = outcome.Label(it.ErrorCode), "o-failed", it.Error
+		d.Reason = shortReason(it.ErrorCode, it.Error)
 	case it.Outcome != "":
 		d.Outcome, d.OutcomeCls = cmp.Or(outcomeLabels[it.Outcome], string(it.Outcome)), "o-"+string(it.Outcome)
 	default:
@@ -105,35 +112,10 @@ func itemView(it queue.Item, ctx map[string]any) itemDisplay {
 	return d
 }
 
-var outcomeLabels = map[outcome.Outcome]string{
-	outcome.SkippedBlacklist:   "blacklisted",
-	outcome.SkippedArchive:     "already fetched",
-	outcome.SkippedUnsupported: "file type not supported",
-}
-
-var errorLabels = map[string]string{
-	outcome.ErrCodeDownloadFailed:      "download failed",
-	outcome.ErrCodeUnsupportedURL:      "URL not supported",
-	outcome.ErrCodeAuthRequired:        "login required",
-	outcome.ErrCodeBlocked:             "blocked by the site",
-	outcome.ErrCodeRateLimited:         "rate limited",
-	outcome.ErrCodeNetworkUnreachable:  "site unreachable",
-	outcome.ErrCodeFileTooLarge:        "file too large",
-	outcome.ErrCodeMappingFailed:       "no usable file",
-	outcome.ErrCodeMonbooruUnreachable: "monbooru unreachable",
-	outcome.ErrCodeMonbooruRejected:    "refused by monbooru",
-	outcome.ErrCodeHashMismatch:        "source file changed",
-	outcome.ErrCodeAlreadyExists:       "already in monbooru",
-	outcome.ErrCodeWrongType:           "not an image",
-	outcome.ErrCodeHashNotFound:        "no match found",
-	outcome.ErrCodePTRUnavailable:      "PTR is off",
-	outcome.ErrCodePTRSyncing:          "PTR still syncing",
-	outcome.ErrCodePTRAccountRequired:  "PTR account needed",
-	outcome.ErrCodePTRBanned:           "PTR account banned",
-}
-
-func errorLabel(code string) string {
-	return cmp.Or(errorLabels[code], code)
+var outcomeLabels = map[send.Outcome]string{
+	send.OutcomeSkippedBlacklist:   "blacklisted",
+	send.OutcomeSkippedArchive:     "already fetched",
+	send.OutcomeSkippedUnsupported: "file type not supported",
 }
 
 // A metadata job is monbooru's refresh and a replace its upgrade, so the
@@ -143,7 +125,7 @@ func jobKindLabel(j *queue.Job) string {
 	case "":
 		return "download"
 	case queue.KindLookup:
-		if j.Backend == queue.BackendAll {
+		if j.Backend == loader.LookupAll {
 			return "lookup"
 		}
 		return "lookup:" + j.Backend
@@ -183,14 +165,14 @@ func clientMeta(j *queue.Job) string {
 var moreOrder = []string{"downloading", "created", "duplicate", "enriched", "matched",
 	"replaced", "skipped", "blacklisted", "failed", "canceled"}
 
-var moreWords = map[outcome.Outcome]string{
-	outcome.Created: "created", outcome.Duplicate: "duplicate", outcome.Enriched: "enriched", outcome.Matched: "matched",
-	outcome.Replaced: "replaced", outcome.SkippedArchive: "skipped", outcome.SkippedUnsupported: "skipped",
-	outcome.SkippedBlacklist: "blacklisted", outcome.Failed: "failed",
+var moreWords = map[send.Outcome]string{
+	send.OutcomeCreated: "created", send.OutcomeDuplicate: "duplicate", send.OutcomeEnriched: "enriched", send.OutcomeMatched: "matched",
+	send.OutcomeReplaced: "replaced", send.OutcomeSkippedArchive: "skipped", send.OutcomeSkippedUnsupported: "skipped",
+	send.OutcomeSkippedBlacklist: "blacklisted", send.OutcomeFailed: "failed",
 }
 
 func moreBucket(it queue.Item) string {
-	if it.ErrorCode == outcome.ErrCodeCanceled {
+	if it.ErrorCode == send.CodeCanceled {
 		return "canceled"
 	}
 	return cmp.Or(moreWords[it.Outcome], "downloading")

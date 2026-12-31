@@ -1,53 +1,43 @@
-// Package outcome holds the item outcomes and error codes; API clients
-// branch on these strings.
+// Package outcome holds the error an item fails with: its code, one of
+// monwire/send's, and its message.
 package outcome
 
-import "github.com/monbooru/monloader/internal/shared/contract"
+import (
+	"cmp"
 
-type Outcome string
-
-const (
-	Created   Outcome = contract.OutcomeCreated
-	Duplicate Outcome = contract.OutcomeDuplicate
-	Enriched  Outcome = contract.OutcomeEnriched
-	// Matched is a hash lookup that found tags; unlike Enriched nothing
-	// was written, the caller applies them.
-	Matched            Outcome = contract.OutcomeMatched
-	Replaced           Outcome = contract.OutcomeReplaced
-	SkippedArchive     Outcome = contract.OutcomeSkippedArchive
-	SkippedUnsupported Outcome = contract.OutcomeSkippedUnsupported
-	SkippedBlacklist   Outcome = contract.OutcomeSkippedBlacklist
-	Failed             Outcome = contract.OutcomeFailed
-)
-
-const (
-	ErrCodeDownloadFailed      = contract.CodeDownloadFailed
-	ErrCodeUnsupportedURL      = contract.CodeUnsupportedURL
-	ErrCodeAuthRequired        = contract.CodeAuthRequired
-	ErrCodeBlocked             = contract.CodeBlocked
-	ErrCodeRateLimited         = contract.CodeRateLimited
-	ErrCodeNetworkUnreachable  = contract.CodeNetworkUnreachable
-	ErrCodeFileTooLarge        = contract.CodeFileTooLarge
-	ErrCodeMonbooruUnreachable = contract.CodeMonbooruUnreachable
-	ErrCodeMonbooruRejected    = contract.CodeMonbooruRejected
-	ErrCodeHashMismatch        = contract.CodeHashMismatch
-	// ErrCodeAlreadyExists and ErrCodeWrongType are monbooru's 409 replace
-	// refusals: the original already exists as another image, or the
-	// target or the new file is not an image.
-	ErrCodeAlreadyExists      = contract.CodeAlreadyExists
-	ErrCodeWrongType          = contract.CodeWrongType
-	ErrCodeMappingFailed      = contract.CodeMappingFailed
-	ErrCodeCanceled           = contract.CodeCanceled
-	ErrCodeHashNotFound       = contract.CodeHashNotFound
-	ErrCodePTRUnavailable     = contract.CodePTRUnavailable
-	ErrCodePTRAccountRequired = contract.CodePTRAccountRequired
-	ErrCodePTRBanned          = contract.CodePTRBanned
-	ErrCodePTRSyncing         = contract.CodePTRSyncing
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/send"
 )
 
 type CodedError struct {
-	Code string
-	Msg  string
+	Code  string
+	Msg   string
+	Files []*CodedError
 }
 
 func (e *CodedError) Error() string { return e.Code + ": " + e.Msg }
+
+var labels = map[string]string{
+	send.CodeDownloadFailed:      "download failed",
+	send.CodeUnsupportedURL:      "URL not supported",
+	send.CodeAuthRequired:        "login required",
+	send.CodeBlocked:             "blocked by the site",
+	send.CodeRateLimited:         "rate limited",
+	send.CodeNetworkUnreachable:  "site unreachable",
+	monwire.CodeFileTooLarge:     "file too large",
+	send.CodeMappingFailed:       "unusable metadata",
+	send.CodeMonbooruUnreachable: "monbooru unreachable",
+	send.CodeMonbooruRejected:    "refused by monbooru",
+	send.CodeHashMismatch:        "source file changed",
+	send.CodeAlreadyExists:       "already in monbooru",
+	send.CodeWrongType:           "not an image",
+	send.CodeHashNotFound:        "no match found",
+	send.CodePTRUnavailable:      "PTR is off",
+	send.CodePTRSyncing:          "PTR still syncing",
+	send.CodePTRAccountRequired:  "PTR account needed",
+	send.CodePTRBanned:           "PTR account banned",
+}
+
+func Label(code string) string {
+	return cmp.Or(labels[code], code)
+}

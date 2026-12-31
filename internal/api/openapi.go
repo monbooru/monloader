@@ -6,6 +6,11 @@ import (
 	"html/template"
 	"net/http"
 	"strings"
+
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/pair"
 )
 
 type endpoint struct {
@@ -21,7 +26,9 @@ type endpoint struct {
 	Params    []param
 	Request   *reqBody
 	Responses []response
-	Handler   http.HandlerFunc
+	// Frame marks a route the web frame serves, which has no Handler.
+	Frame   bool
+	Handler http.HandlerFunc
 }
 
 func (e endpoint) MethodLower() string { return strings.ToLower(e.Method) }
@@ -96,12 +103,19 @@ func flatten(prefix string, props []prop) []prop {
 func (h *Handler) endpoints() []endpoint {
 	eps := []endpoint{
 		{
-			Method: "GET", Path: "/health",
-			Summary: "Liveness and versions", OperationID: "health", NoAuth: true,
+			Method: "GET", Path: monwire.PathHealth,
+			Summary: "Liveness and versions", OperationID: "health", NoAuth: true, Frame: true,
 			Responses: []response{
 				{Status: "200", Description: "Service status and versions", Ref: "Health"},
 			},
-			Handler: h.health,
+		},
+		{
+			Method: "GET", Path: monwire.PathAPI,
+			Summary: "API info", OperationID: "apiInfo",
+			Responses: []response{
+				{Status: "200", Description: "Version, and the addresses of monloader and monbooru", Ref: "APIInfo"},
+			},
+			Handler: h.apiInfo,
 		},
 		{
 			Method: "POST", Path: "/api/v1/queue",
@@ -700,6 +714,18 @@ func (h *Handler) endpoints() []endpoint {
 			Handler: h.tagRules,
 		},
 		{
+			Method: "GET", Path: "/api/v1/rules/taggers",
+			Summary: "The rule sets' rules for auto-taggers", OperationID: "taggerRules",
+			Description: "The tagger rules of the rule sets that are on, in the sets' order, your edits applied: " +
+				"monbooru applies the first rule for a tagger's label, between the tagger's stock rules and your own. " +
+				"off names your own tagger rules, kept in monbooru, that a group switched off on the Rules page: monbooru leaves them out.",
+			Responses: []response{
+				{Status: "200", Description: "Every tagger rule of the sets that are on", Ref: "TaggerRules"},
+				{Status: "500", Description: "The groups could not be read", Ref: "Error"},
+			},
+			Handler: h.taggerRules,
+		},
+		{
 			Method: "POST", Path: "/api/v1/rules", ReadScope: true,
 			Summary: "What each site does with several tags", OperationID: "tagRulesBatch",
 			Description: "The GET answer for each name given, in order, read against one list of sites.",
@@ -735,8 +761,8 @@ func (h *Handler) endpoints() []endpoint {
 			Handler: h.testSite,
 		},
 		{
-			Method: "POST", Path: "/api/v1/pair/request",
-			Summary: "Offer a pairing", OperationID: "pairRequest", NoAuth: true,
+			Method: "POST", Path: pair.PathRequest,
+			Summary: "Offer a pairing", OperationID: "pairRequest", NoAuth: true, Frame: true,
 			Description: "Step one of the handshake a client runs before it can call anything else. " +
 				"Nothing is issued here: the operator approves the request in monloader's settings, " +
 				"after which the client claims its token from GET /api/v1/pair/status. Unauthenticated " +
@@ -757,11 +783,10 @@ func (h *Handler) endpoints() []endpoint {
 				{Status: "409", Description: "Already paired with that app; remove the existing pairing first", Ref: "Error"},
 				{Status: "429", Description: "Too many pending pairing requests", Ref: "Error"},
 			},
-			Handler: h.host.Pair.Request,
 		},
 		{
-			Method: "GET", Path: "/api/v1/pair/status",
-			Summary: "Poll a pairing request", OperationID: "pairStatus", NoAuth: true,
+			Method: "GET", Path: pair.PathStatus,
+			Summary: "Poll a pairing request", OperationID: "pairStatus", NoAuth: true, Frame: true,
 			Description: "Reports pending / denied / approved. The first poll after approval mints the " +
 				"client's token, returns the secret once and forgets the request, so a later poll gets 404; " +
 				"a poll racing the claim answers approved with no token.",
@@ -776,11 +801,10 @@ func (h *Handler) endpoints() []endpoint {
 				{Status: "404", Description: "Unknown pairing request", Ref: "Error"},
 				{Status: "500", Description: "The token could not be minted (mint_failed); the approval stands, so poll again", Ref: "Error"},
 			},
-			Handler: h.host.Pair.Status,
 		},
 		{
-			Method: "POST", Path: "/api/v1/pair/remove",
-			Summary: "Drop a pairing from the client side", OperationID: "pairRemove", NoAuth: true,
+			Method: "POST", Path: pair.PathRemove,
+			Summary: "Drop a pairing from the client side", OperationID: "pairRemove", NoAuth: true, Frame: true,
 			Description: "Authenticates with the paired token itself rather than the bearer gate, so one " +
 				"\"remove pairing\" tears down both ends. monloader removes only locally and never calls back.",
 			Responses: []response{
@@ -790,7 +814,6 @@ func (h *Handler) endpoints() []endpoint {
 				{Status: "401", Description: "The Authorization header is missing or is not a pairing token", Ref: "Error"},
 				{Status: "500", Description: "The pairing could not be removed (remove_failed)", Ref: "Error"},
 			},
-			Handler: h.host.Pair.Teardown,
 		},
 		{
 			Method: "GET", Path: "/api/v1/openapi.json",
@@ -923,10 +946,26 @@ var apiSchemas = []apiSchema{
 		{Name: "example", Type: "string"},
 		{Name: "hosts", Type: "array", Items: &prop{Type: "string"}, Description: "The hosts the site's profile claims: of its post URL, of its example and its extra hosts (file CDNs, mirror instances); a host covers its subdomains"},
 		{Name: "kind", Type: "string", Description: "booru, manga, other"},
-		{Name: "curated", Type: "boolean", Description: "Has a mapping profile (shipped or user)"},
+		{Name: "curated", Type: "boolean", Description: "Has a mapping profile (the registry's or yours)"},
 		{Name: "configured", Type: "boolean", Description: "Carries user-set site data or a custom profile (the settings tables' visibility rule)"},
-		{Name: "custom_profile", Type: "boolean", Description: "A user profile file overrides the shipped mapping"},
+		{Name: "custom_profile", Type: "boolean", Description: "A user profile file overrides the registry's mapping"},
 		{Name: "auth", Type: "string", Description: "none, api_optional, api_required, username_password, cookies, oauth"},
+	}},
+	{Name: "TaggerRules", Props: []prop{
+		{Name: "rules", Type: "array", Items: &prop{Ref: "TaggerRule"}},
+		{Name: "off", Type: "array", Items: &prop{Ref: "TaggerOff"}, Description: "Absent when no group that is off holds a tagger rule"},
+	}},
+	{Name: "TaggerOff", Props: []prop{
+		{Name: "tagger", Type: "string"},
+		{Name: "label", Type: "string", Description: "The label as the tagger sends it"},
+		{Name: "group", Type: "string", Description: "The group that is off"},
+	}},
+	{Name: "TaggerRule", Props: []prop{
+		{Name: "set", Type: "string", Description: "The rule set it comes from"},
+		{Name: "tagger", Type: "string", Description: "The auto-tagger's name, a folder of the registry's taggers/"},
+		{Name: "label", Type: "string", Description: "The label as the tagger sends it"},
+		{Name: "category", Type: "string", Description: "The category the label goes to; absent for a drop"},
+		{Name: "name", Type: "string", Description: "The tag name the label takes; absent to keep the label"},
 	}},
 	{Name: "TagRules", Props: []prop{
 		{Name: "tag", Type: "string"},
@@ -941,7 +980,10 @@ var apiSchemas = []apiSchema{
 		{Name: "rule", Type: "string", Description: "none, drop, rename, move: the site's tag rule on the name"},
 		{Name: "target", Type: "string", Description: "What a rename or move sends instead"},
 		{Name: "rule_key", Type: "string", Description: "The tag rule that does it, as written: the name, or a key with a *"},
-		{Name: "rule_list", Type: "string", Description: "site for the site's own tag rules, global for the rules for all sites, read when none of the site's matches"},
+		{Name: "rule_list", Type: "string", Description: "site for the site's own tag rules, global for the rules for all sites, read when none of the site's matches; a set's rule reads the same way; site too for a site whose kept differs from what the lists for all sites give"},
+		{Name: "rule_set", Type: "string", Description: "The rule set whose rule it is, absent for your own"},
+		{Name: "blacklist_set", Type: "string", Description: "The rule set whose skip line it is, absent for your own"},
+		{Name: "category_set", Type: "string", Description: "The rule set that dropped the tag's category for this site, when one did"},
 		{Name: "blacklist", Type: "string", Description: "global or site when a blacklist rule names the tag, before or after its rule; absent otherwise"},
 		{Name: "blacklist_line", Type: "string", Description: "The blacklist line that names the tag, as written; a line with other tags skips only the posts that also match them"},
 		{Name: "blacklist_condition", Type: "string", Description: "The rest of that line, as written, once the token naming the tag is left out: what a post must also match to be skipped; empty when the line names the tag alone, absent when no line does"},
@@ -949,6 +991,7 @@ var apiSchemas = []apiSchema{
 		{Name: "renamed_from", Type: "array", Items: &prop{Type: "string"}, Description: "The names the site's tag rules turn into this tag; a rule with a * gives the name it rebuilds, or its key when the target holds no *"},
 		{Name: "renamed_from_global", Type: "array", Items: &prop{Type: "string"}, Description: "The same for the rules for all sites, without the names a rule of the site's own takes first"},
 		{Name: "kept", Type: "boolean", Description: "Whether the tag, as this site sends it after its rule, survives the global category drop"},
+		{Name: "renamed_kept", Type: "boolean", Description: "True when kept is false and a rule of yours that names the category still lands one of its names in this tag"},
 	}},
 	{Name: "ProbeResult", Props: []prop{
 		{Name: "status", Type: "string", Description: "ok, auth_required, blocked, rate_limited, failed"},
@@ -962,6 +1005,14 @@ var apiSchemas = []apiSchema{
 		{Name: "gallerydl_version", Type: "string"},
 		{Name: "api", Type: "integer", Description: "The /api/v1 contract's number; it moves when a path, field, status code or vocabulary word a peer reads changes"},
 		{Name: "min_peer_api", Type: "integer", Description: "The oldest monbooru api this monloader still drives"},
+	}},
+	{Name: "APIInfo", Props: []prop{
+		{Name: "api", Type: "string", Description: "Always monloader"},
+		{Name: "version", Type: "string", Description: "monloader version"},
+		{Name: "docs", Type: "string"},
+		{Name: "openapi", Type: "string"},
+		{Name: "monbooru_url", Type: "string", Description: "monbooru's address as a browser reaches it, its API under /api/v1/ there; the web url of Settings, or without one the localhost address monloader calls it at, given only to a caller on the same machine, no proxy between; empty otherwise, or when the web url is a localhost address and the request came to another host"},
+		{Name: "monloader_url", Type: "string", Description: "monloader's own address: server.base_url, or the one this request came to while base_url is a localhost address. Its API is under /api/v1/ there"},
 	}},
 	{Name: "EnqueueResponse", Props: []prop{
 		{Name: "job_id", Type: "integer"},
@@ -1037,6 +1088,7 @@ var apiSchemas = []apiSchema{
 			{Name: "ptr", Type: "string", Description: "the raw PTR spelling a removal petition would target"},
 			{Name: "petitionable", Type: "boolean", Description: "false when a removal for this tag and hash is already staged or awaiting janitor review"},
 		}}},
+		{Name: "pull", Type: "array", Items: &prop{Type: "string"}, Description: "the tags a lookup of the hash would add to the submitted and implied ones, in monbooru form, after the tag rules and the drops; null while the index is still syncing"},
 	}},
 	{Name: "PTRContribPairPreview", Props: []prop{
 		{Name: "a_ptr", Type: "string", Description: "the PTR spelling of a"},
@@ -1186,6 +1238,22 @@ var anchorReplacer = strings.NewReplacer("/", "-", "{", "", "}", "", ".", "-")
 
 func anchorize(s string) string {
 	return strings.Trim(anchorReplacer.Replace(strings.ToLower(s)), "-")
+}
+
+func (h *Handler) apiInfo(w http.ResponseWriter, r *http.Request) {
+	cfg := h.cfg.Current()
+	monbooruURL := cfg.MonbooruWebBase()
+	if cfg.Monbooru.WebURL == "" && session.Proxied(r) {
+		monbooruURL = ""
+	}
+	httpx.WriteJSON(w, http.StatusOK, monwire.Info{
+		API:          monwire.AppMonloader,
+		Version:      h.version,
+		Docs:         "/api/v1/docs",
+		OpenAPI:      "/api/v1/openapi.json",
+		MonbooruURL:  session.ReachableURL(monbooruURL, r),
+		MonloaderURL: session.SelfURL(cfg.Server.BaseURL, r),
+	})
 }
 
 func (h *Handler) openAPIJSON(w http.ResponseWriter, r *http.Request) {

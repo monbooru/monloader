@@ -10,9 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/logx"
 	_ "modernc.org/sqlite"
-
-	"github.com/monbooru/monloader/internal/shared/logx"
 )
 
 // Store is the queue's disk mirror, read only at boot; the in-memory
@@ -99,8 +98,9 @@ func addColumn(db *sql.DB, table, column, def string) error {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-// storedJob carries the jobState fields tagged json:"-": the API drops
-// them but a reloaded job needs them.
+// storedJob is a job's row: jobState, and beside it the fields jobState
+// tags json:"-", where the file has always kept them. The API answers
+// send.Job, so this shape is the file's alone.
 type storedJob struct {
 	Job             jobState  `json:"job"`
 	Subcategory     string    `json:"subcategory,omitempty"`

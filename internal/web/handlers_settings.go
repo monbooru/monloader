@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -14,79 +13,111 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/desktop"
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
+	"github.com/monbooru/monloader/internal/groups"
 	"github.com/monbooru/monloader/internal/mapping"
 	"github.com/monbooru/monloader/internal/monbooru"
 	"github.com/monbooru/monloader/internal/outcome"
-	"github.com/monbooru/monloader/internal/shared/contract"
-	"github.com/monbooru/monloader/internal/shared/desktop"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 func (s *Server) settingsScreen(w http.ResponseWriter, r *http.Request) {
-	data := s.settingsData(r)
-	if msg := r.URL.Query().Get("msg"); msg != "" {
-		setFlash(data, cmp.Or(r.URL.Query().Get("kind"), "ok"), r.URL.Query().Get("section"), msg)
+	if site := r.URL.Query().Get("site"); site != "" {
+		http.Redirect(w, r, movedSiteLink(site, r.URL.Query().Get("tab"), r.URL.Query().Get("q")), http.StatusFound)
+		return
 	}
-	s.render(w, "settings", data)
+	s.pageScreen(pageSettings)(w, r)
+}
+
+// monbooru links a site's tag rules and blacklist here.
+func movedSiteLink(site, tab, q string) string {
+	v := url.Values{"site": {site}}
+	if tab != "mapping" {
+		return "/sites?" + v.Encode()
+	}
+	if q != "" {
+		v.Set("q", q)
+	}
+	return "/rules?" + v.Encode()
+}
+
+func (s *Server) pageScreen(page string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		data := s.pageData(page, r)
+		if msg := r.URL.Query().Get("msg"); msg != "" {
+			setFlash(data, page, cmp.Or(r.URL.Query().Get("kind"), "ok"), r.URL.Query().Get("section"), msg)
+			keepRulesFor(data)
+		}
+		s.renderPage(w, r, page, data)
+	}
+}
+
+func (s *Server) pageData(page string, r *http.Request) map[string]any {
+	switch page {
+	case pageRules:
+		return s.rulesData(r)
+	case pageSites:
+		return s.sitesData(r)
+	}
+	return s.settingsData(r)
 }
 
 // The page's own address replaces the one it was rendered under: a
 // refusal's POST-only path, or a flash in the query that a reload replays.
-func setFlash(data map[string]any, kind, section, msg string) {
-	data["Flash"] = msg
-	data["FlashKind"] = kind
-	data["FlashSection"] = section
-	data["CanonicalURL"] = "/settings"
+func setFlash(data map[string]any, page, kind, section, msg string) {
+	addFlash(data, flashLine{Kind: kind, Msg: msg})
+	data["CanonicalURL"] = "/" + page
 	if section != "" {
-		data["CanonicalURL"] = "/settings#" + section
+		data["CanonicalURL"] = "/" + page + "#" + section
 	}
 }
 
+func addFlash(data map[string]any, lines ...flashLine) {
+	had, _ := data["Flash"].([]flashLine)
+	data["Flash"] = append(had, lines...)
+}
+
 func (s *Server) settingsData(r *http.Request) map[string]any {
-	data := s.base(r, "settings", "Settings - "+s.titleName())
-	data["Cfg"] = s.cfg.Current()
-	local := s.desktopLocal(r)
-	data["DesktopProfile"] = local
-	if local {
-		data["DesktopFolders"] = s.availableFolders()
-		data["Desktop"] = s.desktopIntegration()
-		data["DesktopPower"] = s.desktopPower(r)
-	}
+	data := s.base(r, pageSettings, "Settings - "+s.TitleName())
+	data["Cfg"] = s.Conf.Current()
+	data["Settings"] = s.SettingsPage(r,
+		shell.Section{ID: "monbooru", Title: "Monbooru", Template: "settings/monbooru"},
+		shell.Section{ID: "pairing", Title: "Pairing", CountID: "settings-pair-count", Count: len(s.pairNotice().Items), Template: "settings/pairing"},
+		shell.Section{ID: "auth", Title: "Authentication", Template: shell.AuthTemplate},
+		shell.Section{ID: "downloads", Title: "Downloads", Template: "settings/downloads"},
+		shell.Section{ID: "ptr", Title: "PTR", Template: "settings/ptr"},
+		shell.Section{ID: "themes", Title: "Themes", Template: shell.ThemesTemplate},
+		shell.Section{ID: "advanced", Title: "Advanced", Template: "settings/advanced"},
+		shell.Section{ID: "stats", Title: "Stats", Template: "settings/stats"},
+	)
 	data["Defaults"] = config.Default()
 	data["MonbooruAPIHint"] = s.monbooruAPIHint()
 
 	gallery := s.fillGalleryFields(r, data)
-	data["DefaultFolderPicker"] = folderPickerKinds["default"]
+	data["DefaultFolderPicker"] = unlistedFolders("default", data)
 	if data["Galleries"] != nil {
 		data["DefaultFolderPicker"] = s.folderPicker(r, "default", gallery)
 	}
-	data["TagCategories"] = s.tagCategoryRows(r, data["Galleries"] != nil)
-	data["SiteBlacklists"] = siteBlacklists(s.cfg.Current().Sites)
-	data["TagRules"] = tagRuleRows(r, s.cfg.Current().Tags)
-	data["MonbooruURL"] = s.monbooruWebBase()
-
-	csrf := s.csrf(r)
-	boorus, manga, other := s.visibleSites()
-	data["PTRSite"] = s.ptrSiteRows(csrf)
-	data["BooruSites"] = s.siteRows(boorus, csrf)
-	data["MangaSites"] = s.siteRows(manga, csrf)
-	data["OtherSites"] = s.siteRows(other, csrf)
-	data["LookupPanel"] = s.lookupPanel(csrf)
-	data["GDLPanel"] = s.gdlPanel(csrf)
-	data["Themes"] = s.themes.Cluster()
-	data["ThemesDir"] = s.themesDir()
+	panel := s.gdlPanel(s.csrf(r))
+	if panel.Msg != "" {
+		addFlash(data, flashLine{Kind: panel.MsgKind, Msg: panel.Msg})
+	}
+	data["GDLPanel"] = panel
 	ptrStatus := s.ptr.Status()
 	data["PTRDiskBytes"] = ptrStatus.DiskBytes
 	data["PTREnabled"] = ptrStatus.Enabled
 	if r.Form.Has("data_path") {
 		data["PTREnabled"] = r.FormValue("enabled") == "1"
 	}
-	data["HostLabels"] = postedHostLabels(r, s.cfg.Current().HostLabels)
 	data["Stats"] = s.gatherStats()
-	data["MonbooruPairWaiting"] = s.getPairAttempt() != nil
+	data["MonbooruPairWaiting"] = s.ask.Current() != nil
 	data["MonsenderPending"] = s.pendingPairs()
-	data["MonsenderAwaiting"] = s.pairs.ListApproved()
+	data["MonsenderAwaiting"] = s.answer.Pairs.ListApproved()
 	data["MonsenderPaired"] = s.pairedApps()
 	data["MonsenderOffer"] = s.senderOffer(r)
 	// Empty except on a refused save; the fields read the typed values
@@ -95,21 +126,138 @@ func (s *Server) settingsData(r *http.Request) map[string]any {
 	return data
 }
 
+func (s *Server) unreadProfiles() []string {
+	var out []string
+	for _, err := range s.mapper.UnreadProfiles() {
+		out = append(out, capital(err.Error())+". What it holds does not apply until it is fixed or deleted.")
+	}
+	return out
+}
+
+func (s *Server) rulesData(r *http.Request) map[string]any {
+	return s.rulesPageData(r, nil)
+}
+
+// rulesPageData marks the row a save refused, when there is one.
+func (s *Server) rulesPageData(r *http.Request, refused *rowError, in ...*groupError) map[string]any {
+	data := s.base(r, pageRules, "Rules - "+s.TitleName())
+	data["Cfg"] = s.Conf.Current()
+	posted := r.Method == http.MethodPost && r.Form.Has("r_action")
+	listed := posted && r.Form.Has("taggers")
+	var answer func() yourTaggers
+	if !listed {
+		answer = s.askTaggerRules(r)
+	}
+	rows := s.ruleRows()
+	saved := rows
+	file, _, err := s.readGroups()
+	if err != nil {
+		data["GroupsProblem"] = "The groups could not be read: " + err.Error()
+	}
+	data["UnreadProfiles"] = s.unreadProfiles()
+	gs := savedGroups(file)
+	if posted {
+		rows = postedRuleRows(r)
+		gs = postedGroups(r)
+		if refused != nil && refused.index < len(rows) {
+			rows[refused.index].Refused = refused.msg
+		}
+		for i := range rows {
+			rows[i].Off = slices.ContainsFunc(gs, func(g ruleGroup) bool { return g.Key == rows[i].Group && !g.On })
+		}
+	}
+	for _, ge := range in {
+		for i := range gs {
+			if ge != nil && gs[i].Key == ge.key {
+				gs[i].Problem = capital(ge.msg)
+			}
+		}
+	}
+	cats, known := s.ruleCategoryOptions(r, rows)
+	var taggers yourTaggers
+	if listed {
+		taggers.Rows = taggersInGroups(postedTaggerRows(rows), file)
+	} else {
+		taggers = answer()
+		rows = slices.Concat(rows, taggers.Rows)
+	}
+	if posted {
+		data["RulesSaved"] = savedRowsState(placeRows(slices.Concat(saved, taggers.Rows), savedGroups(file)))
+	}
+	data["TaggersListed"], data["TaggerNote"] = taggers.Why == "", taggers
+	for i := range rows {
+		if known && rows[i].Warn == "" {
+			rows[i].Warn = strangeCategory(rows[i], cats)
+		}
+		if rows[i].Action == groups.KindTagger {
+			rows[i].Link = s.taggerLink(rows[i].Site, rows[i].Match)
+		}
+	}
+	chooser := s.ruleChooser(rows)
+	gs, rest := placeRows(rows, gs)
+	s.groupStates(gs, taggers)
+	data["RuleGroups"] = gs
+	data["Rules"] = rest
+	data["RuleChooser"] = chooser
+	data["RuleCategories"] = cats
+	if site := r.FormValue("site"); chooser.has(site) {
+		data["RulesFor"] = site
+	}
+	data["RulesQ"] = r.URL.Query().Get("q")
+	if said := r.URL.Query().Get("saved"); said != "" && r.Method == http.MethodGet {
+		data["RulesSaid"] = flashLine{Kind: "ok", Msg: said}
+		data["CanonicalURL"] = "/" + pageRules
+		keepRulesFor(data)
+	}
+	if set := r.URL.Query().Get("set"); set != "" {
+		if slices.ContainsFunc(s.Conf.Current().RuleSets, func(rs config.RuleSet) bool { return rs.Name == set }) {
+			data["OpenSet"] = set
+		} else {
+			addFlash(data, flashLine{Kind: "warn", Msg: "No set named " + set + " is added."})
+		}
+	}
+	s.fillSets(data)
+	data["Draft"] = map[string]string{}
+	return data
+}
+
+func (s *Server) sitesData(r *http.Request) map[string]any {
+	data := s.base(r, pageSites, "Sites - "+s.TitleName())
+	data["Cfg"] = s.Conf.Current()
+	data["Defaults"] = config.Default()
+	data["UnreadProfiles"] = s.unreadProfiles()
+	data["ProfilesMissing"] = s.profilesMissing()
+	data["SiteLines"] = s.siteLines()
+	data["LookupPanel"] = s.lookupPanel()
+	data["HostLabels"] = postedHostLabels(r, s.Conf.Current().HostLabels)
+	if name := r.URL.Query().Get("site"); inPlace(r) && mapping.ValidCategoryName(name) {
+		if update, ok := s.siteUpdateData(r, name); ok && r.URL.Query().Get("update") != "" {
+			data["SiteUpdate"] = update
+		} else {
+			data["SiteDialog"] = s.siteDialogData(r, name)
+		}
+	}
+	data["Draft"] = map[string]string{}
+	return data
+}
+
 // A short budget: the page must render when monbooru is slow or down.
-// ok=false means unavailable; no galleries is an empty success.
-func (s *Server) galleries(r *http.Request) ([]monbooru.Gallery, bool) {
+// No galleries is an empty success.
+func (s *Server) galleries(r *http.Request) ([]send.Gallery, error) {
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
-	galleries, err := s.client.ListGalleries(ctx)
-	return galleries, err == nil
+	return s.client.ListGalleries(ctx)
 }
 
 func (s *Server) fillGalleryFields(r *http.Request, data map[string]any) string {
-	gallery := s.cfg.Current().Monbooru.DefaultGallery
+	gallery := s.Conf.Current().Monbooru.DefaultGallery
 	if r.Form.Has("default_gallery") {
 		gallery = strings.TrimSpace(r.FormValue("default_gallery"))
 	}
-	if galleries, ok := s.galleries(r); ok {
+	galleries, err := s.galleries(r)
+	if err != nil {
+		data["GalleriesRefused"] = refusedWhy(err)
+	} else {
 		data["Galleries"] = galleries
 		data["GalleryMissing"] = galleryMissing(gallery, galleries)
 		data["GalleryWarn"] = defaultGalleryWarning(gallery, galleries)
@@ -117,7 +265,16 @@ func (s *Server) fillGalleryFields(r *http.Request, data map[string]any) string 
 	return gallery
 }
 
-func defaultGalleryWarning(name string, galleries []monbooru.Gallery) string {
+// refusedWhy is empty for a monbooru that did not answer.
+func refusedWhy(err error) string {
+	var ce *outcome.CodedError
+	if errors.As(err, &ce) && ce.Code == send.CodeMonbooruRejected {
+		return ce.Msg
+	}
+	return ""
+}
+
+func defaultGalleryWarning(name string, galleries []send.Gallery) string {
 	if galleryMissing(name, galleries) {
 		return "Gallery \"" + name + "\" is not in monbooru - images will be refused until it exists."
 	}
@@ -126,21 +283,21 @@ func defaultGalleryWarning(name string, galleries []monbooru.Gallery) string {
 
 // A stored name monbooru lacks must stay a dropdown option, or a later
 // save submits the empty choice and clears it.
-func galleryMissing(name string, galleries []monbooru.Gallery) bool {
+func galleryMissing(name string, galleries []send.Gallery) bool {
 	if name == "" {
 		return false
 	}
-	return !slices.ContainsFunc(galleries, func(g monbooru.Gallery) bool { return g.Name == name })
+	return !slices.ContainsFunc(galleries, func(g send.Gallery) bool { return g.Name == name })
 }
 
 func (s *Server) renderDefaultGalleryOOB(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{
 		"OOB":            true,
-		"Paired":         s.hasPairedToken(contract.AppMonbooru),
-		"DefaultGallery": s.cfg.Current().Monbooru.DefaultGallery,
+		"Paired":         s.hasPairedToken(monwire.AppMonbooru),
+		"DefaultGallery": s.Conf.Current().Monbooru.DefaultGallery,
 	}
 	s.fillGalleryFields(r, data)
-	s.render(w, "monbooru_gallery", data)
+	s.RenderTemplate(w, "monbooru_gallery", data)
 }
 
 type statsData struct {
@@ -162,7 +319,7 @@ func (s *Server) gatherStats() statsData {
 	return st
 }
 
-// settingsForm parses a settings form before h runs. session.CheckCSRF has done
+// settingsForm parses a settings form before h runs. the CSRF guard has done
 // so already for a plain form; on the X-CSRF-Token path a garbage body must not
 // go on with blank fields.
 func (s *Server) settingsForm(h http.HandlerFunc) http.HandlerFunc {
@@ -186,8 +343,11 @@ func flashForm(h http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) redirectFlash(w http.ResponseWriter, r *http.Request, kind, msg string) {
-	section := sectionForPath(r.URL.Path)
-	loc := "/settings?kind=" + kind + "&section=" + section + "&msg=" + url.QueryEscape(msg)
+	page, section := pageForPath(r.URL.Path)
+	loc := "/" + page + "?kind=" + kind + "&section=" + section + "&msg=" + url.QueryEscape(msg)
+	if site := r.FormValue("site"); page == pageRules && site != "" {
+		loc += "&site=" + url.QueryEscape(site)
+	}
 	if section != "" {
 		loc += "#" + section
 	}
@@ -196,10 +356,18 @@ func (s *Server) redirectFlash(w http.ResponseWriter, r *http.Request, kind, msg
 
 // Re-renders rather than redirects, so the operator keeps what they typed.
 func (s *Server) refuseSave(w http.ResponseWriter, r *http.Request, msg string) {
-	data := s.settingsData(r)
+	page, section := pageForPath(r.URL.Path)
+	data := s.pageData(page, r)
 	data["Draft"] = draftForm(r)
-	setFlash(data, "err", sectionForPath(r.URL.Path), msg)
-	s.render(w, "settings", data)
+	setFlash(data, page, "err", section, capital(msg))
+	keepRulesFor(data)
+	s.renderPage(w, r, page, data)
+}
+
+func keepRulesFor(data map[string]any) {
+	if site, _ := data["RulesFor"].(string); site != "" {
+		data["CanonicalURL"] = "/" + pageRules + "?site=" + url.QueryEscape(site) + "#rules"
+	}
 }
 
 func (s *Server) finishSave(w http.ResponseWriter, r *http.Request, err error) {
@@ -228,14 +396,28 @@ func draftForm(r *http.Request) map[string]string {
 	return draft
 }
 
+const (
+	pageSettings = "settings"
+	pageRules    = "rules"
+	pageSites    = "sites"
+)
+
 var settingsSections = map[string]string{
-	"monbooru": "monbooru", "downloader": "downloads", "rules": "rules", "lookup": "lookup", "ptr": "ptr",
-	"sites": "sites", "host-labels": "sites", "gallerydl": "advanced", "raw": "advanced",
+	"monbooru": "monbooru", "downloader": "downloads", "ptr": "ptr", "gallerydl": "advanced", "raw": "advanced",
 }
 
-func sectionForPath(path string) string {
-	section, _, _ := strings.Cut(strings.TrimPrefix(path, "/settings/"), "/")
-	return settingsSections[section]
+// The page a form's route belongs to, and the section its flash lands in.
+func pageForPath(path string) (page, section string) {
+	switch {
+	case path == "/rules" || strings.HasPrefix(path, "/rules/"):
+		return pageRules, "rules"
+	case strings.HasPrefix(path, "/sites/-/lookup"):
+		return pageSites, "lookup"
+	case strings.HasPrefix(path, "/sites/"):
+		return pageSites, "sites"
+	}
+	head, _, _ := strings.Cut(strings.TrimPrefix(path, "/settings/"), "/")
+	return pageSettings, settingsSections[head]
 }
 
 func (s *Server) saveMonbooru(w http.ResponseWriter, r *http.Request) {
@@ -244,7 +426,7 @@ func (s *Server) saveMonbooru(w http.ResponseWriter, r *http.Request) {
 	// Blank is allowed (an empty api url means no monbooru), but a
 	// non-URL would fail every push.
 	var bad []string
-	for _, f := range []struct{ label, value string }{{"api url", apiURL}, {"web url", webURL}} {
+	for _, f := range []struct{ label, value string }{{"API URL", apiURL}, {"web URL", webURL}} {
 		if f.value != "" && !config.IsHTTPURL(f.value) {
 			bad = append(bad, f.label+" must be an http(s) URL")
 		}
@@ -253,7 +435,7 @@ func (s *Server) saveMonbooru(w http.ResponseWriter, r *http.Request) {
 		s.refuseSave(w, r, strings.Join(bad, "; ")+" - nothing was saved.")
 		return
 	}
-	err := s.cfg.Update(func(c *config.Config) error {
+	err := s.Conf.Update(func(c *config.Config) error {
 		c.Monbooru.APIURL = apiURL
 		c.Monbooru.WebURL = webURL
 		// The field renders only once paired, so an unpaired save leaves it.
@@ -266,7 +448,7 @@ func (s *Server) saveMonbooru(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) testMonbooru(w http.ResponseWriter, r *http.Request) {
-	tmp := *s.cfg.Current()
+	tmp := *s.Conf.Current()
 	// The stored token goes only to the address it was paired with, or a
 	// typed URL would read it off this request.
 	note := ""
@@ -282,7 +464,7 @@ func (s *Server) testMonbooru(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A swap, not a redirect, so the form's unsaved values survive.
-	flashFragment(w, "ok", "monbooru reachable - save to keep these settings.")
+	flashFragment(w, "ok", "monbooru reachable.")
 }
 
 // An absent field keeps its stored value; a posted one that does not
@@ -305,9 +487,13 @@ func (f *formEdits) text(name, refusal string, valid func(string) bool, set func
 }
 
 func (f *formEdits) int(name, label string, floor int, set func(*config.Config, int)) {
-	f.text(name, fmt.Sprintf("%s must be a whole number of %d or more", label, floor), func(v string) bool {
+	f.within(name, fmt.Sprintf("%s must be a whole number of %d or more", label, floor), floor, math.MaxInt, set)
+}
+
+func (f *formEdits) within(name, refusal string, low, high int, set func(*config.Config, int)) {
+	f.text(name, refusal, func(v string) bool {
 		n, err := strconv.Atoi(v)
-		return err == nil && n >= floor
+		return err == nil && n >= low && n <= high
 	}, func(c *config.Config, v string) { n, _ := strconv.Atoi(v); set(c, n) })
 }
 
@@ -337,7 +523,7 @@ func (s *Server) saveDownloader(w http.ResponseWriter, r *http.Request) {
 	f.seconds("sleep_request", "delay between requests", func(c *config.Config, v float64) { c.GalleryDL.SleepRequest = v })
 	// The sweeps run independently, so a succeeded window past the
 	// history one would never take effect.
-	next := s.cfg.Current().Clone()
+	next := s.Conf.Current().Clone()
 	f.apply(next)
 	if d := next.Downloader; d.HistoryRetentionDays > 0 && d.SuccessRetentionDays > d.HistoryRetentionDays {
 		f.bad = append(f.bad, "clear succeeded jobs after must not be longer than clear finished jobs after")
@@ -346,133 +532,8 @@ func (s *Server) saveDownloader(w http.ResponseWriter, r *http.Request) {
 		s.refuseSave(w, r, strings.Join(f.bad, "; ")+" - nothing was saved.")
 		return
 	}
-	err := s.cfg.Update(func(c *config.Config) error {
+	err := s.Conf.Update(func(c *config.Config) error {
 		f.apply(c)
-		return nil
-	})
-	s.finishSave(w, r, err)
-}
-
-type siteBlacklist struct {
-	Category string
-	Rules    int
-}
-
-func siteBlacklists(sites []config.Site) []siteBlacklist {
-	var lists []siteBlacklist
-	for _, site := range sites {
-		if n := len(mapping.BlacklistRuleLines(site.Blacklist)); n > 0 {
-			lists = append(lists, siteBlacklist{site.Name, n})
-		}
-	}
-	return lists
-}
-
-type tagCategoryRow struct {
-	Name string
-	Sent bool
-}
-
-// A refused save shows the boxes as they were posted. A dropped category
-// monbooru does not list keeps its box, or it could never be sent again.
-func (s *Server) tagCategoryRows(r *http.Request, reachable bool) []tagCategoryRow {
-	names := slices.Clone(mapping.TagCategories)
-	var custom []string
-	if reachable {
-		custom, _ = s.customCategories(r)
-	}
-	drop := postedDropCategories(r, s.cfg.Current().Tags.DropCategories)
-	for _, name := range append(custom, drop...) {
-		if !slices.Contains(names, name) {
-			names = append(names, name)
-		}
-	}
-	rows := make([]tagCategoryRow, len(names))
-	for i, name := range names {
-		rows[i] = tagCategoryRow{Name: name, Sent: !slices.Contains(drop, name)}
-	}
-	return rows
-}
-
-// The form names the boxes it showed, so a category it could not list stays
-// as stored and an unticked box is told from an absent one.
-func postedDropCategories(r *http.Request, stored []string) []string {
-	if !r.Form.Has("category_shown") {
-		return stored
-	}
-	shown := r.Form["category_shown"]
-	sent := r.Form["category_sent"]
-	drop := slices.DeleteFunc(slices.Clone(stored), func(name string) bool { return slices.Contains(shown, name) })
-	for _, name := range shown {
-		if mapping.ValidTagCategoryName(name) && !slices.Contains(sent, name) && !slices.Contains(drop, name) {
-			drop = append(drop, name)
-		}
-	}
-	return drop
-}
-
-// Learns the categories first: a rule naming a custom one is valid only once
-// monloader knows it exists.
-func (s *Server) cleanBlacklist(r *http.Request) ([]string, error) {
-	text := r.FormValue("blacklist")
-	if strings.TrimSpace(text) == "" {
-		return nil, nil
-	}
-	s.customCategories(r)
-	return mapping.CleanBlacklist(text)
-}
-
-type tagRuleRow struct {
-	From, To string
-	Dropped  string
-}
-
-// A refused save hands the rows back as typed, a blank one included.
-func tagRuleRows(r *http.Request, tags config.TagsConfig) []tagRuleRow {
-	var rows []tagRuleRow
-	if r.Method == http.MethodPost && r.Form.Has("rules_shown") {
-		tos := r.Form["rule_to"]
-		for i, from := range r.Form["rule_from"] {
-			if i < len(tos) {
-				rows = append(rows, tagRuleRow{From: from, To: tos[i]})
-			}
-		}
-		return rows
-	}
-	for _, from := range slices.Sorted(maps.Keys(tags.Rules)) {
-		to := tags.Rules[from]
-		rows = append(rows, tagRuleRow{From: from, To: to, Dropped: mapping.DroppedRuleTarget(tags.DropCategories, from, to)})
-	}
-	return rows
-}
-
-func (s *Server) saveTags(w http.ResponseWriter, r *http.Request) {
-	var blacklist []string
-	if r.Form.Has("blacklist") {
-		var err error
-		if blacklist, err = s.cleanBlacklist(r); err != nil {
-			s.refuseSave(w, r, err.Error()+" - nothing was saved.")
-			return
-		}
-	}
-	var rules map[string]string
-	if r.Form.Has("rules_shown") {
-		s.customCategories(r)
-		foldKey := func(s string) string { return mapping.NormalizeRuleKey(strings.TrimSpace(s)) }
-		rules = formPairs(r, "rule_from", "rule_to", foldKey, mapping.NormalizeRuleTarget)
-		if err := mapping.CheckTagRules(rules); err != nil {
-			s.refuseSave(w, r, err.Error()+" - nothing was saved.")
-			return
-		}
-	}
-	err := s.cfg.Update(func(c *config.Config) error {
-		c.Tags.DropCategories = postedDropCategories(r, c.Tags.DropCategories)
-		if r.Form.Has("blacklist") {
-			c.Tags.Blacklist = blacklist
-		}
-		if r.Form.Has("rules_shown") {
-			c.Tags.Rules = rules
-		}
 		return nil
 	})
 	s.finishSave(w, r, err)
@@ -487,12 +548,12 @@ type traceFailure struct {
 func (s *Server) tracePost(w http.ResponseWriter, r *http.Request) {
 	raw := config.NormalizeURL(strings.TrimSpace(r.FormValue("url")))
 	if raw == "" {
-		s.render(w, "tag_trace", map[string]any{"Failure": traceFailure{Kind: "warn", Msg: "Paste a post URL."}})
+		s.RenderTemplate(w, "tag_trace", map[string]any{"Failure": traceFailure{Kind: "warn", Msg: "Paste a post URL."}})
 		return
 	}
 	// gallery-dl's own prefixes would otherwise apply: r:file:// reads a local file.
 	if !config.IsHTTPURL(raw) {
-		s.render(w, "tag_trace", map[string]any{"Failure": traceFailure{Kind: "warn", Msg: "Trace takes an http(s) post URL, not a hash or a path."}})
+		s.RenderTemplate(w, "tag_trace", map[string]any{"Failure": traceFailure{Kind: "warn", Msg: "Trace takes an http(s) post URL, not a hash or a path."}})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -506,21 +567,21 @@ func (s *Server) tracePost(w http.ResponseWriter, r *http.Request) {
 			res = gdl.ProbeFromError(ce)
 		}
 		kind, msg := s.probeVerdict(site, res.Status)
-		s.render(w, "tag_trace", map[string]any{"Failure": traceFailure{kind, msg, res.Detail}})
+		s.RenderTemplate(w, "tag_trace", map[string]any{"Failure": traceFailure{kind, msg, res.Detail}})
 		return
 	}
 	s.customCategories(r)
 	trace := s.mapper.Trace(meta)
 	data := map[string]any{"Trace": trace}
 	s.traceGallery(ctx, trace, data)
-	s.render(w, "tag_trace", data)
+	s.RenderTemplate(w, "tag_trace", data)
 }
 
 // The gallery column: what the target gallery does with each tag the push
 // would send. Unpaired, the trace says it stops at the push.
 func (s *Server) traceGallery(ctx context.Context, trace mapping.PostTrace, data map[string]any) {
-	data["Resolved"] = map[string]monbooru.ResolvedTag{}
-	if s.cfg.Current().Monbooru.Unconfigured() {
+	data["Resolved"] = map[string]loader.ResolvedTag{}
+	if s.Conf.Current().Monbooru.Unconfigured() {
 		data["Unpaired"] = true
 		return
 	}
@@ -539,7 +600,7 @@ func (s *Server) traceGallery(ctx context.Context, trace mapping.PostTrace, data
 		}
 		return
 	}
-	byName := make(map[string]monbooru.ResolvedTag, len(resolved))
+	byName := make(map[string]loader.ResolvedTag, len(resolved))
 	for _, r := range resolved {
 		byName[r.Name] = r
 	}
@@ -548,20 +609,20 @@ func (s *Server) traceGallery(ctx context.Context, trace mapping.PostTrace, data
 
 func (s *Server) revealRaw(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, "site_options", s.cfg.Current().GalleryDL.RawConfig)
+	s.RenderTemplate(w, "site_options", s.Conf.Current().GalleryDL.RawConfig)
 }
 
 func (s *Server) saveRaw(w http.ResponseWriter, r *http.Request) {
 	raw := r.FormValue("raw_config")
 	// Withheld until revealed, so blank means untouched unless it was shown.
 	if raw == "" && r.FormValue("raw_config_edit") != "1" {
-		s.redirectFlash(w, r, "ok", "Saved.")
+		s.redirectFlash(w, r, "ok", "Nothing to save: Reveal shows the config to edit.")
 		return
 	}
 	if err := config.ValidateRawConfig(raw); err != nil {
 		s.refuseSave(w, r, err.Error())
 		return
 	}
-	err := s.cfg.Update(func(c *config.Config) error { c.GalleryDL.RawConfig = raw; return nil })
+	err := s.Conf.Update(func(c *config.Config) error { c.GalleryDL.RawConfig = raw; return nil })
 	s.finishSave(w, r, err)
 }

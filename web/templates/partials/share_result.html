@@ -1,0 +1,9 @@
+{{define "share_result"}}
+{{if .Same}}<div class="flash flash-ok">Same as the registry's: nothing to share.</div>
+{{else}}{{if .Problems}}<div class="flash flash-warn">Not ready to share:<ul>{{range .Problems}}<li>{{.}}</li>{{end}}</ul></div>
+{{else}}<div class="flash flash-ok">Ready to share.</div>{{end}}
+<pre class="export-block share-file">{{.File}}</pre>
+<textarea class="share-json" hidden readonly>{{.File}}</textarea>
+{{if not .Problems}}<p class="field-hint">{{if .Edit}}Propose copies the file. Paste it over the registry's.{{else if .Clip}}Propose copies the file. Paste it in the page that opens.{{else}}Propose opens the registry with the file filled in.{{end}}</p>
+<button type="button" class="share-propose" data-url="{{.URL}}"{{if .Clip}} data-clip="1"{{end}}>Propose on the registry ↗</button> <span class="copy-flash" hidden>copied</span>{{end}}
+{{end}}{{end}}

@@ -4,7 +4,6 @@
     {{if .Managed}}<span class="status-badge">installed</span>{{else}}<span class="status-badge">bundled</span>{{end}}</p>
   {{if .Managed}}<p class="field-hint">Bundled fallback {{.BundledVersion}}</p>{{end}}
   {{if .Inactive}}<p class="field-hint">{{.Inactive}}</p>{{end}}
-  {{if .Msg}}<div class="flash flash-{{.MsgKind}}">{{.Msg}}</div>{{end}}
   {{if .Running}}
   <p style="margin-top:10px">Installing <strong>{{.Version}}</strong></p>
   <div class="gdl-progress">
@@ -20,10 +19,10 @@
       <button type="submit">Install</button>
       {{if .Installed}}<button type="submit" form="gdl-revert-form">Revert</button>{{end}}
     </form>
-    <span class="field-hint">Any release from PyPI, <code>nightly</code> for the newest nightly build. It stays installed across monloader updates.</span>
+    <span class="field-hint">A version, or <code>nightly</code>.</span>
   </div>
   {{if .Installed}}
-  <form method="POST" id="gdl-revert-form" action="/settings/gallerydl/revert" hx-confirm="Remove the installed gallery-dl and return to the bundled {{.BundledVersion}}?" data-confirm-ok="Revert">
+  <form method="POST" id="gdl-revert-form" action="/settings/gallerydl/revert" hx-post="/settings/gallerydl/revert"{{template "in_place" "#gdl-panel"}} hx-select-oob="#gdl-stats" hx-confirm="Remove the installed gallery-dl and return to the bundled {{.BundledVersion}}?" data-confirm-ok="Revert">
     <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
   </form>
   {{end}}

@@ -7,9 +7,9 @@
     <div class="watch-tags-field">
       {{template "webui/tags_input" dict "Route" .Route "Name" "tags" "InputID" "watch-tags-input" "SuggestID" "watch-tags-suggest" "ValsKey" "tag" "Value" .Tags "Placeholder" "artist:name wip ..."}}
     </div>
-    <span class="field-hint">Space-separated; category:name files a tag under that category. Every post a check pushes gets them beside its own. A change applies from the next check.</span>
+    <span class="field-hint">Separate with spaces or commas. New posts only.</span>
   </div>
   <div id="watch-tags-flash"></div>
-  {{template "webui/dialog_actions" dict "ID" "watch-tags-dialog" "Submit" "Save tags"}}
+  {{template "webui/dialog_actions" dict "ID" "watch-tags-dialog" "Submit" "Save"}}
 </form>
 {{end}}
